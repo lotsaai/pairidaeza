@@ -32,16 +32,14 @@ function NewBotForm() {
         <IconButton icon="x" label="Close" disabled={pending()} onPress={close} />
       </View>
       <View class="items-center">
-        <BotFace
-          bot={{ id: "preview", name: name(), color: color(), instructions: "", model: "default", notifyOnFinish: true, computer: "team" }}
-          size={64}
-        />
+        <BotFace bot={{ name: name(), color: color() }} size={64} />
       </View>
       <Input
         value={name()}
         onChange={({ value }) => name.set(value)}
         onSubmit={create}
         readonly={pending()}
+        maxLength={80}
         autoFocus
         placeholder="Name"
         accessibilityLabel="Bot name"
@@ -64,7 +62,15 @@ function NewBotForm() {
       <FailureNote {...op} />
       <View class="flex-row justify-end gap-2">
         <TextButton label="Cancel" disabled={pending()} onPress={close} />
-        <TextButton label="Create" variant="primary" op={op} busyLabel="Creating…" onPress={create} />
+        <TextButton
+          label="Create"
+          accessibilityLabel="Create bot"
+          variant="primary"
+          op={op}
+          busyLabel="Creating…"
+          disabled={!name().trim()}
+          onPress={create}
+        />
       </View>
     </View>
   );

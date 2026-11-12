@@ -9,8 +9,10 @@ license = "UNLICENSED"
 [dependencies]
 axum.workspace = true
 axum-extra.workspace = true
+bot-runtime.workspace = true
 confique.workspace = true
 dashmap.workspace = true
+deadpool-postgres.workspace = true
 dirs.workspace = true
 eyre.workspace = true
 jiff.workspace = true
@@ -19,15 +21,18 @@ openidconnect.workspace = true
 protocol.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 telemetry.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-postgres.workspace = true
 tokio-util.workspace = true
 tower.workspace = true
 tracing.workspace = true
 url.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

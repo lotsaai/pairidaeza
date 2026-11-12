@@ -65,6 +65,50 @@ pub struct DocumentPatch {
   pub changes: Map<String, Value>,
 }
 
+/// A persisted bot owned by the authenticated issuer and subject.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredBot {
+  /// Server-generated identifier.
+  pub id: String,
+  /// Fixture workspace containing the bot.
+  pub space_id: String,
+  /// Optional parent relationship.
+  pub parent_bot_id: Option<String>,
+  /// Optimistic concurrency revision.
+  pub revision: u64,
+  /// Creation timestamp.
+  pub created_at: String,
+  /// Last update timestamp.
+  pub updated_at: String,
+  /// User-editable bot configuration.
+  #[serde(flatten)]
+  pub definition: bot_runtime::BotDefinition,
+}
+
+/// Create a bot in an existing fixture space.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateBot {
+  /// Fixture space identifier.
+  pub space_id: String,
+  /// Optional same-space parent.
+  #[serde(default)]
+  pub parent_bot_id: Option<String>,
+  /// User-editable bot configuration.
+  pub definition: bot_runtime::BotDefinition,
+}
+
+/// Replace a bot configuration at its expected revision.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaveBot {
+  /// Revision previously read.
+  pub revision: u64,
+  /// User-editable bot configuration.
+  pub definition: bot_runtime::BotDefinition,
+}
+
 /// Describes the shared bearer-token API using OpenAPI 3.1 and generated JSON Schema.
 pub fn openapi() -> Value {
   let bearer = serde_json::json!([{"bearerAuth": []}]);
@@ -77,10 +121,32 @@ pub fn openapi() -> Value {
     "info": {"title": "Pairidaeza API", "version": env!("CARGO_PKG_VERSION")},
     "components": {
       "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}},
-      "schemas": {"User": user, "Document": document, "Bootstrap": bootstrap, "DocumentPatch": patch}
+      "schemas": {"User": user, "Document": document, "Bootstrap": bootstrap, "DocumentPatch": patch, "StoredBot": schema::<StoredBot>(), "CreateBot": schema::<CreateBot>(), "SaveBot": schema::<SaveBot>()}
     },
     "paths": {
       "/healthz": {"get": {"responses": {"200": {"description": "Ready"}}}},
+      "/api/bots": {
+        "get": {"security": bearer, "responses": {
+          "200": {"description": "Owned bots", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/StoredBot"}}}}},
+          "401": {"description": "Missing or invalid bearer token"}, "500": {"description": "Persistence error"}
+        }},
+        "post": {"security": bearer, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateBot"}}}}, "responses": {
+          "201": {"description": "Created bot", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredBot"}}}},
+          "400": {"description": "Invalid definition, space or parent"}, "401": {"description": "Missing or invalid bearer token"}, "500": {"description": "Persistence error"}
+        }}
+      },
+      "/api/bots/{id}": {
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "get": {"security": bearer, "responses": {
+          "200": {"description": "Owned bot", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredBot"}}}},
+          "401": {"description": "Missing or invalid bearer token"}, "404": {"description": "Bot not found"}, "500": {"description": "Persistence error"}
+        }},
+        "put": {"security": bearer, "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SaveBot"}}}}, "responses": {
+          "200": {"description": "Updated bot", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredBot"}}}},
+          "400": {"description": "Invalid definition"}, "401": {"description": "Missing or invalid bearer token"}, "404": {"description": "Bot not found"},
+          "409": {"description": "Current bot after revision conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredBot"}}}}, "500": {"description": "Persistence error"}
+        }}
+      },
       "/api/user": {"get": {"security": bearer, "responses": {
         "200": {"description": "Authenticated provider profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}}},
         "401": {"description": "Missing or invalid bearer token"}, "502": {"description": "Provider request failed"}

@@ -1,9 +1,7 @@
 // Bot templates: search and category chips, then a template's page with the prompt it adds and the apps it works with.
 import { signal, Text, View } from "nsh";
-
 import { Input } from "../../components/ui/Input";
 import { FailureNote } from "../../components/ui/FailureNote";
-
 import { Icon } from "../../components/ui/Icon";
 import { TextButton } from "../../components/ui/TextButton";
 import { ExternalLink } from "../../components/ui/ExternalLink";

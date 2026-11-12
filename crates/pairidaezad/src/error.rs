@@ -1,3 +1,7 @@
+use axum::{
+  http::StatusCode,
+  response::{IntoResponse, Response},
+};
 use std::io;
 use thiserror::Error;
 
@@ -19,6 +23,24 @@ pub enum Error {
   /// JSON serialization or deserialization failed.
   #[error("json failed")]
   SerdeJson(#[from] serde_json::Error),
+  /// PostgreSQL request failed.
+  #[error(transparent)]
+  Postgres(#[from] tokio_postgres::Error),
+  /// PostgreSQL pool checkout failed.
+  #[error(transparent)]
+  Pool(#[from] deadpool_postgres::PoolError),
+  /// PostgreSQL pool configuration failed.
+  #[error(transparent)]
+  PoolBuild(#[from] deadpool_postgres::BuildError),
+  /// Bot definition was invalid.
+  #[error(transparent)]
+  InvalidBot(#[from] bot_runtime::Error),
+  /// Stored revision cannot be represented by the API.
+  #[error("stored bot revision is invalid")]
+  InvalidRevision(#[from] std::num::TryFromIntError),
+  /// Workspace fixture is missing.
+  #[error("workspace fixture is missing")]
+  MissingWorkspace,
   /// Time arithmetic or parsing failed.
   #[error("time failed")]
   Time(#[from] jiff::Error),
@@ -46,4 +68,27 @@ pub enum Error {
   /// A required profile field was absent.
   #[error("the provider profile is missing {0}")]
   MissingProfile(&'static str),
+}
+
+impl IntoResponse for Error {
+  fn into_response(self) -> Response {
+    match self {
+      Error::SubjectMismatch => (StatusCode::UNAUTHORIZED, "the provider profile does not match the access token").into_response(),
+      error @ (Error::Postgres(_)
+      | Error::Pool(_)
+      | Error::PoolBuild(_)
+      | Error::InvalidRevision(_)
+      | Error::InvalidBot(_)
+      | Error::MissingWorkspace
+      | Error::SerdeJson(_)
+      | Error::Time(_)) => {
+        tracing::error!(error = ?error, "bot persistence failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, "Bot persistence failed").into_response()
+      }
+      error => {
+        tracing::error!(error = %error, "API request failed");
+        (StatusCode::BAD_GATEWAY, "the identity provider request failed").into_response()
+      }
+    }
+  }
 }

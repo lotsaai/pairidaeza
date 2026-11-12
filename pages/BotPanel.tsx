@@ -1,5 +1,5 @@
 // A bot's details: settings, routines, pages and computer, in tabs.
-import { Scroll, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
 import { Input } from "../components/ui/Input";
 import { BotFace } from "../components/bots/BotFace";
@@ -8,7 +8,6 @@ import { FailureNote } from "../components/ui/FailureNote";
 import { Field } from "../components/ui/Field";
 import { Icon } from "../components/ui/Icon";
 import { IconButton } from "../components/ui/IconButton";
-import { SelectField } from "../components/ui/SelectField";
 import { SectionTitle } from "../components/ui/SectionTitle";
 import { Spinner } from "../components/ui/Spinner";
 import { NavRow } from "../components/ui/NavRow";
@@ -21,7 +20,6 @@ import {
   type Bot,
   botById,
   type ComputerMode,
-  models,
   pagesOf,
   removeRoutine,
   type Routine,
@@ -50,10 +48,25 @@ function BackTo(props: { label: string; onPress: () => void }) {
 }
 
 function SettingsTab(props: { bot: Bot }) {
+  const provider = signal(props.bot.model?.provider ?? "");
+  const modelId = signal(props.bot.model?.id ?? "");
+  const modelError = signal("");
+  const saveModel = () => {
+    const p = provider().trim();
+    const id = modelId().trim();
+    if (Boolean(p) !== Boolean(id)) {
+      modelError.set("Enter both the provider and model ID, or clear both fields.");
+      return;
+    }
+    modelError.set("");
+    void updateBot(props.bot.id, { model: p && id ? { provider: p, id } : null });
+  };
   return (
     <View class="gap-5">
       <Field label="Name">
         <Input
+          accessibilityLabel="Bot name"
+          maxLength={80}
           value={props.bot.name}
           onChange={({ value }) => {
             if (value.trim()) void updateBot(props.bot.id, { name: value });
@@ -62,6 +75,8 @@ function SettingsTab(props: { bot: Bot }) {
       </Field>
       <Field label="Instructions">
         <Input
+          accessibilityLabel="Bot instructions"
+          maxLength={20000}
           value={props.bot.instructions}
           onChange={({ value }) => void updateBot(props.bot.id, { instructions: value })}
           multiline
@@ -69,15 +84,29 @@ function SettingsTab(props: { bot: Bot }) {
           class="min-h-28"
         />
       </Field>
-      <Field label="Model">
-        <SelectField
-          label="Model"
-          class="w-full"
-          items={models}
-          value={props.bot.model}
-          onChange={(model) => void updateBot(props.bot.id, { model })}
+      <Field label="Model provider">
+        <Input
+          value={provider()}
+          onChange={({ value }) => provider.set(value)}
+          onSubmit={saveModel}
+          accessibilityLabel="Model provider"
+          placeholder="Account default"
         />
       </Field>
+      <Field label="Model ID">
+        <Input
+          value={modelId()}
+          onChange={({ value }) => modelId.set(value)}
+          onSubmit={saveModel}
+          accessibilityLabel="Model ID"
+          placeholder="Account default"
+        />
+      </Field>
+      <TextButton label="Set model" onPress={saveModel} />
+      <Text class="text-sm text-muted-foreground">Enter both fields, or leave both empty for the account default.</Text>
+      <If when={modelError()}>
+        <Text class="text-sm text-destructive">{modelError()}</Text>
+      </If>
       <SwitchRow
         label="Notify me when a task finishes"
         checked={props.bot.notifyOnFinish}
@@ -245,8 +274,7 @@ function PagesTab(props: { bot: Bot }) {
 
 const computerModes: { value: ComputerMode; label: string; description: string }[] = [
   { value: "team", label: "Shared", description: "Uses the team's computer, with the apps and files everyone sees." },
-  { value: "private", label: "Private", description: "Gets a computer of its own that only this bot uses." },
-  { value: "off", label: "Off", description: "No computer: chat and connected apps only." },
+  { value: "dedicated", label: "Private", description: "Gets a computer of its own that only this bot uses." },
 ];
 
 function ComputerTab(props: { bot: Bot }) {
@@ -256,7 +284,11 @@ function ComputerTab(props: { bot: Bot }) {
         <Icon name="monitor" size={18} tone="muted-foreground" />
         <Text class="text-sm text-muted-foreground">Where this bot runs commands and browses.</Text>
       </View>
-      <Choices options={computerModes} value={props.bot.computer} onChange={(computer) => void updateBot(props.bot.id, { computer })} />
+      <Choices
+        options={computerModes}
+        value={props.bot.computerMode}
+        onChange={(computerMode) => void updateBot(props.bot.id, { computerMode })}
+      />
       <FailureNote kind="bot.update" target={props.bot.id} />
     </View>
   );

@@ -4,6 +4,9 @@ mod axumext;
 mod config;
 mod error;
 
+#[cfg(test)]
+mod bot_save_probe;
+
 pub use axumext::PostgresStore;
 pub use config::{Auth, Config};
 pub use error::Error;

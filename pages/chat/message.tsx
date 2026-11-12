@@ -11,6 +11,7 @@ import { MenuRow } from "../../components/ui/MenuRow";
 import { TextButton } from "../../components/ui/TextButton";
 import { dismiss, failedOp, retry } from "../../ops";
 import { type Bot, botById, deliveryOf, markMessageUnread, type Message, reactToMessage, unreadMarker } from "../../store";
+import { avatarColor } from "../../components/bots/colors";
 import { AskCard } from "./ask";
 import { plainText, replyTo, speakingId, toggleSpeak } from "./state";
 
@@ -150,7 +151,7 @@ function Speaker(props: { bot: Bot }) {
   return (
     <View class="mb-1.5 flex-row items-center gap-2">
       <BotFace bot={props.bot} size={22} />
-      <Text class="text-sm font-semibold" style={{ color: props.bot.color }}>
+      <Text class="text-sm font-semibold" style={{ color: avatarColor(props.bot.color) }}>
         {props.bot.name}
       </Text>
     </View>

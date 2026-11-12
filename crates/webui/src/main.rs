@@ -10,7 +10,7 @@ use axum::{Router, routing::get};
 use confique::Config as _;
 use deadpool_postgres::{Manager, Pool};
 use secrecy::ExposeSecret;
-use telemetry::{Service, Telemetry};
+use telemetry::{HttpTelemetry, Service, Telemetry};
 use tower_http::services::ServeDir;
 use webui::Config;
 
@@ -46,7 +46,9 @@ fn run() -> eyre::Result<()> {
       .merge(routes)
       .fallback_service(ServeDir::new(config.web_dist));
     tracing::info!(%bound, "web UI listening");
-    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
+    axum::serve(listener, HttpTelemetry::router(app))
+      .with_graceful_shutdown(shutdown)
+      .await?;
     tracing::info!("web UI stopped");
     Ok(())
   })

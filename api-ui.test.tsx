@@ -6,8 +6,8 @@ test("a UI-created bot and connected app survive a fresh UI session", async () =
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Create]");
   await app.press("text:New bot");
-  await app.type("text:Name", "API persistence probe");
-  await app.press("text:Create");
+  await app.type("label:Bot name", "API persistence probe");
+  await app.press("role:button[Create bot]");
   await app.waitFor("role:button[API persistence probe]");
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");

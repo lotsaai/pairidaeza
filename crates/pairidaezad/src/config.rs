@@ -8,6 +8,9 @@ pub struct Config {
   /// The API server's listening address.
   #[config(env = "PAIRIDAEZA_ADDR", default = "127.0.0.1:17810")]
   pub listen: SocketAddr,
+  /// PostgreSQL connection string for bot definitions.
+  #[config(env = "PAIRIDAEZA_DATABASE_URL")]
+  pub database_url: secrecy::SecretString,
   /// JWT validation settings.
   #[config(nested)]
   pub auth: Auth,

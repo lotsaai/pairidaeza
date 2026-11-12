@@ -2,22 +2,12 @@
 // dispatched through it. Each function returns a promise that settles once the server answered.
 import { cleanup, effect, setColorScheme, signal } from "nsh";
 import { defineNamespace } from "./api";
-import { sessionUser, signOutSession } from "./auth";
+import { authenticatedRequest, sessionUser, signOutSession } from "./auth";
+import { type Bot, type BotDefinition, definition, newDefinition, parseBot, parseBots } from "./bots";
 import { newId } from "./id";
-import { failedOp, onConfirmed, operations, pendingOp, track } from "./ops";
+import { failedOp, onConfirmed, operations, pendingOp, reject, track } from "./ops";
 
-export type ComputerMode = "team" | "private" | "off";
-
-export interface Bot {
-  id: string;
-  name: string;
-  /** Identity color: data, not a theme role. */
-  color: string;
-  instructions: string;
-  model: string;
-  notifyOnFinish: boolean;
-  computer: ComputerMode;
-}
+export type { Bot, BotDefinition, ComputerMode } from "./bots";
 
 export interface Chat {
   id: string;
@@ -176,24 +166,6 @@ export type Message = (
 /** Body colors a new bot can take. */
 export const botColors = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
 
-/** Models a bot can run on. */
-export const models = [
-  { value: "default", title: "Account default" },
-  { value: "fast", title: "Fast" },
-  { value: "balanced", title: "Balanced" },
-  { value: "deep", title: "Deep thinking" },
-];
-
-const bot = (id: string, name: string, color: string, instructions: string): Bot => ({
-  id,
-  name,
-  color,
-  instructions,
-  model: "default",
-  notifyOnFinish: true,
-  computer: "team",
-});
-
 /** The account's preferences beyond appearance: one record so Settings reads and writes them alike. */
 export interface Preferences {
   botStyle: "original" | "pairidaeza";
@@ -211,7 +183,6 @@ export interface Preferences {
 }
 
 type WorkspaceState = {
-  bots: Bot[];
   chats: Chat[];
   routines: Routine[];
   pages: Page[];
@@ -230,7 +201,6 @@ type WorkspaceState = {
 };
 
 const workspace = defineNamespace<WorkspaceState>("workspace", {
-  bots: [],
   chats: [],
   routines: [],
   pages: [],
@@ -259,7 +229,25 @@ const workspace = defineNamespace<WorkspaceState>("workspace", {
   unreadMarkers: {},
 });
 
-const bots = workspace.field("bots");
+/** Where one bot's writes stand: the revision its next PUT carries, whether edits wait to be sent, the loop sending them, a lost race. */
+interface BotWrite {
+  revision: number;
+  pending: boolean;
+  /** The loop is running. */
+  busy: boolean;
+  /** The running loop, or the last one. */
+  flush: Promise<void>;
+  conflict: boolean;
+}
+const botWrites = new Map<string, BotWrite>();
+
+// A bot's identity and definition live behind /api/bots, not in the workspace document: the bootstrap fills the list, the bot
+// operations below write it, and no PATCH carries it.
+const bots = workspace.hydrated<Bot[]>("bots", [], (value) => {
+  const loaded = parseBots(value);
+  botWrites.clear();
+  return loaded;
+});
 const chats = workspace.field("chats");
 const routines = workspace.field("routines");
 const pages = workspace.field("pages");
@@ -489,7 +477,7 @@ export function deleteSpace(id: string): Promise<void> {
     kind: "space.delete",
     target: id,
     mode: "pessimistic",
-    fields: ["spaces", "sections", "chats", "bots", "runs"],
+    fields: ["spaces", "sections", "chats", "runs"],
     apply: (s) => {
       const gone = new Set(s.chats.filter((c) => c.spaceId === id).map((c) => c.id));
       return {
@@ -497,7 +485,6 @@ export function deleteSpace(id: string): Promise<void> {
         spaces: s.spaces.filter((x) => x.id !== id),
         sections: s.sections.filter((x) => x.spaceId !== id),
         chats: s.chats.filter((c) => !gone.has(c.id)),
-        bots: s.bots.filter((b) => !gone.has(b.id)),
         runs: s.runs.filter((r) => !gone.has(r.chatId)),
       };
     },
@@ -741,17 +728,16 @@ export const clearHistory = (id: string): Promise<void> =>
     apply: (s) => ({ ...patchChat(id, { preview: "" })(s), messages: { ...s.messages, [id]: [] } }),
   });
 
-/** Deletes a chat; a bot's own chat takes the bot with it. */
+/** Deletes a chat; a bot's own chat leaves the sidebar, the bot stays on its endpoint. */
 export const deleteChat = (id: string): Promise<void> =>
   workspace.run({
     kind: "chat.delete",
     target: id,
     mode: "pessimistic",
-    fields: ["chats", "bots", "runs"],
+    fields: ["chats", "runs"],
     apply: (s) => ({
       ...s,
       chats: s.chats.filter((c) => c.id !== id),
-      bots: s.bots.filter((b) => b.id !== id),
       runs: s.runs.filter((r) => r.chatId !== id),
     }),
   });
@@ -784,43 +770,118 @@ export const allBots = () => bots();
 /** Every page (tracked where read). */
 export const allPages = () => pages();
 
-/** Creates a bot and its chat at the top of the list, with its first greeting; resolves with the bot once saved. */
+/** Creates a bot on its own endpoint, then its chat with the first greeting; resolves with the bot once both are saved. */
 export function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
   const name = spec.name.trim();
-  const created = bot(newId(), name, spec.color, spec.instructions ?? "");
-  const chat: Chat = { id: created.id, botIds: [created.id], title: name, preview: "New bot", time: "Now", spaceId: currentSpaceId() };
-  const greeting: Message = {
-    id: newId(),
-    kind: "bot",
-    botId: created.id,
-    markdown: `hi, I'm ${name}. tell me what you'd like me to take on.`,
-  };
-  return workspace.run({
-    kind: "bot.create",
-    mode: "pessimistic",
-    fields: ["bots", "chats", "messages"],
-    result: created,
-    apply: (s) =>
-      s.bots.some((b) => b.id === created.id)
-        ? s
-        : { ...s, bots: [...s.bots, created], chats: [chat, ...s.chats], messages: { ...s.messages, [created.id]: [greeting] } },
+  const spaceId = currentSpaceId();
+  return track({ kind: "bot.create" }, async () => {
+    const response = await authenticatedRequest("/api/bots", "POST", {
+      spaceId,
+      definition: newDefinition(name, spec.color, spec.instructions ?? ""),
+    });
+    if (!response.ok) throw new Error(`Creating bot failed (HTTP ${response.status})`);
+    const created = parseBot(await response.json());
+    bots.update((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
+    const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "New bot", time: "Now", spaceId };
+    const greeting: Message = {
+      id: newId(),
+      kind: "bot",
+      botId: created.id,
+      markdown: `hi, I'm ${created.name}. tell me what you'd like me to take on.`,
+    };
+    await workspace.run({
+      kind: "bot.chat",
+      target: created.id,
+      mode: "pessimistic",
+      fields: ["chats", "messages"],
+      apply: (s) =>
+        s.chats.some((c) => c.id === chat.id) ? s : { ...s, chats: [chat, ...s.chats], messages: { ...s.messages, [created.id]: [greeting] } },
+    });
+    return created;
   });
 }
 
-/** Changes a bot's settings; a renamed bot renames its own chat too. The latest change of the same settings wins. */
-export const updateBot = (id: string, patch: Partial<Omit<Bot, "id">>): Promise<void> =>
-  workspace.run({
-    kind: "bot.update",
-    target: id,
-    mode: "optimistic",
-    fields: ["bots", "chats"],
-    coalesce: `bot.update:${id}:${Object.keys(patch).sort().join(",")}`,
-    apply: (s) => ({
-      ...s,
-      bots: s.bots.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-      chats: patch.name ? s.chats.map((c) => (c.id === id ? { ...c, title: patch.name as string } : c)) : s.chats,
-    }),
-  });
+/** Writes one bot's edits to its endpoint: one PUT in flight, the edits made meanwhile ride the next one. */
+async function drainBot(id: string, write: BotWrite): Promise<void> {
+  const owner = sessionUser()?.id;
+  try {
+    await writeBot(id, write, owner);
+  } finally {
+    write.busy = false;
+  }
+}
+
+async function writeBot(id: string, write: BotWrite, owner: string | undefined): Promise<void> {
+  while (owner && write.pending && !write.conflict) {
+    const current = botById(id);
+    if (!current) return;
+    write.pending = false;
+    let outcome: "saved" | "conflict" | "stale";
+    try {
+      outcome = await track<"saved" | "conflict" | "stale">({ kind: "bot.update", target: id }, async () => {
+        const response = await authenticatedRequest(`/api/bots/${encodeURIComponent(id)}`, "PUT", {
+          revision: write.revision,
+          definition: definition(current),
+        });
+        if (sessionUser()?.id !== owner || botWrites.get(id) !== write) return "stale";
+        if (response.status === 409) return "conflict";
+        if (!response.ok) throw new Error(`Saving bot failed (HTTP ${response.status})`);
+        const saved = parseBot(await response.json());
+        write.revision = saved.revision;
+        bots.update((all) =>
+          all.map((b) => (b.id === id ? (write.pending ? { ...b, revision: saved.revision, updatedAt: saved.updatedAt } : saved) : b)),
+        );
+        return "saved";
+      });
+    } catch (error) {
+      // The edits stay on screen and unsaved; the next edit sends them again.
+      write.pending = true;
+      throw error;
+    }
+    if (outcome === "stale") return;
+    if (outcome === "conflict") {
+      // The server holds another version: the edits stay on screen until a reload shows it.
+      write.pending = true;
+      write.conflict = true;
+      await reject({ kind: "bot.update", target: id }, "conflict");
+    }
+  }
+}
+
+/** Changes a bot's definition: it shows at once and is saved to the bot's endpoint; a renamed bot renames its own chat too. */
+export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<void> {
+  const current = botById(id);
+  if (!current) return Promise.resolve();
+  let write = botWrites.get(id);
+  if (!write) {
+    write = { revision: current.revision, pending: false, busy: false, flush: Promise.resolve(), conflict: false };
+    botWrites.set(id, write);
+  }
+  const target = write;
+  target.pending = true;
+  bots.update((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  if (!target.busy) {
+    target.busy = true;
+    target.flush = drainBot(id, target);
+  }
+  const saved: Promise<unknown>[] = [target.flush];
+  const title = patch.name;
+  if (title) {
+    saved.push(
+      workspace.run({
+        kind: "bot.update",
+        target: id,
+        mode: "optimistic",
+        fields: ["chats"],
+        coalesce: `bot.update:${id}:name`,
+        apply: (s) => ({ ...s, chats: s.chats.map((c) => (c.id === id ? { ...c, title } : c)) }),
+      }),
+    );
+  }
+  const done = Promise.all(saved).then(() => {});
+  done.catch(() => {});
+  return done;
+}
 
 /** Changes a routine. The latest change of the same fields wins. */
 export const updateRoutine = (id: string, patch: Partial<Omit<Routine, "id" | "botId">>): Promise<void> =>
@@ -964,25 +1025,22 @@ onConfirmed<Message>("store", "message.send", (message, record) => {
 export function answerAsk(chatId: string, messageId: string, answer: string, instructions?: string): Promise<void> {
   const card = messagesFor(chatId).find((m) => m.id === messageId);
   if (card?.kind !== "ask" || card.answer !== undefined) return Promise.resolve();
-  return workspace.run({
+  const answered = workspace.run({
     kind: "ask.answer",
     // Which answer is on its way: the card spins that button and disables the others.
     payload: { answer },
     target: messageId,
     mode: "pessimistic",
-    fields: ["messages", "bots"],
+    fields: ["messages"],
     apply: (s) => {
       const open = s.messages[chatId]?.find((m) => m.id === messageId);
       if (open?.kind !== "ask" || open.answer !== undefined) return s;
-      const answered = {
-        ...s,
-        messages: { ...s.messages, [chatId]: s.messages[chatId].map((m) => (m.id === messageId ? { ...m, answer } : m)) },
-      };
-      if (open.variant !== "instructions" || answer !== "allow") return answered;
-      const next = instructions ?? open.detail ?? "";
-      return { ...answered, bots: s.bots.map((b) => (b.id === open.botId ? { ...b, instructions: next } : b)) };
+      return { ...s, messages: { ...s.messages, [chatId]: s.messages[chatId].map((m) => (m.id === messageId ? { ...m, answer } : m)) } };
     },
   });
+  // An applied instructions card changes its bot's instructions through the bot's own endpoint, once the answer is saved.
+  if (card.variant !== "instructions" || answer !== "allow") return answered;
+  return answered.then(() => updateBot(card.botId, { instructions: instructions ?? card.detail ?? "" }));
 }
 
 /** Adds one reaction to a message. */

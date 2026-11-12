@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+bot-runtime.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

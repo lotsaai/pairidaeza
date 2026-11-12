@@ -56,8 +56,8 @@ test("a new bot gets its own chat", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Create]");
   await app.press("text:New bot");
-  await app.type("text:Name", "Recruiter");
-  await app.press("text:Create");
+  await app.type("label:Bot name", "Recruiter");
+  await app.press("role:button[Create bot]");
   await app.waitFor("hi, I'm Recruiter. tell me what you'd like me to take on.");
   await app.waitFor("role:button[Recruiter]");
 });
@@ -66,7 +66,7 @@ test("a new bot needs a name", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Create]");
   await app.press("text:New bot");
-  await app.press("text:Create");
+  await app.press("role:button[Create bot]");
   await app.waitFor("role:button[Cancel]");
 });
 

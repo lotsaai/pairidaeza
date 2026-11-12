@@ -105,6 +105,8 @@ pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> 
       .route("/auth/logout", post(logout))
       .route("/api/data/bootstrap", get(proxy))
       .route("/api/data/documents/{namespace}", patch(proxy))
+      .route("/api/bots", get(proxy).post(proxy))
+      .route("/api/bots/{id}", get(proxy).put(proxy))
       .with_state(app)
       .layer(layer),
   )
@@ -246,7 +248,9 @@ async fn proxy(
     .api
     .join(uri.path_and_query().map_or(uri.path(), |value| value.as_str()))
     .map_err(internal)?;
-  let mut request = app.http.request(method, url).bearer_auth(token).body(body);
+  let mut context = HeaderMap::new();
+  telemetry::HttpTelemetry::inject_context(&mut context);
+  let mut request = app.http.request(method, url).headers(context).bearer_auth(token).body(body);
   if let Some(content_type) = headers.get(CONTENT_TYPE) {
     request = request.header(CONTENT_TYPE, content_type);
   }

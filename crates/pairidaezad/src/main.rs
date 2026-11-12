@@ -24,7 +24,7 @@ fn run() -> eyre::Result<()> {
     let shutdown = shutdown_signal()?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let bound = listener.local_addr()?;
-    let (app, jwks_shutdown) = application(&config.auth).await?;
+    let (app, jwks_shutdown) = application(&config).await?;
     tracing::info!(%bound, "API listening");
     let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
     jwks_shutdown.cancel();

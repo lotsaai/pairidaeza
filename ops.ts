@@ -182,7 +182,7 @@ const newRecord = (ref: OpRef & { kind: OpKind }, status: OpRecord["status"], er
   at: Date.now(),
 });
 
-/** A non-document action in the ledger (sign out): pending while `work` runs, gone once it resolves, failed when it throws. */
+/** A non-document action in the ledger (sign out, a bot's own endpoint): pending while `work` runs, gone once it resolves (its follow-ups get the result), failed when it throws. */
 export function track<T>(ref: OpRef & { kind: OpKind }, work: () => Promise<T>): Promise<T> {
   const record = newRecord(ref, "pending");
   recordPending(record);
@@ -190,6 +190,7 @@ export function track<T>(ref: OpRef & { kind: OpKind }, work: () => Promise<T>):
     try {
       const value = await work();
       recordConfirmed(record.id);
+      runFollowUps(value, record);
       return value;
     } catch (cause) {
       recordFailed(record.id, { code: "failed" });

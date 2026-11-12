@@ -1,8 +1,10 @@
 //! API configuration and JWT authentication used by the server executable.
 
+mod api;
 mod axumext;
 mod config;
 mod error;
+mod mock_api;
 mod server;
 
 pub use axumext::{

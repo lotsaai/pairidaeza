@@ -40,6 +40,13 @@ interface Queued<S extends Fields> {
   settlers: Settler[];
 }
 
+/** A field of the bootstrap document that its own endpoint writes: read from the bootstrap only, never sent in a PATCH or taken from its answer. */
+interface Hydrated {
+  readonly initial: unknown;
+  parse(value: unknown): unknown;
+  readonly value: Signal<unknown>;
+}
+
 interface Replica<S extends Fields> {
   /** The namespace: the URL segment of the PATCH. */
   readonly name: string;
@@ -60,6 +67,7 @@ interface Replica<S extends Fields> {
   readonly queue: Signal<readonly Queued<S>[]>;
   /** The optimistic ops replayed over the confirmed state. */
   readonly visible: Accessor<S>;
+  readonly hydrated: Map<string, Hydrated>;
 }
 
 export type RunSpec<S extends Fields, R> = Omit<Op<S>, "id" | "target"> & {
@@ -75,6 +83,8 @@ export interface Namespace<S extends Fields> {
   field<K extends keyof S & string>(key: K): Accessor<S[K]>;
   /** Dispatches an operation; resolves with `result` once confirmed, rejects with an `OperationError` when it fails. */
   run<R = void>(spec: RunSpec<S, R>): Promise<R>;
+  /** A field the bootstrap fills (`parse` validates it) and another endpoint writes: the caller sets the signal. Back to `initial` on sign-out. */
+  hydrated<T>(key: string, initial: T, parse: (value: unknown) => T): Signal<T>;
 }
 
 const replicas = new Map<string, Replica<Fields>>();
@@ -267,11 +277,17 @@ export function defineNamespace<S extends Fields>(name: string, initial: S): Nam
     confirmed,
     queue,
     visible,
+    hydrated: new Map(),
   };
   replicas.set(name, replica as unknown as Replica<Fields>);
   return {
     field: (key) => computed(() => visible()[key]),
     run: (spec) => dispatch(replica, spec),
+    hydrated(key, initial, parse) {
+      const value = signal(initial);
+      replica.hydrated.set(key, { initial, parse, value: value as Signal<unknown> });
+      return value;
+    },
   };
 }
 
@@ -297,6 +313,7 @@ function reset(): void {
       replica.inflight = null;
       replica.confirmed.set(replica.initial);
       replica.queue.set([]);
+      for (const field of replica.hydrated.values()) field.value.set(field.initial);
       for (const queued of dropped) {
         const failure = new OperationError("signed-out", recordOf(queued, "failed", { code: "signed-out" }));
         for (const settler of queued.settlers) settler.reject(failure);
@@ -332,14 +349,21 @@ export const boot = resource(bootRequest, async (_request, { signal: abort }) =>
   if (!object(data) || !object(data.documents)) throw new Error("Invalid bootstrap response");
   // Every document is validated before any is adopted, so a malformed namespace never half-loads.
   const loaded = new Map<string, Document>();
+  const hydrate: (() => void)[] = [];
   for (const [name, replica] of replicas) {
     const doc = document(data.documents[name]);
     for (const key of Object.keys(replica.initial)) if (!(key in doc.state)) throw new Error(`Missing ${name}.${key} in bootstrap`);
+    for (const [key, field] of replica.hydrated) {
+      if (!(key in doc.state)) continue;
+      const parsed = field.parse(doc.state[key]);
+      hydrate.push(() => field.value.set(parsed));
+    }
     loaded.set(name, doc);
   }
   const currentUser = sessionIdentity(data.user);
   batch(() => {
     for (const [name, replica] of replicas) adopt(replica, loaded.get(name)!, started.get(name)!);
+    for (const apply of hydrate) apply();
     sessionUser.set(currentUser);
   });
   return { signedIn: true };

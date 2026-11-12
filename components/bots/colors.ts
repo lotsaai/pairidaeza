@@ -5,6 +5,14 @@
 const TEXT_CONTRAST = 4.5;
 const WHITE = "#FFFFFF";
 
+/** The `#RRGGBB` of a bot's stored color: `#rgb` or `#rrggbb`, with an optional `::shape_N` suffix; anything else falls back to indigo. */
+export function avatarColor(value: string): string {
+  const match = value.match(/^(#[0-9a-f]{3}|#[0-9a-f]{6})(?:::shape_\d+)?$/i);
+  if (!match) return "#6A6BF5";
+  const hex = match[1];
+  return hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+}
+
 const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -51,7 +59,7 @@ function fromOklch(lightness: number, chroma: number, hue: number) {
 
 /** Background and text colors for the user's messages in a chat with a bot of this `#RRGGBB` color. */
 export function userBubbleColors(botColor: string) {
-  let background = botColor.toUpperCase();
+  let background = avatarColor(botColor).toUpperCase();
   const [lightness, chroma, hue] = toOklch(background);
   for (let l = lightness; contrast(background, WHITE) < TEXT_CONTRAST && l > 0;) {
     l -= 0.01;

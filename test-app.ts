@@ -9,6 +9,7 @@ import approvals from "./crates/pairidaezad/fixtures/approvals.json";
 import integrations from "./crates/pairidaezad/fixtures/integrations.json";
 import templates from "./crates/pairidaezad/fixtures/templates.json";
 import { type App, open as openApp, type OpenOptions } from "nsh/test";
+import { type Bot, newDefinition } from "./bots";
 
 export async function fixtureData() {
   const fixtures = { workspace, models, voice, memory, vault, usage, computer, approvals, integrations, templates };
@@ -16,6 +17,16 @@ export async function fixtureData() {
   for (const [name, state] of Object.entries(fixtures)) {
     documents[name] = { revision: 0, state: JSON.parse(JSON.stringify(state)) };
   }
+  const state = documents.workspace.state;
+  state.bots = (state.bots as { id: string; name: string; color: string; instructions: string }[]).map((bot) => ({
+    ...newDefinition(bot.name, bot.color, bot.instructions),
+    id: bot.id,
+    spaceId: (state.chats as { id: string; spaceId: string }[]).find((chat) => chat.id === bot.id)?.spaceId ?? "personal",
+    revision: 0,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    parentBotId: null,
+  }));
   return { user: { id: "u1", name: "Alex Rivera", email: "alex@example.com", emailVerified: true }, documents };
 }
 
@@ -51,15 +62,47 @@ export async function fixtureServer(): Promise<FixtureServer> {
   const patches: FixtureServer["patches"] = [];
   const failures = new Map<string, number>();
   let bootstrapFailure: number | undefined;
+  // The bots live behind /api/bots; the workspace document carries them to the bootstrap only.
+  const bots = documents.workspace.state.bots as Bot[];
+  let nextBot = 0;
 
   const network: Exclude<OpenOptions["network"], "live" | null | undefined> = {
     "GET */api/data/bootstrap": () => {
       const status = bootstrapFailure;
       bootstrapFailure = undefined;
       if (status !== undefined) return { status, body: {} };
-      return { body: { user, documents: copy(documents) } };
+      const body = { user, documents: copy(documents) };
+      const chats = body.documents.workspace.state.chats as { id: string; botIds: string[]; title: string; spaceId: string }[];
+      for (const bot of bots) {
+        if (!chats.some((chat) => chat.id === bot.id)) chats.push({ id: bot.id, botIds: [bot.id], title: bot.name, spaceId: bot.spaceId });
+      }
+      return { body };
     },
     "POST */auth/logout": { status: 204 },
+    "GET */api/bots": () => ({ body: bots }),
+    "POST */api/bots": (request) => {
+      const input = JSON.parse(request.body ?? "{}") as { spaceId: string; definition: Bot };
+      const bot = {
+        ...input.definition,
+        id: `019a0000-0000-7000-8000-${(++nextBot).toString(16).padStart(12, "0")}`,
+        spaceId: input.spaceId,
+        revision: 0,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        parentBotId: null,
+      };
+      bots.push(bot);
+      return { status: 201, body: bot };
+    },
+    "PUT */api/bots/*": (request) => {
+      const id = decodeURIComponent(request.url.split("/").pop() ?? "");
+      const index = bots.findIndex((bot) => bot.id === id);
+      if (index < 0) return { status: 404 };
+      const input = JSON.parse(request.body ?? "{}") as { revision: number; definition: Bot };
+      if (input.revision !== bots[index].revision) return { status: 409, body: bots[index] };
+      bots[index] = { ...bots[index], ...input.definition, revision: bots[index].revision + 1 };
+      return { body: bots[index] };
+    },
     "PATCH */api/data/documents/*": (request) => {
       const namespace = decodeURIComponent(new URL(request.url).pathname.split("/").pop() ?? "");
       const body = JSON.parse(request.body ?? "{}") as { revision: number; changes: Record<string, unknown> };
@@ -97,7 +140,7 @@ export async function fixtureServer(): Promise<FixtureServer> {
         ...options?.storage,
         "pairidaeza.tokens": JSON.stringify({ accessToken: "test-session", refreshToken: null, expiresAt: null }),
       },
-      network,
+      network: { ...network, ...(options?.network && options.network !== "live" ? options.network : {}) },
     });
 
   return {

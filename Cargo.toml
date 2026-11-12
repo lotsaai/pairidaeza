@@ -14,6 +14,8 @@ async-trait = "0.1"
 axum = "0.8"
 axum-extra = { version = "0.12.6", features = ["typed-header", "cookie"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "main", default-features = false }
+axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
+bot-runtime = { path = "crates/bot-runtime" }
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
@@ -23,6 +25,7 @@ eyre = "0.6"
 fantoccini = { version = "0.22.1", default-features = false }
 http = "1"
 http-body-util = "0.1"
+init-tracing-opentelemetry = { version = "0.44.0", features = ["otlp", "tracer", "logs", "metrics"] }
 jiff = "0.2"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
 log = "0.4"
@@ -32,6 +35,9 @@ nsh-engine = "0.7.2"
 nsh-testing = "0.7.2"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
+opentelemetry = { version = "0.33.1", features = ["metrics"] }
+opentelemetry-appender-tracing = "0.33.1"
+opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace", "logs", "metrics"] }
 protocol = { path = "crates/protocol" }
 reqwest = { version = "0.13.5", default-features = false, features = ["default-tls", "http2", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
@@ -51,6 +57,8 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 tower-sessions = { version = "0.15.0", default-features = false, features = ["axum-core"] }
 tracing = "0.1"
+tracing-opentelemetry = { version = "0.34.0", features = ["metrics"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v7"] }
 validator = { version = "0.21", features = ["derive"] }
