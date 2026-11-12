@@ -1,8 +1,8 @@
 // Workspace state: one replica (api.ts) holds the confirmed document and the pending operations; every write is an operation
 // dispatched through it. Each function returns a promise that settles once the server answered.
 import { cleanup, effect, setColorScheme, signal } from "nsh";
-import { defineNamespace } from "./api";
-import { authenticatedRequest, sessionUser, signOutSession } from "./auth";
+import { defineNamespace, send } from "./api";
+import { type User, sessionUser, signOutSession } from "./auth";
 import { type Bot, type BotDefinition, definition, newDefinition, parseBot, parseBots } from "./bots";
 import { newId } from "./id";
 import { failedOp, onConfirmed, operations, pendingOp, reject, track } from "./ops";
@@ -241,8 +241,7 @@ interface BotWrite {
 }
 const botWrites = new Map<string, BotWrite>();
 
-// A bot's identity and definition live behind /api/bots, not in the workspace document: the bootstrap fills the list, the bot
-// operations below write it, and no PATCH carries it.
+// Bot identity and definition are written through /api/v1/bots and only read through bootstrap.
 const bots = workspace.hydrated<Bot[]>("bots", [], (value) => {
   const loaded = parseBots(value);
   botWrites.clear();
@@ -728,7 +727,7 @@ export const clearHistory = (id: string): Promise<void> =>
     apply: (s) => ({ ...patchChat(id, { preview: "" })(s), messages: { ...s.messages, [id]: [] } }),
   });
 
-/** Deletes a chat; a bot's own chat leaves the sidebar, the bot stays on its endpoint. */
+/** Deletes a group chat; a bot's own chat goes with its bot (`deleteBot`). */
 export const deleteChat = (id: string): Promise<void> =>
   workspace.run({
     kind: "chat.delete",
@@ -774,13 +773,16 @@ export const allPages = () => pages();
 export function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
   const name = spec.name.trim();
   const spaceId = currentSpaceId();
+  const owner = sessionUser();
+  if (!owner) return reject({ kind: "bot.create" }, "signed-out");
   return track({ kind: "bot.create" }, async () => {
-    const response = await authenticatedRequest("/api/bots", "POST", {
+    const response = await send("/api/v1/bots", "POST", {
       spaceId,
       definition: newDefinition(name, spec.color, spec.instructions ?? ""),
     });
     if (!response.ok) throw new Error(`Creating bot failed (HTTP ${response.status})`);
     const created = parseBot(await response.json());
+    if (sessionUser() !== owner) throw new Error("Session changed while creating bot. Reload the workspace.");
     bots.update((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
     const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "New bot", time: "Now", spaceId };
     const greeting: Message = {
@@ -795,7 +797,9 @@ export function createBot(spec: { name: string; color: string; instructions?: st
       mode: "pessimistic",
       fields: ["chats", "messages"],
       apply: (s) =>
-        s.chats.some((c) => c.id === chat.id) ? s : { ...s, chats: [chat, ...s.chats], messages: { ...s.messages, [created.id]: [greeting] } },
+        s.chats.some((c) => c.id === chat.id)
+          ? s
+          : { ...s, chats: [chat, ...s.chats], messages: { ...s.messages, [created.id]: [greeting] } },
     });
     return created;
   });
@@ -803,7 +807,7 @@ export function createBot(spec: { name: string; color: string; instructions?: st
 
 /** Writes one bot's edits to its endpoint: one PUT in flight, the edits made meanwhile ride the next one. */
 async function drainBot(id: string, write: BotWrite): Promise<void> {
-  const owner = sessionUser()?.id;
+  const owner = sessionUser();
   try {
     await writeBot(id, write, owner);
   } finally {
@@ -811,22 +815,31 @@ async function drainBot(id: string, write: BotWrite): Promise<void> {
   }
 }
 
-async function writeBot(id: string, write: BotWrite, owner: string | undefined): Promise<void> {
-  while (owner && write.pending && !write.conflict) {
+function startBotWrite(id: string, write: BotWrite): Promise<void> {
+  if (!write.busy) {
+    write.busy = true;
+    write.flush = drainBot(id, write);
+  }
+  return write.flush;
+}
+
+async function writeBot(id: string, write: BotWrite, owner: User | null): Promise<void> {
+  while (owner && sessionUser() === owner && botWrites.get(id) === write && write.pending && !write.conflict) {
     const current = botById(id);
     if (!current) return;
     write.pending = false;
     let outcome: "saved" | "conflict" | "stale";
     try {
-      outcome = await track<"saved" | "conflict" | "stale">({ kind: "bot.update", target: id }, async () => {
-        const response = await authenticatedRequest(`/api/bots/${encodeURIComponent(id)}`, "PUT", {
+      outcome = await track({ kind: "bot.update", target: id, retry: () => startBotWrite(id, write) }, async () => {
+        const response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "PUT", {
           revision: write.revision,
           definition: definition(current),
         });
-        if (sessionUser()?.id !== owner || botWrites.get(id) !== write) return "stale";
+        if (sessionUser() !== owner || botWrites.get(id) !== write) return "stale";
         if (response.status === 409) return "conflict";
         if (!response.ok) throw new Error(`Saving bot failed (HTTP ${response.status})`);
         const saved = parseBot(await response.json());
+        if (sessionUser() !== owner || botWrites.get(id) !== write) return "stale";
         write.revision = saved.revision;
         bots.update((all) =>
           all.map((b) => (b.id === id ? (write.pending ? { ...b, revision: saved.revision, updatedAt: saved.updatedAt } : saved) : b)),
@@ -860,16 +873,12 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
   const target = write;
   target.pending = true;
   bots.update((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  if (!target.busy) {
-    target.busy = true;
-    target.flush = drainBot(id, target);
-  }
-  const saved: Promise<unknown>[] = [target.flush];
+  const saved: Promise<unknown>[] = [startBotWrite(id, target)];
   const title = patch.name;
   if (title) {
     saved.push(
       workspace.run({
-        kind: "bot.update",
+        kind: "bot.chat.rename",
         target: id,
         mode: "optimistic",
         fields: ["chats"],
@@ -881,6 +890,46 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
   const done = Promise.all(saved).then(() => {});
   done.catch(() => {});
   return done;
+}
+
+/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. Groups lose it;
+ * one left under two bots goes. Bots it created stay. The default bot cannot be deleted. */
+export function deleteBot(id: string): Promise<void> {
+  const bot = botById(id);
+  if (!bot || bot.isDefault) return reject({ kind: "bot.delete", target: id }, "rejected");
+  const owner = sessionUser();
+  if (!owner) return reject({ kind: "bot.delete", target: id }, "signed-out");
+  return track({ kind: "bot.delete", target: id }, async () => {
+    const response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "DELETE");
+    if (!response.ok && response.status !== 404) throw new Error(`Deleting bot failed (HTTP ${response.status})`);
+    if (sessionUser() !== owner) throw new Error("Session changed while deleting bot. Reload the workspace.");
+    botWrites.delete(id);
+    bots.update((all) => all.filter((b) => b.id !== id));
+    await workspace.run({
+      kind: "bot.delete.cleanup",
+      target: id,
+      mode: "pessimistic",
+      fields: ["chats", "messages", "runs", "routines", "pages", "artifacts"],
+      apply: (s) => {
+        const kept = s.chats.flatMap((c) => {
+          if (c.id === id) return [];
+          if (!c.botIds.includes(id)) return [c];
+          const botIds = c.botIds.filter((b) => b !== id);
+          return botIds.length >= GROUP_MEMBER_MIN ? [{ ...c, botIds }] : [];
+        });
+        const gone = new Set(s.chats.filter((c) => !kept.some((k) => k.id === c.id)).map((c) => c.id));
+        return {
+          ...s,
+          chats: kept,
+          messages: Object.fromEntries(Object.entries(s.messages).filter(([chatId]) => !gone.has(chatId))),
+          runs: s.runs.filter((r) => r.botId !== id && !gone.has(r.chatId)),
+          routines: s.routines.filter((r) => r.botId !== id),
+          pages: s.pages.filter((p) => p.botId !== id),
+          artifacts: s.artifacts.filter((a) => a.botId !== id),
+        };
+      },
+    });
+  });
 }
 
 /** Changes a routine. The latest change of the same fields wins. */

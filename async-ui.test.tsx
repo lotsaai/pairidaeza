@@ -111,7 +111,7 @@ test("Create bot keeps the dialog, dims Create and opens the chat only after the
   expect(app.enabled("label:Bot name")).toBe(false);
   expect(app.shows("text:Message Recruiter")).toBe(false);
   expect(workspace(server).bots.some((b) => b.name === "Recruiter")).toBe(true);
-  expect(saves(server, base).length).toBe(1);
+  expect(saves(server, base).length).toBe(0);
   await release(app);
   await app.waitFor("text:Message Recruiter");
   await app.waitFor("label:Bot name", { state: "gone" });
@@ -125,7 +125,7 @@ test("a failed Create bot keeps the dialog and the typed name and shows a note",
   await app.type("text:Name", "Recruiter");
   // The Chief of Staff chat already has a Dismiss button of its own: the note's is the next one.
   const dismisses = app.count("role:button[Dismiss]");
-  server.failNext("workspace");
+  server.failNext("bots");
   await app.press("text:Create");
   await app.waitFor(SAVE_FAILED);
   expect(app.shows("label:Bot name")).toBe(true);
@@ -134,16 +134,16 @@ test("a failed Create bot keeps the dialog and the typed name and shows a note",
   expect(app.shows("role:button[Create]")).toBe(true);
   expect(app.count("role:button[Dismiss]")).toBe(dismisses + 1);
   expect(app.shows("text:Message Recruiter")).toBe(false);
-  expect(saves(server, base).map((p) => p.status)).toEqual([500]);
+  expect(saves(server, base)).toEqual([]);
   expect(workspace(server).bots.some((b) => b.name === "Recruiter")).toBe(false);
   await app.press(`role:button[Dismiss] >> nth=${dismisses}`);
   await app.waitFor(SAVE_FAILED, { state: "gone" });
 });
 
-test("deleting a chat dims its row until the save and removes it after", async () => {
+test("deleting a bot dims its row until the server answers and removes its chat after", async () => {
   const { server, app, base } = await opened();
   app.onDialog((dialog) => {
-    expect(dialog.title).toBe('Delete "Writer"?');
+    expect(dialog.title).toBe("Delete Writer?");
     return "Delete";
   });
   expect(app.viewStyle("role:button[Writer]")?.effectiveOpacity).toBe(1);
@@ -152,10 +152,12 @@ test("deleting a chat dims its row until the save and removes it after", async (
   await app.press("role:menuitem[Delete…]");
   await app.waitUntil(() => (app.viewStyle("role:button[Writer]")?.effectiveOpacity ?? 1) < 1);
   expect(app.shows("role:button[Writer]")).toBe(true);
-  expect(saves(server, base).length).toBe(1);
+  expect(saves(server, base)).toEqual([]);
   await release(app);
   await app.waitFor("role:button[Writer]", { state: "gone" });
+  expect(workspace(server).bots.some((b) => b.id === "writer")).toBe(false);
   expect(workspace(server).chats.some((c) => c.id === "writer")).toBe(false);
+  expect(workspace(server).chats.find((c) => c.id === "launch")?.botIds).toEqual(["researcher", "sales"]);
 });
 
 test("an approval answer waits for the save: the buttons are disabled, then the card shows Allowed once", async () => {
@@ -252,5 +254,5 @@ test("a failed bootstrap shows Retry, and Retry opens the workspace", async () =
   await release(app);
   await app.waitFor("role:button[Writer]");
   expect(app.shows(LOAD_FAILED)).toBe(false);
-  expect(app.requests().filter((r) => r.method === "GET" && r.url.endsWith("/api/data/bootstrap")).length).toBe(2);
+  expect(app.requests().filter((r) => r.method === "GET" && r.url.endsWith("/api/v1/data/bootstrap")).length).toBe(2);
 });

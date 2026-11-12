@@ -18,6 +18,7 @@ use openidconnect::{
   core::{CoreClient, CoreGenderClaim, CoreProviderMetadata, CoreResponseType},
 };
 use reqwest::redirect::Policy;
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use tower_sessions::{Expiry, Session as BrowserSession, SessionManagerLayer, cookie::SameSite};
 use url::Url;
@@ -103,10 +104,10 @@ pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> 
       .route("/auth/begin", get(begin))
       .route("/auth/zitadel/callback", get(callback))
       .route("/auth/logout", post(logout))
-      .route("/api/data/bootstrap", get(proxy))
-      .route("/api/data/documents/{namespace}", patch(proxy))
-      .route("/api/bots", get(proxy).post(proxy))
-      .route("/api/bots/{id}", get(proxy).put(proxy))
+      .route("/api/v1/data/bootstrap", get(proxy))
+      .route("/api/v1/data/documents/{namespace}", patch(proxy))
+      .route("/api/v1/bots", get(proxy).post(proxy))
+      .route("/api/v1/bots/{id}", get(proxy).put(proxy).delete(proxy))
       .with_state(app)
       .layer(layer),
   )
@@ -168,11 +169,11 @@ async fn callback(
     .client
     .exchange_code(AuthorizationCode::new(query.code))
     .map_err(internal)?
-    .set_pkce_verifier(PkceCodeVerifier::new(transaction.verifier))
+    .set_pkce_verifier(PkceCodeVerifier::new(transaction.verifier.expose_secret().to_owned()))
     .request_async(&adapter)
     .await
     .map_err(internal)?;
-  let nonce = Nonce::new(transaction.nonce);
+  let nonce = Nonce::new(transaction.nonce.expose_secret().to_owned());
   let verifier = app
     .client
     .id_token_verifier()
@@ -202,9 +203,9 @@ async fn callback(
   let identity = Identity {
     id: Uuid::now_v7().to_string(),
     subject: subject.to_string(),
-    auth_hash: CsrfToken::new_random().secret().clone(),
-    access_token: token.access_token().secret().clone(),
-    refresh_token: token.refresh_token().map(|token| token.secret().clone()),
+    auth_hash: CsrfToken::new_random().secret().clone().into(),
+    access_token: token.access_token().secret().clone().into(),
+    refresh_token: token.refresh_token().map(|token| token.secret().clone().into()),
     expires_at,
   };
   app.data.save_identity(&identity).await.map_err(internal)?;
@@ -250,7 +251,12 @@ async fn proxy(
     .map_err(internal)?;
   let mut context = HeaderMap::new();
   telemetry::HttpTelemetry::inject_context(&mut context);
-  let mut request = app.http.request(method, url).headers(context).bearer_auth(token).body(body);
+  let mut request = app
+    .http
+    .request(method, url)
+    .headers(context)
+    .bearer_auth(token.expose_secret())
+    .body(body);
   if let Some(content_type) = headers.get(CONTENT_TYPE) {
     request = request.header(CONTENT_TYPE, content_type);
   }

@@ -14,7 +14,7 @@ test("native expired credentials refresh before workspace load and persist rotat
       },
     },
     network: {
-      "GET */api/data/bootstrap": (request) => {
+      "GET */api/v1/data/bootstrap": (request) => {
         expect(request.headers.authorization).toBe("Bearer new-access");
         return { body: { user, documents: { test: { revision: 0, state: { value: "initial", items: [] } } } } };
       },

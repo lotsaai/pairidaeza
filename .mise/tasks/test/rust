@@ -5,6 +5,5 @@
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
-export DATABASE_URL="${DATABASE_URL:-$PAIRIDAEZA_DATABASE_URL}"
 
 cargo nextest run --workspace --cargo-quiet --show-progress=bar --status-level=slow "$@"

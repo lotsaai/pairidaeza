@@ -22,6 +22,8 @@ For an interactive packaged desktop run, use `mise run dev:desktop`. It owns pac
 
 For browser session verification, use `mise run test:web`. Follow the browser and database prerequisites in [Development Workflow](../../../AGENTS.md#development-workflow-mise). The database role needs permission to create schemas and tables for `webui` startup. If a required environment variable is missing, stop and report its name. Never open secret files or look up the value.
 
+Apply the application schema with `mise run migration:run` before starting the stack. Bot definitions persist in PostgreSQL; other application documents remain fixture-backed.
+
 Browser readiness requires both `/healthz` endpoints, the rendered signed-out page, and successful real-provider login plus fixture bootstrap. A database health check alone is insufficient. An absent database, missing credentials, or interactive second factor is a failed precondition, not permission to mock login. Browser setup from an empty PostgreSQL database is not proved by the native journey.
 
 ## Doctor

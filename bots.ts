@@ -27,10 +27,12 @@ export interface Bot extends BotDefinition {
   createdAt: string;
   updatedAt: string;
   parentBotId: string | null;
+  /** The owner's default bot: editable, never deletable. */
+  isDefault: boolean;
 }
 
 export function definition(bot: Bot): BotDefinition {
-  const { id, spaceId, revision, createdAt, updatedAt, parentBotId, ...value } = bot;
+  const { id, spaceId, revision, createdAt, updatedAt, parentBotId, isDefault, ...value } = bot;
   return value;
 }
 
@@ -102,6 +104,7 @@ export function parseBot(value: unknown): Bot {
     revision: v.revision,
     createdAt: string("createdAt"),
     updatedAt: string("updatedAt"),
+    isDefault: bool("isDefault"),
     parentBotId: nullable("parentBotId"),
     name: string("name"),
     description: string("description"),

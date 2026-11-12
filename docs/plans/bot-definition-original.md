@@ -4,7 +4,7 @@ User approved authenticated PostgreSQL persistence plus migrating existing bot c
 
 ## Chosen data shape
 
-New app-owned crate bot-runtime contains BotDefinition with camelCase serde. No Rig, auth, storage or credentials. Definition fields:
+bot-runtime contains BotDefinition with camelCase serde and owns bot-specific rules. It will also own Rig integration and history management; implementing execution remains outside this task. Definition fields:
 - name String, trimmed nonempty max80 UTF16 code units; description String default empty max4000; instructions String default empty max20000. Do not trim instructions during save, preserve user's prompt bytes.
 - color String required, reference avatar encoding hex3/hex6, hex::shape_N, or supported base64 png/jpeg/webp/gif data URL max200000. avatarSet optional enum organic/pairidaeza (local name replaces reference brand; do not add the reference project's name to code/copy). Persist encoded avatar data without degrading it.
 - notifyOnFinish bool true; computerMode enum team/dedicated, default team. Replace mock private/off choices; no automatic semantic aliases.
@@ -35,12 +35,29 @@ store.ts Bot becomes StoredBot with flat fields. Replace apiSignal writer for bo
 
 Replace placeholder model choices with actual configured provider/model pairs (or direct paired fields if necessary) plus Account default. No partial pair. Computer settings now team/dedicated; preserve existing Shared/Private labels if meanings match, remove Off control. Existing fixtures all team/default, so migration is lossless for seed data. No new complete settings UI for currently unexposed policies; preserve them through existing editor. Image avatar values should render as Image, not CSS backgroundColor. Existing hex rendering remains. Do not silently corrupt shape encodings when deriving bubble/name colors.
 
+## Crate boundaries
+
+Accepted architecture, not a claim that these dependencies are already implemented:
+
+- `pairidaezad` owns HTTP transport, authentication, request parsing, response mapping, and startup configuration. It calls `pairidaezad-engine`, not storage directly.
+- `pairidaezad-engine` owns application orchestration and authorization. It coordinates storage and delegates bot behavior to `bot-runtime` rather than duplicating bot rules.
+- `bot-runtime` owns bot behavior, configuration rules, Rig integration, and history management. History semantics belong here; PostgreSQL persistence mechanics belong in storage. Its persistence interface is not yet decided.
+- `pairidaezad-storage` owns the PostgreSQL pool, migrations, sqlc-generated queries, transactions, and atomic revision checks. SQL inputs belong in `postgres/{migrations,queries}` and generated access code in `src/pgdb`, all within this crate.
+
+The application dependency chain is `pairidaezad -> pairidaezad-engine -> pairidaezad-storage`; engine also depends on `bot-runtime`. Keep HTTP and JWT concerns out of engine and runtime. Keep PostgreSQL clients and generated query types inside storage.
+
+These crates separate responsibilities and dependencies, not individual network operations. Do not add forwarding layers or duplicate rules merely to fill a crate.
+
+Create migrations through `mise run migration:add <description>`, which invokes SQLx with `--reversible`. Follow `.agents/skills/database-migrations/SKILL.md`. Generate access code through `mise run generate:sql:pairidaezad-storage`. Database tests use `test-context` with isolated databases and asynchronous teardown, not `#[sqlx::test]`.
+
+The `webui` session store remains separate. This task implements durable bot definitions, not Rig execution, history management, provisioning, or scheduling.
+
 ## File ownership
 
-Backend owner: crates/bot-runtime/**, crates/pairidaezad/**, crates/protocol/**, crates/webui/src/browser.rs, Cargo.toml dependencies. May add isolated real Postgres tests and SQL migrations/queries; no UI/README/task config edits. Do not edit Cargo.lock manually.
+Backend owner: crates/bot-runtime/**, crates/pairidaezad-engine/**, crates/pairidaezad-storage/**, crates/pairidaezad/**, crates/protocol/**, crates/webui/src/browser.rs, Cargo.toml dependencies. PostgreSQL migrations, queries, generated code, and repository tests belong in pairidaezad-storage; application orchestration belongs in pairidaezad-engine. No UI/README/task config edits. Do not edit Cargo.lock manually.
 Frontend owner: store.ts, api.ts, new bots.ts (or one equivalent module), pages/NewBot.tsx, pages/BotPanel.tsx, every TSX create/update caller, components/ui.tsx/colors.ts as needed, test-app.ts and affected TSX tests. No Rust/backend fixture/task config edits. Read nsh docs/guides before UI changes and use exact .nsh/types APIs. Keep visible changes limited to async save/error feedback and removing placeholder model/mode settings.
 Parent owns integration, docs, task config if needed, verification commands, Cargo.lock generation. All workers MUST SKIP builds/lint/tests/formatters mid-flight. Report exact files changed and unverified concerns. No commits, PRs, pushes, deployments.
 
 ## Acceptance
 
-Actual PostgreSQL create and full-definition reload after reconstructing repository/app, edits retain id, stale saves409, isolation by issuer/subject, no invalid definition reaches storage, no fixture reseed overwrites edits. Existing UI create/edit and template create use typed endpoints; failure retains draft and user can retry; reload retains bot/name/instructions/config. Core has no Rig/host/storage dependencies. Parent runs mise tasks after both slices complete, and drives real running UI. Runtime execution is not a pass criterion.
+Actual PostgreSQL create and full-definition reload after reconstructing repository/app, edits retain id, stale saves409, isolation by issuer/subject, no invalid definition reaches storage, no fixture reseed overwrites edits. Existing UI create/edit and template create use typed endpoints; failure retains draft and user can retry; reload retains bot/name/instructions/config. HTTP handlers reach application persistence only through pairidaezad-engine. Engine delegates bot rules to bot-runtime; neither owns HTTP/JWT concerns or generated PostgreSQL queries. Parent runs mise tasks after both slices complete, and drives real running UI. Runtime execution is not a pass criterion.

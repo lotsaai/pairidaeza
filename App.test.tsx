@@ -66,7 +66,7 @@ test("a new bot needs a name", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Create]");
   await app.press("text:New bot");
-  await app.press("role:button[Create bot]");
+  expect(app.enabled("role:button[Create bot]")).toBe(false);
   await app.waitFor("role:button[Cancel]");
 });
 

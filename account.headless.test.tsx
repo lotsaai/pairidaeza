@@ -16,7 +16,7 @@ test("native logout clears credentials and unrelated callbacks do not sign in", 
   const app = await openApp("./App.tsx", {
     ...wideWindow,
     storage: { "pairidaeza.tokens": JSON.stringify({ accessToken: "test-session", refreshToken: null, expiresAt: null }) },
-    network: { "GET */api/data/bootstrap": { body: bootstrap } },
+    network: { "GET */api/v1/data/bootstrap": { body: bootstrap } },
   });
   await app.waitFor("role:button[Account]");
   await app.press("role:button[Account]");
@@ -33,7 +33,7 @@ test("account shows provider identity instead of fixture account", async () => {
   const app = await openApp("./App.tsx", {
     ...wideWindow,
     storage: { "pairidaeza.tokens": JSON.stringify({ accessToken: "test-session", refreshToken: null, expiresAt: null }) },
-    network: { "GET */api/data/bootstrap": { body: bootstrap } },
+    network: { "GET */api/v1/data/bootstrap": { body: bootstrap } },
   });
   await app.waitFor("role:button[Account]");
   await app.press("role:button[Account]");
@@ -44,7 +44,7 @@ test("account shows provider identity instead of fixture account", async () => {
 test("bootstrap failure never opens the workspace", async () => {
   const app = await openApp("./App.tsx", {
     storage: { "pairidaeza.tokens": JSON.stringify({ accessToken: "test-session", refreshToken: null, expiresAt: null }) },
-    network: { "GET */api/data/bootstrap": { status: 500, body: {} } },
+    network: { "GET */api/v1/data/bootstrap": { status: 500, body: {} } },
   });
   await app.waitFor("Couldn't load your workspace. Check your connection and try again.");
   expect(app.shows("role:button[Account]")).toBe(false);
@@ -57,7 +57,7 @@ test("failed logout retains the authenticated workspace", async () => {
     ...wideWindow,
     platform: "web",
     network: {
-      "GET */api/data/bootstrap": { body: bootstrap },
+      "GET */api/v1/data/bootstrap": { body: bootstrap },
       "POST */auth/logout": { status: 500, body: {} },
     },
   });

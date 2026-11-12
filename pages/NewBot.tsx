@@ -64,7 +64,7 @@ function NewBotForm() {
         <TextButton label="Cancel" disabled={pending()} onPress={close} />
         <TextButton
           label="Create"
-          accessibilityLabel="Create bot"
+          accessibilityLabel={pending() ? "Creating…" : "Create bot"}
           variant="primary"
           op={op}
           busyLabel="Creating…"

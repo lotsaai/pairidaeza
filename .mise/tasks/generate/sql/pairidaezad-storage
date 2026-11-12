@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+#MISE description="Generate SQL data access for pairidaezad-storage"
+#MISE sources=["crates/pairidaezad-storage/postgres/queries/**/*.sql", "crates/pairidaezad-storage/postgres/migrations/**", "sqlc.json"]
+#MISE outputs=["crates/pairidaezad-storage/src/queries.rs"]
+#MISE dir="{{ config_root }}"
+
+set -euo pipefail
+
+sqlc generate

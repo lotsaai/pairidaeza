@@ -1,8 +1,10 @@
-use crate::{Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result, api::Api, mock_api::MockApi};
+use crate::{Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result, api::Api};
 use axum::Router;
 use jsonwebtoken::{Algorithm, Validation};
 use openidconnect::core::CoreProviderMetadata;
+use pairidaezad_storage::postgres_pool;
 use reqwest::redirect::Policy;
+use secrecy::ExposeSecret;
 use std::{sync::Arc, time::Duration};
 use telemetry::HttpTelemetry;
 use tokio_util::sync::CancellationToken;
@@ -21,6 +23,9 @@ fn access_token_validation(issuer: &str, audience: &str) -> Validation {
 /// # Errors
 /// Returns configuration, discovery, JWKS, or fixture parsing failures before serving requests.
 pub async fn application(config: &Config) -> Result<(Router, CancellationToken)> {
+  let pool = postgres_pool(config.database_url.expose_secret())?;
+  let documents = crate::mock_api::MockDocuments::new()?;
+  let workspace = crate::workspace::Workspace::new()?;
   let config = &config.auth;
   if config.project_id.trim().is_empty() {
     return Err(Error::MissingAudience);
@@ -52,9 +57,11 @@ pub async fn application(config: &Config) -> Result<(Router, CancellationToken)>
     decoder: Arc::new(decoder),
     http,
     userinfo,
+    pool,
+    documents,
+    workspace,
   };
-  let mock = MockApi::new(api.clone())?;
-  Ok((HttpTelemetry::router(api.router().merge(mock.router())), shutdown))
+  Ok((HttpTelemetry::router(api.router()), shutdown))
 }
 
 #[cfg(test)]

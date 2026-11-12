@@ -39,7 +39,7 @@ fn rsa_signature_is_verified_with_api_algorithm_policy() {
     jsonwebtoken::errors::ErrorKind::ExpiredSignature
   ));
   let forged = token.replace("eyJpc3MiOiJqb2Ui", "eyJpc3MiOiJqb2Vi");
-  assert!(jsonwebtoken::decode::<Value>(&forged, &key, &validation).is_err());
+  jsonwebtoken::decode::<Value>(&forged, &key, &validation).unwrap_err();
   let hmac = encode(
     &Header::new(Algorithm::HS256),
     &json!({"iss": "joe"}),

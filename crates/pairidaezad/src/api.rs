@@ -1,19 +1,22 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Claims, Decoder, Error, Result};
-use axum::{
-  Json, Router,
-  extract::{FromRef, State},
-  routing::get,
+use crate::{
+  Decoder, auth, bots,
+  mock_api::MockDocuments,
+  workspace::{self, Workspace},
 };
-use axum_extra::{
-  TypedHeader,
-  headers::{Authorization, authorization::Bearer},
-};
-use openidconnect::core::CoreUserInfoClaims;
-use protocol::User;
+use axum::{Extension, Json, Router, extract::FromRef, routing::get};
 use serde::Deserialize;
 use std::sync::Arc;
+use utoipa::{
+  OpenApi as _,
+  openapi::{
+    OpenApi,
+    security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+  },
+};
+use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_scalar::{Scalar, Servable};
 
 #[derive(Clone, Deserialize)]
 pub(crate) struct AccessClaims {
@@ -26,6 +29,9 @@ pub(crate) struct Api {
   pub(crate) decoder: Decoder<AccessClaims>,
   pub(crate) http: reqwest::Client,
   pub(crate) userinfo: String,
+  pub(crate) pool: deadpool_postgres::Pool,
+  pub(crate) documents: MockDocuments,
+  pub(crate) workspace: Workspace,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -36,64 +42,143 @@ impl FromRef<Api> for Decoder<AccessClaims> {
 
 impl Api {
   pub(crate) fn router(self) -> Router {
-    Router::new()
-      .route("/healthz", get(Self::health))
-      .route("/openapi.json", get(Self::openapi))
-      .route("/api/user", get(Self::profile))
+    let versioned = OpenApiRouter::new()
+      .merge(auth::router())
+      .merge(bots::router())
+      .merge(workspace::router());
+    let (router, document) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+      .routes(routes!(health))
+      .nest("/api/v1", versioned)
+      .split_for_parts();
+    router
       .with_state(self)
+      .route("/api/v1/openapi.json", get(openapi))
+      .merge(Scalar::with_url("/api/v1/docs", document.clone()))
+      .layer(Extension(Arc::new(document)))
+  }
+}
+
+#[derive(utoipa::OpenApi)]
+#[openapi(info(title = "Pairidaeza API", version = "1.0.0"), modifiers(&BearerSecurity))]
+struct ApiDoc;
+
+struct BearerSecurity;
+
+impl utoipa::Modify for BearerSecurity {
+  fn modify(&self, openapi: &mut OpenApi) {
+    openapi.components.get_or_insert_with(Default::default).add_security_scheme(
+      "bearer",
+      SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).bearer_format("JWT").build()),
+    );
+  }
+}
+
+#[utoipa::path(get, path = "/healthz", operation_id = "health", tag = "Health",
+  responses((status = 200, body = String)))]
+async fn health() -> &'static str {
+  "ok"
+}
+
+async fn openapi(Extension(document): Extension<Arc<OpenApi>>) -> Json<OpenApi> {
+  Json((*document).clone())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+  };
+  use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+  use tower::ServiceExt;
+
+  fn router() -> Router {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_audience(&["api"]);
+    Api {
+      decoder: Arc::new(crate::LocalDecoder::new(vec![DecodingKey::from_secret(b"isolated-api-key")], validation).unwrap()),
+      http: reqwest::Client::new(),
+      userinfo: "http://127.0.0.1:1/userinfo".into(),
+      pool: deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
+        "host=127.0.0.1 dbname=unused".parse().unwrap(),
+        tokio_postgres::NoTls,
+      ))
+      .build()
+      .unwrap(),
+      documents: MockDocuments::new().unwrap(),
+      workspace: Workspace::new().unwrap(),
+    }
+    .router()
   }
 
-  async fn health() -> &'static str {
-    "ok"
-  }
-
-  async fn openapi() -> Json<serde_json::Value> {
-    Json(protocol::openapi())
-  }
-
-  async fn profile(
-    State(api): State<Self>,
-    Claims { claims, .. }: Claims<AccessClaims>,
-    TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
-  ) -> Result<Json<User>> {
-    Ok(Json(api.user(&claims, bearer.token()).await?))
-  }
-
-  pub(crate) async fn user(&self, subject: &AccessClaims, token: &str) -> Result<User> {
-    let response = self.http.get(&self.userinfo).bearer_auth(token).send().await?.error_for_status()?;
-    let body = response.bytes().await?;
-    let expected_subject = openidconnect::SubjectIdentifier::new(subject.sub.clone());
-    let claims = CoreUserInfoClaims::from_json::<reqwest::Error>(&body, Some(&expected_subject))?;
-    let email = claims
-      .email()
-      .map(|email| email.as_str().to_owned())
-      .ok_or(Error::MissingProfile("email"))?;
-    let username = claims.preferred_username().map(|name| name.as_str().to_owned());
-    let name = claims
-      .name()
-      .and_then(|name| name.get(None))
-      .map(|name| name.as_str().to_owned())
-      .or_else(|| username.clone())
-      .ok_or(Error::MissingProfile("name"))?;
-    Ok(User {
-      id: format!("{}|{}", subject.iss, subject.sub),
-      name,
-      email,
-      email_verified: claims.email_verified().unwrap_or(false),
-      picture: claims
-        .picture()
-        .and_then(|picture| picture.get(None))
-        .map(|picture| picture.as_str().to_owned()),
-      username,
-      given_name: claims
-        .given_name()
-        .and_then(|name| name.get(None))
-        .map(|name| name.as_str().to_owned()),
-      family_name: claims
-        .family_name()
-        .and_then(|name| name.get(None))
-        .map(|name| name.as_str().to_owned()),
-      locale: claims.locale().map(ToString::to_string),
-    })
+  #[tokio::test]
+  async fn documentation_is_public_and_describes_protected_typed_profile() {
+    let app = router();
+    let response = app
+      .clone()
+      .oneshot(Request::builder().uri("/api/v1/openapi.json").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let document: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let profile = &document["paths"]["/api/v1/user"]["get"];
+    let user_schema = &profile["responses"]["200"]["content"]["application/json"]["schema"];
+    assert_eq!(user_schema["properties"]["emailVerified"]["type"], "boolean");
+    for field in ["id", "name", "email", "emailVerified"] {
+      assert!(user_schema["required"].as_array().unwrap().contains(&serde_json::json!(field)));
+    }
+    assert_eq!(profile["security"][0]["bearer"], serde_json::json!([]));
+    assert_eq!(document["components"]["securitySchemes"]["bearer"]["scheme"], "bearer");
+    assert!(document["components"]["schemas"]["User"]["properties"]["emailVerified"].is_object());
+    let bot_fields = ["id", "spaceId", "isDefault", "revision", "createdAt", "updatedAt"];
+    for (path, method, statuses) in [
+      ("/api/v1/bots", "post", &["201"][..]),
+      ("/api/v1/bots/{id}", "get", &["200"][..]),
+      ("/api/v1/bots/{id}", "put", &["200", "409"][..]),
+    ] {
+      for status in statuses {
+        let schema = &document["paths"][path][method]["responses"][status]["content"]["application/json"]["schema"];
+        let metadata = schema["allOf"]
+          .as_array()
+          .unwrap()
+          .iter()
+          .find(|part| part["properties"]["revision"].is_object())
+          .unwrap();
+        assert_eq!(metadata["properties"]["revision"]["type"], "integer");
+        assert_eq!(metadata["properties"]["revision"]["minimum"], 0);
+        for field in bot_fields {
+          assert!(metadata["required"].as_array().unwrap().contains(&serde_json::json!(field)));
+        }
+      }
+    }
+    let delete = &document["paths"]["/api/v1/bots/{id}"]["delete"]["responses"];
+    assert!(delete["204"].is_object() && delete["409"].is_object());
+    let response = app
+      .clone()
+      .oneshot(Request::builder().uri("/api/v1/docs").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers()["content-type"].to_str().unwrap().contains("text/html"));
+    let html = String::from_utf8(to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+    assert!(html.contains("Scalar"));
+    assert!(html.contains("/api/v1/user"));
+    for token in [None, Some("Bearer forged-token")] {
+      let mut request = Request::builder().uri("/api/v1/user");
+      if let Some(token) = token {
+        request = request.header("authorization", token);
+      }
+      let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+      assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    for path in ["/api/user", "/api/bots", "/api/data/bootstrap", "/openapi.json", "/docs"] {
+      let response = app
+        .clone()
+        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+      assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
   }
 }

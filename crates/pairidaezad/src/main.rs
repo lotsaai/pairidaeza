@@ -4,6 +4,10 @@ use pairidaezad::{Config, application};
 use telemetry::{Service, Telemetry};
 
 fn main() -> eyre::Result<()> {
+  if rustls::crypto::aws_lc_rs::default_provider().install_default().is_err() {
+    return Err(eyre::eyre!("a Rustls crypto provider is already installed"));
+  }
+
   // Telemetry is built before the runtime: the OTLP exporter creates a blocking HTTP client.
   let telemetry = Telemetry::init(&Service {
     name: env!("CARGO_PKG_NAME"),

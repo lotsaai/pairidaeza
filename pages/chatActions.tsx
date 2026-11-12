@@ -6,8 +6,10 @@ import { SubmenuRow } from "../components/ui/SubmenuRow";
 import { archiveChat, nameSection, snoozeAndLeave } from "../nav";
 import {
   allSections,
+  botById,
   chatById,
   clearHistory,
+  deleteBot,
   deleteChat,
   isSnoozed,
   setChatArchived,
@@ -16,6 +18,9 @@ import {
   setChatUnread,
   snoozeChat,
 } from "../store";
+
+/** The operations that remove a chat: deleting a group chat, or a bot with its own chat. */
+export const deleteOpKinds = ["chat.delete", "bot.delete", "bot.delete.cleanup"] as const;
 
 /** Every operation a chat row can start: a failure of one shows under the row. */
 export const chatOpKinds = [
@@ -26,6 +31,8 @@ export const chatOpKinds = [
   "chat.snooze",
   "chat.reorder",
   "chat.delete",
+  "bot.delete",
+  "bot.delete.cleanup",
   "chat.clearHistory",
 ] as const;
 
@@ -72,16 +79,33 @@ async function confirmClear(id: string) {
   if (action === "clear") void clearHistory(id);
 }
 
+/** The default bot's own chat cannot be deleted, like the bot. */
+export const canDelete = (id: string) => !botById(id)?.isDefault;
+
+/** Deletes a chat; a bot's own chat deletes the bot with everything it made. */
 export async function confirmDelete(id: string) {
-  const { action } = await AlertDialog.show({
-    title: `Delete "${chatById(id)?.title}"?`,
-    description: "Its messages, routines and pages go too. This can't be undone.",
-    actions: [
-      { label: "Cancel", role: "cancel", id: "cancel" },
-      { label: "Delete", role: "destructive", id: "delete" },
-    ],
-  });
-  if (action === "delete") void deleteChat(id);
+  const bot = botById(id);
+  const { action } = await AlertDialog.show(
+    bot
+      ? {
+          title: `Delete ${bot.name}?`,
+          description: "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list.",
+          actions: [
+            { label: "Cancel", role: "cancel", id: "cancel" },
+            { label: "Delete", role: "destructive", id: "delete" },
+          ],
+        }
+      : {
+          title: `Delete "${chatById(id)?.title}"?`,
+          description: "Its messages, routines and pages go too. This can't be undone.",
+          actions: [
+            { label: "Cancel", role: "cancel", id: "cancel" },
+            { label: "Delete", role: "destructive", id: "delete" },
+          ],
+        },
+  );
+  if (action !== "delete") return;
+  void (bot ? deleteBot(id) : deleteChat(id));
 }
 
 /** The chat's menu items. */
@@ -144,13 +168,15 @@ export function ChatActions(props: { chatId: string }) {
         op={{ kind: "chat.clearHistory", target: props.chatId }}
         onSelect={() => void confirmClear(props.chatId)}
       />
-      <MenuRow
-        icon="trash"
-        label="Delete…"
-        destructive
-        op={{ kind: "chat.delete", target: props.chatId }}
-        onSelect={() => void confirmDelete(props.chatId)}
-      />
+      <If when={canDelete(props.chatId)}>
+        <MenuRow
+          icon="trash"
+          label="Delete…"
+          destructive
+          op={{ kind: deleteOpKinds, target: props.chatId }}
+          onSelect={() => void confirmDelete(props.chatId)}
+        />
+      </If>
     </>
   );
 }

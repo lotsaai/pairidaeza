@@ -8,9 +8,9 @@ Pairidaeza has interfaces for desktop, mobile, and the browser.
 
 ## Explore the preview
 
-Pairidaeza is in early development. Account sign-in is real, but application
-content currently uses demo data. This preview lets you explore the workspace;
-it is not a production AI service.
+Pairidaeza is in early development. Account sign-in and saved bot definitions
+are real. The rest of the workspace uses demo data; this preview is not a
+production AI service.
 
 You can:
 
@@ -44,3 +44,9 @@ Choose **New private space** from **Create**. Name the space and choose
 
 Use **Search** to return to a chat, find bot settings, or open a page. On desktop,
 press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open search.
+
+## Development
+
+Apply the application database schema with `mise run migration:run` before
+starting the API. This is separate from browser-session table setup. See the
+[API inventory](API-INVENTORY.md) for routes and persistence boundaries.

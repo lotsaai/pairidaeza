@@ -14,14 +14,13 @@ use opentelemetry::{KeyValue, metrics::Histogram};
 struct RequestUri(Uri);
 
 /// Shared server tracing, response context and route-scoped request duration metrics.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HttpTelemetry {
   duration: Histogram<f64>,
 }
 
 impl HttpTelemetry {
   /// Instruments a composed router, including authentication failures and fallbacks.
-  #[must_use]
   pub fn router(router: Router) -> Router {
     let duration = opentelemetry::global::meter("pairidaeza.http")
       .f64_histogram("http.server.request.duration")

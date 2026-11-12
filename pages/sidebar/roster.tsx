@@ -29,7 +29,7 @@ import {
   setCurrentSpace,
   spaceById,
 } from "../../store";
-import { ChatActions, chatOpKinds } from "../chatActions";
+import { ChatActions, chatOpKinds, deleteOpKinds } from "../chatActions";
 import {
   type DropAction,
   type DropSource,
@@ -298,7 +298,7 @@ function ChatRow(props: { chatId: string }) {
     },
   });
 
-  const deleting = () => isBusy({ kind: ["chat.delete", "chat.clearHistory"], target: props.chatId });
+  const deleting = () => isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chatId });
   return (
     <View
       onLayout={(e) => measure(props.chatId)(e)}

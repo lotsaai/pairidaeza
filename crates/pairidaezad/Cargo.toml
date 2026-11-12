@@ -9,7 +9,6 @@ license = "UNLICENSED"
 [dependencies]
 axum.workspace = true
 axum-extra.workspace = true
-bot-runtime.workspace = true
 confique.workspace = true
 dashmap.workspace = true
 deadpool-postgres.workspace = true
@@ -18,9 +17,11 @@ eyre.workspace = true
 jiff.workspace = true
 jsonwebtoken.workspace = true
 openidconnect.workspace = true
+pairidaezad-engine.workspace = true
+pairidaezad-storage.workspace = true
 protocol.workspace = true
 reqwest.workspace = true
-schemars.workspace = true
+rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,11 +33,14 @@ tokio-util.workspace = true
 tower.workspace = true
 tracing.workspace = true
 url.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+utoipa-scalar.workspace = true
 uuid.workspace = true
+validator.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
-sqlx.workspace = true
 test-context.workspace = true
 
 [lints]

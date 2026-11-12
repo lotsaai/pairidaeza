@@ -1,112 +1,89 @@
-//! Authenticated fixture documents, separate from the real API.
+//! Fixture-backed document state. No authentication or durable bot operations.
 
-use crate::{
-  Claims, Decoder, Result,
-  api::{AccessClaims, Api},
-};
-use axum::{
-  Json, Router,
-  extract::{FromRef, Path, State},
-  http::StatusCode,
-  response::{IntoResponse, Response},
-  routing::{get, patch},
-};
-use axum_extra::{
-  TypedHeader,
-  headers::{Authorization, authorization::Bearer},
-};
-use protocol::{Bootstrap, Document, DocumentPatch};
-use serde_json::{Map, Value, json};
+use crate::Result;
+use axum::http::StatusCode;
+use serde_json::{Map, Value};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::RwLock;
 
-type Documents = BTreeMap<String, Document>;
+/// Mock fixture document, not a durable domain record.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct MockDocument {
+  pub(crate) revision: u64,
+  #[schema(value_type = Object)]
+  pub(crate) state: Map<String, Value>,
+}
+
+/// Changes to fields owned by the mock fixture store.
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MockDocumentPatch {
+  pub(crate) revision: u64,
+  #[schema(value_type = Object)]
+  pub(crate) changes: Map<String, Value>,
+}
+
+type Documents = BTreeMap<String, MockDocument>;
 type Owners = BTreeMap<(String, String), Documents>;
+pub(crate) type MockSnapshot = Documents;
 
 #[derive(Clone)]
-pub(crate) struct MockApi {
-  identity: Api,
+pub(crate) struct MockDocuments {
   fixtures: Arc<Documents>,
   owners: Arc<RwLock<Owners>>,
 }
 
-impl FromRef<MockApi> for Decoder<AccessClaims> {
-  fn from_ref(state: &MockApi) -> Self {
-    Arc::clone(&state.identity.decoder)
-  }
-}
-
-impl MockApi {
-  pub(crate) fn new(identity: Api) -> Result<Self> {
+impl MockDocuments {
+  pub(crate) fn new() -> Result<Self> {
     Ok(Self {
-      identity,
       fixtures: Arc::new(Self::fixtures()?),
       owners: Arc::new(RwLock::new(BTreeMap::new())),
     })
   }
 
-  pub(crate) fn router(self) -> Router {
-    Router::new()
-      .route("/api/data/bootstrap", get(Self::bootstrap))
-      .route("/api/data/documents/{namespace}", patch(Self::update_document))
-      .with_state(self)
+  pub(crate) async fn snapshot(&self, issuer: String, subject: String) -> Documents {
+    self
+      .owners
+      .write()
+      .await
+      .entry((issuer, subject))
+      .or_insert_with(|| (*self.fixtures).clone())
+      .clone()
   }
 
-  async fn bootstrap(
-    State(api): State<Self>,
-    Claims { claims, .. }: Claims<AccessClaims>,
-    TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
-  ) -> Result<Json<Bootstrap>> {
-    Ok(Json(api.snapshot(claims, bearer.token()).await?))
-  }
-
-  async fn snapshot(&self, subject: AccessClaims, token: &str) -> Result<Bootstrap> {
-    let user = self.identity.user(&subject, token).await?;
+  pub(crate) async fn update(
+    &self,
+    issuer: String,
+    subject: String,
+    namespace: &str,
+    patch: MockDocumentPatch,
+  ) -> std::result::Result<MockDocument, (StatusCode, Option<MockDocument>)> {
     let mut owners = self.owners.write().await;
-    let documents = owners.entry((subject.iss, subject.sub)).or_insert_with(|| (*self.fixtures).clone());
-    if let Some(workspace) = documents.get_mut("workspace") {
-      workspace
-        .state
-        .insert("account".into(), json!({"name": user.name, "email": user.email}));
-    }
-    Ok(Bootstrap {
-      user,
-      documents: documents.clone(),
-    })
-  }
-
-  async fn update_document(
-    State(api): State<Self>,
-    Claims { claims, .. }: Claims<AccessClaims>,
-    Path(namespace): Path<String>,
-    Json(patch): Json<DocumentPatch>,
-  ) -> Response {
-    let mut owners = api.owners.write().await;
-    let documents = owners.entry((claims.iss, claims.sub)).or_insert_with(|| (*api.fixtures).clone());
-    let Some(document) = documents.get_mut(&namespace) else {
-      return StatusCode::NOT_FOUND.into_response();
+    let documents = owners.entry((issuer, subject)).or_insert_with(|| (*self.fixtures).clone());
+    let Some(document) = documents.get_mut(namespace) else {
+      return Err((StatusCode::NOT_FOUND, None));
     };
     if patch
       .changes
       .keys()
       .any(|key| !document.state.contains_key(key) || (namespace == "workspace" && (key == "account" || key == "bots")))
     {
-      return (StatusCode::BAD_REQUEST, "Unknown or read-only document field").into_response();
+      return Err((StatusCode::BAD_REQUEST, None));
     }
     if document.revision != patch.revision {
-      return (StatusCode::CONFLICT, Json(document.clone())).into_response();
+      return Err((StatusCode::CONFLICT, Some(document.clone())));
     }
     if !patch.changes.is_empty() {
       let Some(revision) = document.revision.checked_add(1) else {
-        return StatusCode::CONFLICT.into_response();
+        return Err((StatusCode::CONFLICT, None));
       };
       document.state.extend(patch.changes);
       document.revision = revision;
     }
-    Json(document.clone()).into_response()
+    Ok(document.clone())
   }
 
-  fn fixtures() -> Result<Documents> {
+  pub(crate) fn fixtures() -> Result<Documents> {
     let mut documents = BTreeMap::new();
     for (name, contents) in [
       ("workspace", include_str!("../fixtures/workspace.json")),
@@ -121,11 +98,45 @@ impl MockApi {
       ("integrations", include_str!("../fixtures/integrations.json")),
     ] {
       let state: Map<String, Value> = serde_json::from_str(contents)?;
-      documents.insert(name.into(), Document { revision: 0, state });
+      documents.insert(name.into(), MockDocument { revision: 0, state });
     }
     Ok(documents)
   }
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn protected_fields_cannot_be_patched_and_owners_are_isolated() {
+    let documents = MockDocuments::new().unwrap();
+    for field in ["account", "bots"] {
+      let changes = serde_json::Map::from_iter([(field.to_owned(), serde_json::json!([]))]);
+      let result = documents
+        .update(
+          "issuer".into(),
+          "alice".into(),
+          "workspace",
+          MockDocumentPatch { revision: 0, changes },
+        )
+        .await;
+      assert!(matches!(result, Err((StatusCode::BAD_REQUEST, None))));
+    }
+    let changes = serde_json::Map::from_iter([("appearance".into(), serde_json::json!("dark"))]);
+    documents
+      .update(
+        "issuer".into(),
+        "alice".into(),
+        "workspace",
+        MockDocumentPatch { revision: 0, changes },
+      )
+      .await
+      .unwrap();
+    let alice = documents.snapshot("issuer".into(), "alice".into()).await;
+    let bob = documents.snapshot("issuer".into(), "bob".into()).await;
+    assert_eq!(alice["workspace"].state["appearance"], "dark");
+    assert_eq!(bob["workspace"].revision, 0);
+    assert_ne!(bob["workspace"].state["appearance"], "dark");
+  }
+}

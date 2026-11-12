@@ -25,6 +25,7 @@
     "network": { "hosts": ["127.0.0.1", "localhost", "auth.lotsa.ai"] },
     "process": { "env": ["PAIRIDAEZA_API_URL", "PAIRIDAEZA_WEB_URL"] },
     "clipboard": true,
+    "application": true,
     "picker": true,
     "statusBar": true,
     "openUrl": { "schemes": ["https", "http", "mailto"] }

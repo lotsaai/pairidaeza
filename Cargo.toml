@@ -15,7 +15,7 @@ axum = "0.8"
 axum-extra = { version = "0.12.6", features = ["typed-header", "cookie"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "main", default-features = false }
 axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
-bot-runtime = { path = "crates/bot-runtime" }
+base64 = "0.23.1"
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
@@ -29,29 +29,32 @@ init-tracing-opentelemetry = { version = "0.44.0", features = ["otlp", "tracer",
 jiff = "0.2"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
 log = "0.4"
-nsh-base = "0.7.2"
-nsh-core = "0.7.2"
-nsh-engine = "0.7.2"
-nsh-testing = "0.7.2"
+nsh-base = "0.8.0"
+nsh-core = "0.8.0"
+nsh-engine = "0.8.0"
+nsh-testing = "0.8.0"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
 opentelemetry = { version = "0.33.1", features = ["metrics"] }
 opentelemetry-appender-tracing = "0.33.1"
 opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace", "logs", "metrics"] }
+pairidaezad-engine = { path = "crates/pairidaezad-engine" }
+pairidaezad-storage = { path = "crates/pairidaezad-storage" }
+percent-encoding = "2.3"
 protocol = { path = "crates/protocol" }
 reqwest = { version = "0.13.5", default-features = false, features = ["default-tls", "http2", "json"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-schemars = "1"
+rustls = { version = "0.23" }
+rustls-native-certs = "0.8"
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
 telemetry = { path = "crates/telemetry" }
 test-context = "0.5.8"
 thiserror = "2"
 time = "0.3.55"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tokio-postgres = { version = "0.7.18", features = ["with-jiff-0_2", "with-serde_json-1", "with-uuid-1"] }
+tokio-postgres-rustls = { version = "0.14.0", features = ["aws-lc-rs", "native-certs"] }
 tokio-util = "0.7"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
@@ -60,6 +63,9 @@ tracing = "0.1"
 tracing-opentelemetry = { version = "0.34.0", features = ["metrics"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
 url = "2"
+utoipa = { version = "6", features = ["axum_extras"] }
+utoipa-axum = "0.3"
+utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = { version = "1", features = ["serde", "v7"] }
 validator = { version = "0.21", features = ["derive"] }
 webpki-root-certs = "1"

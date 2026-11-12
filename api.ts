@@ -27,6 +27,9 @@ export function setTransport(send: typeof authenticatedRequest): void {
   request = send;
 }
 
+/** Sends one request the way the layer does, so test entries hold bot endpoint answers too. */
+export const send: typeof authenticatedRequest = (...args) => request(...args);
+
 type Document = { revision: number; state: Record<string, unknown> };
 type Settler = { resolve(value: unknown): void; reject(error: OperationError): void };
 
@@ -176,7 +179,10 @@ async function pump<S extends Fields>(replica: Replica<S>): Promise<void> {
     const started = replica.generation;
     let response: Response;
     try {
-      response = await request(`/api/data/documents/${encodeURIComponent(replica.name)}`, "PATCH", { revision: replica.revision, changes });
+      response = await request(`/api/v1/data/documents/${encodeURIComponent(replica.name)}`, "PATCH", {
+        revision: replica.revision,
+        changes,
+      });
     } catch (cause) {
       if (replica.epoch !== epoch) return;
       fail(replica, head, "network", undefined, cause);
@@ -337,7 +343,7 @@ export const boot = resource(bootRequest, async (_request, { signal: abort }) =>
     return { signedIn: false };
   }
   const started = new Map<string, number>(Array.from(replicas, ([name, replica]) => [name, replica.generation] as const));
-  const response = await request("/api/data/bootstrap", "GET", undefined, abort);
+  const response = await request("/api/v1/data/bootstrap", "GET", undefined, abort);
   if (abort.aborted) return { signedIn: false };
   if (response.status === 401) {
     sessionUser.set(null);

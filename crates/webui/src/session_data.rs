@@ -1,4 +1,5 @@
 use deadpool_postgres::Pool;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -9,15 +10,18 @@ use crate::{browser::Client, oauth_http};
 pub(crate) struct Identity {
   pub id: String,
   pub subject: String,
-  pub auth_hash: String,
-  pub access_token: String,
-  pub refresh_token: Option<String>,
+  #[serde(serialize_with = "serialize_secret")]
+  pub auth_hash: SecretString,
+  #[serde(serialize_with = "serialize_secret")]
+  pub access_token: SecretString,
+  #[serde(serialize_with = "serialize_optional_secret")]
+  pub refresh_token: Option<SecretString>,
   pub expires_at: i64,
 }
 
 pub(crate) struct LoginTransaction {
-  pub verifier: String,
-  pub nonce: String,
+  pub verifier: SecretString,
+  pub nonce: SecretString,
 }
 
 #[derive(Clone)]
@@ -58,8 +62,8 @@ impl SessionData {
       )
       .await?;
     Ok(row.map(|row| LoginTransaction {
-      verifier: row.get(0),
-      nonce: row.get(1),
+      verifier: SecretString::from(row.get::<_, String>(0)),
+      nonce: SecretString::from(row.get::<_, String>(1)),
     }))
   }
 
@@ -80,7 +84,7 @@ impl SessionData {
     Ok(())
   }
 
-  pub(crate) async fn access_token(&self, oidc: &Client, http: &reqwest::Client, id: &str) -> eyre::Result<Option<String>> {
+  pub(crate) async fn access_token(&self, oidc: &Client, http: &reqwest::Client, id: &str) -> eyre::Result<Option<SecretString>> {
     let mut connection = self.pool.get().await?;
     let transaction = connection.transaction().await?;
     let row = transaction
@@ -107,7 +111,7 @@ impl SessionData {
         }
       };
       let response = oidc
-        .exchange_refresh_token(&RefreshToken::new(refresh_token.clone()))?
+        .exchange_refresh_token(&RefreshToken::new(refresh_token.expose_secret().to_owned()))?
         .request_async(&adapter)
         .await?;
       let expires = response.expires_in().ok_or_else(|| eyre::eyre!("refresh response lacks expiry"))?;
@@ -115,9 +119,9 @@ impl SessionData {
         .unix_timestamp()
         .checked_add(i64::try_from(expires.as_secs())?)
         .ok_or_else(|| eyre::eyre!("invalid refresh expiry"))?;
-      identity.access_token = response.access_token().secret().clone();
+      identity.access_token = response.access_token().secret().clone().into();
       if let Some(token) = response.refresh_token() {
-        identity.refresh_token = Some(token.secret().clone());
+        identity.refresh_token = Some(token.secret().clone().into());
       }
       let value = serde_json::to_value(&identity)?;
       transaction
@@ -149,5 +153,38 @@ impl SessionData {
       .execute("delete from tower_sessions.identity where id = $1", &[&id])
       .await?;
     Ok(())
+  }
+}
+
+// The PostgreSQL identity document must persist credentials; other callers keep them secret.
+fn serialize_secret<S: serde::Serializer>(secret: &SecretString, serializer: S) -> Result<S::Ok, S::Error> {
+  serializer.serialize_str(secret.expose_secret())
+}
+
+fn serialize_optional_secret<S: serde::Serializer>(secret: &Option<SecretString>, serializer: S) -> Result<S::Ok, S::Error> {
+  secret.as_ref().map(ExposeSecret::expose_secret).serialize(serializer)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn stored_identity_credentials_round_trip_without_debug_disclosure() {
+    for refresh in [serde_json::Value::Null, serde_json::json!("refresh-credential")] {
+      let stored = serde_json::json!({
+        "id": "identity",
+        "subject": "subject",
+        "auth_hash": "session-credential",
+        "access_token": "access-credential",
+        "refresh_token": refresh,
+        "expires_at": 123
+      });
+      let identity: Identity = serde_json::from_value(stored.clone()).unwrap();
+      assert_eq!(serde_json::to_value(&identity).unwrap(), stored);
+      assert!(!format!("{:?}", identity.auth_hash).contains("session-credential"));
+      assert!(!format!("{:?}", identity.access_token).contains("access-credential"));
+      assert!(!format!("{:?}", identity.refresh_token).contains("refresh-credential"));
+    }
   }
 }

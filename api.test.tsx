@@ -15,7 +15,7 @@ async function layer() {
 test("bootstrap reaches the configured route from the app origin", async () => {
   const { app } = await layer();
   expect(app.shows("ready")).toBe(true);
-  expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual(["GET /api/data/bootstrap"]);
+  expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual(["GET /api/v1/data/bootstrap"]);
 });
 
 test("an optimistic change shows at once while its save is held", async () => {

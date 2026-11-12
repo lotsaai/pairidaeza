@@ -85,6 +85,7 @@ interface Hooks {
   forget(id: string): void;
 }
 let hooks: Hooks | null = null;
+const actionRetries = new Map<string, () => Promise<unknown>>();
 export function installHooks(next: Hooks): void {
   hooks = next;
 }
@@ -93,11 +94,18 @@ export function installHooks(next: Hooks): void {
 export function dismiss(id: string): void {
   records.update((all) => all.filter((r) => r.id !== id || r.status !== "failed"));
   hooks?.forget(id);
+  actionRetries.delete(id);
 }
 
 /** Re-enqueues a failed, retryable op under the same id. */
 export function retry(id: string): void {
-  hooks?.retry(id);
+  const action = actionRetries.get(id);
+  if (action) {
+    actionRetries.delete(id);
+    action().catch(() => {});
+  } else {
+    hooks?.retry(id);
+  }
 }
 
 /** One line of copy per kind that overrides the line of its error code. */
@@ -107,6 +115,9 @@ const kindMessages: Record<OpKind, string> = {
 };
 
 export function failureMessage(record: OpRecord): string {
+  if (record.kind === "bot.update" && record.error?.code === "conflict") {
+    return "Bot changed elsewhere. Reload to resolve the conflict; your edits remain here.";
+  }
   const own = kindMessages[record.kind];
   if (own) return own;
   switch (record.error?.code) {
@@ -128,6 +139,9 @@ export function failureMessage(record: OpRecord): string {
 
 /** Adds a pending record. It replaces `replacedId` (a coalesced op), a record with the same id (a retry) and an earlier failed record of the same kind and target. */
 export function recordPending(record: OpRecord, replacedId?: string): void {
+  for (const prior of records()) {
+    if (prior.status === "failed" && sameSlot(record, prior)) actionRetries.delete(prior.id);
+  }
   records.update((all) => [
     ...all.filter((r) => r.id !== record.id && r.id !== replacedId && !(r.status === "failed" && sameSlot(r, record))),
     record,
@@ -144,6 +158,7 @@ export function recordFailed(id: string, error: { code: OperationErrorCode; stat
 
 /** Sign-out: the ledger empties. */
 export function resetLedger(): void {
+  actionRetries.clear();
   records.set([]);
 }
 
@@ -183,8 +198,8 @@ const newRecord = (ref: OpRef & { kind: OpKind }, status: OpRecord["status"], er
 });
 
 /** A non-document action in the ledger (sign out, a bot's own endpoint): pending while `work` runs, gone once it resolves (its follow-ups get the result), failed when it throws. */
-export function track<T>(ref: OpRef & { kind: OpKind }, work: () => Promise<T>): Promise<T> {
-  const record = newRecord(ref, "pending");
+export function track<T>(ref: OpRef & { kind: OpKind; retry?: () => Promise<unknown> }, work: () => Promise<T>): Promise<T> {
+  const record = { ...newRecord(ref, "pending"), retryable: ref.retry !== undefined };
   recordPending(record);
   const run = async () => {
     try {
@@ -193,6 +208,7 @@ export function track<T>(ref: OpRef & { kind: OpKind }, work: () => Promise<T>):
       runFollowUps(value, record);
       return value;
     } catch (cause) {
+      if (ref.retry && records().some((current) => current.id === record.id)) actionRetries.set(record.id, ref.retry);
       recordFailed(record.id, { code: "failed" });
       throw new OperationError("failed", { ...record, status: "failed", error: { code: "failed" } }, undefined, { cause });
     }

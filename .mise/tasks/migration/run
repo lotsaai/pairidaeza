@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+#MISE description="Apply application migrations separately from the API server"
+#MISE dir="{{ config_root }}"
+
+set -euo pipefail
+
+export DATABASE_URL="${DATABASE_URL:-${PAIRIDAEZA_DATABASE_URL:?PAIRIDAEZA_DATABASE_URL is required}}"
+exec sqlx migrate run --source crates/pairidaezad-storage/postgres/migrations

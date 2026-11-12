@@ -48,6 +48,7 @@ function BackTo(props: { label: string; onPress: () => void }) {
 }
 
 function SettingsTab(props: { bot: Bot }) {
+  const name = signal(props.bot.name);
   const provider = signal(props.bot.model?.provider ?? "");
   const modelId = signal(props.bot.model?.id ?? "");
   const modelError = signal("");
@@ -67,11 +68,15 @@ function SettingsTab(props: { bot: Bot }) {
         <Input
           accessibilityLabel="Bot name"
           maxLength={80}
-          value={props.bot.name}
+          value={name()}
           onChange={({ value }) => {
+            name.set(value);
             if (value.trim()) void updateBot(props.bot.id, { name: value });
           }}
         />
+        <If when={!name().trim()}>
+          <Text class="text-sm text-destructive">Enter a name to save this change.</Text>
+        </If>
       </Field>
       <Field label="Instructions">
         <Input
@@ -86,6 +91,7 @@ function SettingsTab(props: { bot: Bot }) {
       </Field>
       <Field label="Model provider">
         <Input
+          maxLength={80}
           value={provider()}
           onChange={({ value }) => provider.set(value)}
           onSubmit={saveModel}
@@ -95,6 +101,7 @@ function SettingsTab(props: { bot: Bot }) {
       </Field>
       <Field label="Model ID">
         <Input
+          maxLength={200}
           value={modelId()}
           onChange={({ value }) => modelId.set(value)}
           onSubmit={saveModel}
@@ -333,7 +340,11 @@ export function BotDetails(props: { botId: string; onClose: () => void }) {
             {(() => {
               switch (panelTab()) {
                 case "settings":
-                  return <SettingsTab bot={bot()} />;
+                  return (
+                    <Each of={[bot()]} key={(item) => item.id}>
+                      {(item) => <SettingsTab bot={item()} />}
+                    </Each>
+                  );
                 case "routines":
                   return <RoutinesTab bot={bot()} />;
                 case "pages":

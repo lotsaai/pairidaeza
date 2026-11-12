@@ -11,7 +11,7 @@ import { Spinner } from "../../components/ui/Spinner";
 import { TextButton } from "../../components/ui/TextButton";
 import { isBusy } from "../../ops";
 import { archivedChats, botsOfChat, type Chat, setChatArchived, snoozeChat, snoozedChats } from "../../store";
-import { chatOpKinds, confirmDelete, wakeLabel } from "../chatActions";
+import { canDelete, chatOpKinds, confirmDelete, deleteOpKinds, wakeLabel } from "../chatActions";
 import { openSpaceChat } from "./state";
 
 function Shelf(props: { label: string; count: number; children: JSX.Element }) {
@@ -26,7 +26,7 @@ function Shelf(props: { label: string; count: number; children: JSX.Element }) {
 /** A chat on a shelf: opens on press, with its one action always visible. */
 function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: () => void }) {
   return (
-    <View class={isBusy({ kind: ["chat.delete", "chat.clearHistory"], target: props.chat.id }) ? "opacity-60" : ""}>
+    <View class={isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chat.id }) ? "opacity-60" : ""}>
       <View class="flex-row items-center gap-1 rounded-(--radius) pe-1 hover:bg-sidebar-accent/60">
         <Button
           accessibilityLabel={props.chat.title}
@@ -36,7 +36,7 @@ function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: 
           <ChatAvatar bots={botsOfChat(props.chat.id)} size={28} />
           <Text class="flex-1 truncate text-sm text-sidebar-foreground">{props.chat.title}</Text>
           <If when={props.meta}>{(meta) => <Text class="text-xs text-muted-foreground tabular-nums">{meta()}</Text>}</If>
-          <If when={isBusy({ kind: ["chat.delete", "chat.clearHistory"], target: props.chat.id })}>
+          <If when={isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chat.id })}>
             <Spinner size={14} />
           </If>
         </Button>
@@ -75,7 +75,9 @@ export function Shelves() {
             {(chat) => (
               <AppContextMenu trigger={<ShelfRow chat={chat()} action="Restore" onAction={() => void setChatArchived(chat().id, false)} />}>
                 <MenuRow icon="archive-restore" label="Restore" onSelect={() => void setChatArchived(chat().id, false)} />
-                <MenuRow icon="trash" label="Delete…" destructive onSelect={() => void confirmDelete(chat().id)} />
+                <If when={canDelete(chat().id)}>
+                  <MenuRow icon="trash" label="Delete…" destructive onSelect={() => void confirmDelete(chat().id)} />
+                </If>
               </AppContextMenu>
             )}
           </Each>

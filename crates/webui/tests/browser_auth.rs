@@ -1,6 +1,6 @@
-//! Browser authentication journey against the real identity provider.
+//! Browser authentication and bot persistence against the real identity provider.
 
-use eyre::{WrapErr, eyre};
+use eyre::eyre;
 use fantoccini::{Client, ClientBuilder, Locator};
 use serde_json::json;
 
@@ -10,12 +10,15 @@ async fn real_provider_browser_auth() {
   let user = std::env::var("TEST_USER").expect("TEST_USER must be set");
   let email = std::env::var("TEST_USER_EMAIL").expect("TEST_USER_EMAIL must be set");
   let password = std::env::var("TEST_PASSWORD").expect("TEST_PASSWORD must be set");
-  rustls::crypto::ring::default_provider()
+  rustls::crypto::aws_lc_rs::default_provider()
     .install_default()
     .expect("install rustls crypto provider");
   let mut caps = serde_json::Map::new();
   let chrome = std::env::var("PAIRIDAEZA_TEST_CHROME").expect("PAIRIDAEZA_TEST_CHROME must be set");
-  caps.insert("goog:chromeOptions".into(), json!({"binary": chrome, "args": ["--headless=new"]}));
+  caps.insert(
+    "goog:chromeOptions".into(),
+    json!({"binary": chrome, "args": ["--headless=new", "--window-size=1280,800"]}),
+  );
   let client = ClientBuilder::rustls()
     .expect("WebDriver TLS setup failed")
     .capabilities(caps)
@@ -53,7 +56,7 @@ async fn real_provider_browser_auth() {
     }
     let status = client
       .execute_async(
-        "const done = arguments[arguments.length - 1]; if (location.origin !== 'http://127.0.0.1:17811') { done(-1); return; } fetch('/api/data/bootstrap').then(r => done(r.status)).catch(() => done(0));",
+        "const done = arguments[arguments.length - 1]; if (location.origin !== 'http://127.0.0.1:17811') { done(-1); return; } fetch('/api/v1/data/bootstrap').then(r => done(r.status)).catch(() => done(0));",
         vec![],
       )
       .await;
@@ -62,125 +65,298 @@ async fn real_provider_browser_auth() {
       Err(_) => eprintln!("browser bootstrap diagnostic unavailable"),
     }
   }
+  if result.is_err() {
+    let screenshot = client.screenshot().await.expect("capture failed browser journey");
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/bot-ui-failure.png"), screenshot)
+      .expect("write failed browser screenshot");
+  }
   let closed = client.close().await;
   result.expect("browser authentication journey failed");
   closed.expect("WebDriver session could not close");
 }
 
 async fn journey(client: &Client, user: &str, email: &str, password: &str) -> eyre::Result<()> {
-  let logout = Locator::Css("[role='menuitem']:is([aria-label='Log out'], :has([aria-label='Log out']))");
-  client.goto("http://127.0.0.1:17811/").await.wrap_err("open app")?;
+  client
+    .goto("http://127.0.0.1:17811/")
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("open app"))?;
   client
     .wait()
     .for_element(Locator::Css("#app .nsh-root"))
     .await
-    .wrap_err("wait for browser runtime")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for browser runtime"))?;
   client
     .wait()
     .for_element(Locator::Css("#app .nsh-root [aria-label='Sign in']"))
     .await
-    .wrap_err("find sign-in button")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("find sign-in button"))?
     .click()
     .await
-    .wrap_err("click sign-in")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("click sign-in"))?;
   client
     .wait()
     .for_element(Locator::Css("input[name='loginName']"))
     .await
-    .wrap_err("find provider username")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("find provider username"))?
     .send_keys(user)
     .await
-    .wrap_err("enter provider username")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("enter provider username"))?;
   client
     .find(Locator::Css("button[type='submit']"))
     .await
-    .wrap_err("find username submit")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("find username submit"))?
     .click()
     .await
-    .wrap_err("submit username")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("submit username"))?;
   client
     .wait()
     .for_element(Locator::Css("input[type='password']"))
     .await
-    .wrap_err("find provider password")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("find provider password"))?
     .send_keys(password)
     .await
-    .wrap_err("enter provider password")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("enter provider password"))?;
   client
     .find(Locator::Css("button[type='submit']"))
     .await
-    .wrap_err("find password submit")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("find password submit"))?
     .click()
     .await
-    .wrap_err("submit password")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("submit password"))?;
   client
     .wait()
     .for_element(Locator::Css("[aria-label='Account']"))
     .await
-    .wrap_err("wait for callback and bootstrap")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for authenticated workspace"))?;
+  let bot_name = format!("Browser bot {}", uuid::Uuid::now_v7());
+  let edited_name = format!("{bot_name} edited");
+  let instructions = "  Preserve this instruction's surrounding whitespace.  ";
+  client
+    .wait()
+    .for_element(Locator::Css("[aria-label='Create']"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find create menu"))?
     .click()
     .await
-    .wrap_err("open account")?;
-  client.wait().for_element(logout).await.wrap_err("wait for account menu")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("open create menu"))?;
+  client
+    .wait()
+    .for_element(Locator::Css(
+      "input[aria-label='Create or open a bot'], [aria-label='Create or open a bot'] input",
+    ))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find create menu search"))?
+    .send_keys("New bot\u{e007}")
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("choose new bot"))?;
+  client
+    .wait()
+    .for_element(Locator::Css("input[aria-label='Bot name'], [aria-label='Bot name'] input"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find new bot name"))?
+    .send_keys(&bot_name)
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("enter new bot name"))?;
+  client
+    .wait()
+    .for_element(Locator::Css(
+      "[role='button']:has([aria-label='Create bot']), [role='button'][aria-label='Create bot']",
+    ))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find create bot button"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("create bot"))?;
+  let details = format!("[role='button']:has([aria-label='{bot_name} details']), [role='button'][aria-label='{bot_name} details']");
+  client
+    .wait()
+    .for_element(Locator::Css(&details))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for created bot chat"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("open created bot details"))?;
+  client
+    .wait()
+    .for_element(Locator::Css("input[aria-label='Bot name'], [aria-label='Bot name'] input"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find bot settings name"))?
+    .send_keys(" edited")
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("edit bot name"))?;
+  client
+    .wait()
+    .for_element(Locator::Css(
+      "textarea[aria-label='Bot instructions'], [aria-label='Bot instructions'] textarea",
+    ))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find bot instructions"))?
+    .send_keys(instructions)
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("edit bot instructions"))?;
+  let saved = client
+    .execute_async(
+      "const name = arguments[0], instructions = arguments[1], done = arguments[arguments.length - 1], deadline = Date.now() + 20000; async function check() { try { const r = await fetch('/api/v1/data/bootstrap'); const b = await r.json(); if (r.ok && b.documents.workspace.state.bots.some(bot => bot.name === name && bot.instructions === instructions)) { done(true); return; } } catch (_) {} if (Date.now() >= deadline) { done(false); return; } setTimeout(check, 200); } check();",
+      vec![json!(edited_name), json!(instructions)],
+    )
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for saved bot bootstrap"))?;
+  if saved != json!(true) {
+    return Err(eyre!("bot name and exact instructions must be saved"));
+  }
+  client
+    .wait()
+    .for_element(Locator::Css("[aria-label='Account']"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for callback and bootstrap"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("open account"))?;
+  client
+    .wait()
+    .for_element(Locator::Css("[aria-label='Log out']"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for account menu"))?;
   let profile = client
     .execute(
       "return [...document.querySelectorAll('[aria-label]')].some(el => el.getAttribute('aria-label') === arguments[0])",
       vec![json!(email)],
     )
     .await
-    .wrap_err("read account")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("read account"))?;
   if profile != json!(true) {
     return Err(eyre!("account must show provider email"));
   }
-  let bootstrap = client.execute_async("const done = arguments[arguments.length - 1]; fetch('/api/data/bootstrap').then(async r => { const b = await r.json(); done(r.ok && b.user.email === arguments[0] && b.documents.models.state.providers.some(p => p.id === 'openai-codex' && p.name === 'OpenAI Codex' && p.model === 'gpt-5.6-luna')); }).catch(() => done(false));", vec![json!(email)]).await.wrap_err("read bootstrap")?;
+  let bootstrap = client.execute_async("const done = arguments[arguments.length - 1]; fetch('/api/v1/data/bootstrap').then(async r => { const b = await r.json(); done(r.ok && b.user.email === arguments[0] && b.documents.models.state.providers.some(p => p.id === 'openai-codex' && p.name === 'OpenAI Codex' && p.model === 'gpt-5.6-luna')); }).catch(() => done(false));", vec![json!(email)]).await.map_err(|error| eyre::Report::new(error).wrap_err("read bootstrap"))?;
   if bootstrap != json!(true) {
     return Err(eyre!("authenticated fixture bootstrap must succeed"));
   }
-  client.refresh().await.wrap_err("reload app")?;
+  client
+    .refresh()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("reload app"))?;
   client
     .wait()
     .for_element(Locator::Css("#app .nsh-root"))
     .await
-    .wrap_err("wait for reloaded runtime")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for reloaded runtime"))?;
+  client
+    .execute(
+      "window.botJourneyPending = 0; window.botJourneyLastResponse = Date.now(); for (const host of [window, ...[...document.querySelectorAll('iframe')].map(frame => frame.contentWindow)]) { const send = host.fetch; host.fetch = async (...args) => { window.botJourneyPending++; try { return await send.apply(host, args); } finally { window.botJourneyPending--; window.botJourneyLastResponse = Date.now(); } }; }",
+      vec![],
+    )
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("observe reloaded UI requests"))?;
+  let bot_row = format!("[role='button']:has([aria-label='{edited_name}']), [role='button'][aria-label='{edited_name}']");
+  client
+    .wait()
+    .for_element(Locator::Css(&bot_row))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find reloaded bot"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("open reloaded bot"))?;
+  let details = format!("[role='button']:has([aria-label='{edited_name} details']), [role='button'][aria-label='{edited_name} details']");
+  client
+    .wait()
+    .for_element(Locator::Css(&details))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find reloaded bot details"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("open reloaded bot details"))?;
+  let name = client
+    .wait()
+    .for_element(Locator::Css("input[aria-label='Bot name'], [aria-label='Bot name'] input"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find reloaded bot name"))?
+    .prop("value")
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("read reloaded bot name"))?;
+  if name.as_deref() != Some(edited_name.as_str()) {
+    return Err(eyre!("edited bot name must persist across reload"));
+  }
+  let prompt = client
+    .wait()
+    .for_element(Locator::Css(
+      "textarea[aria-label='Bot instructions'], [aria-label='Bot instructions'] textarea",
+    ))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find reloaded bot instructions"))?
+    .prop("value")
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("read reloaded bot instructions"))?;
+  if prompt.as_deref() != Some(instructions) {
+    return Err(eyre!("bot instructions and whitespace must persist across reload"));
+  }
+  let screenshot = client
+    .screenshot()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("capture persisted bot screenshot"))?;
+  std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/bot-ui-proof.png"), screenshot)
+    .map_err(|error| eyre::Report::new(error).wrap_err("write persisted bot screenshot"))?;
+  client
+    .find(Locator::Css(
+      "[role='button'][aria-label='Close'], [role='button']:has([aria-label='Close'])",
+    ))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("find bot details close"))?
+    .click()
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("close bot details"))?;
   client
     .wait()
     .for_element(Locator::Css("[aria-label='Account']"))
     .await
-    .wrap_err("wait for reloaded account")?
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for reloaded account"))?
     .click()
     .await
-    .wrap_err("open reloaded account")?;
-  client.wait().for_element(logout).await.wrap_err("wait for reloaded account menu")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("open reloaded account"))?;
+  client
+    .wait()
+    .for_element(Locator::Css("[aria-label='Log out']"))
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for reloaded account menu"))?;
   let profile = client
     .execute(
       "return [...document.querySelectorAll('[aria-label]')].some(el => el.getAttribute('aria-label') === arguments[0])",
       vec![json!(email)],
     )
     .await
-    .wrap_err("read reloaded account")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("read reloaded account"))?;
   if profile != json!(true) {
     return Err(eyre!("provider account must persist across reload"));
   }
+  let idle = client
+    .execute_async(
+      "const done = arguments[arguments.length - 1], deadline = Date.now() + 5000; function check() { if (window.botJourneyPending === 0 && Date.now() - window.botJourneyLastResponse >= 500) { done(true); return; } if (Date.now() >= deadline) { done(false); return; } requestAnimationFrame(check); } check();",
+      vec![],
+    )
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for UI requests before logout"))?;
+  if idle != json!(true) {
+    return Err(eyre!("UI requests must finish before logout"));
+  }
   client
     .wait()
-    .for_element(logout)
+    .for_element(Locator::Css("[aria-label='Log out']"))
     .await
-    .wrap_err("find logout")?
-    .send_keys("\u{e007}")
+    .map_err(|error| eyre::Report::new(error).wrap_err("find logout"))?
+    .click()
     .await
-    .wrap_err("activate logout")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("click logout"))?;
   client
     .wait()
     .for_element(Locator::Css("[aria-label='Sign in to Pairidaeza']"))
     .await
-    .wrap_err("wait for signed-out screen")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for signed-out screen"))?;
   let status = client
     .execute_async(
-      "const done = arguments[arguments.length - 1]; fetch('/api/data/bootstrap').then(r => done(r.status)).catch(() => done(0));",
+      "const done = arguments[arguments.length - 1]; fetch('/api/v1/data/bootstrap').then(r => done(r.status)).catch(() => done(0));",
       vec![],
     )
     .await
-    .wrap_err("read signed-out bootstrap")?;
+    .map_err(|error| eyre::Report::new(error).wrap_err("read signed-out bootstrap"))?;
   if status != json!(401) {
     return Err(eyre!("logged-out bootstrap must be unauthorized"));
   }

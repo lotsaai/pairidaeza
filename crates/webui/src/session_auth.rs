@@ -3,6 +3,7 @@ use std::fmt;
 use std::io;
 
 use axum_login::{AuthUser, AuthnBackend};
+use secrecy::ExposeSecret;
 
 use crate::session_data::{Identity, SessionData};
 
@@ -23,7 +24,7 @@ impl AuthUser for User {
   }
 
   fn session_auth_hash(&self) -> &[u8] {
-    self.0.auth_hash.as_bytes()
+    self.0.auth_hash.expose_secret().as_bytes()
   }
 }
 

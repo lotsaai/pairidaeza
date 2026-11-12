@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
 #MISE description="Build the application (Release)"
-#MISE sources=["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/pairidaezad/fixtures/**", "crates/pairidaezad/postgres/**", ".mise/tasks/build/release"]
+#MISE sources=["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/pairidaezad/fixtures/**", "crates/pairidaezad-storage/postgres/**", ".mise/tasks/build/release"]
 #MISE outputs=["target/release/pairidaezad", "target/release/webui"]
-#MISE dir="{{config_root}}"
+#MISE dir="{{ config_root }}"
 
 set -euo pipefail
 
-cargo build --quiet --release --workspace "$@"
+cargo build --quiet --release --workspace --lib --bins --examples "$@"

@@ -64,7 +64,7 @@ test("mobile bot creation validates its name and survives a fresh fixture sessio
   await app.type("id:bot-create-picker >> text:Search", "new bot");
   await app.press("text:New bot");
   await app.waitFor("label:Bot name");
-  await app.press("text:Create");
+  expect(app.enabled("role:button[Create bot]")).toBe(false);
   await app.waitFor("role:button[Cancel]");
   await app.type("text:Name", "Recruiter");
   await app.press("text:Create");

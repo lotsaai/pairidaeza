@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+#MISE description="Create a reversible SQLx migration in pairidaezad-storage"
+#MISE dir="{{ config_root }}"
+#USAGE arg "<name>" help="Migration description"
+
+set -euo pipefail
+usage_name=${usage_name:?Migration description is required}
+
+sqlx migrate add --reversible --source crates/pairidaezad-storage/postgres/migrations "$usage_name"

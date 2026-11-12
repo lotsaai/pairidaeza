@@ -3,12 +3,12 @@
   "sql": [
     {
       "engine": "postgresql",
-      "schema": "crates/pairidaezad/postgres/migrations",
-      "queries": ["crates/pairidaezad/postgres/queries"],
+      "schema": "crates/pairidaezad-storage/postgres/migrations",
+      "queries": ["crates/pairidaezad-storage/postgres/queries"],
       "codegen": [
         {
           "plugin": "sqlc-gen-rust",
-          "out": "crates/pairidaezad/src/axumext/pgdb",
+          "out": "crates/pairidaezad-storage/src",
           "options": {
             "db_crate": "deadpool-postgres",
             "overrides": [

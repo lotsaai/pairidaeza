@@ -26,6 +26,8 @@ export async function fixtureData() {
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     parentBotId: null,
+    // The first fixture bot plays the owner's default bot the API seeds.
+    isDefault: bot.id === "chief",
   }));
   return { user: { id: "u1", name: "Alex Rivera", email: "alex@example.com", emailVerified: true }, documents };
 }
@@ -42,7 +44,7 @@ export interface FixtureServer {
   documents: Record<string, { revision: number; state: Record<string, unknown> }>;
   /** Every PATCH the server received, in order, with the status it answers. The server applies a PATCH when it arrives. */
   patches: { namespace: string; revision: number; changes: Record<string, unknown>; status: number }[];
-  /** The next PATCH of `namespace` answers `status` (500 by default). */
+  /** The next PATCH of `namespace` answers `status` (500 by default); `bots` fails the next bot create. */
   failNext(namespace: string, status?: number): void;
   /** Another device's change: it lands on the server and bumps the revision. */
   edit(namespace: string, changes: Record<string, unknown>): void;
@@ -62,12 +64,12 @@ export async function fixtureServer(): Promise<FixtureServer> {
   const patches: FixtureServer["patches"] = [];
   const failures = new Map<string, number>();
   let bootstrapFailure: number | undefined;
-  // The bots live behind /api/bots; the workspace document carries them to the bootstrap only.
+  // The workspace document carries durable bots for bootstrap only.
   const bots = documents.workspace.state.bots as Bot[];
   let nextBot = 0;
 
   const network: Exclude<OpenOptions["network"], "live" | null | undefined> = {
-    "GET */api/data/bootstrap": () => {
+    "GET */api/v1/data/bootstrap": () => {
       const status = bootstrapFailure;
       bootstrapFailure = undefined;
       if (status !== undefined) return { status, body: {} };
@@ -79,8 +81,11 @@ export async function fixtureServer(): Promise<FixtureServer> {
       return { body };
     },
     "POST */auth/logout": { status: 204 },
-    "GET */api/bots": () => ({ body: bots }),
-    "POST */api/bots": (request) => {
+    "GET */api/v1/bots": () => ({ body: bots }),
+    "POST */api/v1/bots": (request) => {
+      const failing = failures.get("bots");
+      failures.delete("bots");
+      if (failing !== undefined) return { status: failing, body: {} };
       const input = JSON.parse(request.body ?? "{}") as { spaceId: string; definition: Bot };
       const bot = {
         ...input.definition,
@@ -90,11 +95,21 @@ export async function fixtureServer(): Promise<FixtureServer> {
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
         parentBotId: null,
+        isDefault: false,
       };
       bots.push(bot);
       return { status: 201, body: bot };
     },
-    "PUT */api/bots/*": (request) => {
+    "DELETE */api/v1/bots/*": (request) => {
+      const id = decodeURIComponent(request.url.split("/").pop() ?? "");
+      const index = bots.findIndex((bot) => bot.id === id);
+      if (index < 0) return { status: 404 };
+      if (bots[index].isDefault) return { status: 409 };
+      bots.splice(index, 1);
+      for (const bot of bots) if (bot.parentBotId === id) bot.parentBotId = null;
+      return { status: 204 };
+    },
+    "PUT */api/v1/bots/*": (request) => {
       const id = decodeURIComponent(request.url.split("/").pop() ?? "");
       const index = bots.findIndex((bot) => bot.id === id);
       if (index < 0) return { status: 404 };
@@ -103,7 +118,7 @@ export async function fixtureServer(): Promise<FixtureServer> {
       bots[index] = { ...bots[index], ...input.definition, revision: bots[index].revision + 1 };
       return { body: bots[index] };
     },
-    "PATCH */api/data/documents/*": (request) => {
+    "PATCH */api/v1/data/documents/*": (request) => {
       const namespace = decodeURIComponent(new URL(request.url).pathname.split("/").pop() ?? "");
       const body = JSON.parse(request.body ?? "{}") as { revision: number; changes: Record<string, unknown> };
       const entry = { namespace, revision: body.revision, changes: body.changes, status: 0 };
