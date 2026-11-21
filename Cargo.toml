@@ -24,10 +24,10 @@ http = "1"
 http-body-util = "0.1"
 jiff = "0.2"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
-nsh-base = "0.6.0"
-nsh-core = "0.6.0"
-nsh-engine = "0.6.0"
-nsh-testing = "0.6.0"
+nsh-base = "0.7.2"
+nsh-core = "0.7.2"
+nsh-engine = "0.7.2"
+nsh-testing = "0.7.2"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
 protocol = { path = "crates/protocol" }

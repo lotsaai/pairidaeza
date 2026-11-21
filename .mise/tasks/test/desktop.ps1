@@ -2,6 +2,7 @@
 #MISE depends=["build:debug"]
 #MISE daemons=["api"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
+#MISE dir="{{config_root}}"
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false

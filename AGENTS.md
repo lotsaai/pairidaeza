@@ -165,11 +165,10 @@ Run `mise install` after changing the project's tool configuration.
 | `mise run test:rust` | Run workspace Rust tests with nextest. |
 | `mise run --force test` | Force a fresh full test run (bypass cache). |
 | `mise check` | Run hk checks, including NSH checking. |
-| `mise build` | Build through the existing debug-build task. |
+| `mise build` | Run the tests, then build release `pairidaezad` and `webui` in `target/release/`. |
 | `mise run dev:desktop` | Run the packaged desktop app in the foreground. |
 | `mise run dev:ios` / `mise run dev:android` | Run the app on an iOS simulator or an Android device or emulator. |
 | `mise run dev:web` | Run `webui` with development assets. Does not launch a browser. |
-| `mise run dist:webui` | Bundle the host's release browser server and web assets under `target/dist/webui/`. |
 
 ### Run the app and services
 
@@ -178,12 +177,13 @@ Run `mise install` after changing the project's tool configuration.
 - Desktop and mobile launch tasks start or reuse `api`. Desktop packages the app when its inputs change. Use `mise watch dev:desktop` to relaunch after edits, but finish any sign-in first: restarting loses the pending authentication transaction. Close other Pairidaeza instances before testing the shared native callback. The macOS launch task registers the packaged app with Launch Services. Linux requires `xdg-mime` on `PATH`.
 - Start an iOS simulator before running an iOS task. Connect an Android target before running `mise run dev:android`. Both Android tasks set up `adb reverse` for a loopback API URL.
 - On Linux, `mise test:android` starts or reuses the `android-emulator` daemon. The daemon boots a checkout-local API 35 virtual device and uses a dedicated ADB server so NSH does not select an attached phone. Run `mise install` to provision the SDK and image. The emulator requires KVM access. Stop it and its ADB server with `mise daemons stop android-emulator android-adb`.
-- `dist:webui` produces a `webui` executable and a `public/` directory. Build for the deployment host and keep the two together. Run `./webui` from the bundle directory, or set `PAIRIDAEZA_WEB_DIST` to the assets directory. The API runs separately.
+- To deploy the browser server, run the release `webui` with `PAIRIDAEZA_WEB_DIST` set to the `dist:web` assets directory. Build for the deployment host. The API runs separately.
 - For local telemetry collection, the mise defaults send OTLP over HTTP/protobuf to `http://127.0.0.1:4318`. Run a collector there or configure the endpoint and protocol with `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
 
 ### Verification prerequisites
 
 - Keep `test` and `test:mobile` as platform-aware scripts, not dependency lists. Run selected suites sequentially because NSH targets share build output. Attempt every selected suite and return failure if any suite fails. Windows verification uses native PowerShell.
+- On Linux, `test:desktop` runs the rendered suites under `xvfb-run` with `WAYLAND_DISPLAY` unset and `GDK_BACKEND=x11`, so test windows open on a virtual X display instead of the desktop session. Install Xvfb (`xvfb-run`) on the host.
 - `test:web` uses managed `webui`, `api`, and `webdriver` daemons. It needs the PostgreSQL setup above and the Chrome for Testing pair from `mise install` on Linux x64. NSH drives Chrome directly. The real-provider login test uses ChromeDriver on port 17812 with the same Chrome binary. The Zitadel test account must allow password sign-in without an interactive second factor. The task requests `TEST_USER`, `TEST_USER_EMAIL`, and `TEST_PASSWORD` through mise. NSH arguments like `--trace` apply to UI journeys, not nextest.
 - Check for a new stable Chrome release with `mise lock --bump --dry-run --json --platform linux-x64 http:chrome-for-testing http:chromedriver-for-testing`. Omit `--dry-run --json` to update both lock entries, then run `mise install` and restart any running `webdriver` daemon. HK's `chrome-lock` lint rejects missing or mismatched lock entries. Run it through `mise check`.
 - Native sign-in tests that record an outgoing URL prove initiation, not that the OS opened a browser or delivered a callback. Verify callback delivery separately in the packaged app. Non-rendered tests do not prove native layout or system navigation.

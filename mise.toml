@@ -58,18 +58,18 @@ go = "latest"
 java = { version = "lts", os = ["linux"] }
 android-sdk = { version = "latest", os = ["linux"] }
 "android-sdkmanager:platform-tools" = { version = "latest", os = ["linux"], depends = ["android-sdk", "java"] }
-"android-sdkmanager:build-tools" = { version = "35.0.1", os = ["linux"], depends = ["android-sdk", "java"] }
-"android-sdkmanager:platforms" = { version = "android-35", os = ["linux"], depends = ["android-sdk", "java"] }
-"android-sdkmanager:ndk" = { version = "28.2.13676358", os = ["linux"], depends = ["android-sdk", "java"] }
-"android-sdkmanager:emulator" = { version = "latest", os = ["linux"], depends = ["android-sdk", "java"] }
-"android-sdkmanager:system-images/google_apis/x86_64" = { version = "android-35", os = ["linux"], depends = ["android-sdk", "java"] }
-microsandbox = "latest"
+"android-sdkmanager:build-tools" = { version = "35.0.1", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
+"android-sdkmanager:platforms" = { version = "android-35", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
+"android-sdkmanager:ndk" = { version = "28.2.13676358", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
+"android-sdkmanager:emulator" = { version = "latest", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
+"android-sdkmanager:system-images/google_apis/x86_64" = { version = "android-35", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
+"cargo:docsrs-mcp" = { version = "latest", install_env = { PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig" } }
 
 [secrets.fnox]
 
 [daemons.api]
 task = "dev:api"
-ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_ADDR:-127.0.0.1:17810}/healthz"'
+ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_ADDR:-127.0.0.:17810}/healthz"'
 watch = [
   "Cargo.toml",
   "Cargo.lock",

@@ -4,6 +4,7 @@
 #MISE depends=["build:debug"]
 #MISE daemons=["webui", "webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 chrome=$(mise where http:chrome-for-testing)

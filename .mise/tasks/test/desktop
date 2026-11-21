@@ -4,11 +4,17 @@
 #MISE depends=["build:debug"]
 #MISE daemons=["api"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
+# Linux: nsh runs its GTK host on X11; a virtual display keeps test windows off the user's session.
+run=()
 case "$(uname -s)" in
 Darwin) target=macos ;;
-Linux) target=linux ;;
+Linux)
+	target=linux
+	run=(env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x1024x24')
+	;;
 MINGW* | MSYS* | CYGWIN*) target=windows ;;
 *)
 	echo "Unsupported desktop platform: $(uname -s)" >&2
@@ -22,7 +28,7 @@ for test_file in ./*.test.ts ./*.test.tsx; do
 	if [[ "$test_file" == *.native.test.tsx || "$test_file" == *.headless.test.tsx ]]; then
 		nsh test "$test_file" "$@" || status=$?
 	else
-		nsh test "$test_file" "$@" --target "$target" || status=$?
+		"${run[@]}" nsh test "$test_file" "$@" --target "$target" || status=$?
 	fi
 done
 exit "$status"

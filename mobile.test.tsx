@@ -104,7 +104,7 @@ test("mobile integrations install, remove and create a bot from a template", asy
   const app = await open("./App.tsx");
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
-  await app.press("role:button[Close integrations]");
+  await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
   await app.waitFor("text:5 apps connected");
   await app.press("text:Connect apps");
@@ -112,7 +112,7 @@ test("mobile integrations install, remove and create a bot from a template", asy
   await app.press("role:button[Open Notion]");
   app.onDialog(() => "Remove");
   await app.press("role:button[Uninstall]");
-  await app.press("role:button[Close integrations]");
+  await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
   await app.waitFor("text:4 apps connected");
   await app.press("text:Connect apps");

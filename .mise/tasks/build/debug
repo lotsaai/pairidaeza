@@ -3,9 +3,7 @@
 #MISE description="Build the application (Debug)"
 #MISE sources=["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/pairidaezad/fixtures/**", ".mise/tasks/build/debug"]
 #MISE outputs=["target/debug/pairidaezad", "target/debug/webui"]
-
-proj_dir=$(git rev-parse --show-toplevel)
-cd "$proj_dir" || exit 1
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 

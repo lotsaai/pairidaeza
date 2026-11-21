@@ -4,6 +4,7 @@
 #MISE depends=["build:debug"]
 #MISE daemons=["api", "android-emulator"]
 #MISE env={ADB_SERVER_SOCKET="tcp:127.0.0.1:17813"}
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 

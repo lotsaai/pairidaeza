@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 #MISE description="Run the browser regression WebDriver"
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 driver=$(mise where http:chromedriver-for-testing)

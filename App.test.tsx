@@ -133,7 +133,7 @@ test("connecting and removing an app updates the sidebar count", async () => {
   await app.waitFor("text:4 apps connected");
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
-  await app.press("role:button[Close integrations]");
+  await app.press("id:close-integrations");
   await app.waitFor("text:5 apps connected");
   await app.press("text:Connect apps");
   await app.press("role:button[5 connected]");
@@ -143,7 +143,7 @@ test("connecting and removing an app updates the sidebar count", async () => {
     return "Remove";
   });
   await app.press("role:button[Uninstall]");
-  await app.press("role:button[Close integrations]");
+  await app.press("id:close-integrations");
   await app.waitFor("text:4 apps connected");
 });
 

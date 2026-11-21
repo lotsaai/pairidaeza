@@ -31,10 +31,13 @@ export function IconButton(props: {
   disabled?: boolean;
   /** A toggle that is on, or a mode that is showing. */
   selected?: boolean;
+  /** Finds the button in tests. */
+  testID?: string;
 }) {
   return (
     <Button
       accessibilityLabel={props.label}
+      testID={props.testID}
       disabled={props.disabled}
       selected={props.selected}
       onPress={props.onPress}

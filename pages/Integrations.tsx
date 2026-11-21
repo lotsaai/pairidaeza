@@ -125,7 +125,7 @@ function Header(props: { route: Route }) {
         {titleOf(props.route)}
       </Text>
       <Actions route={props.route} />
-      <IconButton icon="x" label="Close integrations" onPress={close} />
+      <IconButton icon="x" label="Close integrations" testID="close-integrations" onPress={close} />
     </View>
   );
 }
@@ -187,8 +187,14 @@ export function IntegrationsModal() {
               <NavPage
                 title={titleOf(route)}
                 header={platform.desktop ? <Header route={route} /> : undefined}
-                headerRight={platform.desktop ? undefined : <IconButton icon="x" label="Close integrations" onPress={close} />}
-                ios={{ headerRightSystemItem: "close" }}
+                headerRight={
+                  platform.desktop ? undefined : (
+                    <IconButton icon="x" label="Close integrations" testID="close-integrations" onPress={close} />
+                  )
+                }
+                ios={{
+                  headerRightItems: [{ key: "close-integrations", systemItem: "close", label: "Close integrations", onPress: close }],
+                }}
                 class="bg-background"
               >
                 <If when={!platform.desktop}>

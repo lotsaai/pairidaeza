@@ -2,9 +2,7 @@
 
 #MISE description="Run the development API"
 #MISE depends=["build:debug"]
-
-proj_dir=$(git rev-parse --show-toplevel)
-cd "$proj_dir" || exit 1
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 

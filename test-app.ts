@@ -36,7 +36,9 @@ export async function fixtureApps() {
     };
   }
   return async (entry: string, options?: OpenOptions | null) => {
+    // A manual clock: steps finish animations at once and waits move app time, not wall time.
     const app = await openApp(entry, {
+      clock: {},
       ...options,
       storage: {
         ...options?.storage,

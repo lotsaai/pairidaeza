@@ -44,6 +44,7 @@ local linters = new Mapping<String, Step> {
     glob = List("**/*.ts", "**/*.tsx", "**/*.rs", "**/Cargo.toml", "Cargo.lock", "nsh.json", "theme.json", "tsconfig.json")
     exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
     check = "nsh check"
+    fix = "nsh check"
     depends = "cargo-check"
   }
   ["shellcheck"] = (Builtins.shellcheck) {
@@ -77,7 +78,7 @@ local linters = new Mapping<String, Step> {
   ["pkl"] {
     glob = "*.pkl"
     // pkl default cache (~/.pkl) is read-only in this env; use project-local cache
-    check = "pkl eval --cache-dir .cache/native/pkl {{files}}"
+    check = "pkl eval {{files}}"
   }
 }
 
