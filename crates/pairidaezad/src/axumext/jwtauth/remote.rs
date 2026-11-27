@@ -1,5 +1,8 @@
 use std::collections::HashSet;
+use std::fmt;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use dashmap::DashMap;
 use jsonwebtoken::{DecodingKey, TokenData, Validation, jwk::JwkSet};
@@ -8,19 +11,19 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Error, JwtDecoder};
 
-const DEFAULT_CACHE_DURATION: std::time::Duration = std::time::Duration::from_secs(60 * 60); // 1 hour
+const DEFAULT_CACHE_DURATION: Duration = Duration::from_secs(60 * 60); // 1 hour
 const DEFAULT_RETRY_COUNT: usize = 3; // 3 attempts
-const DEFAULT_BACKOFF: std::time::Duration = std::time::Duration::from_secs(1); // 1 second
+const DEFAULT_BACKOFF: Duration = Duration::from_secs(1); // 1 second
 
 /// Configuration for remote JWKS fetching and caching behavior.
 #[derive(Debug, Clone)]
 pub struct RemoteJwksDecoderConfig {
   /// Duration to cache JWKS keys before refreshing (default: 1 hour)
-  pub cache_duration: std::time::Duration,
+  pub cache_duration: Duration,
   /// Number of retry attempts when fetching JWKS fails (default: 3)
   pub retry_count: usize,
   /// Delay between retry attempts (default: 1 second)
-  pub backoff: std::time::Duration,
+  pub backoff: Duration,
 }
 
 impl Default for RemoteJwksDecoderConfig {
@@ -45,15 +48,16 @@ impl RemoteJwksDecoderConfig {
 }
 
 /// Builder for `RemoteJwksDecoderConfig`.
+#[derive(Debug)]
 pub struct RemoteJwksDecoderConfigBuilder {
-  cache_duration: Option<std::time::Duration>,
+  cache_duration: Option<Duration>,
   retry_count: Option<usize>,
-  backoff: Option<std::time::Duration>,
+  backoff: Option<Duration>,
 }
 
 impl RemoteJwksDecoderConfigBuilder {
   /// Sets the cache duration.
-  pub fn cache_duration(mut self, cache_duration: std::time::Duration) -> Self {
+  pub fn cache_duration(mut self, cache_duration: Duration) -> Self {
     self.cache_duration = Some(cache_duration);
     self
   }
@@ -112,6 +116,16 @@ pub struct RemoteJwksDecoder {
   validation: Validation,
   /// HTTP client for fetching JWKS
   client: reqwest::Client,
+}
+
+impl fmt::Debug for RemoteJwksDecoder {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("RemoteJwksDecoder")
+      .field("jwks_url", &self.jwks_url)
+      .field("config", &self.config)
+      .field("keys", &self.keys_cache.len())
+      .finish_non_exhaustive()
+  }
 }
 
 impl RemoteJwksDecoder {
@@ -214,9 +228,8 @@ impl RemoteJwksDecoder {
     }
 
     Err(Error::JwksRefresh {
-      message: "Failed to refresh JWKS after multiple attempts".to_string(),
       retry_count: max_attempts,
-      source: err.map(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
+      source: err.map(Box::new),
     })
   }
 
@@ -229,7 +242,7 @@ impl RemoteJwksDecoder {
     // Parse all keys first before updating cache
     let mut new_keys = Vec::new();
     for jwk in jwks.keys.iter() {
-      let key_id = jwk.common.key_id.to_owned();
+      let key_id = jwk.common.key_id.clone();
       let key = DecodingKey::from_jwk(jwk).map_err(|e| {
         tracing::warn!(kid = ?key_id, error = %e, "failed to parse JWK");
         Error::Jwt(e)
@@ -314,7 +327,7 @@ impl RemoteJwksDecoder {
     if self.keys_cache.is_empty() {
       tracing::warn!("JWKS key cache is empty; initialize() may not have been called");
       Err(Error::Configuration(
-        "JWKS decoder not initialized: call initialize() after building the decoder".into(),
+        "jwks decoder not initialized: call initialize() after building the decoder".into(),
       ))
     } else {
       Ok(())
@@ -329,6 +342,15 @@ pub struct RemoteJwksDecoderBuilder {
   keys_cache: Option<Arc<DashMap<String, DecodingKey>>>,
   validation: Option<Validation>,
   client: Option<reqwest::Client>,
+}
+
+impl fmt::Debug for RemoteJwksDecoderBuilder {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("RemoteJwksDecoderBuilder")
+      .field("jwks_url", &self.jwks_url)
+      .field("config", &self.config)
+      .finish_non_exhaustive()
+  }
 }
 
 impl RemoteJwksDecoderBuilder {
@@ -389,8 +411,8 @@ impl RemoteJwksDecoderBuilder {
     let client = match self.client {
       Some(client) => client,
       None => reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(5))
         .build()?,
     };
 
@@ -414,7 +436,7 @@ impl<T> JwtDecoder<T> for RemoteJwksDecoder
 where
   T: DeserializeOwned,
 {
-  fn decode<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<TokenData<T>, Error>> + Send + 'a>> {
+  fn decode<'a>(&'a self, token: &'a str) -> Pin<Box<dyn Future<Output = Result<TokenData<T>, Error>> + Send + 'a>> {
     Box::pin(async move {
       self.check_initialized()?;
 

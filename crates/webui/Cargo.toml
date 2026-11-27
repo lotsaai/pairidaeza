@@ -34,7 +34,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-fantoccini = { version = "0.22.1", default-features = false, features = ["rustls-tls"] }
+fantoccini = { workspace = true, features = ["rustls-tls"] }
 rustls.workspace = true
 
 [lints]

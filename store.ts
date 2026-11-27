@@ -1,7 +1,10 @@
-// Workspace state is hydrated from the API before screens mount.
-import { batch, setColorScheme, signal } from "nsh";
-import { apiError, apiSignal, saving } from "./api";
+// Workspace state: one replica (api.ts) holds the confirmed document and the pending operations; every write is an operation
+// dispatched through it. Each function returns a promise that settles once the server answered.
+import { cleanup, effect, setColorScheme, signal } from "nsh";
+import { defineNamespace } from "./api";
 import { sessionUser, signOutSession } from "./auth";
+import { newId } from "./id";
+import { failedOp, onConfirmed, operations, pendingOp, track } from "./ops";
 
 export type ComputerMode = "team" | "private" | "off";
 
@@ -61,6 +64,12 @@ export interface Space {
 export interface Organization {
   id: string;
   name: string;
+  /** Everyone who belongs to it. */
+  memberCount: number;
+  /** The signed-in user can rename and delete it (rakazo's `canManage`). */
+  canManage: boolean;
+  /** The signed-in user's role in it. */
+  role: "owner" | "admin" | "member";
 }
 
 /** A SKILL.md the bots can use; plugin skills are read-only. */
@@ -127,8 +136,6 @@ export interface Run {
 
 export type Appearance = "system" | "light" | "dark";
 
-export type ApprovalMode = "never" | "auto" | "ask";
-
 /** The message a reply quotes. */
 export interface Reply {
   author: string;
@@ -187,82 +194,128 @@ const bot = (id: string, name: string, color: string, instructions: string): Bot
   computer: "team",
 });
 
-const bots = apiSignal<Bot[]>("workspace", "bots", []);
-const chats = apiSignal<Chat[]>("workspace", "chats", []);
-const routines = apiSignal<Routine[]>("workspace", "routines", []);
-const pages = apiSignal<Page[]>("workspace", "pages", []);
-const sections = apiSignal<Section[]>("workspace", "sections", []);
-const spaces = apiSignal<Space[]>("workspace", "spaces", []);
-const organizations = apiSignal<Organization[]>("workspace", "organizations", []);
-const activeOrganizationId = apiSignal("workspace", "activeOrganizationId", "");
-const runs = apiSignal<Run[]>("workspace", "runs", []);
-const skills = apiSignal<Skill[]>("workspace", "skills", []);
-const artifacts = apiSignal<Artifact[]>("workspace", "artifacts", []);
-
-const signedIn = () => sessionUser() !== null;
-
-/** Now, as of the last snooze change or wake: what snoozed and woken read. */
-const clock = signal(Date.now());
-
-const account = apiSignal("workspace", "account", { name: "", email: "" });
-const appearance = apiSignal<Appearance>("workspace", "appearance", "system");
-const defaultModel = apiSignal("workspace", "defaultModel", "");
-
 /** The account's preferences beyond appearance: one record so Settings reads and writes them alike. */
 export interface Preferences {
   botStyle: "original" | "pairidaeza";
   language: string;
   timezone: string;
   sendWithEnter: boolean;
+  composerModelPicker: boolean;
+  /** Desktop only: a sound for alerts that need attention. */
+  notificationSounds: boolean;
   streamReplies: boolean;
   showToolActivity: boolean;
   loadWebImages: boolean;
   letBotsUseComputer: boolean;
   autoUpdate: boolean;
 }
-const preferences = apiSignal<Preferences>("workspace", "preferences", {
-  botStyle: "original",
-  language: "",
-  timezone: "",
-  sendWithEnter: false,
-  streamReplies: false,
-  showToolActivity: false,
-  loadWebImages: false,
-  letBotsUseComputer: false,
-  autoUpdate: false,
+
+type WorkspaceState = {
+  bots: Bot[];
+  chats: Chat[];
+  routines: Routine[];
+  pages: Page[];
+  sections: Section[];
+  spaces: Space[];
+  organizations: Organization[];
+  activeOrganizationId: string;
+  runs: Run[];
+  skills: Skill[];
+  artifacts: Artifact[];
+  preferences: Preferences;
+  appearance: Appearance;
+  messages: Record<string, Message[]>;
+  /** The message each chat was marked unread from: a divider shows before it until the chat is opened again. */
+  unreadMarkers: Record<string, string>;
+};
+
+const workspace = defineNamespace<WorkspaceState>("workspace", {
+  bots: [],
+  chats: [],
+  routines: [],
+  pages: [],
+  sections: [],
+  spaces: [],
+  organizations: [],
+  activeOrganizationId: "",
+  runs: [],
+  skills: [],
+  artifacts: [],
+  preferences: {
+    botStyle: "original",
+    language: "",
+    timezone: "",
+    sendWithEnter: false,
+    streamReplies: false,
+    composerModelPicker: false,
+    notificationSounds: false,
+    showToolActivity: false,
+    loadWebImages: false,
+    letBotsUseComputer: false,
+    autoUpdate: false,
+  },
+  appearance: "system",
+  messages: {},
+  unreadMarkers: {},
 });
+
+const bots = workspace.field("bots");
+const chats = workspace.field("chats");
+const routines = workspace.field("routines");
+const pages = workspace.field("pages");
+const sections = workspace.field("sections");
+const spaces = workspace.field("spaces");
+const organizations = workspace.field("organizations");
+const activeOrganizationId = workspace.field("activeOrganizationId");
+const runs = workspace.field("runs");
+const skills = workspace.field("skills");
+const artifacts = workspace.field("artifacts");
+const preferences = workspace.field("preferences");
+const appearance = workspace.field("appearance");
+const messages = workspace.field("messages");
+const unreadMarkers = workspace.field("unreadMarkers");
+
+/** A record without `key`; the same record when it has none. */
+function without<V>(record: Record<string, V>, key: string): Record<string, V> {
+  if (!(key in record)) return record;
+  const { [key]: _gone, ...rest } = record;
+  return rest;
+}
+
+/** The longest delay `setTimeout` takes. */
+const MAX_TIMEOUT = 2147483647;
+
+/** Now, as of the last wake: what snoozed and woken read. */
+const clock = signal(Date.now());
+
+// The snooze wake timer: one effect sets the clock when the next snooze ends, so the list redraws when a chat wakes.
+effect(() => {
+  const now = clock();
+  const next = Math.min(...chats().flatMap((c) => (c.snoozedUntil != null && c.snoozedUntil > now ? [c.snoozedUntil] : [])));
+  if (!Number.isFinite(next)) return;
+  const delay = Math.max(0, next - Date.now());
+  // A wait longer than a timer takes wakes the effect early, with the clock at the time it is.
+  const id = setTimeout(() => clock.set(delay > MAX_TIMEOUT ? Date.now() : Math.max(Date.now(), next)), Math.min(MAX_TIMEOUT, delay));
+  cleanup(() => clearTimeout(id));
+});
+
 export const currentPreferences = () => preferences();
-export function setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
-  preferences.update((p) => ({ ...p, [key]: value }));
+export function setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): Promise<void> {
+  // Letting bots use the computer grants access: it waits for the server. The other preferences are reversible.
+  const grants = key === "letBotsUseComputer";
+  return workspace.run({
+    kind: "preference.set",
+    target: key,
+    mode: grants ? "pessimistic" : "optimistic",
+    fields: ["preferences"],
+    coalesce: grants ? undefined : `preference.set:${key}`,
+    apply: (s) => (s.preferences[key] === value ? s : { ...s, preferences: { ...s.preferences, [key]: value } }),
+  });
 }
 
 export const appVersion = "0.8.0";
 
-const messages = apiSignal<Record<string, Message[]>>("workspace", "messages", {});
-
-/** The message each chat was marked unread from: a divider shows before it until the chat is opened again. */
-const unreadMarkers = apiSignal<Record<string, string>>("workspace", "unreadMarkers", {});
 export const unreadMarker = (chatId: string) => unreadMarkers()[chatId];
-
-const approvalMode = apiSignal<ApprovalMode>("workspace", "approvalMode", "auto");
-
-function scheduleWake(until: number) {
-  setTimeout(
-    () => {
-      clock.set(Date.now());
-      if (until > Date.now()) scheduleWake(until);
-    },
-    Math.min(2147483647, Math.max(0, until - Date.now())),
-  );
-}
-
-export function restoreWorkspace() {
-  setColorScheme(appearance());
-  clock.set(Date.now());
-  for (const chat of chats()) {
-    if (chat.snoozedUntil != null && chat.snoozedUntil > Date.now()) scheduleWake(chat.snoozedUntil);
-  }
-}
 
 /** Chats not archived (tracked where read). */
 export const allChats = () => chats().filter((c) => !c.archived);
@@ -290,78 +343,108 @@ export const currentAccount = () => {
   return { name: user?.name ?? "", email: user?.email ?? "" };
 };
 export const currentAppearance = () => appearance();
-export const currentDefaultModel = () => defaultModel();
 
-export function setAppearance(value: Appearance) {
-  appearance.set(value);
-  setColorScheme(value);
-}
+// The colour scheme follows the appearance, whoever changed it (this device, another one, a refresh).
+effect(() => setColorScheme(currentAppearance()));
 
-export function setDefaultModel(value: string) {
-  defaultModel.set(value);
-}
+export const setAppearance = (value: Appearance): Promise<void> =>
+  workspace.run({
+    kind: "appearance.set",
+    mode: "optimistic",
+    fields: ["appearance"],
+    coalesce: "appearance.set",
+    apply: (s) => (s.appearance === value ? s : { ...s, appearance: value }),
+  });
 
-function patchChat(id: string, patch: Partial<Chat>) {
-  chats.update((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-}
+/** A chat with `patch` applied. */
+const patchChat = (id: string, patch: Partial<Chat>) => (s: WorkspaceState) => ({
+  ...s,
+  chats: s.chats.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+});
 
-export const setChatPinned = (id: string, pinned: boolean) => patchChat(id, { pinned });
-export const setChatUnread = (id: string, unread: boolean) => patchChat(id, { unread });
-export const setChatArchived = (id: string, archived: boolean) => patchChat(id, { archived, pinned: false });
-export const setChatSection = (id: string, sectionId: string | null) => patchChat(id, { sectionId, pinned: false });
+/** An optimistic change to one chat; the latest change of one kind to one chat wins. */
+const setChat = (kind: string, id: string, patch: Partial<Chat>): Promise<void> =>
+  workspace.run({ kind, target: id, mode: "optimistic", fields: ["chats"], coalesce: `${kind}:${id}`, apply: patchChat(id, patch) });
+
+export const setChatPinned = (id: string, pinned: boolean) => setChat("chat.pin", id, { pinned });
+export const setChatUnread = (id: string, unread: boolean) => setChat("chat.unread", id, { unread });
+export const setChatArchived = (id: string, archived: boolean) => setChat("chat.archive", id, { archived, pinned: false });
+export const setChatSection = (id: string, sectionId: string | null) => setChat("chat.section", id, { sectionId, pinned: false });
 
 /** Opening a chat reads it and ends a finished snooze. */
-export function markOpened(id: string) {
+export function markOpened(id: string): Promise<void> {
   const chat = chatById(id);
-  if (!chat) return;
-  batch(() => {
-    patchChat(id, { unread: false, snoozedUntil: hasWoken(chat) ? null : chat.snoozedUntil });
-    unreadMarkers.update(({ [id]: _, ...rest }) => rest);
+  // Nothing changes: no write, so the sidebar does not regroup.
+  if (!chat || (!chat.unread && !hasWoken(chat) && unreadMarkers()[id] === undefined)) return Promise.resolve();
+  const now = Date.now();
+  return workspace.run({
+    kind: "chat.open",
+    target: id,
+    mode: "optimistic",
+    fields: ["chats", "unreadMarkers"],
+    apply: (s) => ({
+      ...s,
+      chats: s.chats.map((c) =>
+        c.id === id ? { ...c, unread: false, snoozedUntil: c.snoozedUntil != null && c.snoozedUntil <= now ? null : c.snoozedUntil } : c,
+      ),
+      unreadMarkers: without(s.unreadMarkers, id),
+    }),
   });
 }
 
 /** Marks a chat unread from one message on: the sidebar shows it unread and a divider shows before the message. */
-export function markMessageUnread(chatId: string, messageId: string) {
-  batch(() => {
-    patchChat(chatId, { unread: true });
-    unreadMarkers.update((all) => ({ ...all, [chatId]: messageId }));
+export const markMessageUnread = (chatId: string, messageId: string): Promise<void> =>
+  workspace.run({
+    kind: "message.markUnread",
+    target: messageId,
+    mode: "optimistic",
+    fields: ["chats", "unreadMarkers"],
+    apply: (s) => ({ ...patchChat(chatId, { unread: true })(s), unreadMarkers: { ...s.unreadMarkers, [chatId]: messageId } }),
   });
-}
 
 /** Snoozes a chat until `until` (ms), or wakes it with null; the list redraws when it wakes. */
-export function snoozeChat(id: string, until: number | null) {
-  batch(() => {
-    patchChat(id, { snoozedUntil: until, pinned: false });
-    clock.set(Date.now());
-  });
-  if (until !== null) scheduleWake(until);
-}
+export const snoozeChat = (id: string, until: number | null) => setChat("chat.snooze", id, { snoozedUntil: until, pinned: false });
 
-/** Adds a section at the end of a space's sections; returns its id. */
-export function createSection(name: string, spaceId = currentSpaceId()): string {
-  const id = crypto.randomUUID();
-  sections.update((all) => [...all, { id, spaceId, name: name.trim() }]);
-  return id;
+/** Adds a section at the end of a space's sections (and moves `chatId` into it); resolves with it once saved. */
+export function createSection(name: string, options: { spaceId?: string; chatId?: string } = {}): Promise<Section> {
+  const section: Section = { id: newId(), spaceId: options.spaceId ?? currentSpaceId(), name: name.trim() };
+  const { chatId } = options;
+  return workspace.run({
+    kind: "section.create",
+    target: section.spaceId,
+    mode: "pessimistic",
+    fields: ["sections", "chats"],
+    result: section,
+    apply: (s) => {
+      const added = s.sections.some((x) => x.id === section.id) ? s : { ...s, sections: [...s.sections, section] };
+      return chatId ? patchChat(chatId, { sectionId: section.id, pinned: false })(added) : added;
+    },
+  });
 }
 
 /** Moves `sourceId` to `targetId`'s place in the order (array order is the sidebar order). */
-export function reorderChat(sourceId: string, targetId: string) {
-  chats.update((all) => {
-    const from = all.findIndex((c) => c.id === sourceId);
-    const to = all.findIndex((c) => c.id === targetId);
-    if (from < 0 || to < 0 || from === to) return all;
-    const next = [...all];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    return next;
+export const reorderChat = (sourceId: string, targetId: string): Promise<void> =>
+  workspace.run({
+    kind: "chat.reorder",
+    target: sourceId,
+    mode: "optimistic",
+    fields: ["chats"],
+    apply: (s) => {
+      const from = s.chats.findIndex((c) => c.id === sourceId);
+      const to = s.chats.findIndex((c) => c.id === targetId);
+      if (from < 0 || to < 0 || from === to) return s;
+      const next = [...s.chats];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return { ...s, chats: next };
+    },
   });
-}
 
 // Spaces
 
-/** The space new bots, groups and sections go into. */
+/** The space new bots, groups and sections go into: the one the user chose, while it exists. */
 const currentSpace = signal("personal");
-export const currentSpaceId = () => currentSpace();
+export const currentSpaceId = () => (spaceById(currentSpace()) ? currentSpace() : "personal");
 export const allSpaces = () => spaces();
 export const spaceById = (id: string) => spaces().find((s) => s.id === id);
 /** More than one person belongs. */
@@ -371,87 +454,137 @@ export const setCurrentSpace = (id: string) => currentSpace.set(id);
 export const botsInSpace = (spaceId: string) =>
   bots().filter((b) => chats().some((c) => c.id === b.id && c.spaceId === spaceId && !c.archived));
 
-/** Creates a private space with only the user in it and makes it current; returns its id. */
-export function createSpace(name: string): string {
-  const id = crypto.randomUUID();
-  batch(() => {
-    spaces.update((all) => [
-      ...all,
-      { id, name: name.trim(), isDefault: false, members: [{ id: sessionUser()!.id, ...currentAccount(), role: "owner" }], openInvites: 0 },
-    ]);
-    currentSpace.set(id);
+/** Creates a private space with only the user in it; resolves with it once saved. */
+export function createSpace(name: string): Promise<Space> {
+  const space: Space = {
+    id: newId(),
+    name: name.trim(),
+    isDefault: false,
+    members: [{ id: sessionUser()?.id ?? "", ...currentAccount(), role: "owner" }],
+    openInvites: 0,
+  };
+  return workspace.run({
+    kind: "space.create",
+    mode: "pessimistic",
+    fields: ["spaces"],
+    result: space,
+    apply: (s) => (s.spaces.some((x) => x.id === space.id) ? s : { ...s, spaces: [...s.spaces, space] }),
   });
-  return id;
 }
 
-export function renameSpace(id: string, name: string) {
-  spaces.update((all) => all.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)));
-}
+export const renameSpace = (id: string, name: string): Promise<void> =>
+  workspace.run({
+    kind: "space.rename",
+    target: id,
+    mode: "optimistic",
+    fields: ["spaces"],
+    coalesce: `space.rename:${id}`,
+    apply: (s) => ({ ...s, spaces: s.spaces.map((x) => (x.id === id ? { ...x, name: name.trim() } : x)) }),
+  });
 
 /** Deletes a space and everything in it; the default space can't be deleted. */
-export function deleteSpace(id: string) {
-  if (spaceById(id)?.isDefault) return;
-  batch(() => {
-    const gone = new Set(
-      chats()
-        .filter((c) => c.spaceId === id)
-        .map((c) => c.id),
-    );
-    spaces.update((all) => all.filter((s) => s.id !== id));
-    sections.update((all) => all.filter((s) => s.spaceId !== id));
-    chats.update((all) => all.filter((c) => !gone.has(c.id)));
-    bots.update((all) => all.filter((b) => !gone.has(b.id)));
-    runs.update((all) => all.filter((r) => !gone.has(r.chatId)));
-    if (currentSpace() === id) currentSpace.set("personal");
+export function deleteSpace(id: string): Promise<void> {
+  if (spaceById(id)?.isDefault) return Promise.resolve();
+  return workspace.run({
+    kind: "space.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["spaces", "sections", "chats", "bots", "runs"],
+    apply: (s) => {
+      const gone = new Set(s.chats.filter((c) => c.spaceId === id).map((c) => c.id));
+      return {
+        ...s,
+        spaces: s.spaces.filter((x) => x.id !== id),
+        sections: s.sections.filter((x) => x.spaceId !== id),
+        chats: s.chats.filter((c) => !gone.has(c.id)),
+        bots: s.bots.filter((b) => !gone.has(b.id)),
+        runs: s.runs.filter((r) => !gone.has(r.chatId)),
+      };
+    },
   });
 }
 
-/** A new invite link to a space (a placeholder URL: no backend yet). */
-export function createInvite(spaceId: string): string {
-  spaces.update((all) => all.map((s) => (s.id === spaceId ? { ...s, openInvites: s.openInvites + 1 } : s)));
-  return `https://pairidaeza.example/invite/${spaceId}-${crypto.randomUUID()}`;
-}
+/** A new invite link to a space (a placeholder URL: no backend yet); resolves with the link once saved. */
+export const createInvite = (spaceId: string): Promise<string> =>
+  workspace.run({
+    kind: "space.invite",
+    target: spaceId,
+    mode: "pessimistic",
+    fields: ["spaces"],
+    result: `https://pairidaeza.example/invite/${spaceId}-${newId()}`,
+    apply: (s) => ({ ...s, spaces: s.spaces.map((x) => (x.id === spaceId ? { ...x, openInvites: x.openInvites + 1 } : x)) }),
+  });
 
-export function cancelInvites(spaceId: string) {
-  spaces.update((all) => all.map((s) => (s.id === spaceId ? { ...s, openInvites: 0 } : s)));
-}
+export const cancelInvites = (spaceId: string): Promise<void> =>
+  workspace.run({
+    kind: "space.cancelInvites",
+    target: spaceId,
+    mode: "pessimistic",
+    fields: ["spaces"],
+    apply: (s) => ({ ...s, spaces: s.spaces.map((x) => (x.id === spaceId ? { ...x, openInvites: 0 } : x)) }),
+  });
 
-export function removeMember(spaceId: string, memberId: string) {
-  spaces.update((all) => all.map((s) => (s.id === spaceId ? { ...s, members: s.members.filter((m) => m.id !== memberId) } : s)));
-}
+export const removeMember = (spaceId: string, memberId: string): Promise<void> =>
+  workspace.run({
+    kind: "space.removeMember",
+    target: `${spaceId}:${memberId}`,
+    mode: "pessimistic",
+    fields: ["spaces"],
+    apply: (s) => ({
+      ...s,
+      spaces: s.spaces.map((x) => (x.id === spaceId ? { ...x, members: x.members.filter((m) => m.id !== memberId) } : x)),
+    }),
+  });
 
 /** The user leaves a space: it leaves their sidebar. */
-export function leaveSpace(spaceId: string) {
-  batch(() => {
-    const gone = new Set(
-      chats()
-        .filter((c) => c.spaceId === spaceId)
-        .map((c) => c.id),
-    );
-    spaces.update((all) => all.filter((s) => s.id !== spaceId));
-    chats.update((all) => all.filter((c) => !gone.has(c.id)));
-    if (currentSpace() === spaceId) currentSpace.set("personal");
+export const leaveSpace = (spaceId: string): Promise<void> =>
+  workspace.run({
+    kind: "space.leave",
+    target: spaceId,
+    mode: "pessimistic",
+    fields: ["spaces", "chats"],
+    apply: (s) => {
+      const gone = new Set(s.chats.filter((c) => c.spaceId === spaceId).map((c) => c.id));
+      return { ...s, spaces: s.spaces.filter((x) => x.id !== spaceId), chats: s.chats.filter((c) => !gone.has(c.id)) };
+    },
   });
-}
 
 // Group chats
 
-/** Creates a group chat of 2–10 bots at the top of the list; returns its id. */
-export function createGroup(name: string, botIds: string[]): string {
-  const id = crypto.randomUUID();
-  const members = [...new Set(botIds)].slice(0, GROUP_MEMBER_MAX);
-  chats.update((all) => [{ id, botIds: members, title: name.trim(), preview: "", time: "Now", spaceId: currentSpaceId() }, ...all]);
-  return id;
+/** Creates a group chat of 2–10 bots at the top of the list; resolves with it once saved. */
+export function createGroup(name: string, botIds: string[]): Promise<Chat> {
+  const chat: Chat = {
+    id: newId(),
+    botIds: [...new Set(botIds)].slice(0, GROUP_MEMBER_MAX),
+    title: name.trim(),
+    preview: "",
+    time: "Now",
+    spaceId: currentSpaceId(),
+  };
+  return workspace.run({
+    kind: "group.create",
+    target: chat.spaceId,
+    mode: "pessimistic",
+    fields: ["chats"],
+    result: chat,
+    apply: (s) => (s.chats.some((c) => c.id === chat.id) ? s : { ...s, chats: [chat, ...s.chats] }),
+  });
 }
 
-/** Adds a bot to a group chat, up to the limit. */
-export function joinGroup(groupId: string, botId: string) {
-  chats.update((all) =>
-    all.map((c) =>
-      c.id === groupId && !c.botIds.includes(botId) && c.botIds.length < GROUP_MEMBER_MAX ? { ...c, botIds: [...c.botIds, botId] } : c,
-    ),
-  );
-}
+/** Adds a bot to a group chat, up to the limit; a bot already in it changes nothing. */
+export const joinGroup = (groupId: string, botId: string): Promise<void> =>
+  workspace.run({
+    kind: "group.join",
+    target: groupId,
+    mode: "pessimistic",
+    fields: ["chats"],
+    apply: (s) => ({
+      ...s,
+      chats: s.chats.map((c) =>
+        c.id === groupId && !c.botIds.includes(botId) && c.botIds.length < GROUP_MEMBER_MAX ? { ...c, botIds: [...c.botIds, botId] } : c,
+      ),
+    }),
+  });
 
 // Skills
 
@@ -465,53 +598,103 @@ function frontmatter(content: string, field: string) {
   return content.match(new RegExp(`^${field}:\\s*(.+)$`, "m"))?.[1].trim() ?? "";
 }
 
-/** Adds a skill from the template; returns its id. */
-export function createSkill(): string {
-  const id = crypto.randomUUID();
-  skills.update((all) => [
-    ...all,
-    { id, name: "new-skill", description: frontmatter(NEW_SKILL_TEMPLATE, "description"), content: NEW_SKILL_TEMPLATE, source: "user" },
-  ]);
-  return id;
+/** Adds a skill from the template; resolves with it once saved. */
+export function createSkill(): Promise<Skill> {
+  const skill: Skill = {
+    id: newId(),
+    name: "new-skill",
+    description: frontmatter(NEW_SKILL_TEMPLATE, "description"),
+    content: NEW_SKILL_TEMPLATE,
+    source: "user",
+  };
+  return workspace.run({
+    kind: "skill.create",
+    mode: "pessimistic",
+    fields: ["skills"],
+    result: skill,
+    apply: (s) => (s.skills.some((k) => k.id === skill.id) ? s : { ...s, skills: [...s.skills, skill] }),
+  });
 }
 
 /** Saves a user skill's SKILL.md; its name and description come from the frontmatter. */
-export function saveSkill(id: string, content: string) {
-  skills.update((all) =>
-    all.map((k) =>
-      k.id === id && k.source === "user"
-        ? { ...k, content, name: frontmatter(content, "name") || k.name, description: frontmatter(content, "description") }
-        : k,
-    ),
-  );
-}
+export const saveSkill = (id: string, content: string): Promise<void> =>
+  workspace.run({
+    kind: "skill.save",
+    target: id,
+    mode: "pessimistic",
+    fields: ["skills"],
+    apply: (s) => ({
+      ...s,
+      skills: s.skills.map((k) =>
+        k.id === id && k.source === "user"
+          ? { ...k, content, name: frontmatter(content, "name") || k.name, description: frontmatter(content, "description") }
+          : k,
+      ),
+    }),
+  });
 
-export function deleteSkill(id: string) {
-  skills.update((all) => all.filter((k) => k.id !== id || k.source !== "user"));
-}
+export const deleteSkill = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "skill.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["skills"],
+    apply: (s) => ({ ...s, skills: s.skills.filter((k) => k.id !== id || k.source !== "user") }),
+  });
 
 // Artifacts
 
 /** Newest first (tracked where read). */
 export const allArtifacts = () => [...artifacts()].sort((a, b) => b.createdAt - a.createdAt);
 export const artifactById = (id: string) => artifacts().find((a) => a.id === id);
-export function deleteArtifact(id: string) {
-  artifacts.update((all) => all.filter((a) => a.id !== id));
-}
+export const deleteArtifact = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "artifact.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["artifacts"],
+    apply: (s) => ({ ...s, artifacts: s.artifacts.filter((a) => a.id !== id) }),
+  });
 
 // Account
 
 export const allOrganizations = () => organizations();
 export const activeOrganization = () => activeOrganizationId();
-export const switchOrganization = (id: string) => activeOrganizationId.set(id);
-export function renameOrganization(id: string, name: string) {
-  organizations.update((all) => all.map((o) => (o.id === id ? { ...o, name: name.trim() } : o)));
-}
+export const switchOrganization = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "organization.switch",
+    target: id,
+    mode: "optimistic",
+    fields: ["activeOrganizationId"],
+    coalesce: "organization.switch",
+    apply: (s) => (s.activeOrganizationId === id ? s : { ...s, activeOrganizationId: id }),
+  });
+export const renameOrganization = (id: string, name: string): Promise<void> =>
+  workspace.run({
+    kind: "organization.rename",
+    target: id,
+    mode: "optimistic",
+    fields: ["organizations"],
+    coalesce: `organization.rename:${id}`,
+    apply: (s) => ({ ...s, organizations: s.organizations.map((o) => (o.id === id ? { ...o, name: name.trim() } : o)) }),
+  });
 /** Deletes an organization other than the last; the active one moves to the first left. */
-export function deleteOrganization(id: string) {
-  if (organizations().length < 2) return;
-  organizations.update((all) => all.filter((o) => o.id !== id));
-  if (activeOrganizationId() === id) activeOrganizationId.set(organizations()[0].id);
+export function deleteOrganization(id: string): Promise<void> {
+  if (organizations().length < 2) return Promise.resolve();
+  return workspace.run({
+    kind: "organization.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["organizations", "activeOrganizationId"],
+    apply: (s) => {
+      const left = s.organizations.filter((o) => o.id !== id);
+      return {
+        ...s,
+        organizations: left,
+        activeOrganizationId: s.activeOrganizationId === id ? (left[0]?.id ?? "") : s.activeOrganizationId,
+      };
+    },
+  });
 }
 
 /** The user's invite link: a friend who signs up with it gets a longer trial (placeholder URL). */
@@ -522,41 +705,56 @@ export const mobileAppUrls = {
 };
 export const docsUrl = "https://pairidaeza.example/docs";
 
-export const isSignedIn = signedIn;
-export const signOut = () => {
-  if (saving()) {
-    apiError.set("Changes are still waiting to be saved. Retry saving before signing out.");
-    return;
-  }
-  void signOutSession().catch((error) => apiError.set(String(error)));
-};
+/** Ends the session; it is in the ledger as `session.signOut` while it runs, and fails there when it cannot. */
+export const signOut = (): Promise<void> => track({ kind: "session.signOut" }, signOutSession);
 
-export function renameSection(id: string, name: string) {
-  sections.update((all) => all.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)));
-}
+export const renameSection = (id: string, name: string): Promise<void> =>
+  workspace.run({
+    kind: "section.rename",
+    target: id,
+    mode: "pessimistic",
+    fields: ["sections"],
+    apply: (s) => ({ ...s, sections: s.sections.map((x) => (x.id === id ? { ...x, name: name.trim() } : x)) }),
+  });
 
 /** Removes a section; its chats return to Chats. */
-export function deleteSection(id: string) {
-  batch(() => {
-    sections.update((all) => all.filter((s) => s.id !== id));
-    chats.update((all) => all.map((c) => (c.sectionId === id ? { ...c, sectionId: null } : c)));
+export const deleteSection = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "section.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["sections", "chats"],
+    apply: (s) => ({
+      ...s,
+      sections: s.sections.filter((x) => x.id !== id),
+      chats: s.chats.map((c) => (c.sectionId === id ? { ...c, sectionId: null } : c)),
+    }),
   });
-}
 
 /** Empties a chat's transcript; the bot and its settings stay. */
-export function clearHistory(id: string) {
-  messages.update((all) => ({ ...all, [id]: [] }));
-  patchChat(id, { preview: "" });
-}
+export const clearHistory = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "chat.clearHistory",
+    target: id,
+    mode: "pessimistic",
+    fields: ["messages", "chats"],
+    apply: (s) => ({ ...patchChat(id, { preview: "" })(s), messages: { ...s.messages, [id]: [] } }),
+  });
 
 /** Deletes a chat; a bot's own chat takes the bot with it. */
-export function deleteChat(id: string) {
-  batch(() => {
-    chats.update((all) => all.filter((c) => c.id !== id));
-    bots.update((all) => all.filter((b) => b.id !== id));
-    runs.update((all) => all.filter((r) => r.chatId !== id));
+export const deleteChat = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "chat.delete",
+    target: id,
+    mode: "pessimistic",
+    fields: ["chats", "bots", "runs"],
+    apply: (s) => ({
+      ...s,
+      chats: s.chats.filter((c) => c.id !== id),
+      bots: s.bots.filter((b) => b.id !== id),
+      runs: s.runs.filter((r) => r.chatId !== id),
+    }),
   });
-}
 
 /** One chat, or undefined (tracked where read). */
 export const chatById = (id: string) => chats().find((chat) => chat.id === id);
@@ -586,103 +784,221 @@ export const allBots = () => bots();
 /** Every page (tracked where read). */
 export const allPages = () => pages();
 
-/** The account's approval mode (tracked where read). */
-export const currentApprovalMode = () => approvalMode();
-
-export function setApprovalMode(mode: ApprovalMode) {
-  approvalMode.set(mode);
-}
-
-/** Creates a bot and its chat at the top of the list; returns the chat's id. */
-export function createBot(name: string, color: string): string {
-  const id = crypto.randomUUID();
-  batch(() => {
-    bots.update((all) => [...all, bot(id, name.trim(), color, "")]);
-    chats.update((all) => [{ id, botIds: [id], title: name.trim(), preview: "New bot", time: "Now", spaceId: currentSpaceId() }, ...all]);
-    messages.update((all) => ({
-      ...all,
-      [id]: [
-        { id: crypto.randomUUID(), kind: "bot", botId: id, markdown: `hi, I'm ${name.trim()}. tell me what you'd like me to take on.` },
-      ],
-    }));
-  });
-  return id;
-}
-
-/** Changes a bot's settings; a renamed bot renames its own chat too. */
-export function updateBot(id: string, patch: Partial<Omit<Bot, "id">>) {
-  batch(() => {
-    bots.update((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-    if (patch.name) chats.update((all) => all.map((c) => (c.id === id ? { ...c, title: patch.name as string } : c)));
+/** Creates a bot and its chat at the top of the list, with its first greeting; resolves with the bot once saved. */
+export function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
+  const name = spec.name.trim();
+  const created = bot(newId(), name, spec.color, spec.instructions ?? "");
+  const chat: Chat = { id: created.id, botIds: [created.id], title: name, preview: "New bot", time: "Now", spaceId: currentSpaceId() };
+  const greeting: Message = {
+    id: newId(),
+    kind: "bot",
+    botId: created.id,
+    markdown: `hi, I'm ${name}. tell me what you'd like me to take on.`,
+  };
+  return workspace.run({
+    kind: "bot.create",
+    mode: "pessimistic",
+    fields: ["bots", "chats", "messages"],
+    result: created,
+    apply: (s) =>
+      s.bots.some((b) => b.id === created.id)
+        ? s
+        : { ...s, bots: [...s.bots, created], chats: [chat, ...s.chats], messages: { ...s.messages, [created.id]: [greeting] } },
   });
 }
 
-/** Changes a routine. */
-export function updateRoutine(id: string, patch: Partial<Omit<Routine, "id" | "botId">>) {
-  routines.update((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-}
+/** Changes a bot's settings; a renamed bot renames its own chat too. The latest change of the same settings wins. */
+export const updateBot = (id: string, patch: Partial<Omit<Bot, "id">>): Promise<void> =>
+  workspace.run({
+    kind: "bot.update",
+    target: id,
+    mode: "optimistic",
+    fields: ["bots", "chats"],
+    coalesce: `bot.update:${id}:${Object.keys(patch).sort().join(",")}`,
+    apply: (s) => ({
+      ...s,
+      bots: s.bots.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      chats: patch.name ? s.chats.map((c) => (c.id === id ? { ...c, title: patch.name as string } : c)) : s.chats,
+    }),
+  });
 
-/** Adds a paused routine to a bot; returns its id. */
-export function addRoutine(botId: string): string {
-  const id = crypto.randomUUID();
-  routines.update((all) => [
-    ...all,
-    { id, botId, name: "New routine", instruction: "", schedule: "Weekdays at 9:00 AM", active: false, runs: [] },
-  ]);
-  return id;
+/** Changes a routine. The latest change of the same fields wins. */
+export const updateRoutine = (id: string, patch: Partial<Omit<Routine, "id" | "botId">>): Promise<void> =>
+  workspace.run({
+    kind: "routine.update",
+    target: id,
+    mode: "optimistic",
+    fields: ["routines"],
+    coalesce: `routine.update:${id}:${Object.keys(patch).sort().join(",")}`,
+    apply: (s) => ({ ...s, routines: s.routines.map((r) => (r.id === id ? { ...r, ...patch } : r)) }),
+  });
+
+/** Adds a paused routine to a bot; resolves with it once saved. */
+export function addRoutine(botId: string): Promise<Routine> {
+  const routine: Routine = {
+    id: newId(),
+    botId,
+    name: "New routine",
+    instruction: "",
+    schedule: "Weekdays at 9:00 AM",
+    active: false,
+    runs: [],
+  };
+  return workspace.run({
+    kind: "routine.add",
+    target: botId,
+    mode: "pessimistic",
+    fields: ["routines"],
+    result: routine,
+    apply: (s) => (s.routines.some((r) => r.id === routine.id) ? s : { ...s, routines: [...s.routines, routine] }),
+  });
 }
 
 /** Removes a routine. */
-export function removeRoutine(id: string) {
-  routines.update((all) => all.filter((r) => r.id !== id));
-}
+export const removeRoutine = (id: string): Promise<void> =>
+  workspace.run({
+    kind: "routine.remove",
+    target: id,
+    mode: "pessimistic",
+    fields: ["routines"],
+    apply: (s) => ({ ...s, routines: s.routines.filter((r) => r.id !== id) }),
+  });
 
 /** Runs a routine now: the run is logged and its bot reports in its chat. */
-export function runRoutine(id: string) {
-  const routine = routineById(id);
-  if (!routine) return;
-  routines.update((all) => all.map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r)));
-  append(routine.botId, {
-    id: crypto.randomUUID(),
-    kind: "bot",
-    botId: routine.botId,
-    markdown: `ran **${routine.name}**. results are in the thread notes.`,
+export function runRoutine(id: string): Promise<void> {
+  if (!routineById(id)) return Promise.resolve();
+  const reportId = newId();
+  return workspace.run({
+    kind: "routine.run",
+    target: id,
+    mode: "pessimistic",
+    fields: ["routines", "messages"],
+    apply: (s) => {
+      const routine = s.routines.find((r) => r.id === id);
+      if (!routine) return s;
+      const report: Message = {
+        id: reportId,
+        kind: "bot",
+        botId: routine.botId,
+        markdown: `ran **${routine.name}**. results are in the thread notes.`,
+      };
+      return {
+        ...s,
+        routines: s.routines.map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r)),
+        messages: { ...s.messages, [routine.botId]: [...(s.messages[routine.botId] ?? []), report] },
+      };
+    },
   });
 }
 
-function append(chatId: string, message: Message) {
-  messages.update((all) => ({ ...all, [chatId]: [...(all[chatId] ?? []), message] }));
+/** What a `message.send` record keeps, so a failed message stays on screen with its text. */
+interface SendPayload {
+  chatId: string;
+  message: Message;
 }
 
-/** Sends a message, quoting `reply` when given; a bot of the chat answers after a moment. A blank message sends nothing. */
-export function sendMessage(chatId: string, text: string, reply?: Reply) {
+/**
+ * Sends a message, quoting `reply` when given; resolves with it once saved. It shows at once ("sending" until then) and a failed
+ * one stays in `transcriptOf` with Retry. A blank message sends nothing and resolves with nothing.
+ */
+export function sendMessage(chatId: string, text: string, reply?: Reply): Promise<Message | undefined> {
   const trimmed = text.trim();
-  const chat = chatById(chatId);
-  if (!trimmed || !chat) return;
-  append(chatId, { id: crypto.randomUUID(), kind: "user", text: trimmed, reply });
-  const botId = chat.botIds[0];
-  setTimeout(
-    () => append(chatId, { id: crypto.randomUUID(), kind: "bot", botId, markdown: "on it. I'll report back here when it's done." }),
-    600,
-  );
+  if (!trimmed || !chatById(chatId)) return Promise.resolve(undefined);
+  const message: Message = { id: newId(), kind: "user", text: trimmed, reply };
+  const payload: SendPayload = { chatId, message };
+  return workspace.run<Message | undefined>({
+    kind: "message.send",
+    target: message.id,
+    mode: "optimistic",
+    retryable: true,
+    fields: ["messages"],
+    result: message,
+    payload,
+    // Appends when absent, so a retry after a lost answer adds nothing twice.
+    apply: (s) =>
+      s.messages[chatId]?.some((m) => m.id === message.id)
+        ? s
+        : { ...s, messages: { ...s.messages, [chatId]: [...(s.messages[chatId] ?? []), message] } },
+  });
 }
+
+/** Where a message is: on its way, saved, or not sent (tracked where read). */
+export const deliveryOf = (messageId: string): "sending" | "sent" | "failed" =>
+  pendingOp({ kind: "message.send", target: messageId })
+    ? "sending"
+    : failedOp({ kind: "message.send", target: messageId })
+      ? "failed"
+      : "sent";
+
+/** A chat's transcript with the messages that were not sent after it: the only place a rolled-back operation stays on screen (tracked where read). */
+export const transcriptOf = (chatId: string): Message[] => {
+  const unsent = operations().flatMap((r) =>
+    r.kind === "message.send" && r.status === "failed" && (r.payload as SendPayload).chatId === chatId
+      ? [(r.payload as SendPayload).message]
+      : [],
+  );
+  return unsent.length > 0 ? [...messagesFor(chatId), ...unsent] : messagesFor(chatId);
+};
+
+// The fake responder stands in for the server writing a bot's reply: it answers a confirmed message after a moment, through the same path.
+onConfirmed<Message>("store", "message.send", (message, record) => {
+  const { chatId } = record.payload as SendPayload;
+  setTimeout(() => {
+    const botId = chatById(chatId)?.botIds[0];
+    if (!botId) return;
+    const reply: Message = { id: newId(), kind: "bot", botId, markdown: "on it. I'll report back here when it's done." };
+    void workspace.run({
+      kind: "message.reply",
+      target: message.id,
+      mode: "pessimistic",
+      fields: ["messages"],
+      apply: (s) =>
+        s.messages[chatId]?.some((m) => m.id === reply.id)
+          ? s
+          : { ...s, messages: { ...s.messages, [chatId]: [...(s.messages[chatId] ?? []), reply] } },
+    });
+  }, 600);
+});
 
 /** Answers a pending card; answered cards stay as they are. An applied instructions card changes its bot's instructions (`instructions` when the user edited them first). */
-export function answerAsk(chatId: string, messageId: string, answer: string, instructions?: string) {
-  const card = (messagesFor(chatId) as Message[]).find((m) => m.id === messageId);
-  if (card?.kind !== "ask" || card.answer !== undefined) return;
-  batch(() => {
-    messages.update((all) => ({ ...all, [chatId]: (all[chatId] ?? []).map((m) => (m.id === messageId ? { ...m, answer } : m)) }));
-    if (card.variant === "instructions" && answer === "allow") updateBot(card.botId, { instructions: instructions ?? card.detail ?? "" });
+export function answerAsk(chatId: string, messageId: string, answer: string, instructions?: string): Promise<void> {
+  const card = messagesFor(chatId).find((m) => m.id === messageId);
+  if (card?.kind !== "ask" || card.answer !== undefined) return Promise.resolve();
+  return workspace.run({
+    kind: "ask.answer",
+    // Which answer is on its way: the card spins that button and disables the others.
+    payload: { answer },
+    target: messageId,
+    mode: "pessimistic",
+    fields: ["messages", "bots"],
+    apply: (s) => {
+      const open = s.messages[chatId]?.find((m) => m.id === messageId);
+      if (open?.kind !== "ask" || open.answer !== undefined) return s;
+      const answered = {
+        ...s,
+        messages: { ...s.messages, [chatId]: s.messages[chatId].map((m) => (m.id === messageId ? { ...m, answer } : m)) },
+      };
+      if (open.variant !== "instructions" || answer !== "allow") return answered;
+      const next = instructions ?? open.detail ?? "";
+      return { ...answered, bots: s.bots.map((b) => (b.id === open.botId ? { ...b, instructions: next } : b)) };
+    },
   });
 }
 
 /** Adds one reaction to a message. */
-export function reactToMessage(chatId: string, messageId: string, emoji: string) {
-  messages.update((all) => ({
-    ...all,
-    [chatId]: (all[chatId] ?? []).map((m) =>
-      m.id === messageId ? { ...m, reactions: { ...m.reactions, [emoji]: (m.reactions?.[emoji] ?? 0) + 1 } } : m,
-    ),
-  }));
-}
+export const reactToMessage = (chatId: string, messageId: string, emoji: string): Promise<void> =>
+  workspace.run({
+    kind: "message.react",
+    target: messageId,
+    mode: "optimistic",
+    fields: ["messages"],
+    apply: (s) => ({
+      ...s,
+      messages: {
+        ...s.messages,
+        [chatId]: (s.messages[chatId] ?? []).map((m) =>
+          m.id === messageId ? { ...m, reactions: { ...m.reactions, [emoji]: (m.reactions?.[emoji] ?? 0) + 1 } } : m,
+        ),
+      },
+    }),
+  });

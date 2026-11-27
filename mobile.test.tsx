@@ -1,5 +1,14 @@
-import { expect, test } from "nsh/test";
+import { type App, expect, test } from "nsh/test";
 import { fixtureApps, open } from "./test-app";
+
+/** Hovers where the app's platform has a mouse (a desktop, the web); the driver rejects on a phone, where the actions always show. */
+async function hoverWhereMouse(app: App, selector: string) {
+  try {
+    await app.hover(selector);
+  } catch (error) {
+    if (!String(error).includes("has no mouse")) throw error;
+  }
+}
 
 test("mobile chat sends a message and reopens it from the chat list", async () => {
   const app = await open("./App.tsx");
@@ -28,12 +37,14 @@ test("mobile message actions quote a reply and retain a reaction", async () => {
   const app = await open("./App.tsx");
   await app.press("role:button[Chief of Staff]");
   await app.scroll("id:chat-messages", -800);
+  await hoverWhereMouse(app, "text:what does this week look like?");
   await app.press("id:message-c2 >> role:button[React]");
   await app.waitFor("role:button[🎉]");
   await app.press("role:button[🎉]");
   await app.waitFor("role:button[🎉]", { state: "gone" });
   await app.waitFor("🎉");
   await app.scroll("id:chat-messages", -800);
+  await hoverWhereMouse(app, "text:what does this week look like?");
   await app.press("id:message-c2 >> role:button[Reply]");
   await app.waitFor("role:button[Cancel reply]");
   await app.type("text:Message Chief of Staff", "move it to Friday");
@@ -71,7 +82,7 @@ test("mobile settings sections return to the list and workspace", async () => {
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.press("role:button[Organization]");
-  await app.waitFor("text:Delete organization");
+  await app.waitFor("text:Members");
   await app.back();
   await app.waitFor("role:button[Updates]");
   await app.back();
@@ -104,14 +115,17 @@ test("mobile integrations install, remove and create a bot from a template", asy
   const app = await open("./App.tsx");
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
+  // The count changes once the add is saved.
+  await app.waitFor("text:5 apps connected");
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
-  await app.waitFor("text:5 apps connected");
   await app.press("text:Connect apps");
   await app.press("role:button[5 connected]");
   await app.press("role:button[Open Notion]");
   app.onDialog(() => "Remove");
   await app.press("role:button[Uninstall]");
+  // The count changes once the removal is saved; on the web a Close pressed before then is not honored.
+  await app.waitFor("text:4 apps connected");
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
   await app.waitFor("text:4 apps connected");

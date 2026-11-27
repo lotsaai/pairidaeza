@@ -1,9 +1,16 @@
 // One row of a chat's transcript: a message with its speaker, reply line, hover actions and reactions, or a divider.
-import { Clipboard, type JSX, type Signal, signal, Text, View } from "nsh";
-import { Button, Collapsible, Popover, TextView } from "nsh/base";
-import { AppMenu, BotFace, Icon, MenuRow } from "../../components/ui";
-import { wide } from "../../nav";
-import { type Bot, botById, markMessageUnread, type Message, reactToMessage, unreadMarker } from "../../store";
+import { Clipboard, computed, type JSX, platform, type Signal, signal, Text, View } from "nsh";
+import { Button, TextView } from "nsh/base";
+import { Popover } from "../../components/ui/Popover";
+import { Disclosure } from "../../components/ui/Disclosure";
+import { AppMenu } from "../../components/ui/AppMenu";
+import { BotFace } from "../../components/bots/BotFace";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { Icon } from "../../components/ui/Icon";
+import { MenuRow } from "../../components/ui/MenuRow";
+import { TextButton } from "../../components/ui/TextButton";
+import { dismiss, failedOp, retry } from "../../ops";
+import { type Bot, botById, deliveryOf, markMessageUnread, type Message, reactToMessage, unreadMarker } from "../../store";
 import { AskCard } from "./ask";
 import { plainText, replyTo, speakingId, toggleSpeak } from "./state";
 
@@ -15,38 +22,51 @@ export interface BubbleColors {
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉", "😮"];
 
-/** Reply, React and More beside a message on desktops (while the pointer is over it); under it on phones. */
-function Rail(props: {
-  chatId: string;
-  message: Message;
-  mine: boolean;
-  reactOpen: Signal<boolean>;
-  moreOpen: Signal<boolean>;
-  copied: Signal<boolean>;
-}) {
-  const align = () => (props.mine ? "end" : "start");
-  const button = () => `${wide() ? "size-7" : "size-11"} items-center justify-center rounded-md hover:bg-accent`;
+/** A flag per message id. A list cell is reused for other messages, so message UI state is keyed by id and never lives in a cell. */
+type Flags = Signal<Record<string, boolean>>;
+
+const hovered: Flags = signal({});
+const reactOpen: Flags = signal({});
+const moreOpen: Flags = signal({});
+const copied: Flags = signal({});
+const toolOpen: Flags = signal({});
+
+/** Sets or clears one message's flag; nothing is written when it already has that value. */
+function setFlag(flags: Flags, id: string, on: boolean) {
+  flags.update((current) => {
+    if (!!current[id] === on) return current;
+    const next = { ...current };
+    if (on) next[id] = true;
+    else delete next[id];
+    return next;
+  });
+}
+
+/** Reply, React and More beside a message with a mouse (while the pointer is over it); under it on touch. */
+function Rail(props: { chatId: string; message: Message; mine: boolean }) {
+  const align = computed(() => (props.mine ? "end" : "start"));
+  const button = computed(() => `${platform.desktop ? "size-7" : "size-11"} items-center justify-center rounded-md hover:bg-accent`);
+  const isCopied = computed(() => !!copied()[props.message.id]);
   const copy = () => {
+    const key = props.message.id;
     void Clipboard.writeText(plainText(props.message));
-    props.copied.set(true);
-    setTimeout(() => props.copied.set(false), 1500);
+    setFlag(copied, key, true);
+    setTimeout(() => setFlag(copied, key, false), 1500);
   };
   return (
     <View
       class={
-        wide()
+        platform.desktop
           ? `absolute inset-y-0 justify-center ${props.mine ? "right-full mr-1" : "left-full ml-1"}`
           : `mt-1 w-full ${props.mine ? "items-end" : "items-start"}`
       }
     >
       <View class="flex-row items-center gap-0.5">
         <Popover
-          open={props.reactOpen()}
-          onOpenChange={({ open }) => props.reactOpen.set(open)}
+          open={!!reactOpen()[props.message.id]}
+          onOpenChange={({ open }) => setFlag(reactOpen, props.message.id, open)}
           placement="top"
           align={align()}
-          offset={4}
-          popupClass="rounded-2xl border border-border bg-popover p-1.5 shadow-lg shadow-shadow-color"
           trigger={
             <Button accessibilityLabel="React" class={button()}>
               <Icon name="smile" size={15} tone="muted-foreground" />
@@ -59,8 +79,8 @@ function Rail(props: {
                 <Button
                   accessibilityLabel={emoji()}
                   onPress={() => {
-                    props.reactOpen.set(false);
-                    reactToMessage(props.chatId, props.message.id, emoji());
+                    setFlag(reactOpen, props.message.id, false);
+                    void reactToMessage(props.chatId, props.message.id, emoji());
                   }}
                   class="size-11 items-center justify-center rounded-xl hover:bg-accent"
                 >
@@ -75,16 +95,20 @@ function Rail(props: {
         </Button>
         <AppMenu
           align={align()}
-          onOpenChange={(open) => props.moreOpen.set(open)}
+          onOpenChange={(open) => setFlag(moreOpen, props.message.id, open)}
           trigger={
-            <Button accessibilityLabel={props.copied() ? "Copied" : "More"} class={button()}>
-              <Icon name={props.copied() ? "check" : "ellipsis"} size={15} tone="muted-foreground" />
+            <Button accessibilityLabel={isCopied() ? "Copied" : "More"} class={button()}>
+              <Icon name={isCopied() ? "check" : "ellipsis"} size={15} tone="muted-foreground" />
             </Button>
           }
         >
           <MenuRow icon="reply" label="Reply" onSelect={() => replyTo(props.chatId, props.message)} />
           <If when={unreadMarker(props.chatId) !== props.message.id}>
-            <MenuRow icon="message-square-dot" label="Mark as unread" onSelect={() => markMessageUnread(props.chatId, props.message.id)} />
+            <MenuRow
+              icon="message-square-dot"
+              label="Mark as unread"
+              onSelect={() => void markMessageUnread(props.chatId, props.message.id)}
+            />
           </If>
           <MenuRow icon="copy" label="Copy" onSelect={copy} />
         </AppMenu>
@@ -95,30 +119,25 @@ function Rail(props: {
 
 /** A message's box: the width bubbles stop at, and its actions. */
 function Frame(props: { chatId: string; message: Message; mine?: boolean; card?: boolean; children: JSX.Element }) {
-  const hovered = signal(false);
-  const reactOpen = signal(false);
-  const moreOpen = signal(false);
-  const copied = signal(false);
-  const shown = () => !wide() || hovered() || reactOpen() || moreOpen() || copied();
+  // Each Frame reruns this cheap lookup when any message's flag changes, but only a change of this message's result reaches its bindings.
+  const shown = computed(() => {
+    const id = props.message.id;
+    // A message that was not sent is a row of its own (Retry, Delete): it takes no reaction, reply or unread mark.
+    if (deliveryOf(id) === "failed") return false;
+    return !platform.desktop || !!hovered()[id] || !!reactOpen()[id] || !!moreOpen()[id] || !!copied()[id];
+  });
   return (
     <View testID={`message-${props.message.id}`} class={`w-full flex-row ${props.mine ? "justify-end" : "justify-start"}`}>
       {/* Bubbles stop at 39rem, or at most 84% / 88% of the column, whichever is less; cards at 36rem. */}
       <View class={`flex-row ${props.card ? "w-full max-w-xl" : props.mine ? "max-w-[84%] justify-end" : "max-w-[88%]"}`}>
         <View
-          onMouseEnter={() => hovered.set(true)}
-          onMouseLeave={() => hovered.set(false)}
+          onMouseEnter={() => setFlag(hovered, props.message.id, true)}
+          onMouseLeave={() => setFlag(hovered, props.message.id, false)}
           class={props.card ? "w-full" : "max-w-[39rem]"}
         >
           {props.children}
           <If when={shown()}>
-            <Rail
-              chatId={props.chatId}
-              message={props.message}
-              mine={!!props.mine}
-              reactOpen={reactOpen}
-              moreOpen={moreOpen}
-              copied={copied}
-            />
+            <Rail chatId={props.chatId} message={props.message} mine={!!props.mine} />
           </If>
         </View>
       </View>
@@ -172,40 +191,25 @@ function UnreadDivider() {
   );
 }
 
-/** A run of tool calls, folded to one line. */
-function ToolActivity(props: { label: string }) {
-  const open = signal(false);
+/** A run of tool calls, folded to one line; each one expands on its own. */
+function ToolActivity(props: { id: string; label: string }) {
+  const open = computed(() => !!toolOpen()[props.id]);
   return (
     <View class="self-start ps-1">
-      <Collapsible
-        open={open()}
-        content={
-          <View class="ms-[7px] mt-0.5 border-s border-border ps-3">
-            <View class="flex-row items-center gap-2">
-              <Text class="text-xs text-success">✓</Text>
-              <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{props.label}</Text>
-            </View>
+      <Disclosure label="Done" detail="1 tool" open={open()} onToggle={() => setFlag(toolOpen, props.id, !open())}>
+        <View class="ms-[7px] mt-0.5 border-s border-border ps-3">
+          <View class="flex-row items-center gap-2">
+            <Text class="text-xs text-success">✓</Text>
+            <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{props.label}</Text>
           </View>
-        }
-      >
-        <View
-          role="button"
-          accessibilityLabel="Done 1 tool"
-          accessibilityState={{ expanded: open() }}
-          onPress={() => open.set(!open())}
-          class="min-h-6 flex-row items-center gap-1 self-start py-0.5 pe-1.5"
-        >
-          <Icon name={open() ? "chevron-down" : "chevron-right"} size={14} tone="muted-foreground" />
-          <Text class="text-sm font-medium text-muted-foreground">Done</Text>
-          <Text class="text-sm font-medium text-muted-foreground">1 tool</Text>
         </View>
-      </Collapsible>
+      </Disclosure>
     </View>
   );
 }
 
 function Speak(props: { message: Message }) {
-  const speaking = () => speakingId() === props.message.id;
+  const speaking = computed(() => speakingId() === props.message.id);
   return (
     <Button
       accessibilityLabel={speaking() ? "Stop speaking" : "Speak this reply"}
@@ -217,57 +221,92 @@ function Speak(props: { message: Message }) {
   );
 }
 
+/** Where the user's message is, from the ledger: on its way, or not sent with Retry (the same message again) and Delete. Nothing once it is saved. */
+function Delivery(props: { id: string }) {
+  const failed = () => failedOp({ kind: "message.send", target: props.id });
+  return (
+    <If when={deliveryOf(props.id) !== "sent"}>
+      <View class="mt-1 flex-row items-center justify-end gap-2">
+        <If
+          when={failed()}
+          else={
+            <Text accessibilityState={{ busy: true }} class="text-xs text-muted-foreground">
+              Sending…
+            </Text>
+          }
+        >
+          {(record) => (
+            <>
+              <Text role="alert" class="text-xs text-destructive">
+                Not sent.
+              </Text>
+              <TextButton label="Retry" variant="ghost" onPress={() => retry(record().id)} />
+              <TextButton label="Delete" variant="ghost" onPress={() => dismiss(record().id)} />
+            </>
+          )}
+        </If>
+      </View>
+    </If>
+  );
+}
+
+type Kind<K extends Message["kind"]> = Extract<Message, { kind: K }>;
+
+const isKind = <K extends Message["kind"]>(message: Message, kind: K): message is Kind<K> => message.kind === kind;
+
+/** A transcript row. A list cell is reused for other messages, so every read of `props.message` sits in JSX or a closure, and a branch is rebuilt only when the message's kind changes. */
 export function Row(props: { chatId: string; message: Message; group: boolean; bubble?: BubbleColors }) {
-  const m = props.message;
-  const mine = m.kind === "user";
-  const speaker = () => (props.group && (m.kind === "bot" || m.kind === "ask") ? botById(m.botId) : undefined);
+  const mine = computed(() => props.message.kind === "user");
+  const ofKind = <K extends Message["kind"]>(kind: K) => (isKind(props.message, kind) ? props.message : undefined);
+  const speaker = () =>
+    props.group && (props.message.kind === "bot" || props.message.kind === "ask") ? botById(props.message.botId) : undefined;
+  const chatMessage = () => (props.message.kind !== "date" && props.message.kind !== "tool" ? props.message : undefined);
   return (
     <View class="items-center py-1">
       <View class="w-full max-w-[60rem]">
-        {(() => {
-          switch (m.kind) {
-            case "date":
-              return (
-                <Text role="header" class="my-3 select-none self-center text-xs text-muted-foreground">
-                  {m.label}
-                </Text>
-              );
-            case "tool":
-              return <ToolActivity label={m.label} />;
-            default:
-              return (
-                <>
-                  <If when={unreadMarker(props.chatId) === m.id}>
-                    <UnreadDivider />
-                  </If>
-                  <If when={speaker()}>{(bot) => <Speaker bot={bot()} />}</If>
-                  <If when={m.kind === "user" ? m.reply : undefined}>
-                    {(reply) => <ReplyLine author={reply().author} text={reply().text} mine />}
-                  </If>
-                  <Frame chatId={props.chatId} message={m} mine={mine} card={m.kind === "ask"}>
-                    {m.kind === "user" ? (
-                      <View
-                        class="rounded-2xl bg-chat-user px-[18px] py-3"
-                        style={props.bubble ? { backgroundColor: props.bubble.background } : undefined}
-                      >
-                        <Text class="text-chat-user-foreground" style={props.bubble ? { color: props.bubble.foreground } : undefined}>
-                          {m.text}
-                        </Text>
-                      </View>
-                    ) : m.kind === "bot" ? (
-                      <View class="rounded-2xl bg-muted px-[18px] py-3">
-                        <TextView markdown={m.markdown} selectable class="text-foreground" />
-                        <Speak message={m} />
-                      </View>
-                    ) : m.kind === "ask" ? (
-                      <AskCard chatId={props.chatId} message={props.message as Extract<Message, { kind: "ask" }>} />
-                    ) : null}
-                  </Frame>
-                  <If when={props.message.reactions}>{(reactions) => <Reactions reactions={reactions()} mine={mine} />}</If>
-                </>
-              );
-          }
-        })()}
+        <If when={ofKind("date")}>
+          {(d) => (
+            <Text role="header" class="my-3 select-none self-center text-xs text-muted-foreground">
+              {d().label}
+            </Text>
+          )}
+        </If>
+        <If when={ofKind("tool")}>{(t) => <ToolActivity id={t().id} label={t().label} />}</If>
+        <If when={chatMessage()}>
+          <>
+            <If when={unreadMarker(props.chatId) === props.message.id}>
+              <UnreadDivider />
+            </If>
+            <If when={speaker()}>{(bot) => <Speaker bot={bot()} />}</If>
+            <If when={ofKind("user")?.reply}>{(reply) => <ReplyLine author={reply().author} text={reply().text} mine />}</If>
+            <Frame chatId={props.chatId} message={props.message} mine={mine()} card={props.message.kind === "ask"}>
+              <If when={ofKind("user")}>
+                {(u) => (
+                  <View
+                    class="rounded-2xl bg-chat-user px-[18px] py-3"
+                    style={props.bubble ? { backgroundColor: props.bubble.background } : undefined}
+                  >
+                    <Text class="text-chat-user-foreground" style={props.bubble ? { color: props.bubble.foreground } : undefined}>
+                      {u().text}
+                    </Text>
+                  </View>
+                )}
+              </If>
+              <If when={ofKind("bot")}>
+                {(b) => (
+                  <View class="rounded-2xl bg-muted px-[18px] py-3">
+                    <TextView markdown={b().markdown} selectable class="text-foreground" />
+                    <Speak message={props.message} />
+                  </View>
+                )}
+              </If>
+              <If when={ofKind("ask")}>{(a) => <AskCard chatId={props.chatId} message={a()} />}</If>
+            </Frame>
+            <If when={ofKind("user")}>{(u) => <Delivery id={u().id} />}</If>
+            <If when={props.message.reactions}>{(reactions) => <Reactions reactions={reactions()} mine={mine()} />}</If>
+            <FailureNote kind={["message.react", "message.markUnread"]} target={props.message.id} class="mt-1" />
+          </>
+        </If>
       </View>
     </View>
   );

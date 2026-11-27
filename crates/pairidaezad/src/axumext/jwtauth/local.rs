@@ -1,3 +1,6 @@
+use std::fmt;
+use std::pin::Pin;
+
 use jsonwebtoken::{DecodingKey, TokenData, Validation};
 use serde::de::DeserializeOwned;
 
@@ -30,6 +33,14 @@ pub struct LocalDecoder {
   validation: Validation,
 }
 
+impl fmt::Debug for LocalDecoder {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("LocalDecoder")
+      .field("keys", &self.keys.len())
+      .finish_non_exhaustive()
+  }
+}
+
 impl LocalDecoder {
   /// Creates a new `LocalDecoder` with the specified keys and validation settings.
   ///
@@ -41,15 +52,15 @@ impl LocalDecoder {
   /// - No audience is specified in validation
   pub fn new(keys: Vec<DecodingKey>, validation: Validation) -> Result<Self, Error> {
     if keys.is_empty() {
-      return Err(Error::Configuration("No decoding keys provided".into()));
+      return Err(Error::Configuration("no decoding keys provided".into()));
     }
 
     if validation.algorithms.is_empty() {
-      return Err(Error::Configuration("Validation algorithm is required".into()));
+      return Err(Error::Configuration("validation algorithm is required".into()));
     }
 
     if validation.aud.is_none() {
-      return Err(Error::Configuration("Validation audience is required".into()));
+      return Err(Error::Configuration("validation audience is required".into()));
     }
 
     Ok(Self { keys, validation })
@@ -68,6 +79,12 @@ impl LocalDecoder {
 pub struct LocalDecoderBuilder {
   keys: Option<Vec<DecodingKey>>,
   validation: Option<Validation>,
+}
+
+impl fmt::Debug for LocalDecoderBuilder {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("LocalDecoderBuilder").finish_non_exhaustive()
+  }
 }
 
 impl LocalDecoderBuilder {
@@ -102,7 +119,7 @@ impl<T> JwtDecoder<T> for LocalDecoder
 where
   T: DeserializeOwned,
 {
-  fn decode<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<TokenData<T>, Error>> + Send + 'a>> {
+  fn decode<'a>(&'a self, token: &'a str) -> Pin<Box<dyn Future<Output = Result<TokenData<T>, Error>> + Send + 'a>> {
     Box::pin(async move {
       // Try to decode the token with each key in the cache
       // If none of them work, return the error from the last one
@@ -117,7 +134,7 @@ where
         }
       }
 
-      Err(last_error.unwrap_or_else(|| Error::Configuration("No keys available".into())))
+      Err(last_error.unwrap_or_else(|| Error::Configuration("no keys available".into())))
     })
   }
 }

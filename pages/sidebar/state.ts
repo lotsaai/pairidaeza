@@ -16,7 +16,11 @@ export const activityFilters = signal<ActivityFilters>(emptyFilters());
 export const filtersExpanded = signal(false);
 
 /** Group keys folded against their default (open, unless a header says otherwise); kept across launches. */
-export const folds = persisted("pairidaeza.sidebarFolds", [] as string[]);
+export const folds = persisted<string[]>(
+  "pairidaeza.sidebarFolds",
+  [],
+  (v): v is string[] => Array.isArray(v) && v.every((key) => typeof key === "string"),
+);
 export const isOpen = (key: string, defaultOpen = true) => defaultOpen !== folds().includes(key);
 export function toggle(key: string) {
   folds.update((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]));

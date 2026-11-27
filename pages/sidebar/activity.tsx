@@ -1,7 +1,14 @@
 // Activity: what the bots are doing, in sections, narrowed by search, status and dates.
 import { computed, type JSX, Scroll, Text, View } from "nsh";
-import { Button, type CalendarEntry, DatePicker, Select } from "nsh/base";
-import { BotFace, ChatAvatar, Field, fieldClass, Icon, IconButton, popupClass, TextButton } from "../../components/ui";
+import { Button } from "nsh/base";
+import { BotFace } from "../../components/bots/BotFace";
+import { ChatAvatar } from "../../components/bots/ChatAvatar";
+import { DateField } from "../../components/ui/DateField";
+import { Field } from "../../components/ui/Field";
+import { Icon } from "../../components/ui/Icon";
+import { IconButton } from "../../components/ui/IconButton";
+import { SelectField } from "../../components/ui/SelectField";
+import { TextButton } from "../../components/ui/TextButton";
 import { allRuns, type Bot, botById, botsOfChat, type Chat, chatById, isSnoozed, listedChats, type Run } from "../../store";
 import {
   activityAttention,
@@ -157,84 +164,28 @@ export function FilterToggle() {
 
 const statusItems = [{ value: "all", title: "All statuses" }, ...STATUS_FILTERS.map((s) => ({ value: s, title: STATUS_LABEL[s] }))];
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-
-/** The calendar draws nothing itself: each item's content, by kind. */
-function CalendarItem(entry: CalendarEntry) {
-  switch (entry.kind) {
-    case "previous":
-      return <Icon name="chevron-left" size={16} />;
-    case "next":
-      return <Icon name="chevron-right" size={16} />;
-    case "weekday":
-      return <Text class="text-xs text-muted-foreground">{WEEKDAYS[entry.value]}</Text>;
-    case "monthToggle":
-    case "month":
-      return <Text class="text-sm font-medium text-popover-foreground">{MONTHS[entry.month - 1]}</Text>;
-    default:
-      return (
-        <Text class="text-sm text-popover-foreground group-selected:text-primary-foreground group-data-outside:text-muted-foreground">
-          {String(entry.value)}
-        </Text>
-      );
-  }
-}
-
-/** A day picked from a calendar, kept as the filter's ISO `YYYY-MM-DD` string ("" when unset). */
-function DateField(props: { label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <DatePicker
-      value={props.value || null}
-      onChange={({ value }) => props.onChange(typeof value === "string" ? value : "")}
-      accessibilityLabel={props.label}
-      popupClass={`${popupClass} w-64 p-0`}
-      calendarClass="gap-2 p-2"
-      headerClass="flex-row items-center justify-between"
-      rowClass="flex-row"
-      itemClass="group h-8 min-w-8 items-center justify-center rounded-md px-1 hover:bg-accent selected:bg-primary data-today:border data-today:border-border disabled:opacity-40"
-      renderItem={CalendarItem}
-      previousAccessibilityLabel="Previous month"
-      nextAccessibilityLabel="Next month"
-      trigger={
-        <View class={`${fieldClass} min-h-9 flex-row items-center justify-between gap-2`}>
-          <Text class={`text-sm ${props.value ? "text-foreground" : "text-muted-foreground"}`}>{props.value || "Pick a date"}</Text>
-          <Icon name="calendar" size={14} tone="muted-foreground" />
-        </View>
-      }
-    />
-  );
-}
-
 function FilterFields() {
   const filters = activityFilters;
   return (
     <View class="gap-2 px-3 pb-2">
       <Field label="Status">
-        <Select
+        <SelectField
+          label="Status"
+          class="w-full"
           items={statusItems}
           value={filters().status}
-          onChange={({ value }) => value && filters.update((f) => ({ ...f, status: value as typeof f.status }))}
-          accessibilityLabel="Status"
-          popupClass={popupClass}
-          itemClass="rounded-md px-3 py-2 text-popover-foreground focus:bg-accent selected:font-medium"
-          trigger={
-            <View class={`${fieldClass} flex-row items-center justify-between`}>
-              <Text class="text-foreground">{statusItems.find((s) => s.value === filters().status)?.title}</Text>
-              <Icon name="chevron-down" size={16} tone="muted-foreground" />
-            </View>
-          }
+          onChange={(value) => filters.update((f) => ({ ...f, status: value as typeof f.status }))}
         />
       </Field>
       <View class="flex-row gap-2">
         <View class="min-w-0 flex-1">
           <Field label="From">
-            <DateField label="From" value={filters().from} onChange={(from) => filters.update((f) => ({ ...f, from }))} />
+            <DateField label="From" class="w-full" value={filters().from} onChange={(from) => filters.update((f) => ({ ...f, from }))} />
           </Field>
         </View>
         <View class="min-w-0 flex-1">
           <Field label="To">
-            <DateField label="To" value={filters().to} onChange={(to) => filters.update((f) => ({ ...f, to }))} />
+            <DateField label="To" class="w-full" value={filters().to} onChange={(to) => filters.update((f) => ({ ...f, to }))} />
           </Field>
         </View>
       </View>

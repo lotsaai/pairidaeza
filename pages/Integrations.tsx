@@ -1,9 +1,15 @@
 // Integrations take over the window like Settings: apps, plugins and MCP servers to add, and what is connected.
 // Wide windows: the view under a header. Phones: the views as pages of a stack, each with a way back.
 import { effect, type JSX, platform, Scroll, Text, untracked, View } from "nsh";
-import { Button, Dialog, NavPage, NavStack } from "nsh/base";
-import { AppMenu, Icon, IconButton, MenuDivider, MenuRow } from "../components/ui";
-import { integrationsOpen, wide } from "../nav";
+import { Button, NavPage, NavStack } from "nsh/base";
+import { Modal } from "../components/ui/Modal";
+import { AppMenu } from "../components/ui/AppMenu";
+import { Icon } from "../components/ui/Icon";
+import { IconButton } from "../components/ui/IconButton";
+import { MenuDivider } from "../components/ui/MenuDivider";
+import { TextButton } from "../components/ui/TextButton";
+import { MenuRow } from "../components/ui/MenuRow";
+import { overlay, wide } from "../nav";
 import { Browse, resetBrowse } from "./integrations/browse";
 import { appById, appCount, connectedCount, connectedMarks } from "./integrations/catalog";
 import { ConnectorDetail } from "./integrations/connector";
@@ -91,13 +97,7 @@ function Actions(props: { route: Route }) {
   return (
     <>
       <If when={props.route.name === "browse"}>
-        <Button
-          accessibilityLabel="Templates"
-          onPress={() => go({ name: "templates" })}
-          class="min-h-9 flex-row items-center rounded-full px-3 hover:bg-accent"
-        >
-          <Text class="text-sm text-foreground">Templates</Text>
-        </Button>
+        <TextButton variant="ghost" label="Templates" onPress={() => go({ name: "templates" })} />
       </If>
       <If when={props.route.name === "browse" && appCount() > 0}>
         <ConnectedButton />
@@ -157,7 +157,7 @@ function Content(props: { route: Route }) {
 export function IntegrationsModal() {
   // Closed, it forgets where it was: the next opening starts at Browse.
   effect(() => {
-    if (integrationsOpen()) return;
+    if (overlay() === "integrations") return;
     untracked(() => {
       stack.setRoutes([{ name: "browse" }]);
       resetBrowse();
@@ -165,18 +165,16 @@ export function IntegrationsModal() {
     });
   });
   return (
-    <Dialog
-      open={integrationsOpen()}
-      onOpenChange={({ open }) => integrationsOpen.set(open)}
+    <Modal
+      open={overlay() === "integrations"}
+      onOpenChange={({ open }) => (open ? overlay.set("integrations") : close())}
       closeOnEscape={wide()}
       onCancel={() => {
         if (wide()) return;
         if (stack.routes().length > 1) stack.pop();
         else close();
       }}
-      animation="fade"
-      presentation="fullScreen"
-      class="flex-1 bg-background"
+      size="full"
       testID="integrations"
     >
       <If
@@ -215,6 +213,6 @@ export function IntegrationsModal() {
           </Each>
         </View>
       </If>
-    </Dialog>
+    </Modal>
   );
 }

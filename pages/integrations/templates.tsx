@@ -1,9 +1,14 @@
 // Bot templates: search and category chips, then a template's page with the prompt it adds and the apps it works with.
-import { openUrl, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
-import { fieldClass, Icon, TextButton } from "../../components/ui";
-import { integrationsOpen, openChat } from "../../nav";
-import { botColors, createBot, updateBot } from "../../store";
+import { signal, Text, View } from "nsh";
+
+import { Input } from "../../components/ui/Input";
+import { FailureNote } from "../../components/ui/FailureNote";
+
+import { Icon } from "../../components/ui/Icon";
+import { TextButton } from "../../components/ui/TextButton";
+import { ExternalLink } from "../../components/ui/ExternalLink";
+import { FilterChip } from "../../components/ui/FilterChip";
+import { botColors, createBot } from "../../store";
 import { apps, isConnected, matchesWordPrefixes } from "./catalog";
 import { Cell, Grid, Logo, Row } from "./parts";
 import { go, stack } from "./route";
@@ -27,16 +32,7 @@ const matches = () =>
 
 function Chip(props: { name: string | null }) {
   const on = () => category() === props.name;
-  return (
-    <Button
-      selected={on()}
-      accessibilityLabel={props.name ?? "All"}
-      onPress={() => category.set(props.name)}
-      class="min-h-8 items-center justify-center rounded-full bg-secondary px-3.5 selected:bg-primary"
-    >
-      <Text class={`text-sm ${on() ? "text-primary-foreground" : "text-foreground"}`}>{props.name ?? "All"}</Text>
-    </Button>
-  );
+  return <FilterChip label={props.name ?? "All"} selected={on()} onPress={() => category.set(props.name)} />;
 }
 
 export function Templates() {
@@ -47,7 +43,7 @@ export function Templates() {
         placeholder="Search templates"
         value={query()}
         onChange={({ value }) => query.set(value)}
-        class={`${fieldClass} min-h-11 rounded-xl px-4`}
+        variant="search"
       />
       <View class="flex-row flex-wrap gap-2">
         <Chip name={null} />
@@ -78,13 +74,10 @@ export function Templates() {
 /** The app in the catalog a template's app name stands for, when there is one. */
 const appNamed = (name: string) => apps().find((a) => a.name.toLowerCase() === name.toLowerCase());
 
-/** Makes a bot from the template and opens its chat; its prompt becomes the bot's instructions. */
+/** Makes a bot from the template; its prompt becomes the bot's instructions. The registry opens its chat once it exists. */
 function createFromTemplate(template: BotTemplate) {
   const color = botColors[templates().indexOf(template) % botColors.length];
-  const id = createBot(template.name, color);
-  updateBot(id, { instructions: template.prompt });
-  integrationsOpen.set(false);
-  openChat(id);
+  void createBot({ name: template.name, color, instructions: template.prompt });
 }
 
 export function TemplateDetail(props: { template: BotTemplate }) {
@@ -99,8 +92,15 @@ export function TemplateDetail(props: { template: BotTemplate }) {
           </Text>
           <Text class="truncate text-muted-foreground">{t().category}</Text>
         </View>
-        <TextButton label="Create bot" variant="primary" onPress={() => createFromTemplate(t())} />
+        <TextButton
+          label="Create bot"
+          variant="primary"
+          busyLabel="Creating…"
+          op={{ kind: "bot.create" }}
+          onPress={() => createFromTemplate(t())}
+        />
       </View>
+      <FailureNote kind="bot.create" />
       <View class="gap-2">
         <Text role="header" class="px-1 text-sm font-medium text-muted-foreground">
           Adds
@@ -136,10 +136,7 @@ export function TemplateDetail(props: { template: BotTemplate }) {
       </If>
       <View class="flex-row items-center gap-1">
         <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{`Shared by ${t().contributor} on botdirectory.ai`}</Text>
-        <Button accessibilityLabel="View listing" onPress={() => void openUrl(t().url)} class="flex-row items-center gap-1">
-          <Text class="text-sm text-muted-foreground">View listing</Text>
-          <Icon name="arrow-up-right" size={14} tone="muted-foreground" />
-        </Button>
+        <ExternalLink label="View listing" href={t().url} />
       </View>
     </View>
   );

@@ -1,8 +1,10 @@
 use std::io;
 use thiserror::Error;
 
+/// Result alias for the crate-root [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Errors produced by the API server.
 #[derive(Debug, Error)]
 pub enum Error {
   /// Config failed to load from the environment.

@@ -1,30 +1,170 @@
 {
-  "summary": {
-    "runs": 128,
-    "inputTokens": 824000,
-    "outputTokens": 132000,
-    "totalTokens": 956000,
-    "costUsd": 4.27,
-    "modelCalls": 146,
+  "plans": [
+    {
+      "credentialId": "claude",
+      "name": "Claude",
+      "label": "Claude",
+      "windows": [
+        { "period": "session", "usedPercent": 38, "resetsInHours": 2.5 },
+        { "period": "week", "usedPercent": 64, "resetsInHours": 80 }
+      ]
+    },
+    {
+      "credentialId": "chatgpt",
+      "name": "ChatGPT",
+      "label": "work@example.com",
+      "windows": [
+        { "period": "session", "usedPercent": 93, "resetsInHours": 0.4 },
+        { "period": "week", "usedPercent": 21, "resetsInHours": 130 }
+      ]
+    }
+  ],
+  "creditsUsd": 12.5,
+  "media": { "leftCents": 62, "limitCents": 100 },
+  "catalog": [
+    { "provider": "subscription", "id": "claude-sonnet-4-5", "label": "Claude Sonnet 4.5", "providerName": "Anthropic" },
+    { "provider": "openrouter", "id": "google/gemini-2.5-flash-image", "label": "Google: Gemini 2.5 Flash Image" }
+  ],
+  "breakdown": {
+    "bots": [
+      {
+        "id": "bot-1",
+        "name": "Assistant",
+        "deleted": false,
+        "runs": 42,
+        "inputTokens": 910000,
+        "outputTokens": 86000,
+        "totalTokens": 996000,
+        "costUsd": 4.2,
+        "modelCalls": 180
+      }
+    ],
+    "modelOptions": [
+      { "provider": "subscription", "model": "claude-sonnet-4-5" },
+      { "provider": "openrouter", "model": "google/gemini-2.5-flash-image" },
+      { "provider": "retired", "model": "opaque-legacy-id" }
+    ],
+    "totals": { "runs": 42, "inputTokens": 910000, "outputTokens": 86000, "totalTokens": 996000, "costUsd": 4.44, "modelCalls": 186 },
     "models": [
       {
-        "provider": "anthropic",
+        "provider": "subscription",
         "model": "claude-sonnet-4-5",
-        "modelCalls": 92,
-        "inputTokens": 624000,
-        "outputTokens": 102000,
-        "totalTokens": 726000,
-        "costUsd": 3.65
+        "inputTokens": 909990,
+        "outputTokens": 85998,
+        "totalTokens": 995988,
+        "costUsd": 4.199,
+        "modelCalls": 179,
+        "cachedTokens": 0
       },
       {
-        "provider": "openai-codex",
-        "model": "gpt-5.3-codex",
-        "modelCalls": 54,
-        "inputTokens": 200000,
-        "outputTokens": 30000,
-        "totalTokens": 230000,
-        "costUsd": 0.62
+        "provider": "openrouter",
+        "model": "google/gemini-2.5-flash-image",
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costUsd": 0.24,
+        "modelCalls": 6,
+        "cachedTokens": 0
+      },
+      {
+        "provider": "retired",
+        "model": "opaque-legacy-id",
+        "inputTokens": 10,
+        "outputTokens": 2,
+        "totalTokens": 12,
+        "costUsd": 0.001,
+        "modelCalls": 1,
+        "cachedTokens": 0
       }
+    ],
+    "routines": [
+      {
+        "id": "routine-1",
+        "name": "Morning brief",
+        "botName": "Assistant",
+        "runs": 30,
+        "inputTokens": 700000,
+        "outputTokens": 60000,
+        "totalTokens": 760000,
+        "costUsd": 3.2,
+        "modelCalls": 140
+      },
+      {
+        "id": null,
+        "name": null,
+        "botName": null,
+        "runs": 12,
+        "inputTokens": 210000,
+        "outputTokens": 26000,
+        "totalTokens": 236000,
+        "costUsd": 1.24,
+        "modelCalls": 46
+      }
+    ],
+    "overTimeUnit": "day",
+    "overTime": [
+      { "date": "2026-11-10", "inputTokens": 310000, "outputTokens": 26000, "totalTokens": 336000, "costUsd": 1.4, "modelCalls": 60 },
+      { "date": "2026-11-11", "inputTokens": 300000, "outputTokens": 30000, "totalTokens": 330000, "costUsd": 1.4, "modelCalls": 60 },
+      { "date": "2026-11-12", "inputTokens": 300000, "outputTokens": 30000, "totalTokens": 330000, "costUsd": 1.4, "modelCalls": 60 }
+    ]
+  },
+  "monthlyOverTime": [
+    { "date": "2026-11-01", "inputTokens": 19800, "outputTokens": 2200, "totalTokens": 22000, "costUsd": 0.092827, "modelCalls": 6 },
+    { "date": "2026-11-02", "inputTokens": 28800, "outputTokens": 3200, "totalTokens": 32000, "costUsd": 0.135021, "modelCalls": 6 },
+    { "date": "2026-11-03", "inputTokens": 37800, "outputTokens": 4200, "totalTokens": 42000, "costUsd": 0.177215, "modelCalls": 6 },
+    { "date": "2026-11-04", "inputTokens": 32400, "outputTokens": 3600, "totalTokens": 36000, "costUsd": 0.151899, "modelCalls": 6 },
+    { "date": "2026-11-05", "inputTokens": 41400, "outputTokens": 4600, "totalTokens": 46000, "costUsd": 0.194093, "modelCalls": 6 },
+    { "date": "2026-11-06", "inputTokens": 50400, "outputTokens": 5600, "totalTokens": 56000, "costUsd": 0.236287, "modelCalls": 6 },
+    { "date": "2026-11-07", "inputTokens": 21600, "outputTokens": 2400, "totalTokens": 24000, "costUsd": 0.101266, "modelCalls": 6 },
+    { "date": "2026-11-08", "inputTokens": 16200, "outputTokens": 1800, "totalTokens": 18000, "costUsd": 0.075949, "modelCalls": 6 },
+    { "date": "2026-11-09", "inputTokens": 25200, "outputTokens": 2800, "totalTokens": 28000, "costUsd": 0.118143, "modelCalls": 6 },
+    { "date": "2026-11-10", "inputTokens": 34200, "outputTokens": 3800, "totalTokens": 38000, "costUsd": 0.160338, "modelCalls": 6 },
+    { "date": "2026-11-11", "inputTokens": 43200, "outputTokens": 4800, "totalTokens": 48000, "costUsd": 0.202532, "modelCalls": 6 },
+    { "date": "2026-11-12", "inputTokens": 37800, "outputTokens": 4200, "totalTokens": 42000, "costUsd": 0.177215, "modelCalls": 6 },
+    { "date": "2026-11-13", "inputTokens": 46800, "outputTokens": 5200, "totalTokens": 52000, "costUsd": 0.219409, "modelCalls": 6 },
+    { "date": "2026-11-14", "inputTokens": 18000, "outputTokens": 2000, "totalTokens": 20000, "costUsd": 0.084388, "modelCalls": 6 },
+    { "date": "2026-11-15", "inputTokens": 27000, "outputTokens": 3000, "totalTokens": 30000, "costUsd": 0.126582, "modelCalls": 6 },
+    { "date": "2026-11-16", "inputTokens": 21600, "outputTokens": 2400, "totalTokens": 24000, "costUsd": 0.101266, "modelCalls": 6 },
+    { "date": "2026-11-17", "inputTokens": 30600, "outputTokens": 3400, "totalTokens": 34000, "costUsd": 0.14346, "modelCalls": 6 },
+    { "date": "2026-11-18", "inputTokens": 39600, "outputTokens": 4400, "totalTokens": 44000, "costUsd": 0.185654, "modelCalls": 6 },
+    { "date": "2026-11-19", "inputTokens": 48600, "outputTokens": 5400, "totalTokens": 54000, "costUsd": 0.227848, "modelCalls": 6 },
+    { "date": "2026-11-20", "inputTokens": 43200, "outputTokens": 4800, "totalTokens": 48000, "costUsd": 0.202532, "modelCalls": 6 },
+    { "date": "2026-11-21", "inputTokens": 14400, "outputTokens": 1600, "totalTokens": 16000, "costUsd": 0.067511, "modelCalls": 6 },
+    { "date": "2026-11-22", "inputTokens": 23400, "outputTokens": 2600, "totalTokens": 26000, "costUsd": 0.109705, "modelCalls": 6 },
+    { "date": "2026-11-23", "inputTokens": 32400, "outputTokens": 3600, "totalTokens": 36000, "costUsd": 0.151899, "modelCalls": 6 },
+    { "date": "2026-11-24", "inputTokens": 27000, "outputTokens": 3000, "totalTokens": 30000, "costUsd": 0.126582, "modelCalls": 6 },
+    { "date": "2026-11-25", "inputTokens": 36000, "outputTokens": 4000, "totalTokens": 40000, "costUsd": 0.168776, "modelCalls": 6 },
+    { "date": "2026-11-26", "inputTokens": 45000, "outputTokens": 5000, "totalTokens": 50000, "costUsd": 0.21097, "modelCalls": 6 },
+    { "date": "2026-11-27", "inputTokens": 54000, "outputTokens": 6000, "totalTokens": 60000, "costUsd": 0.253165, "modelCalls": 6 },
+    { "date": "2026-11-28", "inputTokens": 10800, "outputTokens": 1200, "totalTokens": 12000, "costUsd": 0.050633, "modelCalls": 6 },
+    { "date": "2026-11-29", "inputTokens": 19800, "outputTokens": 2200, "totalTokens": 22000, "costUsd": 0.092827, "modelCalls": 6 },
+    { "date": "2026-11-30", "inputTokens": 28800, "outputTokens": 3200, "totalTokens": 32000, "costUsd": 0.135021, "modelCalls": 6 }
+  ],
+  "filtered": {
+    "totals": {
+      "runs": 14,
+      "inputTokens": 300000,
+      "outputTokens": 30000,
+      "totalTokens": 330000,
+      "costUsd": 1.4,
+      "modelCalls": 60,
+      "tokensPartial": true
+    },
+    "models": [
+      {
+        "provider": "subscription",
+        "model": "claude-sonnet-4-5",
+        "inputTokens": 300000,
+        "outputTokens": 30000,
+        "totalTokens": 330000,
+        "costUsd": 1.4,
+        "modelCalls": 60,
+        "cachedTokens": 0
+      }
+    ],
+    "routines": [],
+    "overTime": [
+      { "date": "2026-11-12", "inputTokens": 300000, "outputTokens": 30000, "totalTokens": 330000, "costUsd": 1.4, "modelCalls": 60 }
     ]
   }
 }

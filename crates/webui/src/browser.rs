@@ -1,3 +1,6 @@
+use std::convert::Infallible;
+use std::fmt::Display;
+
 use axum::{
   Router,
   body::{Body, Bytes},
@@ -7,12 +10,14 @@ use axum::{
   routing::{get, patch, post},
 };
 use axum_login::{AuthManagerLayerBuilder, AuthSession};
+use deadpool_postgres::Pool;
 use oauth2::{EndpointMaybeSet, EndpointNotSet, EndpointSet};
 use openidconnect::{
   AuthenticationFlow, AuthorizationCode, ClientId, CsrfToken, EmptyAdditionalClaims, IssuerUrl, Nonce, OAuth2TokenResponse,
   PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
   core::{CoreClient, CoreGenderClaim, CoreProviderMetadata, CoreResponseType},
 };
+use reqwest::redirect::Policy;
 use serde::Deserialize;
 use tower_sessions::{Expiry, Session as BrowserSession, SessionManagerLayer, cookie::SameSite};
 use url::Url;
@@ -39,7 +44,7 @@ struct App {
   native_client_id: String,
 }
 
-pub(crate) async fn router(config: &Config, pool: deadpool_postgres::Pool) -> eyre::Result<Router> {
+pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> {
   let origin = security::web_origin(&config.origin).ok_or_else(|| eyre::eyre!("invalid web origin"))?;
   let redirect = Url::parse(&config.auth.redirect_uri)?;
   if redirect.origin() != origin.origin()
@@ -59,7 +64,7 @@ pub(crate) async fn router(config: &Config, pool: deadpool_postgres::Pool) -> ey
   if issuer.url().scheme() != "https" {
     eyre::bail!("OIDC issuer must use HTTPS");
   }
-  let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
+  let http = reqwest::Client::builder().redirect(Policy::none()).build()?;
   let adapter = {
     let client = http.clone();
     move |request| {
@@ -73,7 +78,7 @@ pub(crate) async fn router(config: &Config, pool: deadpool_postgres::Pool) -> ey
   }
   let client = CoreClient::from_provider_metadata(metadata, ClientId::new(config.auth.client_id.clone()), None)
     .set_redirect_uri(RedirectUrl::new(config.auth.redirect_uri.clone())?);
-  let store = PostgresStore::<std::convert::Infallible>::new(pool.clone());
+  let store = PostgresStore::<Infallible>::new(pool.clone());
   store.migrate().await?;
   let data = SessionData::new(pool, config.auth.session_ttl_hours);
   let sessions = SessionManagerLayer::new(store)
@@ -105,9 +110,7 @@ pub(crate) async fn router(config: &Config, pool: deadpool_postgres::Pool) -> ey
   )
 }
 
-type HandlerResult<T> = Result<T, StatusCode>;
-
-async fn begin(State(app): State<App>, session: BrowserSession) -> HandlerResult<Redirect> {
+async fn begin(State(app): State<App>, session: BrowserSession) -> Result<Redirect, StatusCode> {
   let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
   let (url, state, nonce) = app
     .client
@@ -144,7 +147,7 @@ async fn callback(
   session: Session,
   browser_session: BrowserSession,
   Query(query): Query<Callback>,
-) -> HandlerResult<Redirect> {
+) -> Result<Redirect, StatusCode> {
   let id = browser_session.id().ok_or(StatusCode::BAD_REQUEST)?.to_string();
   let transaction = app
     .data
@@ -207,7 +210,7 @@ async fn callback(
   Ok(Redirect::to("/"))
 }
 
-async fn logout(State(app): State<App>, headers: HeaderMap, session: Session) -> HandlerResult<StatusCode> {
+async fn logout(State(app): State<App>, headers: HeaderMap, session: Session) -> Result<StatusCode, StatusCode> {
   if !security::mutation_allowed(&headers, &app.origin) {
     return Err(StatusCode::FORBIDDEN);
   }
@@ -225,7 +228,7 @@ async fn proxy(
   OriginalUri(uri): OriginalUri,
   headers: HeaderMap,
   body: Bytes,
-) -> HandlerResult<Response> {
+) -> Result<Response, StatusCode> {
   if method != Method::GET && !security::mutation_allowed(&headers, &app.origin) {
     return Err(StatusCode::FORBIDDEN);
   }
@@ -262,7 +265,7 @@ async fn proxy(
   Ok(result)
 }
 
-fn internal(error: impl std::fmt::Display) -> StatusCode {
+fn internal(error: impl Display) -> StatusCode {
   tracing::error!(error_type = std::any::type_name_of_val(&error), "browser request failed");
   StatusCode::INTERNAL_SERVER_ERROR
 }

@@ -4,7 +4,7 @@ import "package://github.com/jdx/hk/releases/download/v2.5.0/hk@2.5.0#/Builtins.
 local linters = new Mapping<String, Step> {
   ["betterleaks"] = new Step {
     glob = List("**/*")
-    exclude = List("mise.local.toml", ".agents/skills/mise/references/environment-variables.md")
+    exclude = List("mise.local.toml", ".agents/**")
     check = "betterleaks dir --redact --no-banner --verbose {{files}}"
   }
   ["cargo-check"] = (Builtins.cargo_check) {

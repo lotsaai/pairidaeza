@@ -1,7 +1,10 @@
 // What every Integrations view shares: logos, rows, tiles and the removal confirmation.
 import { type JSX, Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
-import { Icon, SectionTitle, TextButton } from "../../components/ui";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { Icon } from "../../components/ui/Icon";
+import { SectionTitle } from "../../components/ui/SectionTitle";
+import { TextButton } from "../../components/ui/TextButton";
 import { wide } from "../../nav";
 import { type App, connectApp, isConnected, type Plugin } from "./catalog";
 import { go } from "./route";
@@ -65,14 +68,19 @@ export function AppTile(props: { app: App }) {
   const added = () => isConnected(props.app.id);
   const open = () => go({ name: "connector", id: props.app.id });
   return (
-    <Row name={props.app.name} openLabel={`Open ${props.app.name}`} onOpen={added() ? open : undefined}>
-      <TextButton
-        variant="secondary"
-        label={added() ? "Added" : "Add"}
-        accessibilityLabel={`${added() ? "Added" : "Add"} ${props.app.name}`}
-        onPress={() => (added() ? open() : connectApp(props.app.id))}
-      />
-    </Row>
+    <View>
+      <Row name={props.app.name} openLabel={`Open ${props.app.name}`} onOpen={added() ? open : undefined}>
+        <TextButton
+          variant="secondary"
+          label={added() ? "Added" : "Add"}
+          busyLabel="Adding…"
+          op={{ kind: "app.connect", target: props.app.id }}
+          accessibilityLabel={`${added() ? "Added" : "Add"} ${props.app.name}`}
+          onPress={() => (added() ? open() : void connectApp(props.app.id))}
+        />
+      </Row>
+      <FailureNote kind="app.connect" target={props.app.id} class="px-2.5" />
+    </View>
   );
 }
 

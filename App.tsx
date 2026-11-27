@@ -1,34 +1,35 @@
-// The shell: sidebar beside the chat on wide windows, a navigation stack on phones.
+// The shell: the Workspace row on wide windows, a navigation stack on phones; both render one navigation record (nav.ts).
 import "./fonts/IBMPlexSans[wdth,wght].ttf";
 import "./fonts/IBMPlexSerif-Regular.ttf";
 import "./fonts/IBMPlexMono-Regular.ttf";
 import { mount, Text, UrlScheme, View } from "nsh";
+import { Workspace } from "pairidaeza/native";
 import { NavPage, NavStack } from "nsh/base";
-import { apiError, bootState, loadApi, retrySaving } from "./api";
+import { boot, bootStage, reloadBoot } from "./api";
 import { finishSignIn, sessionUser } from "./auth";
-import { TextButton } from "./components/ui";
-import { mainView, nav, selectedChatId, sidebarShownWidth, wide } from "./nav";
-import { SidebarResizeHandle } from "./pages/sidebar/resize";
-import { BotPage, BotPanelSheet, BotPanelSide } from "./pages/BotPanel";
+import { Spinner } from "./components/ui/Spinner";
+import { TextButton } from "./components/ui/TextButton";
+import { closePanel, mainView, nav, openChatId, panel, panelTab, sidebarCollapsed, sidebarPreview, wide } from "./nav";
+import { BotPage } from "./pages/BotPanel";
 import { ChatList } from "./pages/ChatList";
-import { ChatView } from "./pages/ChatView";
+import { ChatView, focusDetailsButton } from "./pages/ChatView";
 import { NewBotDialog } from "./pages/NewBot";
 import { SearchPalette } from "./pages/Search";
 import { SectionDialog } from "./pages/SectionDialog";
-import { NewGroupPage, NewGroupPanelSheet, NewGroupPanelSide } from "./pages/NewGroup";
+import { NewGroupPage } from "./pages/NewGroup";
+import { PanelContent } from "./pages/Panel";
 import { NewSpaceDialog } from "./pages/NewSpace";
 import { SpaceSettingsDialog } from "./pages/SpaceSettings";
 import { SettingsModal } from "./pages/Settings";
-import { allChats, botById, chatById, restoreWorkspace } from "./store";
+import { Toaster } from "./components/ui/Toast";
+import { botById, chatById } from "./store";
 import { InviteDialog, MobileAppDialog } from "./pages/AccountDialogs";
 import { ArtifactsPage } from "./pages/Artifacts";
 import { SignedOut } from "./pages/SignedOut";
 import { SkillsDialog } from "./pages/Skills";
 import { IntegrationsModal } from "./pages/Integrations";
 
-function Shell() {
-  restoreWorkspace();
-  if (!chatById(selectedChatId())) selectedChatId.set(allChats()[0]?.id ?? "");
+function Shell(props: { userId: string }) {
   return (
     <View class="flex-1 bg-background">
       <If
@@ -74,72 +75,75 @@ function Shell() {
           </View>
         }
       >
-        <View class="flex-1 flex-row pt-[env(safe-area-inset-top)]">
-          <View class="border-r border-sidebar-border" style={{ width: sidebarShownWidth() }}>
-            <ChatList />
-            <SidebarResizeHandle />
-          </View>
-          <View class="min-w-0 flex-1">
-            <If
-              when={mainView() === "artifacts"}
-              else={
-                // Keyed by chat, so switching chats starts a fresh transcript and draft.
-                <Each of={[selectedChatId()]} key={(id) => id}>
-                  {(id) => <ChatView chatId={id()} />}
-                </Each>
-              }
-            >
-              <ArtifactsPage />
-            </If>
-          </View>
-          <NewGroupPanelSide />
-          <BotPanelSide />
-        </View>
+        <Workspace
+          class="flex-1 pt-[env(safe-area-inset-top)]"
+          userId={props.userId}
+          collapsed={sidebarCollapsed()}
+          panelOpen={panel() !== null}
+          onCollapsedChange={({ collapsed }) => sidebarCollapsed.set(collapsed)}
+          onPreviewChange={({ collapsed }) => sidebarPreview.set(collapsed)}
+          onPreviewEnd={() => sidebarPreview.set(null)}
+          onPanelEscape={() => {
+            if (panel()?.name !== "bot" || panelTab() !== "settings") return;
+            closePanel();
+            focusDetailsButton();
+          }}
+          sidebar={<ChatList />}
+          panel={<PanelContent />}
+        >
+          <If
+            when={mainView() === "artifacts"}
+            else={
+              // Keyed by chat, so switching chats starts a fresh transcript and draft.
+              <Each of={[openChatId() ?? ""]} key={(id) => id}>
+                {(id) => <ChatView chatId={id()} />}
+              </Each>
+            }
+          >
+            <ArtifactsPage />
+          </If>
+        </Workspace>
       </If>
-      <BotPanelSheet />
       <SettingsModal />
       <SearchPalette />
       <NewBotDialog />
       <SectionDialog />
       <NewSpaceDialog />
       <SpaceSettingsDialog />
-      <NewGroupPanelSheet />
       <SkillsDialog />
       <IntegrationsModal />
       <InviteDialog />
       <MobileAppDialog />
-      <If when={apiError()}>
-        <View class="flex-row items-center justify-center gap-3 border-t border-border bg-background p-3">
-          <Text class="text-destructive">{apiError()}</Text>
-          <TextButton
-            label="Retry saving"
-            onPress={() => {
-              void retrySaving();
-            }}
-          />
-        </View>
-      </If>
+      <Toaster />
     </View>
   );
 }
 
 function App() {
   UrlScheme.on("open", ({ url }) => {
-    void finishSignIn(url, loadApi);
+    void finishSignIn(url, async () => reloadBoot());
   });
-  void loadApi();
   return (
     <View class="flex-1 bg-background">
       <If
-        when={bootState() === "ready"}
+        when={bootStage() === "ready"}
         else={
           <View class="flex-1 items-center justify-center gap-3 p-6">
-            <If when={bootState() === "error"} else={<Text class="text-muted-foreground">Loading workspace</Text>}>
-              <Text class="text-destructive">{apiError()}</Text>
+            <If
+              when={bootStage() === "error"}
+              else={
+                <>
+                  <Spinner size={20} />
+                  <Text class="text-muted-foreground">Loading workspace</Text>
+                </>
+              }
+            >
+              <Text class="text-destructive">Couldn't load your workspace. Check your connection and try again.</Text>
               <TextButton
                 label="Retry"
+                busy={boot.loading()}
                 onPress={() => {
-                  void loadApi();
+                  void boot.refetch();
                 }}
               />
             </If>
@@ -147,7 +151,7 @@ function App() {
         }
       >
         <If when={sessionUser()} else={<SignedOut />}>
-          <Shell />
+          {(user) => <Shell userId={user().id} />}
         </If>
       </If>
     </View>

@@ -1,14 +1,15 @@
 // What can be done to a chat: its row's context menu.
 import { AlertDialog } from "nsh/base";
-import { MenuRow, SubmenuRow, MenuDivider } from "../components/ui";
-import { nameSection, selectedChatId } from "../nav";
+import { MenuDivider } from "../components/ui/MenuDivider";
+import { MenuRow } from "../components/ui/MenuRow";
+import { SubmenuRow } from "../components/ui/SubmenuRow";
+import { archiveChat, nameSection, snoozeAndLeave } from "../nav";
 import {
   allSections,
   chatById,
   clearHistory,
   deleteChat,
   isSnoozed,
-  listedChats,
   setChatArchived,
   setChatPinned,
   setChatSection,
@@ -16,10 +17,17 @@ import {
   snoozeChat,
 } from "../store";
 
-/** After the selected chat leaves the list, the first one left takes its place. */
-function reselect(id: string) {
-  if (selectedChatId() === id) selectedChatId.set(listedChats()[0]?.id ?? "");
-}
+/** Every operation a chat row can start: a failure of one shows under the row. */
+export const chatOpKinds = [
+  "chat.pin",
+  "chat.unread",
+  "chat.archive",
+  "chat.section",
+  "chat.snooze",
+  "chat.reorder",
+  "chat.delete",
+  "chat.clearHistory",
+] as const;
 
 const HOUR = 60 * 60 * 1000;
 
@@ -61,7 +69,7 @@ async function confirmClear(id: string) {
       { label: "Clear history", role: "destructive", id: "clear" },
     ],
   });
-  if (action === "clear") clearHistory(id);
+  if (action === "clear") void clearHistory(id);
 }
 
 export async function confirmDelete(id: string) {
@@ -73,10 +81,7 @@ export async function confirmDelete(id: string) {
       { label: "Delete", role: "destructive", id: "delete" },
     ],
   });
-  if (action === "delete") {
-    deleteChat(id);
-    reselect(id);
-  }
+  if (action === "delete") void deleteChat(id);
 }
 
 /** The chat's menu items. */
@@ -87,12 +92,12 @@ export function ChatActions(props: { chatId: string }) {
       <MenuRow
         icon={chat()?.pinned ? "pin-off" : "pin"}
         label={chat()?.pinned ? "Unpin" : "Pin"}
-        onSelect={() => setChatPinned(props.chatId, !chat()?.pinned)}
+        onSelect={() => void setChatPinned(props.chatId, !chat()?.pinned)}
       />
       <MenuRow
         icon="message-square-dot"
         label={chat()?.unread ? "Mark as read" : "Mark as unread"}
-        onSelect={() => setChatUnread(props.chatId, !chat()?.unread)}
+        onSelect={() => void setChatUnread(props.chatId, !chat()?.unread)}
       />
       <SubmenuRow icon="folder-input" label="Move to">
         <Each of={allSections()} key={(s) => s.id}>
@@ -100,14 +105,14 @@ export function ChatActions(props: { chatId: string }) {
             <MenuRow
               icon={chat()?.sectionId === section().id ? "check" : "folder-input"}
               label={section().name}
-              onSelect={() => setChatSection(props.chatId, section().id)}
+              onSelect={() => void setChatSection(props.chatId, section().id)}
             />
           )}
         </Each>
         <MenuRow
           icon={chat()?.sectionId ? "folder-input" : "check"}
           label="No section"
-          onSelect={() => setChatSection(props.chatId, null)}
+          onSelect={() => void setChatSection(props.chatId, null)}
         />
         <MenuDivider />
         <MenuRow icon="plus" label="New section…" onSelect={() => nameSection({ id: null, chatId: props.chatId })} />
@@ -122,29 +127,30 @@ export function ChatActions(props: { chatId: string }) {
                   icon="clock"
                   label={preset().label}
                   detail={wakeLabel(preset().wake(new Date()))}
-                  onSelect={() => {
-                    snoozeChat(props.chatId, preset().wake(new Date()).getTime());
-                    reselect(props.chatId);
-                  }}
+                  onSelect={() => snoozeAndLeave(props.chatId, preset().wake(new Date()).getTime())}
                 />
               )}
             </Each>
           </SubmenuRow>
         }
       >
-        <MenuRow icon="alarm-clock" label="Unsnooze" onSelect={() => snoozeChat(props.chatId, null)} />
+        <MenuRow icon="alarm-clock" label="Unsnooze" onSelect={() => void snoozeChat(props.chatId, null)} />
       </If>
-      <MenuRow
-        icon="archive"
-        label="Archive"
-        onSelect={() => {
-          setChatArchived(props.chatId, true);
-          reselect(props.chatId);
-        }}
-      />
+      <MenuRow icon="archive" label="Archive" onSelect={() => archiveChat(props.chatId)} />
       <MenuDivider />
-      <MenuRow icon="eraser" label="Clear history…" onSelect={() => void confirmClear(props.chatId)} />
-      <MenuRow icon="trash" label="Delete…" destructive onSelect={() => void confirmDelete(props.chatId)} />
+      <MenuRow
+        icon="eraser"
+        label="Clear history…"
+        op={{ kind: "chat.clearHistory", target: props.chatId }}
+        onSelect={() => void confirmClear(props.chatId)}
+      />
+      <MenuRow
+        icon="trash"
+        label="Delete…"
+        destructive
+        op={{ kind: "chat.delete", target: props.chatId }}
+        onSelect={() => void confirmDelete(props.chatId)}
+      />
     </>
   );
 }

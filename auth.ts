@@ -111,7 +111,7 @@ export async function loadSessionToken(): Promise<boolean> {
   return tokens !== null;
 }
 
-export async function authenticatedRequest(path: string, method = "GET", body?: unknown): Promise<Response> {
+export async function authenticatedRequest(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<Response> {
   const send = () => {
     const headers: Record<string, string> = {};
     if (tokens) headers.Authorization = `Bearer ${tokens.accessToken}`;
@@ -122,6 +122,7 @@ export async function authenticatedRequest(path: string, method = "GET", body?: 
       headers,
       credentials: "same-origin",
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
   };
   const response = await send();

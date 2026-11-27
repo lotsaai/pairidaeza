@@ -1,5 +1,6 @@
-import { batch } from "nsh";
-import { apiSignal } from "../../api";
+import { defineNamespace } from "../../api";
+import { newId } from "../../id";
+import { reject } from "../../ops";
 
 export const PLUGIN_CATEGORIES = [
   "productivity",
@@ -32,7 +33,66 @@ export const categoryLabel = (name: string) => categoryLabels[name as PluginCate
 /** An app a bot connects to: its accounts and tools. */
 export type App = { id: string; name: string; slug: string; tools: string[] };
 
-export const apps = apiSignal<App[]>("integrations", "apps", []);
+export type Skill = { name: string; description: string; content?: string };
+/** A plugin from the marketplace (or a repo previewed from GitHub): an MCP connector and/or skills. */
+export type Plugin = {
+  name: string;
+  displayName: string;
+  description: string;
+  category: PluginCategory | null;
+  /** Where it installs from; also its identity. */
+  source: string;
+  skills: Skill[];
+  servers: { name: string; endpoint?: string }[];
+};
+
+/** Remote MCP services offered as one-step sources. A preset with a URL always connects there. */
+export type Preset = { id: string; name: string; url?: string; urlPlaceholder?: string };
+
+// Installed plugins: which parts they added, and which of their servers signed in.
+export type PluginPart = "connector" | "skills";
+type Install = { parts: PluginPart[]; signedIn: string[] };
+
+// MCP servers added by URL, and custom tool sources.
+export type McpServer = { id: string; name: string; endpoint: string };
+export type SourceKind = "mcp" | "api" | "graphql";
+export type Source = { id: string; name: string; kind: SourceKind; url: string };
+
+type IntegrationsState = {
+  apps: App[];
+  plugins: Plugin[];
+  presets: Preset[];
+  servers: McpServer[];
+  sources: Source[];
+  /** The repo a preview of an unknown plugin can reach. */
+  previewFixture: Plugin | null;
+  /** What a search of the public MCP catalog finds. */
+  mcpDirectory: { name: string; endpoint: string }[];
+  /** Plugins the user previewed from a GitHub URL. */
+  previews: Plugin[];
+  connectedIds: string[];
+  accounts: Record<string, string[]>;
+  installs: Record<string, Install>;
+  /** Servers a bot can use in a chat, as `botId|source|server`. */
+  assigned: string[];
+};
+
+const integrations = defineNamespace<IntegrationsState>("integrations", {
+  apps: [],
+  plugins: [],
+  presets: [],
+  servers: [],
+  sources: [],
+  previewFixture: null,
+  mcpDirectory: [],
+  previews: [],
+  connectedIds: [],
+  accounts: {},
+  installs: {},
+  assigned: [],
+});
+
+export const apps = integrations.field("apps");
 
 /** The apps shown first, as a grid with no heading. */
 export const featuredIds = ["gmail", "google-calendar", "google-drive", "slack", "notion"];
@@ -47,22 +107,9 @@ export function toolLabel(name: string, app: App) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export type Skill = { name: string; description: string; content?: string };
-/** A plugin from the marketplace (or a repo previewed from GitHub): an MCP connector and/or skills. */
-export type Plugin = {
-  name: string;
-  displayName: string;
-  description: string;
-  category: PluginCategory | null;
-  /** Where it installs from; also its identity. */
-  source: string;
-  skills: Skill[];
-  servers: { name: string; endpoint?: string }[];
-};
+const previewFixture = integrations.field("previewFixture");
 
-const previewFixture = apiSignal<Plugin | null>("integrations", "previewFixture", null);
-
-export const plugins = apiSignal<Plugin[]>("integrations", "plugins", []);
+export const plugins = integrations.field("plugins");
 
 /** Brands people look for first, in order. */
 const RECOMMENDED = [
@@ -89,12 +136,9 @@ export const recommendedPlugins = () =>
     .sort((a, b) => RECOMMENDED.indexOf(a.name) - RECOMMENDED.indexOf(b.name))
     .slice(0, 6);
 
-/** Remote MCP services offered as one-step sources. A preset with a URL always connects there. */
-export type Preset = { id: string; name: string; url?: string; urlPlaceholder?: string };
-export const presets = apiSignal<Preset[]>("integrations", "presets", []);
+export const presets = integrations.field("presets");
 
-/** What a search of the public MCP catalog finds. */
-const mcpDirectory = apiSignal<{ name: string; endpoint: string }[]>("integrations", "mcpDirectory", []);
+const mcpDirectory = integrations.field("mcpDirectory");
 export const searchMcp = (query: string) => {
   const needle = query.trim().toLowerCase();
   return mcpDirectory().filter((r) => r.name.toLowerCase().includes(needle));
@@ -119,80 +163,130 @@ export const matchesPlugin = (p: Plugin, query: string) =>
     query,
   );
 
-/** Plugins the user previewed from a GitHub URL. */
-const previews = apiSignal<Plugin[]>("integrations", "previews", []);
+const previews = integrations.field("previews");
 export const pluginBySource = (source: string) => plugins().find((p) => p.source === source) ?? previews().find((p) => p.source === source);
 
-/** Previews the plugin at a repo: the marketplace's own plugins and its fixture repo resolve; any other repo cannot be reached. */
-export function previewGithub(url: string): boolean {
+/** Previews the plugin at a repo and resolves with its source once saved: the marketplace's own plugins and its fixture repo resolve (a known plugin changes nothing and confirms at once); any other repo cannot be reached and is refused. */
+export function previewPlugin(url: string): Promise<string> {
   const source = url.trim().replace(/\/$/, "");
-  if (pluginBySource(source)) return true;
   const fixture = previewFixture();
-  if (!fixture || source !== fixture.source) return false;
-  previews.update((all) => [...all, fixture]);
-  return true;
+  const fixtureMatches = fixture !== null && source === fixture.source;
+  if (!pluginBySource(source) && !fixtureMatches) return reject({ kind: "plugin.preview", target: source }, "rejected");
+  return integrations.run({
+    kind: "plugin.preview",
+    target: source,
+    mode: "pessimistic",
+    fields: ["previews"],
+    result: source,
+    apply: (s) =>
+      fixture && fixtureMatches && ![...s.plugins, ...s.previews].some((p) => p.source === source)
+        ? { ...s, previews: [...s.previews, fixture] }
+        : s,
+  });
 }
 
 // Connected apps and their accounts.
-const connectedIds = apiSignal<string[]>("integrations", "connectedIds", []);
-const accounts = apiSignal<Record<string, string[]>>("integrations", "accounts", {});
+const connectedIds = integrations.field("connectedIds");
+const accounts = integrations.field("accounts");
 export const isConnected = (id: string) => connectedIds().includes(id);
 export const accountsOf = (id: string) => accounts()[id] ?? [];
 
-export function connectApp(id: string) {
+export function connectApp(id: string): Promise<void> {
   const app = appById(id);
-  if (!app || isConnected(id)) return;
-  batch(() => {
-    connectedIds.update((all) => [...all, id]);
-    accounts.update((all) => ({ ...all, [id]: [app.name] }));
+  if (!app || isConnected(id)) return Promise.resolve();
+  return integrations.run({
+    kind: "app.connect",
+    target: id,
+    mode: "pessimistic",
+    fields: ["connectedIds", "accounts"],
+    apply: (s) =>
+      s.connectedIds.includes(id) ? s : { ...s, connectedIds: [...s.connectedIds, id], accounts: { ...s.accounts, [id]: [app.name] } },
   });
 }
 
-export function uninstallApp(id: string) {
-  batch(() => {
-    connectedIds.update((all) => all.filter((x) => x !== id));
-    accounts.update((all) => ({ ...all, [id]: [] }));
+export const uninstallApp = (id: string): Promise<void> =>
+  integrations.run({
+    kind: "app.uninstall",
+    target: id,
+    mode: "pessimistic",
+    fields: ["connectedIds", "accounts"],
+    apply: (s) => ({ ...s, connectedIds: s.connectedIds.filter((x) => x !== id), accounts: { ...s.accounts, [id]: [] } }),
+  });
+
+export function addAccount(id: string): Promise<void> {
+  const app = appById(id);
+  if (!app) return Promise.resolve();
+  return integrations.run({
+    kind: "account.add",
+    target: id,
+    mode: "pessimistic",
+    fields: ["accounts"],
+    apply: (s) => ({ ...s, accounts: { ...s.accounts, [id]: [...(s.accounts[id] ?? []), app.name] } }),
   });
 }
 
-export function addAccount(id: string) {
-  const app = appById(id);
-  if (app) accounts.update((all) => ({ ...all, [id]: [...(all[id] ?? []), app.name] }));
-}
+export const renameAccount = (id: string, index: number, label: string): Promise<void> =>
+  integrations.run({
+    kind: "account.rename",
+    target: `${id}:${index}`,
+    mode: "optimistic",
+    fields: ["accounts"],
+    coalesce: `account.rename:${id}:${index}`,
+    apply: (s) => ({ ...s, accounts: { ...s.accounts, [id]: (s.accounts[id] ?? []).map((l, i) => (i === index ? label : l)) } }),
+  });
 
-export function renameAccount(id: string, index: number, label: string) {
-  accounts.update((all) => ({ ...all, [id]: (all[id] ?? []).map((l, i) => (i === index ? label : l)) }));
-}
+/** Removing the last account uninstalls the app, in the same operation. */
+export const removeAccount = (id: string, index: number): Promise<void> =>
+  integrations.run({
+    kind: "account.remove",
+    target: `${id}:${index}`,
+    mode: "pessimistic",
+    fields: ["connectedIds", "accounts"],
+    apply: (s) => {
+      const left = (s.accounts[id] ?? []).filter((_, i) => i !== index);
+      return left.length === 0
+        ? { ...s, connectedIds: s.connectedIds.filter((x) => x !== id), accounts: { ...s.accounts, [id]: [] } }
+        : { ...s, accounts: { ...s.accounts, [id]: left } };
+    },
+  });
 
-/** Removing the last account uninstalls the app. */
-export function removeAccount(id: string, index: number) {
-  const left = accountsOf(id).filter((_, i) => i !== index);
-  if (left.length === 0) return uninstallApp(id);
-  accounts.update((all) => ({ ...all, [id]: left }));
-}
-
-// Installed plugins: which parts they added, and which of their servers signed in.
-export type PluginPart = "connector" | "skills";
-type Install = { parts: PluginPart[]; signedIn: string[] };
-const installs = apiSignal<Record<string, Install>>("integrations", "installs", {});
+const installs = integrations.field("installs");
 export const installOf = (source: string) => installs()[source];
 
-export function setPart(source: string, part: PluginPart, on: boolean) {
-  installs.update((all) => {
-    const now = all[source] ?? { parts: [], signedIn: [] };
-    const parts = on ? [...now.parts.filter((p) => p !== part), part] : now.parts.filter((p) => p !== part);
-    const { [source]: _gone, ...rest } = all;
-    return parts.length === 0 ? rest : { ...all, [source]: { parts, signedIn: parts.includes("connector") ? now.signedIn : [] } };
+export const setPart = (source: string, part: PluginPart, on: boolean): Promise<void> =>
+  integrations.run({
+    kind: "plugin.setPart",
+    target: source,
+    payload: { part },
+    mode: "pessimistic",
+    fields: ["installs"],
+    apply: (s) => {
+      const now = s.installs[source] ?? { parts: [], signedIn: [] };
+      const parts = on ? [...now.parts.filter((p) => p !== part), part] : now.parts.filter((p) => p !== part);
+      const { [source]: _gone, ...rest } = s.installs;
+      return {
+        ...s,
+        installs:
+          parts.length === 0 ? rest : { ...s.installs, [source]: { parts, signedIn: parts.includes("connector") ? now.signedIn : [] } },
+      };
+    },
   });
-}
 
-/** Signing in to a server completes at once: the sign-in page is the server's. */
-export function signIn(source: string, server: string) {
-  installs.update((all) => {
-    const now = all[source];
-    return now ? { ...all, [source]: { ...now, signedIn: [...now.signedIn.filter((s) => s !== server), server] } } : all;
+/** Signs in to servers of a plugin in one operation: the sign-in page is the server's, so it completes with the save. */
+export const signInPlugin = (source: string, servers: string[]): Promise<void> =>
+  integrations.run({
+    kind: "plugin.signIn",
+    target: source,
+    payload: { servers },
+    mode: "pessimistic",
+    fields: ["installs"],
+    apply: (s) => {
+      const now = s.installs[source];
+      if (!now) return s;
+      const signedIn = [...now.signedIn.filter((x) => !servers.includes(x)), ...servers];
+      return { ...s, installs: { ...s.installs, [source]: { ...now, signedIn } } };
+    },
   });
-}
 
 const connectorInstalls = () =>
   Object.entries(installs()).flatMap(([source, install]) => {
@@ -207,29 +301,53 @@ export const needsSignIn = (plugin: Plugin) => {
 const readyInstalls = () => connectorInstalls().filter(({ plugin }) => plugin.servers.length > 0 && !needsSignIn(plugin));
 
 // Servers a bot can use in a chat.
-const assigned = apiSignal<string[]>("integrations", "assigned", []);
+const assigned = integrations.field("assigned");
 export const isAssigned = (botId: string, source: string, server: string) => assigned().includes(`${botId}|${source}|${server}`);
-export const assign = (botId: string, source: string, server: string) => assigned.update((all) => [...all, `${botId}|${source}|${server}`]);
-
-// MCP servers added by URL, and custom tool sources.
-export type McpServer = { id: string; name: string; endpoint: string };
-export type SourceKind = "mcp" | "api" | "graphql";
-export type Source = { id: string; name: string; kind: SourceKind; url: string };
-export const servers = apiSignal<McpServer[]>("integrations", "servers", []);
-export const sources = apiSignal<Source[]>("integrations", "sources", []);
-
-const nextId = (prefix: string, items: { id: string }[]) => {
-  let n = 1;
-  while (items.some((item) => item.id === `${prefix}${n}`)) n++;
-  return `${prefix}${n}`;
+export const assign = (botId: string, source: string, server: string): Promise<void> => {
+  const key = `${botId}|${source}|${server}`;
+  return integrations.run({
+    kind: "bot.assignServer",
+    target: botId,
+    payload: { source, server },
+    mode: "pessimistic",
+    fields: ["assigned"],
+    apply: (s) => (s.assigned.includes(key) ? s : { ...s, assigned: [...s.assigned, key] }),
+  });
 };
 
-export function addServer(name: string, endpoint: string) {
-  if (!servers().some((s) => s.endpoint === endpoint)) servers.update((all) => [...all, { id: nextId("server", all), name, endpoint }]);
+export const servers = integrations.field("servers");
+export const sources = integrations.field("sources");
+
+export function addServer(name: string, endpoint: string): Promise<void> {
+  if (servers().some((s) => s.endpoint === endpoint)) return Promise.resolve();
+  const server: McpServer = { id: newId(), name, endpoint };
+  return integrations.run({
+    kind: "server.add",
+    target: endpoint,
+    mode: "pessimistic",
+    fields: ["servers"],
+    apply: (s) => (s.servers.some((x) => x.endpoint === endpoint) ? s : { ...s, servers: [...s.servers, server] }),
+  });
 }
-export const addSource = (name: string, kind: SourceKind, url: string) =>
-  sources.update((all) => [...all, { id: nextId("source", all), name, kind, url }]);
-export const removeSource = (id: string) => sources.update((all) => all.filter((s) => s.id !== id));
+
+export function addSource(name: string, kind: SourceKind, url: string): Promise<void> {
+  const source: Source = { id: newId(), name, kind, url };
+  return integrations.run({
+    kind: "source.add",
+    mode: "pessimistic",
+    fields: ["sources"],
+    apply: (s) => (s.sources.some((x) => x.id === source.id) ? s : { ...s, sources: [...s.sources, source] }),
+  });
+}
+
+export const removeSource = (id: string): Promise<void> =>
+  integrations.run({
+    kind: "source.remove",
+    target: id,
+    mode: "pessimistic",
+    fields: ["sources"],
+    apply: (s) => ({ ...s, sources: s.sources.filter((x) => x.id !== id) }),
+  });
 
 /** Everything listed under "Your apps". */
 export const appCount = () => connectedIds().length + servers().length + sources().length + connectorInstalls().length;

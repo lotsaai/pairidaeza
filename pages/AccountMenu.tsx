@@ -1,12 +1,28 @@
 // The sidebar footer: the account's face and name, a Connect apps pill, and the account menu that opens upward.
 import { openUrl, safeAreaInsets, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { AccountAvatar, AppMenu, Icon, MenuDivider, MenuRow } from "../components/ui";
-import { integrationsOpen, inviteOpen, mobileAppOpen, openArtifacts, openSettings, skillsOpen } from "../nav";
+import { AccountAvatar } from "../components/ui/AccountAvatar";
+import { AppMenu } from "../components/ui/AppMenu";
+import { FailureNote } from "../components/ui/FailureNote";
+import { Icon } from "../components/ui/Icon";
+import { MenuDivider } from "../components/ui/MenuDivider";
+import { MenuRow } from "../components/ui/MenuRow";
+import { inviteOpen, mobileAppOpen, openArtifacts, openSettings, overlay } from "../nav";
+import { anyPending } from "../ops";
 import { activeOrganization, allOrganizations, currentAccount, docsUrl, signOut, switchOrganization } from "../store";
 import { connectedCount } from "./integrations/catalog";
 
+/** The footer: a rolled-back organization switch or a failed log out shows its note above the account row, where the closed menu was. */
 export function AccountMenu(props: { mini: boolean }) {
+  return (
+    <View>
+      <FailureNote kind={["session.signOut", "organization.switch"]} class="px-2 pt-2" />
+      <AccountRow mini={props.mini} />
+    </View>
+  );
+}
+
+function AccountRow(props: { mini: boolean }) {
   const insets = safeAreaInsets();
   return (
     <View
@@ -52,28 +68,34 @@ export function AccountMenu(props: { mini: boolean }) {
               <MenuRow
                 icon={activeOrganization() === org().id ? "check" : "users"}
                 label={org().name}
-                onSelect={() => switchOrganization(org().id)}
+                onSelect={() => void switchOrganization(org().id)}
               />
             )}
           </Each>
           <MenuDivider />
         </If>
         <If when={props.mini}>
-          <MenuRow icon="plug" label="Connect apps" onSelect={() => integrationsOpen.set(true)} />
+          <MenuRow icon="plug" label="Connect apps" onSelect={() => overlay.set("integrations")} />
         </If>
         <MenuRow icon="settings" label="Settings" onSelect={() => openSettings()} />
-        <MenuRow icon="scroll-text" label="Skills" onSelect={() => skillsOpen.set(true)} />
+        <MenuRow icon="scroll-text" label="Skills" onSelect={() => overlay.set("skills")} />
         <MenuRow icon="folder-open" label="Artifacts" onSelect={openArtifacts} />
         <MenuDivider />
         <MenuRow icon="smartphone" label="Get the mobile app" onSelect={() => mobileAppOpen.set(true)} />
         <MenuRow icon="user-plus" label="Invite friends" onSelect={() => inviteOpen.set(true)} />
         <MenuRow icon="book-open" label="Docs" onSelect={() => void openUrl(docsUrl)} />
         <MenuDivider />
-        <MenuRow icon="log-out" label="Log out" onSelect={signOut} />
+        <MenuRow
+          icon="log-out"
+          label="Log out"
+          disabled={anyPending()}
+          detail={anyPending() ? "Saving…" : undefined}
+          onSelect={() => void signOut()}
+        />
       </AppMenu>
       <If when={!props.mini}>
         <Button
-          onPress={() => integrationsOpen.set(true)}
+          onPress={() => overlay.set("integrations")}
           class="min-h-9 min-w-0 flex-1 flex-row items-center justify-between gap-2 rounded-full border border-border bg-sidebar-accent px-4 hover:bg-sidebar-accent/70 active:bg-sidebar-accent/70"
         >
           <Text class="truncate text-sm font-medium text-sidebar-accent-foreground">Connect apps</Text>

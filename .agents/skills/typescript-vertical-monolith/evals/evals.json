@@ -1,0 +1,49 @@
+{
+  "skill_name": "typescript-vertical-monolith",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm building a TypeScript backend for a SaaS app. I need a feature for managing webhook subscriptions -- users can register webhook URLs, and when events happen we POST to their URLs. Describe the feature structure and what code should go in each file.",
+      "expected_output": "Flat vertical feature folder with types.ts, persistence.ts, service.ts, index.ts. index.ts is the public export surface. Concrete persistence functions, no repository interface, no service class with constructor injection, no DDD terminology.",
+      "files": [],
+      "assertions": [
+        "Proposes a flat feature folder with types.ts, persistence.ts, service.ts, and index.ts as the canonical structure",
+        "Describes index.ts as the public export surface for other features",
+        "Does not recommend importing another feature's service.ts, persistence.ts, or other internals directly",
+        "Does not propose domain/, application/, infrastructure/, ports/, or adapters/ subdirectories inside the feature",
+        "Describes persistence as concrete exported functions, not a Repository class or interface",
+        "Describes the feature API as concrete functions, not a service class with constructor injection or DI-container ceremony",
+        "Does not use DDD terminology or structure as the organizing model"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I have two TypeScript features, invoice-processing and payment-processing. Both have a nearly identical formatCurrency(amount: number, currency: string) function. Should I extract this to a shared utility? If so, where should it live and what should it look like?",
+      "expected_output": "Strong default against extracting for only two uses. If recommending extraction, explicitly justifies stability, ownership, and clarity; places it in lib/ or a dedicated shared module as a plain exported function, not a service class.",
+      "files": [],
+      "assertions": [
+        "Does not treat two uses alone as sufficient justification for extraction",
+        "If recommending extraction anyway, explicitly justifies stability, ownership, and clarity",
+        "If recommending extraction, uses a concrete shared module (lib/ or a dedicated shared feature), not a shared service layer, base class, or FormatterService-style abstraction",
+        "Does not recommend a shared services layer, base class, or cross-feature service abstraction",
+        "Notes that two similar implementations may legitimately diverge and that duplication can be preferable for now"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I'm starting a TypeScript project for tracking crypto portfolio performance. I need to handle: importing transactions from exchanges, calculating portfolio value at any point in time, tracking profit/loss, and generating tax reports. How should I structure the features and what are the dependencies between them?",
+      "expected_output": "Flat vertical feature folders per domain. Each feature owns types.ts, persistence.ts, service.ts, index.ts. index.ts is the cross-feature public surface. Direct function calls between features. No hexagonal/clean architecture layers, no DDD, no event buses for local calls, no shared horizontal service layer.",
+      "files": [],
+      "assertions": [
+        "Proposes flat vertical feature folders for each major capability",
+        "Describes each feature as owning its own types.ts, persistence.ts, service.ts, and index.ts",
+        "Uses index.ts as the cross-feature public surface",
+        "Does not recommend importing feature internals across feature boundaries",
+        "Proposes direct same-process calls, not an event bus or pub/sub for local communication",
+        "Does not propose hexagonal architecture, clean architecture layers, repository interfaces, or ports/adapters",
+        "Does not use DDD as the organizing model",
+        "Does not introduce a shared horizontal service layer"
+      ]
+    }
+  ]
+}

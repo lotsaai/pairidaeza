@@ -1,3 +1,4 @@
+use std::fmt;
 use std::marker::PhantomData;
 
 use axum::RequestPartsExt;
@@ -8,6 +9,7 @@ use axum::{http::request::Parts, response::IntoResponse};
 use axum_extra::TypedHeader;
 use axum_extra::headers::authorization::Bearer;
 use axum_extra::headers::{Authorization, Cookie};
+use axum_extra::typed_header::TypedHeaderRejection;
 use jsonwebtoken::errors::ErrorKind;
 use serde::de::DeserializeOwned;
 
@@ -84,11 +86,15 @@ pub trait TokenExtractor: Send + Sync {
 /// Extracts JWT tokens from the `Authorization: Bearer <token>` header.
 ///
 /// This is the default extractor used by `Claims<T>` when no extractor is specified.
+#[derive(Debug)]
 pub struct BearerTokenExtractor;
 
 impl TokenExtractor for BearerTokenExtractor {
   async fn extract_token(parts: &mut Parts) -> Result<String, AuthError> {
-    let auth: TypedHeader<Authorization<Bearer>> = parts.extract().await.map_err(|_| AuthError::MissingToken)?;
+    let auth = match parts.extract::<TypedHeader<Authorization<Bearer>>>().await {
+      Ok(TypedHeader(auth)) => auth,
+      Err(rejection) => return Err(rejection.into()),
+    };
 
     Ok(auth.token().to_string())
   }
@@ -168,6 +174,12 @@ macro_rules! define_cookie_extractor {
 /// ```
 pub struct HeaderTokenExtractor<C: ExtractorConfig>(PhantomData<C>);
 
+impl<C: ExtractorConfig> fmt::Debug for HeaderTokenExtractor<C> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("HeaderTokenExtractor").finish_non_exhaustive()
+  }
+}
+
 impl<C: ExtractorConfig> TokenExtractor for HeaderTokenExtractor<C> {
   async fn extract_token(parts: &mut Parts) -> Result<String, AuthError> {
     let header_name = HeaderName::from_static(C::value());
@@ -196,9 +208,18 @@ impl<C: ExtractorConfig> TokenExtractor for HeaderTokenExtractor<C> {
 /// ```
 pub struct CookieTokenExtractor<C: ExtractorConfig>(PhantomData<C>);
 
+impl<C: ExtractorConfig> fmt::Debug for CookieTokenExtractor<C> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("CookieTokenExtractor").finish_non_exhaustive()
+  }
+}
+
 impl<C: ExtractorConfig> TokenExtractor for CookieTokenExtractor<C> {
   async fn extract_token(parts: &mut Parts) -> Result<String, AuthError> {
-    let cookies: TypedHeader<Cookie> = parts.extract().await.map_err(|_| AuthError::MissingToken)?;
+    let cookies = match parts.extract::<TypedHeader<Cookie>>().await {
+      Ok(TypedHeader(cookies)) => cookies,
+      Err(rejection) => return Err(rejection.into()),
+    };
 
     cookies.get(C::value()).map(|s| s.to_string()).ok_or(AuthError::MissingToken)
   }
@@ -239,7 +260,7 @@ fn map_jwt_error(err: super::Error) -> AuthError {
       ErrorKind::InvalidSubject => AuthError::InvalidSubject,
       ErrorKind::ImmatureSignature => AuthError::ImmatureSignature,
       ErrorKind::MissingAlgorithm => AuthError::MissingAlgorithm,
-      ErrorKind::MissingRequiredClaim(claim) => AuthError::MissingRequiredClaim(claim.to_string()),
+      ErrorKind::MissingRequiredClaim(claim) => AuthError::MissingRequiredClaim(claim.clone()),
       _ => AuthError::InternalError,
     },
     _ => AuthError::InternalError,
@@ -249,72 +270,87 @@ fn map_jwt_error(err: super::Error) -> AuthError {
 /// Authentication errors that can occur during JWT extraction and validation.
 ///
 /// These errors are returned by the `Claims` extractor and mapped to appropriate HTTP responses.
-#[derive(Debug, PartialEq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum AuthError {
   /// The JWT token format is invalid or malformed.
-  #[error("Invalid token")]
+  #[error("invalid token")]
   InvalidToken,
 
   /// The JWT signature verification failed.
-  #[error("Invalid signature")]
+  #[error("invalid signature")]
   InvalidSignature,
 
   /// A required JWT claim is missing from the token.
-  #[error("Missing required claim: {0}")]
+  #[error("missing required claim: {0}")]
   MissingRequiredClaim(String),
 
   /// The token's `exp` claim indicates it has expired.
-  #[error("Expired signature")]
+  #[error("expired signature")]
   ExpiredSignature,
 
   /// The token's `iss` claim does not match the expected issuer.
-  #[error("Invalid issuer")]
+  #[error("invalid issuer")]
   InvalidIssuer,
 
   /// The token's `aud` claim does not match the expected audience.
-  #[error("Invalid audience")]
+  #[error("invalid audience")]
   InvalidAudience,
 
   /// The token's `sub` claim does not match the expected subject.
-  #[error("Invalid subject")]
+  #[error("invalid subject")]
   InvalidSubject,
 
   /// The token's `nbf` claim indicates it is not yet valid.
-  #[error("Immature signature")]
+  #[error("immature signature")]
   ImmatureSignature,
 
   /// The algorithm specified in the token header is not allowed.
-  #[error("Invalid algorithm")]
+  #[error("invalid algorithm")]
   InvalidAlgorithm,
 
   /// No validation algorithms were configured.
-  #[error("Missing algorithm")]
+  #[error("missing algorithm")]
   MissingAlgorithm,
 
   /// No JWT token was found in the request.
-  #[error("Missing token")]
+  #[error("missing token")]
   MissingToken,
 
+  /// The token header is present but could not be parsed.
+  #[error("malformed {}", .0.name())]
+  MalformedHeader(#[source] TypedHeaderRejection),
+
   /// An unexpected internal error occurred (network, decoding, or cryptographic errors).
-  #[error("Internal error")]
+  #[error("internal error")]
   InternalError,
+}
+
+impl From<TypedHeaderRejection> for AuthError {
+  fn from(rejection: TypedHeaderRejection) -> Self {
+    if rejection.is_missing() {
+      Self::MissingToken
+    } else {
+      Self::MalformedHeader(rejection)
+    }
+  }
 }
 
 impl IntoResponse for AuthError {
   fn into_response(self) -> Response {
     let (status, msg) = match self {
-      AuthError::InvalidToken => (StatusCode::UNAUTHORIZED, "Invalid token"),
-      AuthError::InvalidSignature => (StatusCode::UNAUTHORIZED, "Invalid signature"),
-      AuthError::MissingRequiredClaim(_) => (StatusCode::UNAUTHORIZED, "Missing required claim"),
-      AuthError::ExpiredSignature => (StatusCode::UNAUTHORIZED, "Expired signature"),
-      AuthError::InvalidIssuer => (StatusCode::UNAUTHORIZED, "Invalid issuer"),
-      AuthError::InvalidAudience => (StatusCode::UNAUTHORIZED, "Invalid audience"),
-      AuthError::InvalidSubject => (StatusCode::UNAUTHORIZED, "Invalid subject"),
-      AuthError::ImmatureSignature => (StatusCode::UNAUTHORIZED, "Immature signature"),
-      AuthError::InvalidAlgorithm => (StatusCode::UNAUTHORIZED, "Invalid algorithm"),
-      AuthError::MissingAlgorithm => (StatusCode::UNAUTHORIZED, "Missing algorithm"),
-      AuthError::MissingToken => (StatusCode::UNAUTHORIZED, "Missing token"),
-      AuthError::InternalError => (StatusCode::INTERNAL_SERVER_ERROR, "Internal error"),
+      AuthError::InvalidToken => (StatusCode::UNAUTHORIZED, "invalid token"),
+      AuthError::InvalidSignature => (StatusCode::UNAUTHORIZED, "invalid signature"),
+      AuthError::MissingRequiredClaim(_) => (StatusCode::UNAUTHORIZED, "missing required claim"),
+      AuthError::ExpiredSignature => (StatusCode::UNAUTHORIZED, "expired signature"),
+      AuthError::InvalidIssuer => (StatusCode::UNAUTHORIZED, "invalid issuer"),
+      AuthError::InvalidAudience => (StatusCode::UNAUTHORIZED, "invalid audience"),
+      AuthError::InvalidSubject => (StatusCode::UNAUTHORIZED, "invalid subject"),
+      AuthError::ImmatureSignature => (StatusCode::UNAUTHORIZED, "immature signature"),
+      AuthError::InvalidAlgorithm => (StatusCode::UNAUTHORIZED, "invalid algorithm"),
+      AuthError::MissingAlgorithm => (StatusCode::UNAUTHORIZED, "missing algorithm"),
+      AuthError::MissingToken => (StatusCode::UNAUTHORIZED, "missing token"),
+      AuthError::MalformedHeader(_) => (StatusCode::UNAUTHORIZED, "malformed header"),
+      AuthError::InternalError => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
     };
 
     (status, msg).into_response()

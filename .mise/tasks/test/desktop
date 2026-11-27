@@ -28,7 +28,7 @@ for test_file in ./*.test.ts ./*.test.tsx; do
 	if [[ "$test_file" == *.native.test.tsx || "$test_file" == *.headless.test.tsx ]]; then
 		nsh test "$test_file" "$@" || status=$?
 	else
-		"${run[@]}" nsh test "$test_file" "$@" --target "$target" || status=$?
+		${run[@]+"${run[@]}"} nsh test "$test_file" "$@" --target "$target" || status=$?
 	fi
 done
 exit "$status"

@@ -1,192 +1,106 @@
 {
+  "sandboxProvider": "e2b",
+  "canConfigureComputers": true,
+  "computerSettingsEnabled": true,
   "providers": [
     {
-      "value": "default",
-      "title": "Deployment default (docker)",
-      "fields": []
-    },
-    {
-      "value": "wuying",
-      "title": "Wuying",
+      "id": "wuying",
+      "displayName": "Wuying",
+      "capabilities": { "perAccount": true },
       "fields": [
-        {
-          "key": "desktopId",
-          "label": "Desktop ID",
-          "required": true
-        },
-        {
-          "key": "endUserId",
-          "label": "End user ID",
-          "required": true
-        },
-        {
-          "key": "regionId",
-          "label": "Region"
-        },
-        {
-          "key": "accessKeyId",
-          "label": "Access key ID",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "accessKeySecret",
-          "label": "Access key secret",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "mcpUrl",
-          "label": "Gateway URL",
-          "required": true
-        },
-        {
-          "key": "mcpToken",
-          "label": "Gateway token",
-          "secret": true,
-          "required": true
-        }
+        { "key": "desktopId", "label": "Desktop ID", "kind": "text", "required": true },
+        { "key": "endUserId", "label": "End user ID", "kind": "text", "required": true },
+        { "key": "regionId", "label": "Region", "kind": "text", "required": false },
+        { "key": "accessKeyId", "label": "Access key ID", "kind": "secret", "required": true },
+        { "key": "accessKeySecret", "label": "Access key secret", "kind": "secret", "required": true },
+        { "key": "mcpUrl", "label": "Gateway URL", "kind": "url", "required": true },
+        { "key": "mcpToken", "label": "Gateway token", "kind": "secret", "required": true }
       ]
     },
     {
-      "value": "e2b",
-      "title": "E2B",
+      "id": "e2b",
+      "displayName": "E2B",
+      "capabilities": { "perAccount": false },
+      "fields": [{ "key": "apiKey", "label": "API key", "kind": "secret", "required": true }]
+    },
+    {
+      "id": "novita",
+      "displayName": "Novita",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        }
+        { "key": "apiKey", "label": "API key", "kind": "secret", "required": true },
+        { "key": "template", "label": "Template", "kind": "text", "required": false }
       ]
     },
     {
-      "value": "novita",
-      "title": "Novita",
+      "id": "daytona",
+      "displayName": "Daytona",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "template",
-          "label": "Template"
-        }
+        { "key": "apiKey", "label": "API key", "kind": "secret", "required": true },
+        { "key": "apiUrl", "label": "API URL", "kind": "url", "required": false },
+        { "key": "target", "label": "Target", "kind": "text", "required": false }
       ]
     },
     {
-      "value": "daytona",
-      "title": "Daytona",
+      "id": "createos",
+      "displayName": "CreateOS",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "apiUrl",
-          "label": "API URL"
-        },
-        {
-          "key": "target",
-          "label": "Target"
-        }
+        { "key": "apiKey", "label": "API key", "kind": "secret", "required": true },
+        { "key": "baseUrl", "label": "API URL", "kind": "url", "required": false },
+        { "key": "shape", "label": "Shape", "kind": "text", "required": false },
+        { "key": "rootfs", "label": "Root filesystem", "kind": "text", "required": false }
       ]
     },
     {
-      "value": "createos",
-      "title": "CreateOS",
+      "id": "boat",
+      "displayName": "Boat",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "baseUrl",
-          "label": "API URL"
-        },
-        {
-          "key": "shape",
-          "label": "Shape"
-        },
-        {
-          "key": "rootfs",
-          "label": "Root filesystem"
-        }
+        { "key": "apiKey", "label": "API key", "kind": "secret", "required": true },
+        { "key": "apiUrl", "label": "API URL", "kind": "url", "required": false }
       ]
     },
     {
-      "value": "boat",
-      "title": "Boat",
+      "id": "boxd",
+      "displayName": "Boxd",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "apiUrl",
-          "label": "API URL"
-        }
+        { "key": "apiKey", "label": "API key", "kind": "secret", "required": true },
+        { "key": "org", "label": "Organization", "kind": "text", "required": false }
       ]
     },
     {
-      "value": "boxd",
-      "title": "Boxd",
-      "fields": [
-        {
-          "key": "apiKey",
-          "label": "API key",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "org",
-          "label": "Organization"
-        }
-      ]
+      "id": "instabox",
+      "displayName": "InstaBox",
+      "capabilities": { "perAccount": false },
+      "fields": [{ "key": "apiKey", "label": "API key", "kind": "secret", "required": true }]
     },
     {
-      "value": "railway",
-      "title": "Railway",
+      "id": "railway",
+      "displayName": "Railway",
+      "capabilities": { "perAccount": false },
       "fields": [
-        {
-          "key": "apiToken",
-          "label": "API token",
-          "secret": true,
-          "required": true
-        },
-        {
-          "key": "environmentId",
-          "label": "Environment ID",
-          "required": true
-        },
-        {
-          "key": "region",
-          "label": "Region"
-        }
+        { "key": "apiToken", "label": "API token", "kind": "secret", "required": true },
+        { "key": "environmentId", "label": "Environment ID", "kind": "text", "required": true },
+        { "key": "region", "label": "Region", "kind": "text", "required": false }
       ]
     }
   ],
-  "storedProvider": "default",
-  "storedValues": {},
+  "deployment": { "provider": "default", "defaultProvider": "e2b", "values": {}, "savedSecrets": {} },
+  "account": { "provider": "default", "defaultProvider": "e2b", "values": {}, "savedSecrets": {} },
+  "thisComputer": true,
   "allowed": true,
+  "plainHttp": false,
   "devices": [
-    {
-      "id": "mac",
-      "name": "MacBook Pro",
-      "connected": true
-    },
-    {
-      "id": "desktop",
-      "name": "Desktop",
-      "connected": false
-    }
-  ]
+    { "id": "device-laptop", "name": "Laptop", "connected": true, "bound": true },
+    { "id": "device-desk", "name": "Desk PC", "connected": true, "bound": false }
+  ],
+  "cloudComputers": [
+    { "id": "computer-team", "scope": "team", "botName": null, "size": "standard", "savedSize": "standard" },
+    { "id": "computer-private", "scope": "dedicated", "botName": "Researcher", "size": "large", "savedSize": "large" }
+  ],
+  "availableSizes": ["standard", "large"],
+  "canManage": true
 }

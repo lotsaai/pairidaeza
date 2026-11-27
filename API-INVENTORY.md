@@ -33,7 +33,7 @@ mock authentication.
 
 ## Local-only state
 
-Navigation, selection, searches, filters, unsent drafts, attachment selections, open dialogs, reveal/sample animations and layout preferences remain client-owned. Existing store mutations persist mock document fields through the authenticated data API. Bot replies and routine results remain simulated.
+Navigation, selection, searches, filters, unsent drafts, attachment selections, open dialogs, reveal/sample animations and layout preferences remain client-owned. Every store mutation persists mock document fields through the authenticated data API under one sync rule: one operation per `PATCH /api/data/documents/{namespace}` with `{revision, changes}`, one request in flight per namespace, whole-field replace of each field the operation changed, a rebase over the server's state on 409, and a rollback of only that operation on failure. The HTTP contract is unchanged. Bot replies and routine results remain simulated.
 
 ## Existing limitations, not implemented integrations
 

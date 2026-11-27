@@ -1,13 +1,14 @@
+//! Browser server executable: serves the UI assets, OAuth login, browser sessions, and API forwarding.
+
 mod browser;
 mod oauth_http;
 mod security;
 mod session_auth;
 mod session_data;
 
-use std::future::Future;
-
 use axum::{Router, routing::get};
 use confique::Config as _;
+use deadpool_postgres::{Manager, Pool};
 use secrecy::ExposeSecret;
 use telemetry::{Service, Telemetry};
 use tower_http::services::ServeDir;
@@ -36,7 +37,7 @@ fn run() -> eyre::Result<()> {
   tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
     let shutdown = shutdown_signal()?;
     let postgres: tokio_postgres::Config = config.database_url.expose_secret().parse()?;
-    let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(postgres, tokio_postgres::NoTls)).build()?;
+    let pool = Pool::builder(Manager::new(postgres, tokio_postgres::NoTls)).build()?;
     let routes = browser::router(&config, pool).await?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let bound = listener.local_addr()?;

@@ -1,8 +1,16 @@
 // The chat list: a space's Pinned, sections and Chats as foldable groups of rows, or the 72pt rail of tiles. Bot rows drag and reorder.
 import { type Bounds, computed, List, PanResponder, platform, Text, View } from "nsh";
-import { AlertDialog, Tooltip } from "nsh/base";
-import { AppContextMenu, AppMenu, ChatAvatar, Icon, MenuRow } from "../../components/ui";
-import { nameSection, selectedChatId, sidebarDensity, sidebarRail, spaceSettingsId, wide } from "../../nav";
+import { AlertDialog } from "nsh/base";
+import { Tooltip } from "../../components/ui/Tooltip";
+import { AppContextMenu } from "../../components/ui/AppContextMenu";
+import { AppMenu } from "../../components/ui/AppMenu";
+import { ChatAvatar } from "../../components/bots/ChatAvatar";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { Icon } from "../../components/ui/Icon";
+import { MenuRow } from "../../components/ui/MenuRow";
+import { Spinner } from "../../components/ui/Spinner";
+import { isBusy } from "../../ops";
+import { nameSection, openChatId, sidebarDensity, sidebarRail, spaceSettingsId, wide } from "../../nav";
 import {
   allSections,
   allSpaces,
@@ -21,7 +29,7 @@ import {
   setCurrentSpace,
   spaceById,
 } from "../../store";
-import { ChatActions } from "../chatActions";
+import { ChatActions, chatOpKinds } from "../chatActions";
 import {
   type DropAction,
   type DropSource,
@@ -37,7 +45,7 @@ import { activityMode, draggedId, dropKey, focusedRowId, isOpen, openSpaceChat, 
 type Row = { kind: "header"; id: string; group: SidebarGroup } | { kind: "chat"; id: string; chat: Chat; group: SidebarGroup };
 
 /** The rail has no search; otherwise the search text narrows chats. */
-const needle = () => (sidebarRail() || activityMode() ? "" : query().trim().toLowerCase());
+const needle = computed(() => (sidebarRail() || activityMode() ? "" : query().trim().toLowerCase()));
 
 const groups = computed(() => sidebarGroups({ spaces: allSpaces(), chats: listedChats(), sections: allSections(), query: needle() }));
 
@@ -49,8 +57,10 @@ const rows = computed<Row[]>(() => {
   });
 });
 
-/** The list's items are row ids, so a change to a chat's data keeps its rows (and what the list measured of them). */
-const rowIds = computed(() => rows().map((r) => r.id));
+/** The list's items are row ids, so a change to a chat's data keeps its rows (and what the list measured of them); the same ids keep the same array. */
+const rowIds = computed(() => rows().map((r) => r.id), {
+  equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+});
 const rowById = computed(() => new Map(rows().map((r) => [r.id, r])));
 
 /** The first tile of every group after the first: the rail separates groups with a line. */
@@ -74,7 +84,7 @@ export function moveRow(id: string, step: -1 | 1) {
   if (row?.kind !== "chat" || !isBot(row.chat)) return;
   const ids = row.group.chats.filter(isBot).map((c) => c.id);
   const target = ids[ids.indexOf(id) + step];
-  if (target) reorderChat(id, target);
+  if (target) void reorderChat(id, target);
 }
 
 // Rows report their height so a drag can tell which row it ends over; unseen rows count as typical ones.
@@ -117,9 +127,9 @@ function drop(id: string, dy: number) {
   const hit = dropAt(id, dy);
   if (!hit) return;
   const { action, source } = hit;
-  if (action.action === "reorder") reorderChat(id, action.targetId);
-  else if (action.action === "move") setChatSection(id, action.sectionId);
-  else joinGroup(action.groupId, source.botId);
+  if (action.action === "reorder") void reorderChat(id, action.targetId);
+  else if (action.action === "move") void setChatSection(id, action.sectionId);
+  else void joinGroup(action.groupId, source.botId);
 }
 
 async function confirmDeleteSpace(id: string) {
@@ -131,7 +141,7 @@ async function confirmDeleteSpace(id: string) {
       { label: "Delete space", role: "destructive", id: "delete" },
     ],
   });
-  if (action === "delete") deleteSpace(id);
+  if (action === "delete") void deleteSpace(id);
 }
 
 function SpaceActions(props: { spaceId: string; name: string }) {
@@ -157,53 +167,87 @@ function SpaceActions(props: { spaceId: string; name: string }) {
 }
 
 /** A group's title: the space (with its lock or users icon) over the muted section name once there are several spaces. */
-function HeaderTitle(props: { group: () => SidebarGroup }) {
-  const g = props.group;
+function HeaderTitle(props: { group: SidebarGroup }) {
   const toggleButton = () => (
     <View
       role="button"
-      accessibilityLabel={g().kind === "empty" ? `Open ${g().title}` : g().subtitle ? `${g().title}, ${g().subtitle}` : g().title}
-      accessibilityState={g().kind === "empty" ? {} : { expanded: isOpen(g().key) }}
-      onPress={() => (g().kind === "empty" ? setCurrentSpace(g().spaceId) : toggle(g().key))}
+      accessibilityLabel={
+        props.group.kind === "empty"
+          ? `Open ${props.group.title}`
+          : props.group.subtitle
+            ? `${props.group.title}, ${props.group.subtitle}`
+            : props.group.title
+      }
+      accessibilityState={props.group.kind === "empty" ? {} : { expanded: isOpen(props.group.key) }}
+      onPress={() => (props.group.kind === "empty" ? setCurrentSpace(props.group.spaceId) : toggle(props.group.key))}
       class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius) px-3 pt-3 pb-1 hover:bg-sidebar-accent/60"
     >
-      <If when={g().showLock}>
-        <Icon name={g().shared ? "users" : "lock"} size={12} tone="muted-foreground" />
+      <If when={props.group.showLock}>
+        <Icon name={props.group.shared ? "users" : "lock"} size={12} tone="muted-foreground" />
       </If>
       <View class="min-w-0 flex-1">
         <Text role="header" class="truncate text-xs font-medium text-muted-foreground">
-          {g().title}
+          {props.group.title}
         </Text>
-        <If when={g().subtitle}>{(subtitle) => <Text class="truncate text-xs text-muted-foreground">{subtitle()}</Text>}</If>
+        <If when={props.group.subtitle}>{(subtitle) => <Text class="truncate text-xs text-muted-foreground">{subtitle()}</Text>}</If>
       </View>
-      <If when={g().kind !== "empty"}>
-        <Icon name={isOpen(g().key) ? "chevron-down" : "chevron-right"} size={14} tone="muted-foreground" />
+      <If when={props.group.kind !== "empty"}>
+        <Icon name={isOpen(props.group.key) ? "chevron-down" : "chevron-right"} size={14} tone="muted-foreground" />
       </If>
     </View>
   );
   return (
-    <If when={g().kind === "section" ? g().sectionId : null} else={toggleButton()}>
+    <If when={props.group.kind === "section" ? props.group.sectionId : null} else={toggleButton()}>
       {(id) => (
         <AppContextMenu trigger={toggleButton()}>
-          <MenuRow icon="pencil" label="Rename section…" onSelect={() => nameSection({ id: id() }, g().subtitle ?? g().title)} />
-          <MenuRow icon="trash" label="Delete section" destructive onSelect={() => deleteSection(id())} />
+          <MenuRow
+            icon="pencil"
+            label="Rename section…"
+            onSelect={() => nameSection({ id: id() }, props.group.subtitle ?? props.group.title)}
+          />
+          <MenuRow
+            icon="trash"
+            label="Delete section"
+            destructive
+            op={{ kind: "section.delete", target: id() }}
+            onSelect={() => void deleteSection(id())}
+          />
         </AppContextMenu>
       )}
     </If>
   );
 }
 
+/** The section a group header names, if any. */
+const sectionOf = (g: SidebarGroup) => (g.kind === "section" ? g.sectionId : null);
+
+/** A delete of the header's space or section is pending: its header dims. */
+function headerDeleting(g: SidebarGroup) {
+  const section = sectionOf(g);
+  return isBusy({ kind: "space.delete", target: g.spaceId }) || (section ? isBusy({ kind: "section.delete", target: section }) : false);
+}
+
 function RosterHeader(props: { groupKey: string }) {
   const group = computed(() => groups().find((g) => g.key === props.groupKey));
-  const id = `h:${props.groupKey}`;
+  const id = computed(() => `h:${props.groupKey}`);
   return (
     <If when={group()}>
       {(g) => (
-        <View onLayout={measure(id)} class="flex-row items-center rounded-(--radius)" classList={{ "bg-sidebar-accent": dropKey() === id }}>
-          <HeaderTitle group={g} />
+        <View
+          onLayout={(e) => measure(id())(e)}
+          class={`rounded-(--radius) ${headerDeleting(g()) ? "opacity-60" : ""}`}
+          classList={{ "bg-sidebar-accent": dropKey() === id() }}
+        >
+          <View class="flex-row items-center">
+            <HeaderTitle group={g()} />
+            <If when={g().firstOfSpace}>
+              <SpaceActions spaceId={g().spaceId} name={g().spaceName} />
+            </If>
+          </View>
           <If when={g().firstOfSpace}>
-            <SpaceActions spaceId={g().spaceId} name={g().spaceName} />
+            <FailureNote kind="space.delete" target={g().spaceId} class="px-3" />
           </If>
+          <If when={sectionOf(g())}>{(section) => <FailureNote kind="section.delete" target={section()} class="px-3" />}</If>
         </View>
       )}
     </If>
@@ -211,13 +255,16 @@ function RosterHeader(props: { groupKey: string }) {
 }
 
 function ChatRow(props: { chatId: string }) {
-  const chat = () => chatById(props.chatId);
-  const status = () => latestRun(props.chatId)?.status;
-  const workLine = () => (status() ? WORK_LINE[status()!] : undefined);
-  const compact = () => sidebarDensity() === "compact";
-  const failed = () => status() === "failed";
-  const unread = () => !!chat()?.unread;
-  const highlighted = () => (wide() && selectedChatId() === props.chatId) || dropKey() === props.chatId;
+  const chat = computed(() => chatById(props.chatId));
+  const status = computed(() => latestRun(props.chatId)?.status);
+  const workLine = computed(() => {
+    const s = status();
+    return s ? WORK_LINE[s] : undefined;
+  });
+  const compact = computed(() => sidebarDensity() === "compact");
+  const failed = computed(() => status() === "failed");
+  const unread = computed(() => !!chat()?.unread);
+  const highlighted = computed(() => (wide() && openChatId() === props.chatId) || dropKey() === props.chatId);
   const woke = () => {
     const c = chat();
     return !!c && hasWoken(c);
@@ -234,8 +281,10 @@ function ChatRow(props: { chatId: string }) {
 
   // A bot row follows the pointer on desktops; touch screens keep the drag for scrolling.
   const pan = PanResponder.create({
-    onMoveShouldSetPanResponder: (_e, g) =>
-      platform.desktop && !!chat() && isBot(chat()!) && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx),
+    onMoveShouldSetPanResponder: (_e, g) => {
+      const c = chat();
+      return platform.desktop && c !== undefined && isBot(c) && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx);
+    },
     onPanResponderGrant: () => draggedId.set(props.chatId),
     onPanResponderMove: (_e, g) => dropKey.set(dropAt(props.chatId, g.dy)?.key ?? null),
     onPanResponderRelease: (_e, g) => {
@@ -249,14 +298,18 @@ function ChatRow(props: { chatId: string }) {
     },
   });
 
+  const deleting = () => isBusy({ kind: ["chat.delete", "chat.clearHistory"], target: props.chatId });
   return (
-    <View onLayout={measure(props.chatId)} class={separated() ? "mt-2 border-t border-sidebar-border pt-2" : ""}>
+    <View
+      onLayout={(e) => measure(props.chatId)(e)}
+      class={`${separated() ? "mt-2 border-t border-sidebar-border pt-2" : ""} ${deleting() ? "opacity-60" : ""}`}
+    >
       <AppContextMenu
         trigger={
           <View
             role="button"
             accessibilityLabel={chat()?.title}
-            accessibilityState={{ selected: wide() && selectedChatId() === props.chatId }}
+            accessibilityState={{ selected: wide() && openChatId() === props.chatId }}
             onPress={() => openSpaceChat(props.chatId)}
             onFocus={() => focusedRowId.set(props.chatId)}
             onBlur={() => focusedRowId.update((id) => (id === props.chatId ? null : id))}
@@ -266,9 +319,7 @@ function ChatRow(props: { chatId: string }) {
             style={{ opacity: draggedId() === props.chatId ? 0.55 : 1 }}
             tooltip={
               sidebarRail() ? (
-                <Tooltip placement="right" class="rounded-md bg-foreground px-2 py-1">
-                  <Text class="text-xs text-background">{workLine() ? `${chat()?.title}: ${workLine()}` : chat()?.title}</Text>
-                </Tooltip>
+                <Tooltip placement="right" label={workLine() ? `${chat()?.title}: ${workLine()}` : (chat()?.title ?? "")} />
               ) : undefined
             }
           >
@@ -312,6 +363,9 @@ function ChatRow(props: { chatId: string }) {
                   >
                     <Text class={`text-xs font-medium ${highlighted() ? "text-sidebar-accent-foreground" : "text-foreground"}`}>Woke</Text>
                   </If>
+                  <If when={deleting()}>
+                    <Spinner size={14} />
+                  </If>
                   <If when={compact() && unread()}>
                     <View class="size-2 rounded-full bg-unread" accessibilityLabel="Unread" />
                   </If>
@@ -337,6 +391,9 @@ function ChatRow(props: { chatId: string }) {
       >
         <ChatActions chatId={props.chatId} />
       </AppContextMenu>
+      <If when={!sidebarRail()}>
+        <FailureNote kind={chatOpKinds} target={props.chatId} class="px-3 pb-1" />
+      </If>
     </View>
   );
 }
@@ -351,16 +408,24 @@ export function Roster() {
       class="flex-1"
       contentClass={sidebarRail() ? "pb-2" : "px-2 pb-2"}
     >
-      {(id) => (
-        // Keyed by the row's id: a reused cell rebuilds for its new row rather than keep the old one's kind.
-        <Each of={[id()]} key={(i) => i}>
-          {(i) => {
-            const it = rowById().get(i());
-            if (!it) return null;
-            return it.kind === "header" ? <RosterHeader groupKey={it.group.key} /> : <ChatRow chatId={it.chat.id} />;
-          }}
-        </Each>
-      )}
+      {(id) => {
+        // A cell is reused for other rows: read the row through the accessor, and rebuild a branch only when the kind changes.
+        const row = () => rowById().get(id());
+        const header = () => {
+          const r = row();
+          return r?.kind === "header" ? r : undefined;
+        };
+        const chatRow = () => {
+          const r = row();
+          return r?.kind === "chat" ? r : undefined;
+        };
+        return (
+          <>
+            <If when={header()}>{(h) => <RosterHeader groupKey={h().group.key} />}</If>
+            <If when={chatRow()}>{(c) => <ChatRow chatId={c().chat.id} />}</If>
+          </>
+        );
+      }}
     </List>
   );
 }

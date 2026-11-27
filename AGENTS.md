@@ -194,8 +194,9 @@ Run `mise install` after changing the project's tool configuration.
 Keep queries in `crates/pairidaezad/postgres/queries/` and SQLx migrations in `crates/pairidaezad/postgres/migrations/`. After changing either, run `mise run generate:sql:pairidaezad`. `sqlc.json` configures the Rust generator for `deadpool-postgres`. Keep browser-session migrations and persistence separate.
 
 **IMPORTANT**: After changes, **ALWAYS** run:
-1. `mise format`
-2. If Rust code was modified: `mise run --force test`
+1. `mise check`
+2. `mise format`
+3. If Rust code was modified: `mise run --force test`
 
 For UI changes, complete the NSH check/build/test/run loop using the existing mise tasks, read build warnings, and inspect the actual rendered result. Do not invoke `nsh` directly or use `mise exec --` to bypass tasks. Never select Cargo packages with `-p`; retain workspace-wide feature resolution. Do not reconfigure desktop development as a daemon.
 
@@ -219,6 +220,7 @@ For UI changes, complete the NSH check/build/test/run loop using the existing mi
 
 ## Before Committing Checklist
 
+- [ ] `mise check` passes
 - [ ] `mise format` passes (each step read, not just the exit code)
 - [ ] `mise run --force test` passes (if Rust changed)
 - [ ] **No `allow` attributes**: all lint warnings fixed, not suppressed

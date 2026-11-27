@@ -1,6 +1,6 @@
 // What a chat's screen keeps while the user looks elsewhere: unsent text, the message being replied to, which reply is "spoken".
-import { signal } from "nsh";
-import { botById, type Message, type Reply } from "../../store";
+import { batch, signal } from "nsh";
+import { botById, type Message, type Reply, sendMessage } from "../../store";
 
 /** Each chat's unsent text. */
 const drafts = signal<Record<string, string>>({});
@@ -11,6 +11,24 @@ export const setDraft = (chatId: string, text: string) => drafts.update((all) =>
 const replies = signal<Record<string, Reply | undefined>>({});
 export const replyOf = (chatId: string) => replies()[chatId];
 export const setReply = (chatId: string, reply: Reply | undefined) => replies.update((all) => ({ ...all, [chatId]: reply }));
+
+/** The file names each chat's composer will send with its next message. */
+const attachments = signal<Record<string, string[]>>({});
+export const attachmentsOf = (chatId: string) => attachments()[chatId] ?? [];
+export const setAttachments = (chatId: string, names: string[]) => attachments.update((all) => ({ ...all, [chatId]: names }));
+
+/** Sends the chat's draft with its attachments and quoted reply, then empties them: the message is in the transcript as "Sending…" from here on. */
+export function sendDraft(chatId: string) {
+  const text = [...attachmentsOf(chatId).map((name) => `📎 ${name}`), draftOf(chatId)].filter((s) => s.trim()).join("\n");
+  if (!text) return;
+  const reply = replyOf(chatId);
+  batch(() => {
+    setDraft(chatId, "");
+    setReply(chatId, undefined);
+    setAttachments(chatId, []);
+  });
+  void sendMessage(chatId, text, reply);
+}
 
 /** A message's words with markdown's marks dropped: what Copy puts on the clipboard for a card, and what a reply quotes. */
 export function plainText(message: Message) {

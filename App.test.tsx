@@ -101,19 +101,15 @@ test("on a phone, bot details are a page with a way back", async () => {
   await app.waitFor("text:Message Writer");
 });
 
-test("settings take over the window with sections beside the page", async () => {
+test("settings open as a dialog with sections beside the page", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.waitFor("text:Send with Enter");
   await app.press("role:button[Usage]");
   await app.waitFor("text:Send with Enter", { state: "gone" });
-  await app.press("role:button[Close settings]");
-  await app.waitFor("text:Message Launch team");
-  await app.press("role:button[Account]");
-  await app.press("text:Settings");
-  await app.press("role:button[Back to workspace]");
-  await app.waitFor("text:Message Launch team");
+  await app.press("role:button[Close user settings]");
+  await app.waitFor("text:Message Chief of Staff");
 });
 
 test("on a phone, settings sections are pages with a way back", async () => {
@@ -121,7 +117,7 @@ test("on a phone, settings sections are pages with a way back", async () => {
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.press("role:button[Organization]");
-  await app.waitFor("text:Delete organization");
+  await app.waitFor("text:Members");
   await app.back();
   await app.waitFor("role:button[Updates]");
   await app.press("role:button[Back to workspace]");
