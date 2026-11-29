@@ -22,7 +22,7 @@ reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-telemetry = { path = "../telemetry" }
+telemetry.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true

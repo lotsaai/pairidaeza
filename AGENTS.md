@@ -155,7 +155,7 @@ Run `mise install` after changing the project's tool configuration.
 
 | Task | Description |
 |---|---|
-| `mise format` | Run HK's lint and fix steps. Read the report and fix passes. |
+| `mise format` | Run HK's fix steps. Fixes some `mise check` failures, not all, and does not run every check. Never a substitute for `mise check`. |
 | `mise verify` | Run HK checks and the host's verification suites through `check` and `test`. |
 | `mise test` | Run Rust, desktop, browser, and Android verification on Linux; Rust, desktop, and iOS on macOS; Rust and desktop on Windows using native PowerShell. |
 | `mise run test:mobile` | Run Android verification on Linux or iOS verification on macOS. |
@@ -164,7 +164,7 @@ Run `mise install` after changing the project's tool configuration.
 | `mise run test:android` / `mise run test:ios` | Run native sign-in initiation, account, API, and touch UI checks on the selected mobile target. |
 | `mise run test:rust` | Run workspace Rust tests with nextest. |
 | `mise run --force test` | Force a fresh full test run (bypass cache). |
-| `mise check` | Run hk checks, including NSH checking. |
+| `mise check` | Run hk checks, including NSH checking. The gate: passing `mise format` does not imply passing `mise check`. |
 | `mise build` | Run the tests, then build release `pairidaezad` and `webui` in `target/release/`. |
 | `mise run dev:desktop` | Run the packaged desktop app in the foreground. |
 | `mise run dev:ios` / `mise run dev:android` | Run the app on an iOS simulator or an Android device or emulator. |
@@ -193,10 +193,7 @@ Run `mise install` after changing the project's tool configuration.
 
 Keep queries in `crates/pairidaezad/postgres/queries/` and SQLx migrations in `crates/pairidaezad/postgres/migrations/`. After changing either, run `mise run generate:sql:pairidaezad`. `sqlc.json` configures the Rust generator for `deadpool-postgres`. Keep browser-session migrations and persistence separate.
 
-**IMPORTANT**: After changes, **ALWAYS** run:
-1. `mise check`
-2. `mise format`
-3. If Rust code was modified: `mise run --force test`
+**IMPORTANT**: After changes, run `mise verify`. It covers every check and test suite (`check` and `test`); do not run `mise check` or `mise run --force test` separately. If it fails on lint or formatting, `mise format` may auto-fix some of it; fix the rest by hand and rerun `mise verify`. A clean `mise format` is never verification.
 
 For UI changes, complete the NSH check/build/test/run loop using the existing mise tasks, read build warnings, and inspect the actual rendered result. Do not invoke `nsh` directly or use `mise exec --` to bypass tasks. Never select Cargo packages with `-p`; retain workspace-wide feature resolution. Do not reconfigure desktop development as a daemon.
 
@@ -220,9 +217,7 @@ For UI changes, complete the NSH check/build/test/run loop using the existing mi
 
 ## Before Committing Checklist
 
-- [ ] `mise check` passes
-- [ ] `mise format` passes (each step read, not just the exit code)
-- [ ] `mise run --force test` passes (if Rust changed)
+- [ ] `mise verify` passes
 - [ ] **No `allow` attributes**: all lint warnings fixed, not suppressed
 - [ ] No `.unwrap()` or `.expect()` in production paths
 - [ ] **Error boundary**: one `Error` + `Result` at root per boundary crate, children import from root, `eyre` only at the edge

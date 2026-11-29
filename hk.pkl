@@ -75,6 +75,35 @@ local linters = new Mapping<String, Step> {
       '
       """
   }
+  ["workspace-deps"] = new Step {
+    glob = List("**/Cargo.toml")
+    check = """
+      python -c '
+      from collections import defaultdict
+      from pathlib import Path
+      import glob, tomllib
+
+      root = tomllib.loads(Path("Cargo.toml").read_text())
+      shared = set(root["workspace"].get("dependencies", {}))
+      sections = ("dependencies", "dev-dependencies", "build-dependencies")
+      users = defaultdict(set)
+      direct = []
+      for path in sorted(p for m in root["workspace"]["members"] for p in glob.glob(f"{m}/Cargo.toml")):
+          manifest = tomllib.loads(Path(path).read_text())
+          tables = [manifest.get(s, {}) for s in sections]
+          tables += [t.get(s, {}) for t in manifest.get("target", {}).values() for s in sections]
+          for table in tables:
+              for name, spec in table.items():
+                  users[name].add(path)
+                  if not (isinstance(spec, dict) and spec.get("workspace")):
+                      direct.append((name, path))
+      errors = [f"{p}: {n} is used by {len(users[n])} crates or declared in the workspace; use {n}.workspace = true"
+                for n, p in direct if n in shared or len(users[n]) > 1]
+      if errors:
+          raise SystemExit("\\n".join(errors))
+      '
+      """
+  }
   ["pkl"] {
     glob = "*.pkl"
     // pkl default cache (~/.pkl) is read-only in this env; use project-local cache
