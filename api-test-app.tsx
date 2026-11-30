@@ -1,3 +1,4 @@
+import "./answer-gate";
 import { mount, Text, View } from "nsh";
 import { boot, bootStage, defineNamespace } from "./api";
 import { signOutSession } from "./auth";

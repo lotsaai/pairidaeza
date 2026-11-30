@@ -1,5 +1,5 @@
 import { type App, expect, test } from "nsh/test";
-import { type FixtureServer, fixtureServer } from "./test-app";
+import { type FixtureServer, fixtureServer, hold, release } from "./test-app";
 
 const wide = { width: 1280, height: 800 };
 const SAVE_FAILED = "Couldn't save. Try again.";
@@ -19,13 +19,10 @@ const workspace = (server: FixtureServer) => server.documents.workspace.state as
 /** The workspace PATCHes the server got after the first `from`. */
 const saves = (server: FixtureServer, from = 0) => server.patches.filter((p) => p.namespace === "workspace").slice(from);
 
-/** Moves app time, so a delayed answer arrives. */
-const elapse = (app: App, ms: number) => app.clock!.runFor(ms);
-
 /** The app on a fresh fixture server, with the number of saves it made while opening. */
 async function opened() {
   const server = await fixtureServer();
-  const app = await server.open("./App.tsx", wide);
+  const app = await server.open("./gated-app.tsx", wide);
   return { server, app, base: saves(server).length };
 }
 
@@ -43,7 +40,7 @@ test("a preference switch flips at once, rolls back with a note when the save fa
   await app.press("text:Settings");
   await app.waitFor("text:Send with Enter");
   expect(app.accessibility("role:switch[Send with Enter]")?.checked).toBe("true");
-  server.delayNext("workspace", 1000);
+  await hold(app);
   server.failNext("workspace");
   await app.press("role:switch[Send with Enter]");
   // The save is held: the switch already shows the new value, with no busy state and no note.
@@ -52,7 +49,7 @@ test("a preference switch flips at once, rolls back with a note when the save fa
   // Settings shows rakazo's own line for a failed chat preference (AccountSettingsOverlay.tsx:562-564).
   expect(app.shows("Could not save")).toBe(false);
   expect(saves(server, base).length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("Could not save");
   expect(app.accessibility("role:switch[Send with Enter]")?.checked).toBe("true");
   expect(saves(server, base).map((p) => p.status)).toEqual([500]);
@@ -64,10 +61,10 @@ test("typing a bot name saves the latest text once", async () => {
   await app.press("role:button[Researcher]");
   await app.press("role:button[Researcher details]");
   await app.waitFor("role:tab[Settings]");
-  server.delayNext("workspace", 1000);
+  await hold(app);
   // The panel's first input is the bot's name.
   await app.type("role:region[Side panel]", " Pro");
-  await elapse(app, 1500);
+  await release(app);
   await app.waitUntil(() => workspace(server).bots.find((b) => b.id === "researcher")?.name === "Researcher Pro");
   expect(saves(server, base).length).toBeLessThanOrEqual(2);
   expect(saves(server, base).every((p) => p.status === 200)).toBe(true);
@@ -81,20 +78,20 @@ test("pinning a chat moves its row at once and a 409 keeps another device's new 
     chats: [...chats, { ...chats[0], id: "remote-chat", title: "Remote chat", pinned: null, botIds: ["inbox"] }],
   });
   // The first answer is the 409, the second the rebased save.
-  server.delayNext("workspace", 1000);
-  server.delayNext("workspace", 1000);
+  await hold(app);
+  await hold(app);
   expect(listedBetween(app, "Writer", "Pinned", "Operations")).toBe(false);
   await app.rightClick("role:button[Writer]");
   await app.press("role:menuitem[Pin]");
   await app.waitUntil(() => listedBetween(app, "Writer", "Pinned", "Operations"));
   expect(app.shows("text:Remote chat")).toBe(false);
   expect(saves(server, base).length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   // The server's state is the confirmed state before the rebased save arrives: its chat shows, the pin stays.
   await app.waitFor("text:Remote chat");
   expect(listedBetween(app, "Writer", "Pinned", "Operations")).toBe(true);
   await app.waitUntil(() => saves(server, base).length === 2);
-  await elapse(app, 1500);
+  await release(app);
   expect(saves(server, base).map((p) => p.status)).toEqual([409, 200]);
   expect(workspace(server).chats.find((c) => c.id === "writer")?.pinned).toBe(true);
   expect(workspace(server).chats.some((c) => c.id === "remote-chat")).toBe(true);
@@ -106,7 +103,7 @@ test("Create bot keeps the dialog, dims Create and opens the chat only after the
   await app.press("role:button[Create]");
   await app.press("text:New bot");
   await app.type("text:Name", "Recruiter");
-  server.delayNext("workspace", 1000);
+  await hold(app);
   await app.press("text:Create");
   await app.waitFor("role:button[Creating…]");
   expect(app.enabled("role:button[Creating…]")).toBe(false);
@@ -115,7 +112,7 @@ test("Create bot keeps the dialog, dims Create and opens the chat only after the
   expect(app.shows("text:Message Recruiter")).toBe(false);
   expect(workspace(server).bots.some((b) => b.name === "Recruiter")).toBe(true);
   expect(saves(server, base).length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("text:Message Recruiter");
   await app.waitFor("label:Bot name", { state: "gone" });
   expect(saves(server, base).length).toBe(1);
@@ -150,13 +147,13 @@ test("deleting a chat dims its row until the save and removes it after", async (
     return "Delete";
   });
   expect(app.viewStyle("role:button[Writer]")?.effectiveOpacity).toBe(1);
-  server.delayNext("workspace", 1000);
+  await hold(app);
   await app.rightClick("role:button[Writer]");
   await app.press("role:menuitem[Delete…]");
   await app.waitUntil(() => (app.viewStyle("role:button[Writer]")?.effectiveOpacity ?? 1) < 1);
   expect(app.shows("role:button[Writer]")).toBe(true);
   expect(saves(server, base).length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("role:button[Writer]", { state: "gone" });
   expect(workspace(server).chats.some((c) => c.id === "writer")).toBe(false);
 });
@@ -167,14 +164,14 @@ test("an approval answer waits for the save: the buttons are disabled, then the 
   await app.waitFor("role:button[Allow once]");
   // Opening the unread chat saved too: the answer is the save that changes messages.
   const answers = () => saves(server).filter((p) => "messages" in p.changes);
-  server.delayNext("workspace", 1000);
+  await hold(app);
   await app.press("role:button[Allow once]");
   await app.waitUntil(() => app.accessibility("role:button[Allow once]")?.busy === true);
   expect(app.enabled("role:button[Allow once]")).toBe(false);
   expect(app.enabled("role:button[Deny]")).toBe(false);
   expect(app.shows("text:Allowed once")).toBe(false);
   expect(answers().length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("text:Allowed once");
   await app.waitFor("role:button[Deny]", { state: "gone" });
   expect(answers().map((p) => p.status)).toEqual([200]);
@@ -184,14 +181,14 @@ test("a message shows Sending… until saved, the reply arrives after the save, 
   const { server, app, base } = await opened();
   await app.press("role:button[Writer]");
   await app.type("text:Message Writer", "tighten the intro");
-  server.delayNext("workspace", 1000);
+  await hold(app);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…");
   expect(app.shows("text:tighten the intro")).toBe(true);
   expect(app.value("text:Message Writer")).toBe("");
   expect(app.shows("text:on it. I'll report back here when it's done.")).toBe(false);
   expect(saves(server, base).length).toBe(1);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("text:Sending…", { state: "gone" });
   await app.waitFor("on it. I'll report back here when it's done.");
 
@@ -212,8 +209,8 @@ test("a message shows Sending… until saved, the reply arrives after the save, 
 });
 
 test("Log out waits while a save is pending", async () => {
-  const { server, app } = await opened();
-  server.delayNext("workspace", 1000);
+  const { app } = await opened();
+  await hold(app);
   await app.rightClick("role:button[Writer]");
   await app.press("role:menuitem[Pin]");
   await app.press("role:button[Account]");
@@ -222,7 +219,7 @@ test("Log out waits while a save is pending", async () => {
   await expect(app.press("text:Log out")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
   expect(app.requests().some((r) => r.method === "POST")).toBe(false);
   // The open menu follows the ledger: once the save is answered Log out is available again.
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("text:Saving…", { state: "gone" });
   expect(app.enabled("text:Log out")).toBe(true);
 });
@@ -244,15 +241,15 @@ test("ids the app makes are UUID version 7", async () => {
 test("a failed bootstrap shows Retry, and Retry opens the workspace", async () => {
   const server = await fixtureServer();
   server.failBootstrap();
-  const app = await server.start("./App.tsx", wide);
+  const app = await server.start("./gated-app.tsx", wide);
   await app.waitFor(LOAD_FAILED);
   expect(app.shows("role:button[Account]")).toBe(false);
-  server.delayBootstrap(1000);
+  await hold(app);
   await app.press("role:button[Retry]");
   // The error screen gives way to the loading screen while the retry runs.
   await app.waitFor("Loading workspace");
   expect(app.shows(LOAD_FAILED)).toBe(false);
-  await elapse(app, 1500);
+  await release(app);
   await app.waitFor("role:button[Writer]");
   expect(app.shows(LOAD_FAILED)).toBe(false);
   expect(app.requests().filter((r) => r.method === "GET" && r.url.endsWith("/api/data/bootstrap")).length).toBe(2);

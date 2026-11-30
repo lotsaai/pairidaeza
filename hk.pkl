@@ -104,6 +104,25 @@ local linters = new Mapping<String, Step> {
       '
       """
   }
+  ["no-test-delays"] = new Step {
+    glob = List("**/*.test.ts", "**/*.test.tsx", "test-app.ts")
+    exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
+    check = """
+      python -c '
+      import re, sys
+
+      # Tests order concurrent events with gates, never with time: a delayed response or a sleep races the app.
+      banned = re.compile(r"\\bdelay\\s*:|\\bdelay(Next|Bootstrap)\\b|\\bsetTimeout\\s*\\(|\\bsleep\\s*\\(")
+      errors = []
+      for path in sys.argv[1:]:
+          for number, line in enumerate(open(path, encoding="utf-8"), 1):
+              if not line.lstrip().startswith(("//", "*", "/*")) and banned.search(line):
+                  errors.append(f"{path}:{number}: {line.strip()}")
+      if errors:
+          raise SystemExit("Hold a response with a gate the test releases, not a delay or sleep:\\n" + "\\n".join(errors))
+      ' {{files}}
+      """
+  }
   ["pkl"] {
     glob = "*.pkl"
     // pkl default cache (~/.pkl) is read-only in this env; use project-local cache

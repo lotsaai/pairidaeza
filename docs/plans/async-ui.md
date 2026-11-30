@@ -15,7 +15,7 @@ This plan is the complete specification. Do not consult other projects. Never as
 7. `sendMessage` is async. A message has the states sending, sent and failed with Retry. The canned reply stays as the fake responder behind the same async path.
 8. The first load (bootstrap) is a `resource` with refresh and retry semantics.
 9. Identifiers come from one function, `newId()`, and are never UUID v4 (`AGENTS.md:72`).
-10. Tests use the NSH harness only. Each operation class is tested with a delayed PATCH, a failing PATCH, rapid changes, a 409 and reordered responses.
+10. Tests use the NSH harness only. Each operation class is tested with a held PATCH, a failing PATCH, rapid changes, a 409 and reordered responses. A held answer is a gate the test releases, never a delay or a sleep (`mise check` step `no-test-delays`).
 11. No backend, protocol or server change. `pairidaezad`, `webui` and `protocol` stay. The transport stays `PATCH /api/data/documents/{namespace}` with `{revision, changes}` and the 409 rule.
 12. `mise check` clean, `mise format` clean (each step read), `mise run --force test` passes. Rendered pixels are not inspected (see Task 17).
 
@@ -41,7 +41,7 @@ This plan is the complete specification. Do not consult other projects. Never as
 - `store.ts` has 45 exported mutations. Creates return an id synchronously (`:343`, `:377`, `:442`, `:471`, `:599`, `:628`). `sendMessage` (`:660-671`) appends and then a `setTimeout` appends a canned reply.
 - Ids: `crypto.randomUUID()` (UUID v4) at `store.ts:344`, `:378`, `:414`, `:443`, `:472`, `:600`, `:607`, `:629`, `:648`, `:664`, `:667`; ad hoc ids at `pages/settings/Models.tsx:209`, `pages/settings/Vault.tsx:58`, and the sequence ids of `pages/integrations/catalog.ts:219-224`.
 - Installed NSH offers `crypto.randomUUID`, `randomBytes`, `randomInt` and `getRandomValues` (`.nsh/types/nsh/globals.d.ts:74`); there is no UUIDv7. The workspace `Cargo.toml:54` has `uuid` with `v7`, but `AGENTS.md:69` forbids editing `Cargo.toml` or `src/lib.rs` unasked.
-- The harness (`.nsh/types/nsh/test.d.ts`): `open({ network })` routes are `StubResponse | (request) => StubResponse | Promise<StubResponse>`; `StubResponse.delay` is milliseconds; `app.requests()` lists requests; `open({ clock: {} })` is a manual clock, and a wait on a route's function takes real time.
+- The harness (`.nsh/types/nsh/test.d.ts`): `open({ network })` routes are `StubResponse | (request) => StubResponse | Promise<StubResponse>`; `app.requests()` lists requests; `open({ host: {} })` gives `app.host.send(name, data)`, which the app hears with `host.on(name)`. A route that awaits a promise blocks the step that triggered it, and a `StubResponse.delay` takes real time on device targets, so neither holds an answer.
 - `Button` has `busy` ("its action is running ... Presses still count; the app sets `disabled` as well") and `Input` has `readonly`; `AccessibilityState` has `busy` and `invalid`. There is no spinner element and none in `components/ui.tsx`.
 
 ## Problems to address
@@ -662,21 +662,17 @@ Evidence: `grep` for `apiSignal|bootState|apiError|retrySaving|loadApi|saving()|
 
 - [x] `test-app.ts`: add `fixtureServer()` returning `FixtureServer`; `fixtureApps()` becomes `(await fixtureServer()).open`; `open()` keeps its signature.
 
-The spike (below) showed that gates cannot work, so the interface as built replaces `hold`, `holdBootstrap` and `Gate` by delays and keeps the rest; it adds `failBootstrap` and `start`:
+A route awaiting a promise blocks the step (see the spike), so the gate lives in the app instead of the server; the interface as built drops `hold`, `holdBootstrap` and `Gate` from the server, and adds `failBootstrap` and `start`:
 
 ```ts
 export interface FixtureServer {
   documents: Record<string, { revision: number; state: Record<string, unknown> }>;
-  /** Every PATCH the server received, in order, with the status it answers. The server applies a PATCH when it arrives; only its answer is late. */
+  /** Every PATCH the server received, in order, with the status it answers. The server applies a PATCH when it arrives. */
   patches: { namespace: string; revision: number; changes: Record<string, unknown>; status: number }[];
-  /** The next PATCH of `namespace` answers `ms` milliseconds of app time late (move the clock with `app.clock.runFor(ms)`); each call delays one more PATCH, in order. */
-  delayNext(namespace: string, ms: number): void;
-  /** The next PATCH of `namespace` answers `status` (500 by default), after the delay `delayNext` set. */
+  /** The next PATCH of `namespace` answers `status` (500 by default). */
   failNext(namespace: string, status?: number): void;
   /** Another device's change: it lands on the server and bumps the revision. */
   edit(namespace: string, changes: Record<string, unknown>): void;
-  /** The next bootstrap GET answers `ms` milliseconds of app time late, with the documents as they were when it arrived. */
-  delayBootstrap(ms: number): void;
   /** The next bootstrap GET answers `status` (500 by default). */
   failBootstrap(status?: number): void;
   /** Starts the app against this server and waits for the workspace (`App.tsx` shows its first chat). */
@@ -686,10 +682,10 @@ export interface FixtureServer {
 }
 ```
 
-- [x] The routes are functions answering with a `StubResponse` (the PATCH route is a wildcard over the namespace, so a test adds a document such as `server.documents.test`). The PATCH route logs the request, answers a `failNext`, else applies the existing rule (409 with the current document when the revision differs, else merge and bump); a delay from `delayNext` is the response's `delay`.
-- [x] Spike first. Write a throwaway test that holds one PATCH, presses a button, and asserts the press returned and `app.requests()` lists the PATCH. If `press` does not return while a route's promise is pending, replace gates by `StubResponse.delay` with `app.clock.runFor(...)` and keep `FixtureServer`'s other methods. Record the outcome in the task's evidence and delete the spike.
+- [x] The routes are functions answering with a `StubResponse` at once (the PATCH route is a wildcard over the namespace, so a test adds a document such as `server.documents.test`). The PATCH route logs the request, answers a `failNext`, else applies the existing rule (409 with the current document when the revision differs, else merge and bump).
+- [x] Gates in the app. `api.ts` exports `setTransport(send)`; the app keeps `authenticatedRequest`. `answer-gate.ts`, imported only by test entries (`api-test-app.tsx`, `gated-app.tsx`), wraps the transport: `host.on("hold")` marks the next request sent, whose answer then waits in the app until `host.on("release")` (the oldest held, or the oldest of a method). The request finishes at the server at once, so no request stays open and steps return. `test-app.ts` exports `hold(app)` and `release(app, method?)` over `app.host.send`.
 
-Evidence of the spike (`mise run test:desktop -- --filter spike`, headless and `--target linux`): with a route that awaits a promise, `press` never returned (`the test did not end in 12 s`, the log stopped after `A: loaded`; the screen showed `Value: first` and `Saving`). With `StubResponse.delay: 2000` and `app.clock.runFor(2500)`, `press` returned, `Saving` showed, and `Saved` showed after the clock moved (`B: saved` headless, `T: saved` on the Linux target). Outcome: delays, not gates. The spike files are deleted.
+Evidence of the first spike (`mise run test:desktop -- --filter spike`): with a route that awaits a promise, `press` never returned (`the test did not end in 12 s`). The harness answers a function route inline (`nsh-testing` `serve()` awaits the route's promise before polling the step again). Delays were used next and failed on Android: there a route's `delay` takes real time, and a slow emulator saw the answer before the test looked (`no pressable view matches role:button[Adding…]`). Both were replaced by the in-app gate; `mise verify` passes on desktop, web and Android. The hold is decided when a request is sent, not when an answer arrives: deciding on arrival held an earlier save still in flight on the web and blocked the queue.
 - [x] Rewrite `api-test-app.tsx` as a small app on a `test` namespace: fields `value: string` and `items: string[]`; buttons First, Second, Third (optimistic `test.setValue`, coalesce `test.setValue`), Add item (pessimistic `test.addItem` with `retryable` and an idempotent `apply`, `TextButton op busyLabel="Adding…"`), Refresh (`boot.refetch()`), Sign out (`signOutSession()`); text for `value()`, `items()`, `anyPending() ? "Saving" : "Saved"`, `bootStage()`; `FailureNote` for both kinds. It imports no store.
 - [x] Rewrite `api.test.tsx` and update `api.headless.test.tsx` and `api.native.test.tsx` per "Tests".
 
@@ -758,7 +754,7 @@ Evidence: the first `mise check` stopped at oxfmt (8 files unformatted); after `
 
 - [x] Add `async-ui.test.tsx` and update the existing tests as listed under "Tests".
 
-Evidence: `async-ui.test.tsx` has the eleven cases of its table, in the order of the table. Each delayed answer is `server.delayNext` with `app.clock.runFor`, never a gate. Changes to existing tests: `account.headless.test.tsx` "bootstrap failure never opens the workspace" waits for "Couldn't load your workspace. Check your connection and try again."; `api.test.tsx` "a 409 rebases pending changes over another device's change" waits until the rebased save reached the server before it reads the statuses (the save leaves a moment after the app shows the server's items); `mobile.test.tsx` "mobile integrations install, remove and create a bot from a template" waits for "5 apps connected" and "4 apps connected" (the saves' results) before it presses Close, because on the web a Close pressed while the removal was in flight left the overlay open (a second press after the save closed it). The other rows of "Existing tests that assume synchronous results" needed no change, and their tests passed in the desktop run. Deviation: after Retry the error screen gives way to "Loading workspace" (`bootStage` is "loading" while `boot()` has no value), so the Retry button is never visible while busy and the boot test asserts the loading screen instead of a busy Retry.
+Evidence: `async-ui.test.tsx` has the eleven cases of its table, in the order of the table, against `gated-app.tsx`. Each held answer is `hold`/`release`, never a delay. Changes to existing tests: `account.headless.test.tsx` "bootstrap failure never opens the workspace" waits for "Couldn't load your workspace. Check your connection and try again."; `api.test.tsx` "a 409 rebases pending changes over another device's change" waits until the rebased save reached the server before it releases it; `mobile.test.tsx` "mobile integrations install, remove and create a bot from a template" waits for "5 apps connected" and "4 apps connected" (the saves' results) before it presses Close, because on the web a Close pressed while the removal was in flight left the overlay open (a second press after the save closed it). The other rows of "Existing tests that assume synchronous results" needed no change, and their tests passed in the desktop run. Deviation: after Retry the error screen gives way to "Loading workspace" (`bootStage` is "loading" while `boot()` has no value), so the Retry button is never visible while busy and the boot test asserts the loading screen instead of a busy Retry.
 
 ### Task 16: Documentation
 
@@ -796,7 +792,7 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 | "a pessimistic create shows its pending state, refuses a second press and appears once confirmed" | hold; press Add item twice; the item is absent, the button reads "Adding…" and is disabled, one PATCH; release: the item shows, the button returns |
 | "a failed pessimistic create shows its error and Try again persists it" | `failNext`; no item, `FailureNote` shows; press Try again; one item |
 | "a 409 rebases pending changes over another device's change" | `edit("test", { items: ["b"] })` then press Add item: `patches` shows 409 then 200; the final server `items` holds both; the app showed `b` before the second PATCH |
-| "a snapshot that answers after a newer save is ignored" | hold the PATCH and a Refresh GET (`holdBootstrap`, snapshot at revision 0); release the PATCH (revision 1), then the GET; the saved value stays |
+| "a snapshot that answers after a newer save is ignored" | hold twice; Refresh (snapshot at revision 0), First; `release(app, "PATCH")` (revision 1), then `release(app, "GET")`; the saved value stays |
 | "sign-out discards queued operations and rejects them" | hold a PATCH, sign out; the ledger is empty after reset |
 
 `async-ui.test.tsx` (the app, through `fixtureServer`, 1280×800 unless said):

@@ -2,7 +2,7 @@
 // queue of pending operations and the visible state (the optimistic operations replayed over the confirmed state).
 // One PATCH is in flight per namespace, and it carries one operation. The ledger (ops.ts) records what is pending or failed.
 import { type Accessor, batch, computed, effect, resource, type Signal, signal, untracked } from "nsh";
-import { authenticatedRequest as request, loadSessionToken, sessionIdentity, sessionUser } from "./auth";
+import { authenticatedRequest, loadSessionToken, sessionIdentity, sessionUser } from "./auth";
 import { newId } from "./id";
 import {
   installHooks,
@@ -20,6 +20,12 @@ import { changeset, enqueue, type Fields, mergeState, type Op, visibleState } fr
 
 /** A 409 this many times in a row fails the operation, so a server that keeps answering 409 cannot hold the queue. */
 const MAX_REBASES = 3;
+
+let request = authenticatedRequest;
+/** Replaces how the layer sends its requests. Test entries hold answers with it (answer-gate.ts); the app keeps `authenticatedRequest`. */
+export function setTransport(send: typeof authenticatedRequest): void {
+  request = send;
+}
 
 type Document = { revision: number; state: Record<string, unknown> };
 type Settler = { resolve(value: unknown): void; reject(error: OperationError): void };
