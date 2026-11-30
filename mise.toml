@@ -120,7 +120,7 @@ export ANDROID_AVD_HOME="$PWD/target/android/avd"
 avd=pairidaeza-test-api35-16g
 mkdir -p "$ANDROID_AVD_HOME" &&
   { test -f "$ANDROID_AVD_HOME/$avd.ini" ||
-    printf 'no\n' | avdmanager create avd --name "$avd" \
+    printf 'no\n' | avdmanager create avd --force --name "$avd" \
       --package 'system-images;android-35;google_apis;x86_64' --device pixel_6; }'''
 run = 'exec emulator -avd "$avd" -ports 5680,5681 -partition-size 16384 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader'
 # Android sets sys.boot_completed before boot-time configuration changes can recreate the NSH activity.
