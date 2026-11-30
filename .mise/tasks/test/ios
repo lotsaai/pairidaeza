@@ -7,6 +7,16 @@
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+# A new simulator spends its first minutes after boot on setup (photo analysis, widgets, health); on the 3-core CI runner the
+# test files run in those minutes went 2-10x slower and passed the 30 s test limit. nsh boots its simulator only after building
+# its host and tests on a booted one when there is one (nsh-cli run.rs `simulator`), so boot one now, during that build.
+device=$(xcrun simctl list devices available --json | jq -r '
+	[.devices | to_entries | sort_by(.key)[] | select(.key | contains("SimRuntime.iOS")) | .value[]] | reverse
+	| if any(.state == "Booted") then empty
+	else (map(select(.name | startswith("iPhone") and contains("Pro"))) + map(select(.name | startswith("iPhone"))))[0].udid // empty end')
+if [[ -n "$device" ]]; then
+	xcrun simctl boot "$device"
+fi
 status=0
 for test_file in ./auth.integration.test.tsx ./account.test.tsx ./api.test.tsx ./mobile.test.tsx; do
 	env -u SDKROOT nsh test "$test_file" "$@" --target ios || status=$?

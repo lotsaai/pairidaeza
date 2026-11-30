@@ -39,6 +39,8 @@ jobs:
                 '"\($n) = { default = \(env[$n] | tojson) }"'
             done
           } > fnox.local.toml
+      - name: Make room on the display for desktop test windows
+        run: swift .github/prepare-display.swift
       - run: mise verify
       - name: Remove test credentials
         if: always()
