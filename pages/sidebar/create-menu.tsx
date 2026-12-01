@@ -1,7 +1,15 @@
 // The + menu: New bot, New group chat, New private space, then every bot of the space to open.
 import { platform, Scroll, signal, Text, View } from "nsh";
-import { Button, Command, Input, Popover, Tooltip } from "nsh/base";
-import { BotFace, Icon, IconButton, type IconName, popupClass } from "../../components/ui";
+import { Button } from "nsh/base";
+import { CommandMenu } from "../../components/ui/CommandMenu";
+import { Popover } from "../../components/ui/Popover";
+import { Tooltip } from "../../components/ui/Tooltip";
+import { Input } from "../../components/ui/Input";
+import { BotFace } from "../../components/bots/BotFace";
+import { Icon } from "../../components/ui/Icon";
+import { IconButton } from "../../components/ui/IconButton";
+import { type IconName } from "../../components/ui/icons";
+
 import { newBotOpen, newSpaceOpen, openNewGroup } from "../../nav";
 import { botById, botsInSpace, currentSpaceId } from "../../store";
 import { openSpaceChat } from "./state";
@@ -41,11 +49,7 @@ function RowHint(props: { label: string }) {
     <View
       accessibilityLabel={props.label}
       onPress={() => {}}
-      tooltip={
-        <Tooltip placement="right" class="max-w-60 rounded-md border border-border bg-popover px-2 py-1 shadow-md shadow-shadow-color">
-          <Text class="text-xs text-popover-foreground">{props.label}</Text>
-        </Tooltip>
-      }
+      tooltip={<Tooltip placement="right" label={props.label} />}
       class="rounded p-1 opacity-0 group-focus:opacity-100"
     >
       <Icon name="info" size={14} tone="muted-foreground" />
@@ -88,7 +92,8 @@ function TouchPicker() {
           autoFocus
           placeholder="Search"
           accessibilityLabel="Create or open a bot"
-          class="min-w-0 flex-1 text-left text-popover-foreground placeholder:text-muted-foreground"
+          variant="menu"
+          class="min-w-0 flex-1 text-left"
         />
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="h-80" contentClass="p-1">
@@ -118,12 +123,12 @@ export function CreateMenu() {
       }}
       placement="right"
       align="start"
-      offset={4}
-      popupClass={`${popupClass} w-80 overflow-hidden p-0`}
+      flush
+      popupClass="w-80"
       trigger={<IconButton icon="plus" label="Create" selected={open()} />}
     >
       <If when={platform.desktop} else={<TouchPicker />}>
-        <Command
+        <CommandMenu
           testID="bot-create-picker"
           items={items()}
           query={text()}
@@ -136,18 +141,9 @@ export function CreateMenu() {
           searchPrefix={<Text class="shrink-0 text-sm text-muted-foreground">To:</Text>}
           onSelect={({ id }) => choose(id)}
           onCancel={() => open.set(false)}
-          searchBarClass="min-h-10 flex-row items-center gap-2 border-b border-border px-3 py-2"
-          searchClass="min-w-0 flex-1 text-left text-popover-foreground placeholder:text-muted-foreground"
-          listClass="max-h-80 p-1"
-          itemClass="group rounded-md px-2.5 py-1.5 text-sm text-popover-foreground focus:bg-accent"
-          separatorClass="my-1 h-px bg-border"
           renderGroup={() => <View />}
           renderItem={(entry) => <PickerRow entry={entry} />}
-          empty={
-            <View class="p-4">
-              <Text class="text-center text-sm text-muted-foreground">No bots match</Text>
-            </View>
-          }
+          emptyLabel="No bots match"
         />
       </If>
     </Popover>

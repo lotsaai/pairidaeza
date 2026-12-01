@@ -4,6 +4,7 @@
 #MISE depends=["dist:desktop"]
 #MISE daemons=["api"]
 #MISE sources=["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/pairidaezad/fixtures/**", "crates/app/**", "*.ts", "*.tsx", "pages/**", "components/**", "icons/**", "fonts/**", "nsh.json", "theme.json", "tsconfig.json", "mise.toml", "mise.lock", ".mise/tasks/dist/desktop", ".mise/tasks/dev/desktop"]
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 

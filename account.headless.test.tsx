@@ -46,7 +46,7 @@ test("bootstrap failure never opens the workspace", async () => {
     storage: { "pairidaeza.tokens": JSON.stringify({ accessToken: "test-session", refreshToken: null, expiresAt: null }) },
     network: { "GET */api/data/bootstrap": { status: 500, body: {} } },
   });
-  await app.waitFor("Error: Loading workspace failed (HTTP 500)");
+  await app.waitFor("Couldn't load your workspace. Check your connection and try again.");
   expect(app.shows("role:button[Account]")).toBe(false);
   expect(app.shows("role:button[Retry]")).toBe(true);
 });

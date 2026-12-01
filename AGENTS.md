@@ -155,7 +155,7 @@ Run `mise install` after changing the project's tool configuration.
 
 | Task | Description |
 |---|---|
-| `mise format` | Run HK's lint and fix steps. Read the report and fix passes. |
+| `mise format` | Run HK's fix steps. Fixes some `mise check` failures, not all, and does not run every check. Never a substitute for `mise check`. |
 | `mise verify` | Run HK checks and the host's verification suites through `check` and `test`. |
 | `mise test` | Run Rust, desktop, browser, and Android verification on Linux; Rust, desktop, and iOS on macOS; Rust and desktop on Windows using native PowerShell. |
 | `mise run test:mobile` | Run Android verification on Linux or iOS verification on macOS. |
@@ -164,26 +164,28 @@ Run `mise install` after changing the project's tool configuration.
 | `mise run test:android` / `mise run test:ios` | Run native sign-in initiation, account, API, and touch UI checks on the selected mobile target. |
 | `mise run test:rust` | Run workspace Rust tests with nextest. |
 | `mise run --force test` | Force a fresh full test run (bypass cache). |
-| `mise check` | Run hk checks, including NSH checking. |
-| `mise build` | Build through the existing debug-build task. |
+| `mise check` | Run hk checks, including NSH checking. The gate: passing `mise format` does not imply passing `mise check`. |
+| `mise build` | Run the tests, then build release `pairidaezad` and `webui` in `target/release/`. |
 | `mise run dev:desktop` | Run the packaged desktop app in the foreground. |
 | `mise run dev:ios` / `mise run dev:android` | Run the app on an iOS simulator or an Android device or emulator. |
 | `mise run dev:web` | Run `webui` with development assets. Does not launch a browser. |
-| `mise run dist:webui` | Bundle the host's release browser server and web assets under `target/dist/webui/`. |
 
 ### Run the app and services
 
 - For a managed browser run, use `mise daemons start webui`, then open `http://127.0.0.1:17811/`. The `webui` daemon starts or reuses `api`. The defaults are port 17811 for `webui` and 17810 for `api`. Both expose `/healthz`. Inspect their logs with `mise daemons logs api webui`.
 - Browser sessions need PostgreSQL. Start the existing service with `docker compose up -d --wait postgres`. Create the configured database with SQLx (`sqlx database create` with `DATABASE_URL` set to `PAIRIDAEZA_DATABASE_URL`). The development database is `pairidaeza_dev` by default. `webui` creates its session tables at startup. Fixture application data needs no seed.
 - Desktop and mobile launch tasks start or reuse `api`. Desktop packages the app when its inputs change. Use `mise watch dev:desktop` to relaunch after edits, but finish any sign-in first: restarting loses the pending authentication transaction. Close other Pairidaeza instances before testing the shared native callback. The macOS launch task registers the packaged app with Launch Services. Linux requires `xdg-mime` on `PATH`.
-- Start an iOS simulator or connect an Android target before running its task. Android needs `adb` on `PATH`. `dev:android` sets up `adb reverse` for a loopback API URL. For Android tests using the default local API, set up `adb reverse tcp:17810 tcp:17810` first.
-- `dist:webui` produces a `webui` executable and a `public/` directory. Build for the deployment host and keep the two together. Run `./webui` from the bundle directory, or set `PAIRIDAEZA_WEB_DIST` to the assets directory. The API runs separately.
+- Start an iOS simulator before running an iOS task. Connect an Android target before running `mise run dev:android`. Both Android tasks set up `adb reverse` for a loopback API URL.
+- On Linux, `mise test:android` starts or reuses the `android-emulator` daemon. The daemon boots a checkout-local API 35 virtual device and uses a dedicated ADB server so NSH does not select an attached phone. Run `mise install` to provision the SDK and image. The emulator requires KVM access. Stop it and its ADB server with `mise daemons stop android-emulator android-adb`.
+- To deploy the browser server, run the release `webui` with `PAIRIDAEZA_WEB_DIST` set to the `dist:web` assets directory. Build for the deployment host. The API runs separately.
 - For local telemetry collection, the mise defaults send OTLP over HTTP/protobuf to `http://127.0.0.1:4318`. Run a collector there or configure the endpoint and protocol with `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
 
 ### Verification prerequisites
 
 - Keep `test` and `test:mobile` as platform-aware scripts, not dependency lists. Run selected suites sequentially because NSH targets share build output. Attempt every selected suite and return failure if any suite fails. Windows verification uses native PowerShell.
-- `test:web` uses managed `webui`, `api`, and `webdriver` daemons. It needs the PostgreSQL setup above, Chrome or Chromium, and a matching mise-managed ChromeDriver on port 17812. The Zitadel test account must allow password sign-in without an interactive second factor. The task requests `TEST_USER`, `TEST_USER_EMAIL`, and `TEST_PASSWORD` through mise. NSH arguments like `--trace` apply to UI journeys, not nextest.
+- On Linux, `test:desktop` runs the rendered suites under `xvfb-run` with `WAYLAND_DISPLAY` unset and `GDK_BACKEND=x11`, so test windows open on a virtual X display instead of the desktop session. Install Xvfb (`xvfb-run`) on the host.
+- `test:web` uses managed `webui`, `api`, and `webdriver` daemons. It needs the PostgreSQL setup above and the Chrome for Testing pair from `mise install` on Linux x64. NSH drives Chrome directly. The real-provider login test uses ChromeDriver on port 17812 with the same Chrome binary. The Zitadel test account must allow password sign-in without an interactive second factor. The task requests `TEST_USER`, `TEST_USER_EMAIL`, and `TEST_PASSWORD` through mise. NSH arguments like `--trace` apply to UI journeys, not nextest.
+- Check for a new stable Chrome release with `mise lock --bump --dry-run --json --platform linux-x64 http:chrome-for-testing http:chromedriver-for-testing`. Omit `--dry-run --json` to update both lock entries, then run `mise install` and restart any running `webdriver` daemon. HK's `chrome-lock` lint rejects missing or mismatched lock entries. Run it through `mise check`.
 - Native sign-in tests that record an outgoing URL prove initiation, not that the OS opened a browser or delivered a callback. Verify callback delivery separately in the packaged app. Non-rendered tests do not prove native layout or system navigation.
 - CI provisions runner prerequisites and calls `mise verify`. Do not duplicate HK, builds, or suite selection in workflow YAML. Reuse the Compose database and SQLx rather than installing another PostgreSQL. Use unversioned hosted runner labels. Leave CI changes local for review until the user explicitly authorises publishing.
 
@@ -191,9 +193,7 @@ Run `mise install` after changing the project's tool configuration.
 
 Keep queries in `crates/pairidaezad/postgres/queries/` and SQLx migrations in `crates/pairidaezad/postgres/migrations/`. After changing either, run `mise run generate:sql:pairidaezad`. `sqlc.json` configures the Rust generator for `deadpool-postgres`. Keep browser-session migrations and persistence separate.
 
-**IMPORTANT**: After changes, **ALWAYS** run:
-1. `mise format`
-2. If Rust code was modified: `mise run --force test`
+**IMPORTANT**: After changes, run `mise verify`. It covers every check and test suite (`check` and `test`); do not run `mise check` or `mise run --force test` separately. If it fails on lint or formatting, `mise format` may auto-fix some of it; fix the rest by hand and rerun `mise verify`. A clean `mise format` is never verification.
 
 For UI changes, complete the NSH check/build/test/run loop using the existing mise tasks, read build warnings, and inspect the actual rendered result. Do not invoke `nsh` directly or use `mise exec --` to bypass tasks. Never select Cargo packages with `-p`; retain workspace-wide feature resolution. Do not reconfigure desktop development as a daemon.
 
@@ -217,8 +217,7 @@ For UI changes, complete the NSH check/build/test/run loop using the existing mi
 
 ## Before Committing Checklist
 
-- [ ] `mise format` passes (each step read, not just the exit code)
-- [ ] `mise run --force test` passes (if Rust changed)
+- [ ] `mise verify` passes
 - [ ] **No `allow` attributes**: all lint warnings fixed, not suppressed
 - [ ] No `.unwrap()` or `.expect()` in production paths
 - [ ] **Error boundary**: one `Error` + `Result` at root per boundary crate, children import from root, `eyre` only at the edge

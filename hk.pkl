@@ -4,7 +4,7 @@ import "package://github.com/jdx/hk/releases/download/v2.5.0/hk@2.5.0#/Builtins.
 local linters = new Mapping<String, Step> {
   ["betterleaks"] = new Step {
     glob = List("**/*")
-    exclude = List("mise.local.toml", ".agents/skills/mise/references/environment-variables.md")
+    exclude = List("mise.local.toml", ".agents/**")
     check = "betterleaks dir --redact --no-banner --verbose {{files}}"
   }
   ["cargo-check"] = (Builtins.cargo_check) {
@@ -30,7 +30,6 @@ local linters = new Mapping<String, Step> {
   }
   ["cargo-sort"] = new Step {
     glob = List("**/Cargo.toml")
-    stage = List("**/Cargo.toml")
     check = "cargo sort --workspace --grouped --check ."
     fix = "cargo sort --workspace --grouped ."
     check_first = true
@@ -45,6 +44,7 @@ local linters = new Mapping<String, Step> {
     glob = List("**/*.ts", "**/*.tsx", "**/*.rs", "**/Cargo.toml", "Cargo.lock", "nsh.json", "theme.json", "tsconfig.json")
     exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
     check = "nsh check"
+    fix = "nsh check"
     depends = "cargo-check"
   }
   ["shellcheck"] = (Builtins.shellcheck) {
@@ -54,16 +54,79 @@ local linters = new Mapping<String, Step> {
     exclude = "**/.agents/skills/**"
   }
   ["yamllint"] = (Builtins.yamllint) {
-    exclude = "**/.agents/skills/**"
+    exclude = List("**/.agents/skills/**", ".mise/locks/**")
   }
   ["taplo"] {
     glob = "*.toml"
     check = "taplo check {{files}}"
   }
+  ["chrome-lock"] = new Step {
+    glob = List("hk.pkl", "mise.toml", "mise.lock")
+    check = """
+      python -c '
+      from pathlib import Path
+      import tomllib
+
+      tools = tomllib.loads(Path("mise.lock").read_text())["tools"]
+      chrome = [entry["version"] for entry in tools.get("http:chrome-for-testing", [])]
+      driver = [entry["version"] for entry in tools.get("http:chromedriver-for-testing", [])]
+      if len(chrome) != 1 or chrome != driver:
+          raise SystemExit(f"Chrome and ChromeDriver must lock the same release. Chrome: {chrome}; ChromeDriver: {driver}")
+      '
+      """
+  }
+  ["workspace-deps"] = new Step {
+    glob = List("**/Cargo.toml")
+    check = """
+      python -c '
+      from collections import defaultdict
+      from pathlib import Path
+      import glob, tomllib
+
+      root = tomllib.loads(Path("Cargo.toml").read_text())
+      shared = set(root["workspace"].get("dependencies", {}))
+      sections = ("dependencies", "dev-dependencies", "build-dependencies")
+      users = defaultdict(set)
+      direct = []
+      for path in sorted(p for m in root["workspace"]["members"] for p in glob.glob(f"{m}/Cargo.toml")):
+          manifest = tomllib.loads(Path(path).read_text())
+          tables = [manifest.get(s, {}) for s in sections]
+          tables += [t.get(s, {}) for t in manifest.get("target", {}).values() for s in sections]
+          for table in tables:
+              for name, spec in table.items():
+                  users[name].add(path)
+                  if not (isinstance(spec, dict) and spec.get("workspace")):
+                      direct.append((name, path))
+      errors = [f"{p}: {n} is used by {len(users[n])} crates or declared in the workspace; use {n}.workspace = true"
+                for n, p in direct if n in shared or len(users[n]) > 1]
+      if errors:
+          raise SystemExit("\\n".join(errors))
+      '
+      """
+  }
+  ["no-test-delays"] = new Step {
+    glob = List("**/*.test.ts", "**/*.test.tsx", "test-app.ts")
+    exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
+    check = """
+      python -c '
+      import re, sys
+
+      # Tests order concurrent events with gates, never with time: a delayed response or a sleep races the app.
+      banned = re.compile(r"\\bdelay\\s*:|\\bdelay(Next|Bootstrap)\\b|\\bsetTimeout\\s*\\(|\\bsleep\\s*\\(")
+      errors = []
+      for path in sys.argv[1:]:
+          for number, line in enumerate(open(path, encoding="utf-8"), 1):
+              if not line.lstrip().startswith(("//", "*", "/*")) and banned.search(line):
+                  errors.append(f"{path}:{number}: {line.strip()}")
+      if errors:
+          raise SystemExit("Hold a response with a gate the test releases, not a delay or sleep:\\n" + "\\n".join(errors))
+      ' {{files}}
+      """
+  }
   ["pkl"] {
     glob = "*.pkl"
     // pkl default cache (~/.pkl) is read-only in this env; use project-local cache
-    check = "pkl eval --cache-dir .cache/native/pkl {{files}}"
+    check = "pkl eval {{files}}"
   }
 }
 

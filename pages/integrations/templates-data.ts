@@ -1,4 +1,4 @@
-import { apiSignal } from "../../api";
+import { defineNamespace } from "../../api";
 
 export type BotTemplate = {
   slug: string;
@@ -10,4 +10,6 @@ export type BotTemplate = {
   url: string;
 };
 
-export const templates = apiSignal<BotTemplate[]>("templates", "templates", []);
+const templatesNs = defineNamespace<{ templates: BotTemplate[] }>("templates", { templates: [] });
+
+export const templates = templatesNs.field("templates");

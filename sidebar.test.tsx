@@ -112,6 +112,27 @@ test("dragging the sidebar's edge below the snap width folds it to the rail", as
   await app.waitFor("role:button[Show bots]");
 });
 
+test("dragging the details panel's edge resizes it and saves the width", async () => {
+  const app = await open("./App.tsx", wideWindow);
+  await app.press("role:button[Chief of Staff details]");
+  await app.drag("label:Resize panel", { x: -100 });
+  await app.waitUntil(() => app.storage()["pairidaeza.panelWidth"] === "484");
+});
+
+test("dragging the details panel's edge far left widens it to all the room the sidebar leaves", async () => {
+  const sidebarWidth = 316;
+  const app = await open("./App.tsx", wideWindow);
+  await app.press("role:button[Chief of Staff details]");
+  await app.drag("label:Resize panel", { x: -2000 });
+  await app.waitUntil(() => app.storage()["pairidaeza.panelWidth"] === String(wideWindow.width - sidebarWidth));
+});
+
+test("the details panel keeps its resize edge when it sits over the chat", async () => {
+  const app = await open("./App.tsx", { width: 800, height: 800 });
+  await app.press("role:button[Chief of Staff details]");
+  await app.waitFor("label:Resize panel");
+});
+
 test("with several spaces, headers name the space, and its actions delete it", async () => {
   const app = await open("./App.tsx", wideWindow);
   await app.press("role:button[Create]");

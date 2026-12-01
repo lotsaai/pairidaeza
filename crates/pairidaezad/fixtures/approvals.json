@@ -3,16 +3,9 @@
   "checkerAvailable": true,
   "rules": [
     {
-      "tool": "read_file",
-      "effect": "always_allow"
-    },
-    {
-      "tool": "send_email",
-      "effect": "require_approval"
-    },
-    {
-      "tool": "delete_email",
-      "effect": "deny"
+      "effect": "always_allow",
+      "matchKind": "site",
+      "matchValue": "example.com"
     }
   ],
   "tools": [
@@ -26,6 +19,7 @@
     "write_file",
     "attach_file",
     "shell",
+    "user_computer_list",
     "user_computer_shell",
     "user_computer_observe",
     "user_computer_act",
@@ -45,10 +39,13 @@
     "generate_image",
     "generate_video",
     "add_mcp_server",
+    "remove_mcp_server",
     "remember",
-    "save_shared_memory",
+    "delete_shared_memory",
     "web_search",
     "web_fetch",
+    "service_search",
+    "service_call",
     "cloud_agent_launch",
     "cloud_agent_status",
     "cloud_agent_reply",
@@ -58,6 +55,13 @@
     "paid_request",
     "search_history",
     "read_history",
+    "read_meeting_transcript",
+    "list_calendars",
+    "list_calendar_events",
+    "create_calendar_event",
+    "list_reminders",
+    "create_reminder",
+    "complete_reminder",
     "read_email",
     "delete_email",
     "claim_email_address",
@@ -65,6 +69,7 @@
     "save_memory",
     "recall_memory",
     "forget_memory",
+    "reflect_memory",
     "task_catalog",
     "scratchpad_list",
     "scratchpad_add",
@@ -100,6 +105,7 @@
     "archive_bot",
     "message_bot",
     "handoff_to_bot",
+    "post_to_group",
     "update_preferences",
     "feedback",
     "connect_agent",
@@ -109,8 +115,33 @@
   "explicitApproval": {
     "claim_email_address": true,
     "respond_agent_connection": true,
-    "create_space": true,
-    "set_child_instructions": true,
-    "set_child_bot_model": true
-  }
+    "set_child_instructions": true
+  },
+  "spending": {
+    "shown": true,
+    "limit": {
+      "amount": 20000,
+      "currency": "usd",
+      "period": "month"
+    },
+    "spent": 2340
+  },
+  "payments": [
+    {
+      "id": "groceries",
+      "site": "groceries.example.com",
+      "amount": 2340,
+      "currency": "usd",
+      "botName": "Researcher",
+      "createdAt": "2026-11-28T06:00:00.000Z"
+    },
+    {
+      "id": "books",
+      "site": "books.example.com",
+      "amount": 1299,
+      "currency": "usd",
+      "botName": "Writer",
+      "createdAt": "2026-11-27T02:00:00.000Z"
+    }
+  ]
 }

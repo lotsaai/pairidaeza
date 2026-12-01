@@ -1,9 +1,18 @@
 // Skills: the SKILL.md files bots can use. Your skills list, then an editor for the one opened.
 // Skipped until there is a backend: Templates, From GitHub, and the plugin skill pack Browse list.
 import { Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
-import { fieldClass, Icon, IconButton, SectionTitle, TextButton } from "../components/ui";
-import { skillsOpen } from "../nav";
+import { Button } from "nsh/base";
+import { Modal } from "../components/ui/Modal";
+import { Input } from "../components/ui/Input";
+import { FailureNote } from "../components/ui/FailureNote";
+
+import { Icon } from "../components/ui/Icon";
+
+import { SectionTitle } from "../components/ui/SectionTitle";
+import { Spinner } from "../components/ui/Spinner";
+import { TextButton } from "../components/ui/TextButton";
+import { overlay } from "../nav";
+import { isBusy, onConfirmed } from "../ops";
 import { allSkills, createSkill, deleteSkill, saveSkill, type Skill } from "../store";
 
 /** The skill in the editor, or null for the list. */
@@ -11,6 +20,8 @@ const openId = signal<string | null>(null);
 const draft = signal("");
 /** The first Delete press arms it; the second deletes. */
 const confirmingDelete = signal(false);
+/** The operation the New skill button starts. */
+const newSkill = { kind: "skill.create" } as const;
 
 const current = () => allSkills().find((k) => k.id === openId());
 
@@ -27,20 +38,22 @@ const closeEditor = () => {
 
 function close() {
   closeEditor();
-  skillsOpen.set(false);
+  if (overlay() === "skills") overlay.set(null);
 }
 
 function save(skill: Skill) {
   if (!draft().trim()) return;
-  saveSkill(skill.id, draft());
-  closeEditor();
+  void saveSkill(skill.id, draft());
 }
 
 function remove(skill: Skill) {
   if (!confirmingDelete()) return confirmingDelete.set(true);
-  deleteSkill(skill.id);
-  closeEditor();
+  void deleteSkill(skill.id);
 }
+
+// What follows a confirmed operation is declared once per kind: a new skill opens in the editor, a saved or deleted one closes it.
+onConfirmed<Skill>("pages/Skills", "skill.create", (skill) => edit(skill));
+for (const kind of ["skill.save", "skill.delete"]) onConfirmed("pages/Skills", kind, closeEditor);
 
 function PluginBadge() {
   return (
@@ -52,6 +65,7 @@ function PluginBadge() {
 
 function Editor(props: { skill: Skill }) {
   const readOnly = () => props.skill.source === "plugin";
+  const pending = () => isBusy({ kind: ["skill.save", "skill.delete"], target: props.skill.id });
   return (
     <View class="gap-3">
       <View class="min-h-7 flex-row items-center gap-2">
@@ -64,18 +78,32 @@ function Editor(props: { skill: Skill }) {
         multiline
         value={draft()}
         onChange={({ value }) => draft.set(value)}
-        readonly={readOnly()}
+        readonly={readOnly() || pending()}
         accessibilityLabel="SKILL.md"
-        class={`${fieldClass} min-h-48 py-2 font-mono text-sm`}
+        variant="code"
+        class="min-h-48"
       />
+      <FailureNote kind={["skill.save", "skill.delete"]} target={props.skill.id} />
       <View class="flex-row items-center gap-2">
         <If when={!readOnly()}>
-          <TextButton label="Save" variant="primary" onPress={() => save(props.skill)} />
+          <TextButton
+            label="Save"
+            variant="primary"
+            op={{ kind: "skill.save", target: props.skill.id }}
+            busyLabel="Saving…"
+            onPress={() => save(props.skill)}
+          />
         </If>
-        <TextButton label={readOnly() ? "Close" : "Cancel"} onPress={closeEditor} />
+        <TextButton label={readOnly() ? "Close" : "Cancel"} disabled={pending()} onPress={closeEditor} />
         <View class="flex-1" />
         <If when={!readOnly()}>
-          <TextButton label={confirmingDelete() ? "Confirm delete" : "Delete"} variant="ghost" onPress={() => remove(props.skill)} />
+          <TextButton
+            label={confirmingDelete() ? "Confirm delete" : "Delete"}
+            variant="ghost"
+            op={{ kind: "skill.delete", target: props.skill.id }}
+            busyLabel="Deleting…"
+            onPress={() => remove(props.skill)}
+          />
         </If>
       </View>
     </View>
@@ -103,40 +131,38 @@ function SkillList() {
         )}
       </Each>
       <Button
-        onPress={() => {
-          const id = createSkill();
-          const skill = allSkills().find((k) => k.id === id);
-          if (skill) edit(skill);
-        }}
-        class="min-h-11 flex-row items-center justify-between rounded-(--radius) px-2.5 py-2 hover:bg-accent active:bg-accent"
+        onPress={() => void createSkill()}
+        disabled={isBusy(newSkill)}
+        busy={isBusy(newSkill)}
+        class="min-h-11 flex-row items-center justify-between rounded-(--radius) px-2.5 py-2 hover:bg-accent active:bg-accent disabled:opacity-40"
       >
         <Text class="text-popover-foreground">New skill</Text>
-        <Icon name="plus" size={16} tone="muted-foreground" />
+        <If when={isBusy(newSkill)} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
+          <Spinner />
+        </If>
       </Button>
+      <FailureNote {...newSkill} class="px-1" />
     </View>
   );
 }
 
 export function SkillsDialog() {
   return (
-    <Dialog
-      open={skillsOpen()}
+    <Modal
+      open={overlay() === "skills"}
       onOpenChange={({ open }) => !open && close()}
-      animation="fade"
-      backdropClass="bg-overlay"
-      class="mt-16 h-[80%] w-full max-w-2xl self-center rounded-(--radius) border border-border bg-popover shadow-lg shadow-shadow-color"
+      size="xl"
+      flush
+      class="mt-16 h-[80%]"
+      title="Skills"
+      dismissLabel="Close skills"
+      onDismiss={close}
     >
-      <View class="flex-row items-center justify-between px-5 pt-5">
-        <Text role="header" class="text-lg font-semibold text-popover-foreground">
-          Skills
-        </Text>
-        <IconButton icon="x" label="Close skills" onPress={close} />
-      </View>
       <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="p-5">
         <If when={current()} else={<SkillList />}>
           {(skill) => <Editor skill={skill()} />}
         </If>
       </Scroll>
-    </Dialog>
+    </Modal>
   );
 }

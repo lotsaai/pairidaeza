@@ -1,28 +1,24 @@
 // A chat's composer: the reply being quoted, attachments, the text and Send.
 import { Picker, platform, safeAreaInsets, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
-import { AppMenu, Icon, MenuRow } from "../../components/ui";
-import { currentPreferences, chatById, sendMessage } from "../../store";
+import { Button } from "nsh/base";
+import { Input } from "../../components/ui/Input";
+import { AppMenu } from "../../components/ui/AppMenu";
+import { Icon } from "../../components/ui/Icon";
+import { IconButton } from "../../components/ui/IconButton";
+import { MenuRow } from "../../components/ui/MenuRow";
+import { currentPreferences, chatById } from "../../store";
 import { wide } from "../../nav";
 import type { BubbleColors } from "./message";
-import { draftOf, replyOf, setDraft, setReply } from "./state";
+import { attachmentsOf, draftOf, replyOf, sendDraft, setAttachments, setDraft, setReply } from "./state";
 
 export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
-  const attachments = signal<string[]>([]);
+  const attachments = () => attachmentsOf(props.chatId);
   const picking = signal(false);
   const pickerError = signal("");
   const attachMenuOpen = signal(false);
   const insets = safeAreaInsets();
   const draft = () => draftOf(props.chatId);
   const canSend = () => draft().trim().length > 0 || attachments().length > 0;
-  const send = () => {
-    if (!canSend()) return;
-    const files = attachments().map((name) => `📎 ${name}`);
-    sendMessage(props.chatId, [...files, draft()].filter((s) => s.trim()).join("\n"), replyOf(props.chatId));
-    setDraft(props.chatId, "");
-    setReply(props.chatId, undefined);
-    attachments.set([]);
-  };
   const attach = async (source: "files" | "photos") => {
     if (picking()) return;
     picking.set(true);
@@ -30,7 +26,7 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
     try {
       const picked = source === "photos" ? await Picker.pickImages({ multiple: true }) : await Picker.pickFiles({ multiple: true });
       if (picked.length) {
-        attachments.update((all) => [...new Set([...all, ...picked.map((p) => p.file.name)])]);
+        setAttachments(props.chatId, [...new Set([...attachments(), ...picked.map((p) => ("name" in p ? p.name : p.file.name))])]);
       }
     } catch {
       pickerError.set("Could not open the file picker. Please try again.");
@@ -48,13 +44,7 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
         {(reply) => (
           <View class="mb-2 flex-row items-center gap-2 rounded-xl border border-border bg-muted px-3 py-1.5">
             <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`${reply().author}: ${reply().text}`}</Text>
-            <Button
-              accessibilityLabel="Cancel reply"
-              onPress={() => setReply(props.chatId, undefined)}
-              class="size-6 items-center justify-center rounded-full hover:bg-accent"
-            >
-              <Icon name="x" size={13} tone="muted-foreground" />
-            </Button>
+            <IconButton small icon="x" label="Cancel reply" onPress={() => setReply(props.chatId, undefined)} />
           </View>
         )}
       </If>
@@ -66,13 +56,17 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
                 <View class="flex-row items-center gap-1.5 rounded-full border border-border bg-background py-1 ps-2.5 pe-1">
                   <Icon name="paperclip" size={14} tone="muted-foreground" />
                   <Text class="text-sm text-foreground">{name()}</Text>
-                  <Button
-                    accessibilityLabel={`Remove ${name()}`}
-                    onPress={() => attachments.update((all) => all.filter((n) => n !== name()))}
-                    class="size-6 items-center justify-center rounded-full hover:bg-accent"
-                  >
-                    <Icon name="x" size={12} tone="muted-foreground" />
-                  </Button>
+                  <IconButton
+                    small
+                    icon="x"
+                    label={`Remove ${name()}`}
+                    onPress={() =>
+                      setAttachments(
+                        props.chatId,
+                        attachments().filter((n) => n !== name()),
+                      )
+                    }
+                  />
                 </View>
               )}
             </Each>
@@ -113,16 +107,17 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
           <Input
             value={draft()}
             onChange={({ value }) => setDraft(props.chatId, value)}
-            onSubmit={() => enterSends() && send()}
+            onSubmit={() => enterSends() && sendDraft(props.chatId)}
             multiline
             submitBehavior={enterSends() ? "submit" : "newline"}
             placeholder={`Message ${chatById(props.chatId)?.title ?? ""}`}
-            class="min-h-8 flex-1 py-1 text-foreground placeholder:text-muted-foreground"
+            variant="bare"
+            class="flex-1"
           />
           <Button
             accessibilityLabel="Send"
             disabled={!canSend()}
-            onPress={send}
+            onPress={() => sendDraft(props.chatId)}
             class={`size-8 items-center justify-center rounded-full ${canSend() ? (props.bubble ? "" : "bg-primary active:bg-primary/80") : "bg-primary-disabled"}`}
             style={canSend() && props.bubble ? { backgroundColor: props.bubble.background } : undefined}
           >

@@ -1,12 +1,12 @@
 // Invite friends and Get the mobile app: small dialogs opened from the account menu.
 import { Clipboard, openUrl, signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
-import { fieldClass, Icon, IconButton, type IconName, TextButton } from "../components/ui";
+import { Icon } from "../components/ui/Icon";
+import { type IconName } from "../components/ui/icons";
+import { Input } from "../components/ui/Input";
+import { Modal } from "../components/ui/Modal";
+import { TextButton } from "../components/ui/TextButton";
 import { inviteOpen, mobileAppOpen } from "../nav";
 import { mobileAppUrls, referral } from "../store";
-
-const dialogClass =
-  "mt-24 w-full max-w-sm gap-4 self-center rounded-(--radius) border border-border bg-popover p-5 shadow-lg shadow-shadow-color";
 
 const copied = signal(false);
 
@@ -26,7 +26,12 @@ export function InviteDialog() {
     copied.set(true);
   };
   return (
-    <Dialog
+    <Modal
+      size="sm"
+      class="gap-4"
+      title={`Give a friend ${referral.trialWeeks} weeks free`}
+      dismissLabel="Close invite"
+      onDismiss={close}
       open={inviteOpen()}
       onOpenChange={({ open }) => {
         if (!open) {
@@ -34,50 +39,34 @@ export function InviteDialog() {
           close();
         }
       }}
-      animation="fade"
-      backdropClass="bg-overlay"
-      class={dialogClass}
     >
-      <View class="flex-row items-start justify-between gap-2">
-        <Text role="header" class="flex-1 text-lg font-semibold text-popover-foreground">
-          {`Give a friend ${referral.trialWeeks} weeks free`}
-        </Text>
-        <IconButton icon="x" label="Close invite" onPress={close} />
-      </View>
       <View class="gap-3">
         <Perk icon="sparkles">{`They get ${referral.trialWeeks} weeks free.`}</Perk>
         <Perk icon="clock">You get a free month when they start their trial with a new card.</Perk>
       </View>
-      <Input readonly value={referral.url} accessibilityLabel="Invite link" class={fieldClass} />
-      <Button onPress={copy} class="min-h-10 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4 active:bg-primary/80">
-        <Icon name={copied() ? "check" : "copy"} size={16} tone="primary-foreground" />
-        <Text class="text-sm font-medium text-primary-foreground">{copied() ? "Copied" : "Copy link"}</Text>
-      </Button>
-    </Dialog>
+      <Input readonly value={referral.url} accessibilityLabel="Invite link" />
+      <TextButton variant="primary" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy link"} onPress={copy} />
+    </Modal>
   );
 }
 
 export function MobileAppDialog() {
   const close = () => mobileAppOpen.set(false);
   return (
-    <Dialog
+    <Modal
+      size="sm"
+      class="gap-4"
+      title="Get the mobile app"
+      dismissLabel="Close mobile app"
+      onDismiss={close}
       open={mobileAppOpen()}
       onOpenChange={({ open }) => !open && close()}
-      animation="fade"
-      backdropClass="bg-overlay"
-      class={dialogClass}
     >
-      <View class="flex-row items-start justify-between gap-2">
-        <Text role="header" class="flex-1 text-lg font-semibold text-popover-foreground">
-          Get the mobile app
-        </Text>
-        <IconButton icon="x" label="Close mobile app" onPress={close} />
-      </View>
       <Text class="text-sm text-muted-foreground">Your bots, chats and approvals, on your phone.</Text>
       <View class="gap-2">
         <TextButton label="App Store" onPress={() => void openUrl(mobileAppUrls.ios)} />
         <TextButton label="Google Play" onPress={() => void openUrl(mobileAppUrls.android)} />
       </View>
-    </Dialog>
+    </Modal>
   );
 }

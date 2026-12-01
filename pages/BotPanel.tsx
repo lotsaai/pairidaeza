@@ -1,8 +1,21 @@
 // A bot's details: settings, routines, pages and computer, in tabs.
 import { Scroll, Text, View } from "nsh";
-import { AlertDialog, Button, Input, Select, Sheet, Tab, Tabs, TextView } from "nsh/base";
-import { BotFace, Choices, Field, fieldClass, Icon, IconButton, popupClass, SectionTitle, SwitchRow, TextButton } from "../components/ui";
-import { nav, type PanelTab, panelBotId, panelPageId, panelRoutineId, panelTab, roomy, wide } from "../nav";
+import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
+import { Input } from "../components/ui/Input";
+import { BotFace } from "../components/bots/BotFace";
+import { Choices } from "../components/ui/Choices";
+import { FailureNote } from "../components/ui/FailureNote";
+import { Field } from "../components/ui/Field";
+import { Icon } from "../components/ui/Icon";
+import { IconButton } from "../components/ui/IconButton";
+import { SelectField } from "../components/ui/SelectField";
+import { SectionTitle } from "../components/ui/SectionTitle";
+import { Spinner } from "../components/ui/Spinner";
+import { NavRow } from "../components/ui/NavRow";
+import { SwitchRow } from "../components/ui/SwitchRow";
+import { TextButton } from "../components/ui/TextButton";
+import { isBusy } from "../ops";
+import { closePanel, type PanelTab, panelPageId, panelRoutineId, panelTab, wide } from "../nav";
 import {
   addRoutine,
   type Bot,
@@ -42,40 +55,35 @@ function SettingsTab(props: { bot: Bot }) {
       <Field label="Name">
         <Input
           value={props.bot.name}
-          onChange={({ value }) => value.trim() && updateBot(props.bot.id, { name: value })}
-          class={fieldClass}
+          onChange={({ value }) => {
+            if (value.trim()) void updateBot(props.bot.id, { name: value });
+          }}
         />
       </Field>
       <Field label="Instructions">
         <Input
           value={props.bot.instructions}
-          onChange={({ value }) => updateBot(props.bot.id, { instructions: value })}
+          onChange={({ value }) => void updateBot(props.bot.id, { instructions: value })}
           multiline
           placeholder="What this bot does and how"
-          class={`${fieldClass} min-h-28 py-2`}
+          class="min-h-28"
         />
       </Field>
       <Field label="Model">
-        <Select
+        <SelectField
+          label="Model"
+          class="w-full"
           items={models}
           value={props.bot.model}
-          onChange={({ value }) => value && updateBot(props.bot.id, { model: value })}
-          accessibilityLabel="Model"
-          popupClass={popupClass}
-          itemClass="rounded-md px-3 py-2 text-popover-foreground focus:bg-accent selected:font-medium"
-          trigger={
-            <View class={`${fieldClass} flex-row items-center justify-between`}>
-              <Text class="text-foreground">{models.find((m) => m.value === props.bot.model)?.title}</Text>
-              <Icon name="chevron-right" size={16} tone="muted-foreground" />
-            </View>
-          }
+          onChange={(model) => void updateBot(props.bot.id, { model })}
         />
       </Field>
       <SwitchRow
         label="Notify me when a task finishes"
         checked={props.bot.notifyOnFinish}
-        onChange={(on) => updateBot(props.bot.id, { notifyOnFinish: on })}
+        onChange={(on) => void updateBot(props.bot.id, { notifyOnFinish: on })}
       />
+      <FailureNote kind="bot.update" target={props.bot.id} />
     </View>
   );
 }
@@ -90,8 +98,7 @@ async function confirmDeleteRoutine(routine: Routine) {
     ],
   });
   if (action !== "delete") return;
-  removeRoutine(routine.id);
-  panelRoutineId.set(null);
+  void removeRoutine(routine.id);
 }
 
 function RoutineEditor(props: { routine: Routine }) {
@@ -100,21 +107,21 @@ function RoutineEditor(props: { routine: Routine }) {
     <View class="gap-5">
       <BackTo label="Routines" onPress={() => panelRoutineId.set(null)} />
       <Field label="Name">
-        <Input value={r().name} onChange={({ value }) => updateRoutine(r().id, { name: value })} class={fieldClass} />
+        <Input value={r().name} onChange={({ value }) => void updateRoutine(r().id, { name: value })} />
       </Field>
       <Field label="Instruction">
         <Input
           value={r().instruction}
-          onChange={({ value }) => updateRoutine(r().id, { instruction: value })}
+          onChange={({ value }) => void updateRoutine(r().id, { instruction: value })}
           multiline
           placeholder="What to do each time it runs"
-          class={`${fieldClass} min-h-24 py-2`}
+          class="min-h-24"
         />
       </Field>
       <Field label="Schedule">
-        <Input value={r().schedule} onChange={({ value }) => updateRoutine(r().id, { schedule: value })} class={fieldClass} />
+        <Input value={r().schedule} onChange={({ value }) => void updateRoutine(r().id, { schedule: value })} />
       </Field>
-      <SwitchRow label="Active" checked={r().active} onChange={(active) => updateRoutine(r().id, { active })} />
+      <SwitchRow label="Active" checked={r().active} onChange={(active) => void updateRoutine(r().id, { active })} />
       <View class="gap-2">
         <SectionTitle>Recent runs</SectionTitle>
         <If when={r().runs.length > 0} else={<Text class="px-1 text-sm text-muted-foreground">Not run yet</Text>}>
@@ -128,16 +135,22 @@ function RoutineEditor(props: { routine: Routine }) {
           </Each>
         </If>
       </View>
+      <FailureNote kind={["routine.update", "routine.remove", "routine.run"]} target={r().id} />
       <View class="flex-row justify-between">
-        <Button
+        <TextButton
+          variant="danger"
+          icon="trash"
+          label="Delete…"
           accessibilityLabel="Delete routine"
+          op={{ kind: "routine.remove", target: r().id }}
           onPress={() => void confirmDeleteRoutine(r())}
-          class="flex-row items-center gap-2 rounded-full px-3 py-1.5 hover:bg-accent"
-        >
-          <Icon name="trash" size={16} tone="destructive" />
-          <Text class="text-sm text-destructive">Delete…</Text>
-        </Button>
-        <TextButton label="Run now" onPress={() => runRoutine(r().id)} />
+        />
+        <TextButton
+          label="Run now"
+          op={{ kind: "routine.run", target: r().id }}
+          busyLabel="Running…"
+          onPress={() => void runRoutine(r().id)}
+        />
       </View>
     </View>
   );
@@ -148,29 +161,31 @@ function RoutineList(props: { bot: Bot }) {
     <View class="gap-2">
       <Each of={routinesOf(props.bot.id)} key={(r) => r.id}>
         {(r) => (
-          <Button
+          <NavRow
+            variant="card"
+            icon="clock"
+            iconTone={r().active ? "foreground" : "muted-foreground"}
+            label={r().name}
+            detail={r().active ? r().schedule : "Paused"}
             onPress={() => panelRoutineId.set(r().id)}
-            class="flex-row items-center gap-3 rounded-(--radius) border border-border p-3 hover:bg-accent active:bg-accent"
-          >
-            <Icon name="clock" size={18} tone={r().active ? "foreground" : "muted-foreground"} />
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="truncate font-medium text-foreground">{r().name}</Text>
-              <Text class="truncate text-sm text-muted-foreground">{r().active ? r().schedule : "Paused"}</Text>
-            </View>
-            <Icon name="chevron-right" size={16} tone="muted-foreground" />
-          </Button>
+          />
         )}
       </Each>
       <If when={routinesOf(props.bot.id).length === 0}>
         <Text class="px-1 py-2 text-sm text-muted-foreground">No routines yet. A routine runs an instruction on a schedule.</Text>
       </If>
       <Button
-        onPress={() => panelRoutineId.set(addRoutine(props.bot.id))}
-        class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent"
+        onPress={() => void addRoutine(props.bot.id)}
+        disabled={isBusy({ kind: "routine.add", target: props.bot.id })}
+        busy={isBusy({ kind: "routine.add", target: props.bot.id })}
+        class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent disabled:opacity-40"
       >
-        <Icon name="plus" size={16} tone="muted-foreground" />
+        <If when={isBusy({ kind: "routine.add", target: props.bot.id })} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
+          <Spinner />
+        </If>
         <Text class="text-sm text-muted-foreground">New routine</Text>
       </Button>
+      <FailureNote kind="routine.add" target={props.bot.id} />
     </View>
   );
 }
@@ -204,17 +219,13 @@ function PageList(props: { bot: Bot }) {
     <View class="gap-2">
       <Each of={pagesOf(props.bot.id)} key={(p) => p.id}>
         {(p) => (
-          <Button
+          <NavRow
+            variant="card"
+            icon="file-text"
+            label={p().title}
+            detail={`Updated ${p().updated}`}
             onPress={() => panelPageId.set(p().id)}
-            class="flex-row items-center gap-3 rounded-(--radius) border border-border p-3 hover:bg-accent active:bg-accent"
-          >
-            <Icon name="file-text" size={18} tone="muted-foreground" />
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="truncate font-medium text-foreground">{p().title}</Text>
-              <Text class="text-sm text-muted-foreground">{`Updated ${p().updated}`}</Text>
-            </View>
-            <Icon name="chevron-right" size={16} tone="muted-foreground" />
-          </Button>
+          />
         )}
       </Each>
       <If when={pagesOf(props.bot.id).length === 0}>
@@ -245,7 +256,8 @@ function ComputerTab(props: { bot: Bot }) {
         <Icon name="monitor" size={18} tone="muted-foreground" />
         <Text class="text-sm text-muted-foreground">Where this bot runs commands and browses.</Text>
       </View>
-      <Choices options={computerModes} value={props.bot.computer} onChange={(computer) => updateBot(props.bot.id, { computer })} />
+      <Choices options={computerModes} value={props.bot.computer} onChange={(computer) => void updateBot(props.bot.id, { computer })} />
+      <FailureNote kind="bot.update" target={props.bot.id} />
     </View>
   );
 }
@@ -305,45 +317,7 @@ export function BotDetails(props: { botId: string; onClose: () => void }) {
   );
 }
 
-const closePanel = () => panelBotId.set(null);
-
-/** The panel beside the chat on roomy windows. */
-export function BotPanelSide() {
-  return (
-    <If when={roomy() ? panelBotId() : null}>
-      {(id) => (
-        <View class="w-96 border-l border-border">
-          <BotDetails botId={id()} onClose={closePanel} />
-        </View>
-      )}
-    </If>
-  );
-}
-
-/** The panel as a sheet on wide windows too narrow to keep it beside the chat. */
-export function BotPanelSheet() {
-  return (
-    <Sheet
-      open={wide() && !roomy() && panelBotId() !== null}
-      onOpenChange={({ open }) => !open && closePanel()}
-      side="right"
-      backdropClass="bg-overlay"
-      popupClass="h-full w-96 max-w-full border-l border-border bg-background pt-[env(safe-area-inset-top)]"
-    >
-      <If when={panelBotId()}>{(id) => <BotDetails botId={id()} onClose={closePanel} />}</If>
-    </Sheet>
-  );
-}
-
 /** The phone's page for a bot. */
 export function BotPage(props: { botId: string }) {
-  return (
-    <BotDetails
-      botId={props.botId}
-      onClose={() => {
-        closePanel();
-        nav.pop();
-      }}
-    />
-  );
+  return <BotDetails botId={props.botId} onClose={closePanel} />;
 }

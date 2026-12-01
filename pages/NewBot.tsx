@@ -1,36 +1,35 @@
-// Creating a bot: a name and an identity color, then its chat opens.
+// Creating a bot: a name and an identity color, then its chat opens (the `bot.create` follow-up in nav.ts).
 import { signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
-import { BotFace, IconButton, TextButton } from "../components/ui";
-import { newBotOpen, openChat } from "../nav";
+import { Button } from "nsh/base";
+import { Modal } from "../components/ui/Modal";
+import { Input } from "../components/ui/Input";
+import { BotFace } from "../components/bots/BotFace";
+import { FailureNote } from "../components/ui/FailureNote";
+import { IconButton } from "../components/ui/IconButton";
+import { TextButton } from "../components/ui/TextButton";
+import { isBusy } from "../ops";
+import { newBotOpen } from "../nav";
 import { botColors, createBot } from "../store";
 
-export function NewBotDialog() {
+const op = { kind: "bot.create" } as const;
+const pending = () => isBusy(op);
+const close = () => newBotOpen.set(false);
+
+/** The form: mounted only while the dialog is open, so the name and color start fresh each time. */
+function NewBotForm() {
   const name = signal("");
   const color = signal(botColors[0]);
-  const close = () => {
-    newBotOpen.set(false);
-    name.set("");
-  };
   const create = () => {
     if (!name().trim()) return;
-    const id = createBot(name(), color());
-    close();
-    openChat(id);
+    void createBot({ name: name(), color: color() });
   };
   return (
-    <Dialog
-      open={newBotOpen()}
-      onOpenChange={({ open }) => !open && close()}
-      animation="fade"
-      backdropClass="bg-overlay"
-      class="mt-24 w-full max-w-md gap-5 self-center rounded-(--radius) border border-border bg-popover p-5 shadow-lg shadow-shadow-color"
-    >
+    <View class="gap-5">
       <View class="flex-row items-center justify-between">
         <Text role="header" class="text-lg font-semibold text-popover-foreground">
           New bot
         </Text>
-        <IconButton icon="x" label="Close" onPress={close} />
+        <IconButton icon="x" label="Close" disabled={pending()} onPress={close} />
       </View>
       <View class="items-center">
         <BotFace
@@ -42,10 +41,10 @@ export function NewBotDialog() {
         value={name()}
         onChange={({ value }) => name.set(value)}
         onSubmit={create}
+        readonly={pending()}
         autoFocus
         placeholder="Name"
         accessibilityLabel="Bot name"
-        class="min-h-10 rounded-(--radius) border border-input px-3 text-foreground placeholder:text-muted-foreground"
       />
       <View class="flex-row flex-wrap justify-center gap-2">
         <Each of={botColors} key={(c) => c}>
@@ -53,6 +52,7 @@ export function NewBotDialog() {
             <Button
               accessibilityLabel={`Color ${c()}`}
               selected={color() === c()}
+              disabled={pending()}
               onPress={() => color.set(c())}
               class="size-8 items-center justify-center rounded-full border-2 border-transparent selected:border-foreground"
             >
@@ -61,10 +61,27 @@ export function NewBotDialog() {
           )}
         </Each>
       </View>
+      <FailureNote {...op} />
       <View class="flex-row justify-end gap-2">
-        <TextButton label="Cancel" onPress={close} />
-        <TextButton label="Create" variant="primary" onPress={create} />
+        <TextButton label="Cancel" disabled={pending()} onPress={close} />
+        <TextButton label="Create" variant="primary" op={op} busyLabel="Creating…" onPress={create} />
       </View>
-    </Dialog>
+    </View>
+  );
+}
+
+export function NewBotDialog() {
+  return (
+    <Modal
+      open={newBotOpen()}
+      onOpenChange={({ open }) => !open && close()}
+      closeOnEscape={!pending()}
+      closeOnBackdropPress={!pending()}
+      size="md"
+    >
+      <If when={newBotOpen()}>
+        <NewBotForm />
+      </If>
+    </Modal>
   );
 }

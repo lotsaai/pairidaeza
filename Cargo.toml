@@ -14,47 +14,39 @@ async-trait = "0.1"
 axum = "0.8"
 axum-extra = { version = "0.12.6", features = ["typed-header", "cookie"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "main", default-features = false }
-base64 = "0.23.1"
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
 deadpool-postgres = "0.14"
 dirs = "7"
 eyre = "0.6"
+fantoccini = { version = "0.22.1", default-features = false }
 http = "1"
 http-body-util = "0.1"
 jiff = "0.2"
-jsonrpsee = { version = "0.26", default-features = false }
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
-nsh-base = "0.5.0"
-nsh-core = "0.5.0"
-nsh-engine = "0.5.0"
-nsh-platform-linux = "0.5.0"
-nsh-platform-macos = "0.5.0"
-nsh-platform-windows = "0.5.0"
-nsh-testing = "0.5.0"
+log = "0.4"
+nsh-base = "0.7.2"
+nsh-core = "0.7.2"
+nsh-engine = "0.7.2"
+nsh-testing = "0.7.2"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
-postgres-types = { version = "0.2", features = ["with-uuid-1"] }
 protocol = { path = "crates/protocol" }
-rand = "0.10.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["default-tls", "http2", "json"] }
-rusqlite = { version = "0.42.0", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 schemars = "1"
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11.1"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+telemetry = { path = "crates/telemetry" }
 test-context = "0.5.8"
 thiserror = "2"
 time = "0.3.55"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tokio-postgres = { version = "0.7.18", features = ["with-jiff-0_2", "with-serde_json-1", "with-uuid-1"] }
-tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 tokio-util = "0.7"
-toml = "1.2.1+spec-1.1.0"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 tower-sessions = { version = "0.15.0", default-features = false, features = ["axum-core"] }
@@ -62,13 +54,53 @@ tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["serde", "v7"] }
 validator = { version = "0.21", features = ["derive"] }
+webpki-root-certs = "1"
 
 [workspace.lints.rust]
 warnings = "deny"
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_lifetimes = "warn"
 
 [workspace.lints.clippy]
-all = "deny"
-uninlined_format_args = "deny"
+all = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "warn"
+as_pointer_underscore = "warn"
+assertions_on_result_states = "warn"
+clone_on_ref_ptr = "warn"
+cargo = { level = "warn", priority = -1 }
+multiple_crate_versions = "allow"
+cast_precision_loss = "allow"
+float_cmp = "allow"
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "warn", priority = -1 }
+deref_by_slicing = "warn"
+disallowed_script_idents = "warn"
+empty_drop = "warn"
+empty_enum_variants_with_brackets = "warn"
+empty_structs_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+if_then_some_else_none = "warn"
+literal_string_with_formatting_args = "warn"
+map_err_ignore = "warn"
+# pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+redundant_type_annotations = "warn"
+renamed_function_params = "warn"
+semicolon_outside_block = "warn"
+implicit_clone = "warn"
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unneeded_field_pattern = "warn"
+unused_result_ok = "warn"
 
 [profile.release]
 lto = "thin"

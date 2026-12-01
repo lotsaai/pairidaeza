@@ -1,7 +1,14 @@
 // Browse: the search, the category chips, then featured apps, plugins and more apps.
-import { openUrl, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
-import { AppMenu, fieldClass, Icon, MenuRow, TextButton } from "../../components/ui";
+import { signal, Text, View } from "nsh";
+
+import { Input } from "../../components/ui/Input";
+import { AppMenu } from "../../components/ui/AppMenu";
+import { ExternalLink } from "../../components/ui/ExternalLink";
+import { FilterChip } from "../../components/ui/FilterChip";
+
+import { Icon } from "../../components/ui/Icon";
+import { MenuRow } from "../../components/ui/MenuRow";
+import { TextButton } from "../../components/ui/TextButton";
 import {
   type App,
   appById,
@@ -94,19 +101,14 @@ function ShowMore(props: { onPress: () => void }) {
 function Chip(props: { name: string | null }) {
   const on = () => category() === props.name;
   return (
-    <Button
+    <FilterChip
+      label={props.name ? categoryLabel(props.name) : "All"}
       selected={on()}
-      accessibilityLabel={props.name ? categoryLabel(props.name) : "All"}
       onPress={() => {
         category.set(props.name);
         pluginCount.set(24);
       }}
-      class="min-h-8 items-center justify-center rounded-full bg-secondary px-3.5 selected:bg-primary"
-    >
-      <Text class={`text-sm ${on() ? "text-primary-foreground" : "text-foreground"}`}>
-        {props.name ? categoryLabel(props.name) : "All"}
-      </Text>
-    </Button>
+    />
   );
 }
 
@@ -218,7 +220,7 @@ export function Browse() {
           query.set(value);
           visibleCount.set(PAGE_SIZE);
         }}
-        class={`${fieldClass} min-h-11 rounded-xl px-4`}
+        variant="search"
       />
       <If when={categories().length >= 2 || category()}>
         <Chips />
@@ -266,14 +268,7 @@ export function Browse() {
         </If>
         <If when={!category()}>
           <View class="mt-10 items-center">
-            <Button
-              accessibilityLabel="Submit a plugin"
-              onPress={() => void openUrl(SUBMIT_PLUGIN_URL)}
-              class="flex-row items-center gap-1"
-            >
-              <Text class="text-sm text-muted-foreground">Submit a plugin</Text>
-              <Icon name="arrow-up-right" size={14} tone="muted-foreground" />
-            </Button>
+            <ExternalLink label="Submit a plugin" href={SUBMIT_PLUGIN_URL} />
           </View>
         </If>
       </View>

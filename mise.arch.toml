@@ -1,0 +1,2 @@
+[tools]
+"cargo:docsrs-mcp" = { version = "latest", install_env = { PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig" } }

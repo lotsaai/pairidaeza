@@ -1,9 +1,18 @@
-// A new group chat: a name and 2–10 bots. Beside the chat on roomy windows, a sheet on wide ones, a page on phones.
+// A new group chat: a name and 2–10 bots. In the panel beside or over the chat on wide windows, a page on phones.
 import { Scroll, signal, Text, View } from "nsh";
-import { Checkbox, Input, Sheet } from "nsh/base";
-import { BotFace, Field, fieldClass, Icon, IconButton, TextButton } from "../components/ui";
-import { newGroupOpen, nav, openChat, roomy, wide } from "../nav";
+import { Checkbox } from "nsh/base";
+import { Input } from "../components/ui/Input";
+import { BotFace } from "../components/bots/BotFace";
+import { FailureNote } from "../components/ui/FailureNote";
+import { Field } from "../components/ui/Field";
+import { Icon } from "../components/ui/Icon";
+import { IconButton } from "../components/ui/IconButton";
+import { TextButton } from "../components/ui/TextButton";
+import { isBusy } from "../ops";
+import { closePanel } from "../nav";
 import { botsInSpace, createGroup, currentSpaceId, GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "../store";
+
+const op = { kind: "group.create" } as const;
 
 export function NewGroupForm(props: { onClose: () => void }) {
   const name = signal("");
@@ -20,9 +29,7 @@ export function NewGroupForm(props: { onClose: () => void }) {
     picked.update((all) => (on ? (all.includes(id) || all.length >= GROUP_MEMBER_MAX ? all : [...all, id]) : all.filter((x) => x !== id)));
   const create = () => {
     if (!ready()) return;
-    const id = createGroup(name(), picked());
-    openChat(id);
-    props.onClose();
+    void createGroup(name(), picked());
   };
 
   return (
@@ -38,10 +45,10 @@ export function NewGroupForm(props: { onClose: () => void }) {
           <Input
             value={name()}
             onChange={({ value }) => name.set(value)}
+            readonly={isBusy(op)}
             placeholder="Name group"
             maxLength={GROUP_NAME_MAX_LENGTH}
             accessibilityLabel="Name"
-            class={fieldClass}
           />
         </Field>
         <View class="gap-2">
@@ -53,13 +60,7 @@ export function NewGroupForm(props: { onClose: () => void }) {
               onPress={() => onlySelected.update((v) => !v)}
             />
           </View>
-          <Input
-            value={filter()}
-            onChange={({ value }) => filter.set(value)}
-            placeholder="Filter bots"
-            accessibilityLabel="Filter bots"
-            class={fieldClass}
-          />
+          <Input value={filter()} onChange={({ value }) => filter.set(value)} placeholder="Filter bots" accessibilityLabel="Filter bots" />
           <Text class="px-1 text-sm text-muted-foreground">{`Pick ${GROUP_MEMBER_MIN}–${GROUP_MEMBER_MAX}`}</Text>
           <If when={shown().length > 0} else={<Text class="px-1 py-3 text-sm text-muted-foreground">No bots match</Text>}>
             <View class="gap-1">
@@ -87,53 +88,17 @@ export function NewGroupForm(props: { onClose: () => void }) {
           </If>
         </View>
       </Scroll>
+      <FailureNote {...op} class="px-3 pt-2" />
       <View class="flex-row justify-end border-t border-border p-3">
         <View class={ready() ? "" : "opacity-40"}>
-          <TextButton label="Create group" variant="primary" onPress={create} />
+          <TextButton label="Create group" variant="primary" op={op} busyLabel="Creating…" onPress={create} />
         </View>
       </View>
     </View>
   );
 }
 
-const close = () => newGroupOpen.set(false);
-
-/** The form beside the chat on roomy windows. */
-export function NewGroupPanelSide() {
-  return (
-    <If when={roomy() && newGroupOpen()}>
-      <View class="w-96 border-l border-border">
-        <NewGroupForm onClose={close} />
-      </View>
-    </If>
-  );
-}
-
-/** The form as a sheet on wide windows too narrow to keep it beside the chat. */
-export function NewGroupPanelSheet() {
-  return (
-    <Sheet
-      open={wide() && !roomy() && newGroupOpen()}
-      onOpenChange={({ open }) => !open && close()}
-      side="right"
-      backdropClass="bg-overlay"
-      popupClass="h-full w-96 max-w-full border-l border-border bg-background pt-[env(safe-area-inset-top)]"
-    >
-      <If when={newGroupOpen()}>
-        <NewGroupForm onClose={close} />
-      </If>
-    </Sheet>
-  );
-}
-
 /** The phone's page for the form. */
 export function NewGroupPage() {
-  return (
-    <NewGroupForm
-      onClose={() => {
-        close();
-        nav.pop();
-      }}
-    />
-  );
+  return <NewGroupForm onClose={closePanel} />;
 }

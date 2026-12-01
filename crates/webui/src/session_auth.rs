@@ -1,4 +1,6 @@
+use std::error::Error as StdError;
 use std::fmt;
+use std::io;
 
 use axum_login::{AuthUser, AuthnBackend};
 
@@ -31,23 +33,23 @@ pub(crate) struct Backend(pub(crate) SessionData);
 impl AuthnBackend for Backend {
   type User = User;
   type Credentials = Identity;
-  type Error = std::io::Error;
+  type Error = io::Error;
 
-  async fn authenticate(&self, identity: Identity) -> Result<Option<User>, Self::Error> {
+  async fn authenticate(&self, creds: Identity) -> Result<Option<User>, Self::Error> {
     self
       .0
-      .save_identity(&identity)
+      .save_identity(&creds)
       .await
-      .map_err(|error| std::io::Error::other(Box::<dyn std::error::Error + Send + Sync>::from(error)))?;
-    Ok(Some(User(identity)))
+      .map_err(|error| io::Error::other(Box::<dyn StdError + Send + Sync>::from(error)))?;
+    Ok(Some(User(creds)))
   }
 
-  async fn get_user(&self, id: &String) -> Result<Option<User>, Self::Error> {
+  async fn get_user(&self, user_id: &String) -> Result<Option<User>, Self::Error> {
     self
       .0
-      .identity(id)
+      .identity(user_id)
       .await
       .map(|identity| identity.map(User))
-      .map_err(|error| std::io::Error::other(Box::<dyn std::error::Error + Send + Sync>::from(error)))
+      .map_err(|error| io::Error::other(Box::<dyn StdError + Send + Sync>::from(error)))
   }
 }

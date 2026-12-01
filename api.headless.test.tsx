@@ -8,16 +8,17 @@ test("web bootstrap and save use cookie authentication without bearer tokens", a
     network: {
       "GET */api/data/bootstrap": (request) => {
         expect(request.headers.authorization).toBe(undefined);
-        return { body: { user, documents: { test: { revision: 0, state: { value: "initial" } } } } };
+        return { body: { user, documents: { test: { revision: 0, state: { value: "initial", items: [] } } } } };
       },
       "PATCH */api/data/documents/test": (request) => {
         expect(request.headers.authorization).toBe(undefined);
         expect(request.headers["x-pairidaeza-request"]).toBe("1");
-        return { body: { revision: 1, state: { value: "first" } } };
+        return { body: { revision: 1, state: { value: "first", items: [] } } };
       },
     },
   });
-  await app.waitFor("initial");
+  await app.waitFor("text:Value: initial");
   await app.press("role:button[First]");
+  await app.waitUntil(() => app.requests().some(({ method }) => method === "PATCH"));
   await app.waitFor("Saved");
 });

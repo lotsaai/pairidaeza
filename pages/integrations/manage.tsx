@@ -1,6 +1,8 @@
 // "Your apps": connected apps, installed plugins, MCP servers, and custom tool sources.
-import { TextButton } from "../../components/ui";
-import { apps, connectorPlugins, isConnected, needsSignIn, removeSource, servers, signIn, type Source, sources } from "./catalog";
+import { View } from "nsh";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { TextButton } from "../../components/ui/TextButton";
+import { apps, connectorPlugins, isConnected, needsSignIn, removeSource, servers, signInPlugin, type Source, sources } from "./catalog";
 import { AppTile, Cell, ConnectionStatus, confirmRemove, Grid, Row } from "./parts";
 import { go } from "./route";
 
@@ -8,14 +10,19 @@ const kindLabel = { api: "OpenAPI", graphql: "GraphQL", mcp: "MCP" } as const;
 
 function SourceRow(props: { source: Source }) {
   return (
-    <Row name={props.source.name} detail={`${kindLabel[props.source.kind]} ${props.source.url}`}>
-      <TextButton
-        variant="secondary"
-        label="Remove"
-        accessibilityLabel={`Remove ${props.source.name}`}
-        onPress={() => void confirmRemove(props.source.name).then((yes) => yes && removeSource(props.source.id))}
-      />
-    </Row>
+    <View>
+      <Row name={props.source.name} detail={`${kindLabel[props.source.kind]} ${props.source.url}`}>
+        <TextButton
+          variant="secondary"
+          label="Remove"
+          busyLabel="Removing…"
+          op={{ kind: "source.remove", target: props.source.id }}
+          accessibilityLabel={`Remove ${props.source.name}`}
+          onPress={() => void confirmRemove(props.source.name).then((yes) => yes && void removeSource(props.source.id))}
+        />
+      </Row>
+      <FailureNote kind="source.remove" target={props.source.id} class="px-2.5" />
+    </View>
   );
 }
 
@@ -32,22 +39,32 @@ export function Manage() {
       <Each of={connectorPlugins()} key={(p) => p.source}>
         {(plugin) => (
           <Cell>
-            <Row
-              name={plugin().displayName}
-              detail={plugin().servers.length === 1 ? "1 connector" : `${plugin().servers.length} connectors`}
-              status={<ConnectionStatus state={needsSignIn(plugin()) ? "needs-sign-in" : "connected"} />}
-              openLabel={`Open ${plugin().displayName}`}
-              onOpen={() => go({ name: "plugin", source: plugin().source })}
-            >
-              <If when={needsSignIn(plugin())}>
-                <TextButton
-                  variant="secondary"
-                  label="Sign in"
-                  accessibilityLabel={`Sign in ${plugin().displayName}`}
-                  onPress={() => plugin().servers.forEach((s) => signIn(plugin().source, s.name))}
-                />
-              </If>
-            </Row>
+            <View>
+              <Row
+                name={plugin().displayName}
+                detail={plugin().servers.length === 1 ? "1 connector" : `${plugin().servers.length} connectors`}
+                status={<ConnectionStatus state={needsSignIn(plugin()) ? "needs-sign-in" : "connected"} />}
+                openLabel={`Open ${plugin().displayName}`}
+                onOpen={() => go({ name: "plugin", source: plugin().source })}
+              >
+                <If when={needsSignIn(plugin())}>
+                  <TextButton
+                    variant="secondary"
+                    label="Sign in"
+                    busyLabel="Signing in…"
+                    op={{ kind: "plugin.signIn", target: plugin().source }}
+                    accessibilityLabel={`Sign in ${plugin().displayName}`}
+                    onPress={() =>
+                      void signInPlugin(
+                        plugin().source,
+                        plugin().servers.map((s) => s.name),
+                      )
+                    }
+                  />
+                </If>
+              </Row>
+              <FailureNote kind="plugin.signIn" target={plugin().source} class="px-2.5" />
+            </View>
           </Cell>
         )}
       </Each>

@@ -1,90 +1,72 @@
 {
   "providers": [
-    {
-      "value": "macos",
-      "title": "Server (Mac)"
-    },
-    {
-      "value": "elevenlabs",
-      "title": "ElevenLabs"
-    },
-    {
-      "value": "openai",
-      "title": "OpenAI"
-    },
-    {
-      "value": "cartesia",
-      "title": "Cartesia"
-    },
-    {
-      "value": "fish-audio",
-      "title": "Fish Audio"
-    },
-    {
-      "value": "openai-compatible",
-      "title": "Self-hosted"
-    }
+    { "value": "macos", "title": "Server (Mac)", "keyless": true },
+    { "value": "elevenlabs", "title": "ElevenLabs", "speechModel": true },
+    { "value": "openai", "title": "OpenAI" },
+    { "value": "cartesia", "title": "Cartesia" },
+    { "value": "fish-audio", "title": "Fish Audio", "speechModel": true },
+    { "value": "xai", "title": "xAI", "modelSignIn": "Sign in with SuperGrok or X Premium" },
+    { "value": "openrouter", "title": "OpenRouter", "speechModel": true, "speechModels": true, "freeformVoice": true },
+    { "value": "openai-compatible", "title": "Self-hosted", "freeformVoice": true, "transcriptionVocabulary": true }
   ],
-  "openAiVoices": [
-    {
-      "value": "alloy",
-      "title": "Alloy (Neutral)"
-    },
-    {
-      "value": "ash",
-      "title": "Ash (Clear)"
-    },
-    {
-      "value": "ballad",
-      "title": "Ballad (Warm)"
-    },
-    {
-      "value": "cedar",
-      "title": "Cedar"
-    },
-    {
-      "value": "coral",
-      "title": "Coral (Bright)"
-    },
-    {
-      "value": "echo",
-      "title": "Echo (Even)"
-    },
-    {
-      "value": "fable",
-      "title": "Fable (Narrative)"
-    },
-    {
-      "value": "marin",
-      "title": "Marin"
-    },
-    {
-      "value": "onyx",
-      "title": "Onyx (Deep)"
-    },
-    {
-      "value": "nova",
-      "title": "Nova (Energetic)"
-    },
-    {
-      "value": "sage",
-      "title": "Sage (Calm)"
-    },
-    {
-      "value": "shimmer",
-      "title": "Shimmer (Soft)"
-    },
-    {
-      "value": "verse",
-      "title": "Verse (Expressive)"
+  "voices": {
+    "macos": [],
+    "elevenlabs": [],
+    "openai": [
+      { "value": "alloy", "title": "Alloy (Neutral)" },
+      { "value": "ash", "title": "Ash (Clear)" },
+      { "value": "ballad", "title": "Ballad (Warm)" },
+      { "value": "cedar", "title": "Cedar" },
+      { "value": "coral", "title": "Coral (Bright)" },
+      { "value": "echo", "title": "Echo (Even)" },
+      { "value": "fable", "title": "Fable (Narrative)" },
+      { "value": "marin", "title": "Marin" },
+      { "value": "onyx", "title": "Onyx (Deep)" },
+      { "value": "nova", "title": "Nova (Energetic)" },
+      { "value": "sage", "title": "Sage (Calm)" },
+      { "value": "shimmer", "title": "Shimmer (Soft)" },
+      { "value": "verse", "title": "Verse (Expressive)" }
+    ],
+    "cartesia": [],
+    "fish-audio": [],
+    "xai": [],
+    "openrouter": [],
+    "openai-compatible": [
+      { "value": "af_heart", "title": "Heart (American English, female)" },
+      { "value": "af_bella", "title": "Bella (American English, female)" },
+      { "value": "af_nicole", "title": "Nicole (American English, female)" },
+      { "value": "am_michael", "title": "Michael (American English, male)" },
+      { "value": "am_fenrir", "title": "Fenrir (American English, male)" },
+      { "value": "bf_emma", "title": "Emma (British English, female)" },
+      { "value": "bm_george", "title": "George (British English, male)" },
+      { "value": "bm_fable", "title": "Fable (British English, male)" }
+    ]
+  },
+  "speechModels": {},
+  "signIn": {
+    "xai": {
+      "begin": {
+        "mode": "device-code",
+        "loginId": "login-1",
+        "provider": "xai",
+        "verificationUri": "https://example.test/device",
+        "userCode": "ABCD-1234",
+        "expiresInSeconds": 300
+      },
+      "saved": { "value": "cred-model-new", "title": "xAI" }
     }
-  ],
+  },
+  "oauth": null,
   "provider": "openai",
   "connected": ["openai"],
+  "linked": {},
   "serverUrl": "",
   "speechModel": "",
   "ttsModel": "",
   "sttModel": "",
+  "sttServerUrl": "",
+  "vocabulary": "",
+  "autoLanguage": true,
   "voice": {
     "openai": "alloy",
     "openai-compatible": "af_heart"

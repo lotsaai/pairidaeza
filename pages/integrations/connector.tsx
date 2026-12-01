@@ -1,17 +1,16 @@
 // A connected app's page: its accounts, adding another, its tools, and uninstalling it.
 import { signal, Text, View } from "nsh";
-import { Button, Collapsible, Input } from "nsh/base";
-import { fieldClass, Icon, TextButton } from "../../components/ui";
-import { type App, accountsOf, addAccount, isConnected, removeAccount, renameAccount, toolLabel, uninstallApp } from "./catalog";
+
+import { Disclosure } from "../../components/ui/Disclosure";
+import { Input } from "../../components/ui/Input";
+import { FailureNote } from "../../components/ui/FailureNote";
+
+import { TextButton } from "../../components/ui/TextButton";
+
+import { type App, accountsOf, addAccount, removeAccount, renameAccount, toolLabel, uninstallApp } from "./catalog";
 import { confirmRemove, Logo } from "./parts";
-import { stack } from "./route";
 
 const toolsOpen = signal(false);
-
-/** Closes the page once the app is gone. */
-const leaveIfGone = (id: string) => {
-  if (!isConnected(id)) stack.pop();
-};
 
 export function ConnectorDetail(props: { app: App }) {
   return (
@@ -24,73 +23,66 @@ export function ConnectorDetail(props: { app: App }) {
         <TextButton
           variant="secondary"
           label="Uninstall"
-          onPress={() =>
-            void confirmRemove(props.app.name).then((yes) => {
-              if (!yes) return;
-              uninstallApp(props.app.id);
-              leaveIfGone(props.app.id);
-            })
-          }
+          busyLabel="Uninstalling…"
+          op={{ kind: "app.uninstall", target: props.app.id }}
+          onPress={() => void confirmRemove(props.app.name).then((yes) => yes && void uninstallApp(props.app.id))}
         />
       </View>
+      <FailureNote kind="app.uninstall" target={props.app.id} />
       <View class="gap-1">
         <Each of={accountsOf(props.app.id)} key="index">
           {(label, index) => (
-            <View class="flex-row items-center gap-2">
-              <Input
-                accessibilityLabel="Account label"
-                value={label()}
-                onChange={({ value }) => renameAccount(props.app.id, index(), value)}
-                class={`${fieldClass} min-w-0 flex-1 border-transparent bg-transparent px-2 hover:bg-accent/60`}
-              />
-              <TextButton
-                variant="ghost"
-                label="Remove"
-                accessibilityLabel={`Remove account ${label()}`}
-                onPress={() => {
-                  removeAccount(props.app.id, index());
-                  leaveIfGone(props.app.id);
-                }}
-              />
+            <View>
+              <View class="flex-row items-center gap-2">
+                <Input
+                  accessibilityLabel="Account label"
+                  value={label()}
+                  onChange={({ value }) => void renameAccount(props.app.id, index(), value)}
+                  variant="inline"
+                  class="min-w-0 flex-1"
+                />
+                <TextButton
+                  variant="ghost"
+                  label="Remove"
+                  busyLabel="Removing…"
+                  op={{ kind: "account.remove", target: `${props.app.id}:${index()}` }}
+                  accessibilityLabel={`Remove account ${label()}`}
+                  onPress={() => void removeAccount(props.app.id, index())}
+                />
+              </View>
+              <FailureNote kind={["account.rename", "account.remove"]} target={`${props.app.id}:${index()}`} />
             </View>
           )}
         </Each>
         <View class="items-start">
-          <Button
+          <TextButton
+            variant="ghost"
+            icon="plus"
+            label="Add another"
+            busyLabel="Adding…"
             accessibilityLabel="Add another"
-            onPress={() => addAccount(props.app.id)}
-            class="min-h-9 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-accent"
-          >
-            <Icon name="plus" size={14} tone="muted-foreground" />
-            <Text class="text-sm text-muted-foreground">Add another</Text>
-          </Button>
+            op={{ kind: "account.add", target: props.app.id }}
+            onPress={() => void addAccount(props.app.id)}
+          />
         </View>
+        <FailureNote kind="account.add" target={props.app.id} />
       </View>
       <If when={props.app.tools.length > 0}>
-        <Collapsible
+        <Disclosure
+          label={props.app.tools.length === 1 ? "1 tool" : `${props.app.tools.length} tools`}
           open={toolsOpen()}
-          content={
-            <View class="flex-row flex-wrap gap-1.5 pt-3">
-              <Each of={props.app.tools} key={(t) => t}>
-                {(tool) => (
-                  <View class="rounded-full bg-secondary px-2.5 py-1">
-                    <Text class="text-xs text-secondary-foreground">{toolLabel(tool(), props.app)}</Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-          }
+          onToggle={() => toolsOpen.update((o) => !o)}
         >
-          <View
-            role="button"
-            accessibilityLabel="Tools"
-            onPress={() => toolsOpen.update((o) => !o)}
-            class="flex-row items-center gap-1 px-2"
-          >
-            <Text class="text-sm text-muted-foreground">{props.app.tools.length === 1 ? "1 tool" : `${props.app.tools.length} tools`}</Text>
-            <Icon name={toolsOpen() ? "chevron-down" : "chevron-right"} size={14} tone="muted-foreground" />
+          <View class="flex-row flex-wrap gap-1.5 pt-3">
+            <Each of={props.app.tools} key={(t) => t}>
+              {(tool) => (
+                <View class="rounded-full bg-secondary px-2.5 py-1">
+                  <Text class="text-xs text-secondary-foreground">{toolLabel(tool(), props.app)}</Text>
+                </View>
+              )}
+            </Each>
           </View>
-        </Collapsible>
+        </Disclosure>
       </If>
     </View>
   );

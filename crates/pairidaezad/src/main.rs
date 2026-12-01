@@ -1,4 +1,4 @@
-use std::future::Future;
+//! API server executable: loads configuration, initializes telemetry, and serves bearer-authenticated routes.
 
 use pairidaezad::{Config, application};
 use telemetry::{Service, Telemetry};

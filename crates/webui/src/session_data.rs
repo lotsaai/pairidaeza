@@ -1,5 +1,6 @@
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use openidconnect::{OAuth2TokenResponse, RefreshToken};
 
@@ -90,7 +91,7 @@ impl SessionData {
       .await?;
     let Some(row) = row else { return Ok(None) };
     let mut identity: Identity = serde_json::from_value(row.get(0))?;
-    if identity.expires_at <= time::OffsetDateTime::now_utc().unix_timestamp().saturating_add(30) {
+    if identity.expires_at <= OffsetDateTime::now_utc().unix_timestamp().saturating_add(30) {
       let Some(refresh_token) = identity.refresh_token.as_ref() else {
         transaction
           .execute("delete from tower_sessions.identity where id = $1", &[&id])
@@ -110,7 +111,7 @@ impl SessionData {
         .request_async(&adapter)
         .await?;
       let expires = response.expires_in().ok_or_else(|| eyre::eyre!("refresh response lacks expiry"))?;
-      identity.expires_at = time::OffsetDateTime::now_utc()
+      identity.expires_at = OffsetDateTime::now_utc()
         .unix_timestamp()
         .checked_add(i64::try_from(expires.as_secs())?)
         .ok_or_else(|| eyre::eyre!("invalid refresh expiry"))?;

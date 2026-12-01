@@ -1,9 +1,10 @@
 // The chats: the desktop sidebar and the phone's first page. Its list shows chats by space and section, or Activity: what the bots are doing.
 import { batch, cleanup, computed, effect, keymap, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { fieldClass, IconButton } from "../components/ui";
+import { Input } from "../components/ui/Input";
+
+import { IconButton } from "../components/ui/IconButton";
 import { currentSpaceId, spaceById } from "../store";
-import { selectedChatId, sidebarCollapsed, sidebarRail, wide } from "../nav";
+import { glide, openChatId, sidebarCollapsed, sidebarRail, wide } from "../nav";
 import { AccountMenu } from "./AccountMenu";
 import { ActivityList, appliedFilterCount, FilterToggle } from "./sidebar/activity";
 import { CreateMenu } from "./sidebar/create-menu";
@@ -25,7 +26,10 @@ function closeSearch() {
 }
 
 /** A collapsed rail opens first: search and Activity need room. */
-const expand = () => sidebarCollapsed.set(false);
+const expand = () => {
+  glide(200);
+  sidebarCollapsed.set(false);
+};
 
 function Header() {
   const rail = sidebarRail;
@@ -59,7 +63,10 @@ function Header() {
         <IconButton
           icon={rail() ? "panel-left-open" : "panel-left-close"}
           label={rail() ? "Show bots" : "Minimize bots"}
-          onPress={() => sidebarCollapsed.update((c) => !c)}
+          onPress={() => {
+            glide(200);
+            sidebarCollapsed.update((c) => !c);
+          }}
         />
       </If>
       <CreateMenu />
@@ -77,7 +84,8 @@ function SearchField() {
         autoFocus
         placeholder={activityMode() ? "Search runs" : "Search"}
         accessibilityLabel={activityMode() ? "Search runs" : "Search chats"}
-        class={`${fieldClass} min-h-9 flex-1 text-sm`}
+        variant="compact"
+        class="flex-1"
       />
       <If when={activityMode()}>
         <FilterToggle />
@@ -93,7 +101,10 @@ export function ChatList() {
   });
   // Alt+Up and Alt+Down move the focused bot row (else the open chat's) within its group.
   keymap.bind(
-    { "alt+up": () => moveRow(focusedRowId() ?? selectedChatId(), -1), "alt+down": () => moveRow(focusedRowId() ?? selectedChatId(), 1) },
+    {
+      "alt+up": () => moveRow(focusedRowId() ?? openChatId() ?? "", -1),
+      "alt+down": () => moveRow(focusedRowId() ?? openChatId() ?? "", 1),
+    },
     { when: "notEditing", repeat: true },
   );
   return (

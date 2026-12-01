@@ -91,7 +91,7 @@ mod native {
   }
 
   fn serialize_tokens(response: &openidconnect::core::CoreTokenResponse, old_refresh: Option<String>) -> Result<String, String> {
-    let refresh = response.refresh_token().map(|t| t.secret().to_owned()).or(old_refresh);
+    let refresh = response.refresh_token().map(|t| t.secret().clone()).or(old_refresh);
     serde_json::to_string(&serde_json::json!({
       "accessToken": response.access_token().secret(),
       "refreshToken": refresh,
@@ -121,9 +121,9 @@ mod native {
       .set_pkce_challenge(challenge)
       .url();
     let transaction = Transaction {
-      state: state.secret().to_owned(),
-      nonce: nonce.secret().to_owned(),
-      verifier: verifier.secret().to_owned(),
+      state: state.secret().clone(),
+      nonce: nonce.secret().clone(),
+      verifier: verifier.secret().clone(),
     };
     serde_json::to_string(
       &serde_json::json!({ "url": url.as_str(), "transaction": serde_json::to_string(&transaction).map_err(|e| e.to_string())? }),
@@ -299,51 +299,54 @@ mod native {
     #[tokio::test]
     #[ignore = "requires the real identity provider and managed browser"]
     async fn real_provider_native_finish_and_bootstrap() {
+      use std::time::Duration;
+
+      use eyre::{WrapErr, eyre};
       use fantoccini::{Client, ClientBuilder, Locator};
       use serde_json::{Value, json};
 
-      async fn journey(client: &Client, user: &str, email: &str, password: &str) -> Result<(), &'static str> {
-        let started: Value =
-          serde_json::from_str(&begin().await.map_err(|_| "start native authorization")?).map_err(|_| "parse native authorization")?;
-        let url = started["url"].as_str().ok_or("missing authorization URL")?;
-        let transaction = started["transaction"].as_str().ok_or("missing transaction")?;
-        client.goto(url).await.map_err(|_| "open authorization")?;
+      async fn journey(client: &Client, user: &str, email: &str, password: &str) -> eyre::Result<()> {
+        let begun = begin().await.map_err(|error| eyre!(error)).wrap_err("start native authorization")?;
+        let started: Value = serde_json::from_str(&begun).wrap_err("parse native authorization")?;
+        let url = started["url"].as_str().ok_or_else(|| eyre!("missing authorization URL"))?;
+        let transaction = started["transaction"].as_str().ok_or_else(|| eyre!("missing transaction"))?;
+        client.goto(url).await.wrap_err("open authorization")?;
         client
           .wait()
           .for_element(Locator::Css("input[name='loginName']"))
           .await
-          .map_err(|_| "find provider username")?
+          .wrap_err("find provider username")?
           .send_keys(user)
           .await
-          .map_err(|_| "enter provider username")?;
+          .wrap_err("enter provider username")?;
         client
           .find(Locator::Css("button[type='submit']"))
           .await
-          .map_err(|_| "find username submit")?
+          .wrap_err("find username submit")?
           .click()
           .await
-          .map_err(|_| "submit username")?;
+          .wrap_err("submit username")?;
         client
           .wait()
           .for_element(Locator::Css("input[type='password']"))
           .await
-          .map_err(|_| "find provider password")?
+          .wrap_err("find provider password")?
           .send_keys(password)
           .await
-          .map_err(|_| "enter provider password")?;
+          .wrap_err("enter provider password")?;
         client
           .find(Locator::Css("button[type='submit']"))
           .await
-          .map_err(|_| "find password submit")?
+          .wrap_err("find password submit")?
           .click()
           .await
-          .map_err(|_| "submit password")?;
+          .wrap_err("submit password")?;
 
         let session = client
           .session_id()
           .await
-          .map_err(|_| "read browser session")?
-          .ok_or("missing browser session")?;
+          .wrap_err("read browser session")?
+          .ok_or_else(|| eyre!("missing browser session"))?;
         let http = reqwest::Client::new();
         let log_url = format!("http://127.0.0.1:17812/session/{session}/se/log");
         let mut callback = None;
@@ -353,12 +356,12 @@ mod native {
             .json(&json!({"type": "performance"}))
             .send()
             .await
-            .map_err(|_| "read browser network events")?
+            .wrap_err("read browser network events")?
             .error_for_status()
-            .map_err(|_| "browser network events rejected")?
+            .wrap_err("browser network events rejected")?
             .json()
             .await
-            .map_err(|_| "parse browser network events")?;
+            .wrap_err("parse browser network events")?;
           if let Some(entries) = entries["value"].as_array() {
             for entry in entries {
               let Some(message) = entry["message"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
@@ -373,30 +376,29 @@ mod native {
           if callback.is_some() {
             break;
           }
-          tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+          tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let callback = callback.ok_or("provider did not redirect to native callback")?;
-        let tokens: Value = serde_json::from_str(
-          &finish(transaction.to_owned(), callback)
-            .await
-            .map_err(|_| "finish native authorization")?,
-        )
-        .map_err(|_| "parse native tokens")?;
+        let callback = callback.ok_or_else(|| eyre!("provider did not redirect to native callback"))?;
+        let finished = finish(transaction.to_owned(), callback)
+          .await
+          .map_err(|error| eyre!(error))
+          .wrap_err("finish native authorization")?;
+        let tokens: Value = serde_json::from_str(&finished).wrap_err("parse native tokens")?;
         let access = tokens["accessToken"]
           .as_str()
           .filter(|value| !value.is_empty())
-          .ok_or("missing access token")?;
+          .ok_or_else(|| eyre!("missing access token"))?;
         let bootstrap: Value = http
           .get("http://127.0.0.1:17810/api/data/bootstrap")
           .bearer_auth(access)
           .send()
           .await
-          .map_err(|_| "request native bootstrap")?
+          .wrap_err("request native bootstrap")?
           .error_for_status()
-          .map_err(|_| "native bootstrap rejected")?
+          .wrap_err("native bootstrap rejected")?
           .json()
           .await
-          .map_err(|_| "parse native bootstrap")?;
+          .wrap_err("parse native bootstrap")?;
         let fixture = bootstrap["documents"]["models"]["state"]["providers"]
           .as_array()
           .is_some_and(|providers| {
@@ -405,7 +407,7 @@ mod native {
               .any(|provider| provider["id"] == "openai-codex" && provider["name"] == "OpenAI Codex" && provider["model"] == "gpt-5.6-luna")
           });
         if bootstrap["user"]["email"].as_str() != Some(email) || !fixture {
-          return Err("native bootstrap missing provider profile or workspace");
+          return Err(eyre!("native bootstrap missing provider profile or workspace"));
         }
         Ok(())
       }
@@ -413,11 +415,12 @@ mod native {
       let user = std::env::var("TEST_USER").expect("TEST_USER must be set");
       let email = std::env::var("TEST_USER_EMAIL").expect("TEST_USER_EMAIL must be set");
       let password = std::env::var("TEST_PASSWORD").expect("TEST_PASSWORD must be set");
+      let chrome = std::env::var("PAIRIDAEZA_TEST_CHROME").expect("PAIRIDAEZA_TEST_CHROME must be set");
       rustls::crypto::ring::default_provider()
         .install_default()
         .expect("install rustls crypto provider");
       let mut caps = serde_json::Map::new();
-      caps.insert("goog:chromeOptions".into(), json!({"args": ["--headless=new"]}));
+      caps.insert("goog:chromeOptions".into(), json!({"binary": chrome, "args": ["--headless=new"]}));
       caps.insert("goog:loggingPrefs".into(), json!({"performance": "ALL"}));
       let client = ClientBuilder::rustls()
         .expect("WebDriver TLS setup failed")
@@ -427,8 +430,8 @@ mod native {
         .expect("WebDriver session could not start");
       let result = journey(&client, &user, &email, &password).await;
       let closed = client.close().await;
-      assert_eq!(result, Ok(()), "native provider authentication journey failed");
-      assert!(closed.is_ok(), "WebDriver session could not close");
+      result.expect("native provider authentication journey failed");
+      closed.expect("WebDriver session could not close");
     }
 
     #[tokio::test]
@@ -452,7 +455,7 @@ mod native {
         "ai.lotsa.pairidaeza:/auth?error=access_denied&state=expected",
         "ai.lotsa.pairidaeza:/other?code=x&state=expected",
       ] {
-        assert!(finish(tx.clone(), callback.into()).await.is_err());
+        finish(tx.clone(), callback.into()).await.unwrap_err();
       }
     }
   }

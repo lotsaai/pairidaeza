@@ -16,10 +16,10 @@ test("native expired credentials refresh before workspace load and persist rotat
     network: {
       "GET */api/data/bootstrap": (request) => {
         expect(request.headers.authorization).toBe("Bearer new-access");
-        return { body: { user, documents: { test: { revision: 0, state: { value: "initial" } } } } };
+        return { body: { user, documents: { test: { revision: 0, state: { value: "initial", items: [] } } } } };
       },
     },
   });
-  await app.waitFor("initial");
+  await app.waitFor("text:Value: initial");
   expect(JSON.parse(app.storage()["pairidaeza.tokens"])).toEqual(rotated);
 });

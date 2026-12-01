@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 #MISE description="Verify Android on Linux and iOS on macOS"
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 case "$(uname -s)" in

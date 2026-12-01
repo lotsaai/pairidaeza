@@ -12,7 +12,7 @@ use tokio_postgres::error::SqlState;
 use tower_sessions::session::{Id, Record};
 use tower_sessions::session_store::{self, Error as StoreError, SessionStore};
 
-impl<E: std::fmt::Debug> From<Error<E>> for StoreError {
+impl<E: Debug> From<Error<E>> for StoreError {
   fn from(err: Error<E>) -> Self {
     match err {
       Error::Postgres(e) => StoreError::Backend(e.to_string()),
@@ -35,7 +35,7 @@ pub struct PostgresStore<E: Debug> {
 
 impl<E> PostgresStore<E>
 where
-  E: std::fmt::Debug,
+  E: Debug,
 {
   /// Creates a browser-session store using the supplied pool.
   pub fn new(pool: Pool) -> Self {
@@ -117,22 +117,22 @@ where
 #[async_trait]
 impl<E> SessionStore for PostgresStore<E>
 where
-  E: std::fmt::Debug + Send + Sync + 'static,
+  E: Debug + Send + Sync + 'static,
 {
-  async fn create(&self, record: &mut Record) -> session_store::Result<()> {
+  async fn create(&self, session_record: &mut Record) -> session_store::Result<()> {
     let mut client = self.pool.get().await.map_err(Error::<E>::from)?;
     let tx = client.transaction().await.map_err(Error::<E>::from)?;
-    while self.id_exists(&tx, &record.id).await? {
-      record.id = Id::default();
+    while self.id_exists(&tx, &session_record.id).await? {
+      session_record.id = Id::default();
     }
-    self.save_with_conn(&tx, record).await?;
+    self.save_with_conn(&tx, session_record).await?;
     tx.commit().await.map_err(Error::<E>::from)?;
     Ok(())
   }
 
-  async fn save(&self, record: &Record) -> session_store::Result<()> {
+  async fn save(&self, session_record: &Record) -> session_store::Result<()> {
     let client = self.pool.get().await.map_err(Error::<E>::from)?;
-    self.save_with_conn(&client, record).await
+    self.save_with_conn(&client, session_record).await
   }
 
   async fn load(&self, session_id: &Id) -> session_store::Result<Option<Record>> {
@@ -168,6 +168,6 @@ where
   }
 }
 
-fn timestamp_from_offset<E: std::fmt::Debug>(dt: OffsetDateTime) -> Result<jiff::Timestamp, E> {
+fn timestamp_from_offset<E: Debug>(dt: OffsetDateTime) -> Result<jiff::Timestamp, E> {
   Ok(jiff::Timestamp::from_nanosecond(dt.unix_timestamp_nanos())?)
 }

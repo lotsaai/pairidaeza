@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 #MISE description="Verify the host's Rust, desktop, browser, and mobile suites"
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
 case "$(uname -s)" in

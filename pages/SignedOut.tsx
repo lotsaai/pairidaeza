@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { cancelSignIn, signInError, signInSession, signInState } from "../auth";
-import { TextButton } from "../components/ui";
+import { TextButton } from "../components/ui/TextButton";
 
 export function SignedOut() {
   return (

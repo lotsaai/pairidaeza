@@ -1,10 +1,14 @@
 // A plugin's page: its apps (the MCP connector) and its skills, each added on its own.
-import { type JSX, openUrl, signal, Text, View } from "nsh";
+import { type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Icon, TextButton } from "../../components/ui";
-import { selectedChatId } from "../../nav";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { Icon } from "../../components/ui/Icon";
+import { TextButton } from "../../components/ui/TextButton";
+import { ExternalLink } from "../../components/ui/ExternalLink";
+import { openChatId } from "../../nav";
+import { pendingOp } from "../../ops";
 import { botById } from "../../store";
-import { assign, installOf, isAssigned, type Plugin, pluginBySource, type PluginPart, setPart, signIn } from "./catalog";
+import { assign, installOf, isAssigned, type Plugin, pluginBySource, type PluginPart, setPart, signInPlugin } from "./catalog";
 import { confirmRemove, Logo } from "./parts";
 
 /** Skills listed before "# more". */
@@ -19,6 +23,9 @@ const sourceHref = (source: string) => {
 /** The recipe open under a skill, by plugin source and skill name. */
 const recipe = signal<string | null>(null);
 const allSkills = signal(false);
+
+/** What a pending operation is about (its payload): only the button that started it spins; its siblings wait disabled. */
+const pendingPayload = <T,>(kind: string, target: string) => pendingOp({ kind, target })?.payload as T | undefined;
 
 function Heading(props: { title: string; count: number }) {
   return (
@@ -53,7 +60,16 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
               <If when={listed()}>
                 <If
                   when={install()?.signedIn.includes(server().name)}
-                  else={<TextButton variant="secondary" label="Sign in" onPress={() => signIn(props.plugin.source, server().name)} />}
+                  else={
+                    <TextButton
+                      variant="secondary"
+                      label="Sign in"
+                      busyLabel="Signing in…"
+                      disabled={pendingPayload("plugin.signIn", props.plugin.source) !== undefined}
+                      busy={pendingPayload<{ servers: string[] }>("plugin.signIn", props.plugin.source)?.servers.includes(server().name)}
+                      onPress={() => void signInPlugin(props.plugin.source, [server().name])}
+                    />
+                  }
                 >
                   <Icon name="check" size={16} tone="success" />
                   <Text class="text-sm text-success">Connected</Text>
@@ -67,7 +83,13 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
                       <TextButton
                         variant="secondary"
                         label="Use in this bot"
-                        onPress={() => assign(botId(), props.plugin.source, server().name)}
+                        busyLabel="Adding…"
+                        disabled={pendingPayload("bot.assignServer", botId()) !== undefined}
+                        busy={
+                          pendingPayload<{ source: string; server: string }>("bot.assignServer", botId())?.server === server().name &&
+                          pendingPayload<{ source: string; server: string }>("bot.assignServer", botId())?.source === props.plugin.source
+                        }
+                        onPress={() => void assign(botId(), props.plugin.source, server().name)}
                       />
                     </If>
                   )}
@@ -77,6 +99,7 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
           )}
         </Each>
       </Rows>
+      <If when={props.botId}>{(botId) => <FailureNote kind="bot.assignServer" target={botId()} />}</If>
     </View>
   );
 }
@@ -93,7 +116,10 @@ function SkillsSection(props: { plugin: Plugin; skillPack: boolean }) {
           <TextButton
             variant="secondary"
             label={skillsOn() ? "Remove skills" : "Add skills"}
-            onPress={() => setPart(props.plugin.source, "skills", !skillsOn())}
+            busyLabel={skillsOn() ? "Removing…" : "Adding…"}
+            disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
+            busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === "skills"}
+            onPress={() => void setPart(props.plugin.source, "skills", !skillsOn())}
           />
         </If>
       </View>
@@ -130,7 +156,7 @@ function SkillsSection(props: { plugin: Plugin; skillPack: boolean }) {
 }
 
 function Body(props: { plugin: Plugin }) {
-  const botId = () => botById(selectedChatId())?.id;
+  const botId = () => botById(openChatId() ?? "")?.id;
   const install = () => installOf(props.plugin.source);
   // Without a connector there is nothing to connect, so the page adds the skills instead.
   const skillPack = props.plugin.servers.length === 0;
@@ -144,14 +170,7 @@ function Body(props: { plugin: Plugin }) {
           <Text role="header" class="truncate text-xl font-semibold text-foreground">
             {props.plugin.displayName}
           </Text>
-          <Button
-            accessibilityLabel="View source"
-            onPress={() => void openUrl(sourceHref(props.plugin.source))}
-            class="flex-row items-center gap-1"
-          >
-            <Text class="text-muted-foreground">View source</Text>
-            <Icon name="arrow-up-right" size={14} tone="muted-foreground" />
-          </Button>
+          <ExternalLink label="View source" href={sourceHref(props.plugin.source)} />
         </View>
         <If
           when={headerOn()}
@@ -159,19 +178,26 @@ function Body(props: { plugin: Plugin }) {
             <TextButton
               variant="primary"
               label={skillPack ? "Add" : "Connect"}
-              onPress={() => setPart(props.plugin.source, headerPart, true)}
+              busyLabel={skillPack ? "Adding…" : "Connecting…"}
+              disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
+              busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === headerPart}
+              onPress={() => void setPart(props.plugin.source, headerPart, true)}
             />
           }
         >
           <TextButton
             variant="secondary"
             label="Remove"
+            busyLabel="Removing…"
+            disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
+            busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === headerPart}
             onPress={() =>
-              void confirmRemove(props.plugin.displayName).then((yes) => yes && setPart(props.plugin.source, headerPart, false))
+              void confirmRemove(props.plugin.displayName).then((yes) => yes && void setPart(props.plugin.source, headerPart, false))
             }
           />
         </If>
       </View>
+      <FailureNote kind={["plugin.setPart", "plugin.signIn"]} target={props.plugin.source} />
       <If when={props.plugin.description}>{(d) => <Text class="text-muted-foreground">{d()}</Text>}</If>
       <If when={!skillPack}>
         <AppsSection plugin={props.plugin} botId={botId()} />

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
 #MISE description="Run the browser regression WebDriver"
+#MISE dir="{{config_root}}"
 
 set -euo pipefail
-exec chromedriver --port=17812 --log-level=OFF
+driver=$(mise where http:chromedriver-for-testing)
+exec "$driver/chromedriver" --port=17812 --log-level=OFF

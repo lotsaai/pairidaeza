@@ -1,462 +1,444 @@
-import { signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
-import { SelectField, SettingsGroup, SettingsRow } from "../../components/settings";
-import { AppMenu, Field, fieldClass, MenuRow, TextButton } from "../../components/ui";
-import { apiSignal } from "../../api";
+// Transcribed from rakazo apps/web/src/components/vault/VaultSettings.tsx (scope="account").
+import { Picker, type PickedFile, signal, Text, View } from "nsh";
+import { Button, MenuItem } from "nsh/base";
+import { defineNamespace } from "../../api";
+import { AppMenu } from "../../components/ui/AppMenu";
+import { BotEmailAddresses } from "../../components/settings/BotEmailAddresses";
+import { Icon } from "../../components/ui/Icon";
+import { ListSearchInput } from "../../components/ui/ListSearchInput";
+import { menuRowClass } from "../../components/ui/MenuRow";
+import { MenuDivider } from "../../components/ui/MenuDivider";
+import { FilterChip } from "../../components/ui/FilterChip";
+import { VaultImportPage } from "../../components/settings/VaultImportPage";
+import { VaultItemDetail } from "../../components/settings/VaultItemDetail";
+import { VaultItemEditorPage } from "../../components/settings/VaultItemEditor";
+import { VaultTile } from "../../components/settings/VaultTile";
+import {
+  type VaultCsv,
+  type VaultImportResult,
+  type VaultImportRow,
+  noneSkipped,
+  parseVaultCsv,
+  sendVaultImport,
+  VAULT_IMPORT_FILE_LIMIT,
+} from "../../components/settings/vaultImport";
+import {
+  type BillingContact,
+  type CardSecret,
+  kindMany,
+  kindOne,
+  newHeading,
+  newVaultItemName,
+  originProblem,
+  savedVaultItem,
+  type VaultEditorInitial,
+  type VaultEditorResult,
+  type VaultItem,
+  type VaultKind,
+  type VaultRevealed,
+  type VaultState,
+  VAULT_KINDS,
+  vaultBotsChoosable,
+  vaultBotsNote,
+  vaultItemSubtitle,
+  vaultItemTitle,
+  vaultKind,
+  vaultOwnSpaceNote,
+} from "../../components/settings/vaultModel";
+import { isPending, reject } from "../../ops";
+import { allSpaces } from "../../store";
 
-type Kind = "login" | "card" | "contact" | "api_key" | "variable";
-type LoginField = { id: number; label: string; value: string; hidden: boolean };
-type Item = { id: string; kind: Kind; title: string; fields: Record<string, string>; login: LoginField[] };
-type Draft = Item & { editing: boolean; noteShown: boolean };
+/** Filters and search appear only once a vault holds enough to need them. */
+const SEARCH_FROM = 8;
 
-const kinds: { value: Kind; label: string; plural: string; heading: string }[] = [
-  { value: "login", label: "Login", plural: "Logins", heading: "New login" },
-  { value: "card", label: "Card", plural: "Cards", heading: "New card" },
-  { value: "contact", label: "Contact", plural: "Contacts", heading: "New contact" },
-  { value: "api_key", label: "API key", plural: "Keys", heading: "New API key" },
-  { value: "variable", label: "Variable", plural: "Variables", heading: "New variable" },
-];
-const defaults = (): LoginField[] => [
-  { id: 1, label: "Username", value: "", hidden: false },
-  { id: 2, label: "Password", value: "", hidden: true },
-];
-const items = apiSignal<Item[]>("vault", "items", []);
-const query = signal("");
-const filter = signal("all");
+type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
+type Importing = { read: number; csv: VaultCsv };
+
+const vault = defineNamespace<VaultState>("vault", { ownVault: false, items: [], secrets: {}, uses: {}, botEmails: [] });
+const ownVault = vault.field("ownVault");
+const items = vault.field("items");
+const secrets = vault.field("secrets");
+const uses = vault.field("uses");
+const botEmails = vault.field("botEmails");
+
+const filter = signal<VaultKind | "all">("all");
+const search = signal("");
 const opened = signal<string | null>(null);
-const draft = signal<Draft | null>(null);
-const revealed = signal(false);
-let hideTimer: number | undefined;
+const editing = signal<Editing | null>(null);
+const importing = signal<Importing | null>(null);
+const detailError = signal<string | null>(null);
+// Counts file picks: only the last one's read is shown, whichever finishes first.
+let reads = 0;
 
-const current = () => items().find((item) => item.id === opened());
+const byName = (a: VaultItem, b: VaultItem) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+// Saving, removing and importing change what bots may use: each waits for the server.
+const putItem = (result: VaultEditorResult) => {
+  const { origin, auth } = result.destination;
+  // The server's rules on a destination: a site is HTTPS, without a path, credentials, query or fragment.
+  if ((auth.type === "login" || auth.type === "bearer" || auth.type === "header" || auth.type === "basic") && originProblem(origin)) {
+    return reject({ kind: "vault.save" }, "rejected");
+  }
+  return vault.run({
+    kind: "vault.save",
+    target: result.destination.name,
+    mode: "pessimistic",
+    fields: ["items", "secrets"],
+    apply: (s) => {
+      const { item, secret } = savedVaultItem(s.items, result, s.secrets);
+      return {
+        ...s,
+        items: [...s.items.filter((other) => other.name !== item.name), item].sort(byName),
+        secrets: secret ? { ...s.secrets, [item.name]: secret } : s.secrets,
+      };
+    },
+  });
+};
+const dropItem = (name: string) =>
+  vault.run({
+    kind: "vault.remove",
+    target: name,
+    mode: "pessimistic",
+    fields: ["items", "secrets", "uses"],
+    apply: (s) => {
+      const { [name]: _secret, ...otherSecrets } = s.secrets;
+      const { [name]: _uses, ...otherUses } = s.uses;
+      return { ...s, items: s.items.filter((item) => item.name !== name), secrets: otherSecrets, uses: otherUses };
+    },
+  });
+/** The logins an import saves: each takes a free name from its title, and a title read from its site when it has none. */
+const importLogins = (rows: VaultImportRow[]) =>
+  vault.run<VaultImportResult>({
+    kind: "vault.import",
+    mode: "pessimistic",
+    fields: ["items", "secrets"],
+    result: { added: rows.length, skipped: noneSkipped(), notSaved: [] },
+    apply: (s) => {
+      const taken = s.items.map((item) => item.name);
+      const added: VaultItem[] = [];
+      const addedSecrets: Record<string, VaultRevealed> = {};
+      for (const row of rows) {
+        const preview = row.username.trim() ? { username: row.username } : {};
+        const name = newVaultItemName(taken, row.title || vaultItemTitle({ name: "", title: "", origin: row.origin }, preview), "login");
+        taken.push(name);
+        added.push({
+          name,
+          origin: row.origin,
+          auth: { type: "login" },
+          title: vaultItemTitle({ name, title: row.title, origin: row.origin }, preview),
+          note: "",
+          preview,
+          allBots: true,
+          botIds: [],
+        });
+        addedSecrets[name] = {
+          fields: [
+            ...(row.username.trim() ? [{ label: "Username", value: row.username, hidden: false }] : []),
+            { label: "Password", value: row.password, hidden: true },
+          ],
+        };
+      }
+      return { ...s, items: [...s.items, ...added].sort(byName), secrets: { ...s.secrets, ...addedSecrets } };
+    },
+  });
+
+const busy = () => isPending({ kind: ["vault.save", "vault.remove", "vault.import"] });
+
+/** Leaves the opened item. */
+const closeItem = () => opened.set(null);
+
+// Read on this device: the export file itself is never uploaded.
+async function readExport() {
+  let picked: PickedFile | undefined;
+  try {
+    [picked] = await Picker.pickFiles({ filters: [{ name: "CSV", extensions: ["csv"] }], maxSize: VAULT_IMPORT_FILE_LIMIT });
+  } catch {
+    return;
+  }
+  if (!picked) return;
+  const read = ++reads;
+  const tooLarge = picked.status === "tooLarge" || picked.size > VAULT_IMPORT_FILE_LIMIT;
+  // A file that can't be read, such as one deleted since it was picked, says so.
+  const text = tooLarge ? undefined : await picked.file?.text().catch(() => undefined);
+  const csv: VaultCsv = text !== undefined ? parseVaultCsv(text) : { error: tooLarge ? "too_large" : "unreadable" };
+  if (read === reads) importing.set({ read, csv });
+}
+
+async function importRows(rows: VaultImportRow[]) {
+  return sendVaultImport(rows, (batch) => importLogins(batch));
+}
+
+async function reveal(name: string): Promise<VaultRevealed | null> {
+  detailError.set(null);
+  const shown = secrets()[name];
+  if (!shown) {
+    detailError.set("Could not show the credential");
+    return null;
+  }
+  return shown;
+}
+
+async function remove(name: string) {
+  if (busy()) return false;
+  detailError.set(null);
+  try {
+    await dropItem(name);
+  } catch {
+    detailError.set("Could not remove the credential");
+    return false;
+  }
+  closeItem();
+  return true;
+}
+
+function startEdit(item: VaultItem, revealed?: VaultRevealed) {
+  const auth = item.auth;
+  if (!auth) return;
+  const login = revealed && "fields" in revealed ? revealed : undefined;
+  const card: CardSecret | undefined = revealed && "card" in revealed ? revealed.card : undefined;
+  // The item stays opened underneath, so saving or going back returns to it.
+  editing.set({
+    kind: vaultKind(auth.type),
+    mode: "edit",
+    initial: {
+      name: item.name,
+      title: item.title,
+      note: item.note,
+      origin: item.origin,
+      auth,
+      ...(login ? { loginFields: login.fields.map((field) => ({ ...field })), otp: login.otp } : {}),
+      ...(card ? { card } : {}),
+      ...(item.preview?.contact ? { contact: item.preview.contact } : {}),
+      ...(item.policy ? { policy: item.policy } : {}),
+      ...(item.allBots !== undefined ? { access: { allBots: item.allBots, botIds: item.botIds ?? [] } } : {}),
+      ...(item.alsoOn ? { alsoOn: item.alsoOn } : {}),
+    },
+  });
+}
+
+// A new item can be limited to chosen bots unless the saved ones show this server can't.
+const newItem = (kind: VaultKind): Editing => ({
+  kind,
+  mode: "new",
+  ...(vaultBotsChoosable(items()) ? { initial: { access: { allBots: true, botIds: [] } } } : {}),
+});
+
+const contacts = (): BillingContact[] =>
+  items().flatMap((item) => (item.auth?.type === "contact" ? [{ name: item.name, title: item.title }] : []));
+const counts = () => {
+  const found = new Map<VaultKind, number>();
+  for (const item of items()) if (item.auth) found.set(vaultKind(item.auth.type), (found.get(vaultKind(item.auth.type)) ?? 0) + 1);
+  return found;
+};
+const kindsShown = () => VAULT_KINDS.filter((kind) => counts().has(kind));
+const activeFilter = () => (filter() !== "all" && counts().has(filter() as VaultKind) ? filter() : "all");
+const searching = () => items().length >= SEARCH_FROM;
+const needle = () => (searching() ? search().trim().toLowerCase() : "");
 const shown = () =>
-  items().filter((item) => {
-    const needle = query().trim().toLowerCase();
-    return (
-      (filter() === "all" || item.kind === filter()) &&
-      (!needle ||
-        [item.title, item.fields.Site, item.fields["Variable name"], item.login.find((f) => !f.hidden)?.value].some((v) =>
-          v?.toLowerCase().includes(needle),
-        ))
-    );
-  });
-function hide() {
-  revealed.set(false);
-  clearTimeout(hideTimer);
-}
-function toggleReveal() {
-  if (revealed()) {
-    hide();
-    return;
-  }
-  revealed.set(true);
-  hideTimer = setTimeout(hide, 30000);
-}
-function start(kind: Kind, item?: Item) {
-  hide();
-  draft.set({
-    id: item?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    kind,
-    title: item?.title ?? "",
-    fields: { Type: "bearer", ...item?.fields },
-    login: item ? item.login.map((field) => ({ ...field })) : defaults(),
-    editing: !!item,
-    noteShown: !!item?.fields["When to use"],
-  });
-}
-function updateField(label: string, value: string) {
-  draft.update((d) => (d ? { ...d, fields: { ...d.fields, [label]: value } } : d));
-}
-function updateLogin(id: number, change: Partial<LoginField>) {
-  draft.update((d) => (d ? { ...d, login: d.login.map((field) => (field.id === id ? { ...field, ...change } : field)) } : d));
-}
-function save() {
-  const d = draft();
-  if (!d) return;
-  const title =
-    d.title.trim() ||
-    (d.kind === "contact"
-      ? d.fields["Full name"]
-      : d.kind === "card"
-        ? `Card •••• ${(d.fields["Card number"] ?? "").slice(-4)}`
-        : d.kind === "variable"
-          ? d.fields["Variable name"]
-          : (d.fields.Site ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""));
-  if (
-    !title ||
-    (d.kind === "login" && (!d.fields.Site || !d.login.length || d.login.some((f) => !f.label.trim() || !f.value))) ||
-    (d.kind === "api_key" &&
-      (!d.fields.Site ||
-        !d.fields.Value ||
-        (d.fields.Type === "header" && !d.fields["Header name"]) ||
-        (d.fields.Type === "basic" && !d.fields.Username))) ||
-    (d.kind === "variable" && (!d.fields["Variable name"] || !d.fields.Value)) ||
-    (d.kind === "card" && (!d.fields["Card number"] || !d.fields.Expiry || !d.fields["Security code"] || !d.fields["Name on card"]))
-  )
-    return;
-  const item: Item = { id: d.id, kind: d.kind, title, fields: d.fields, login: d.login };
-  items.update((all) => (d.editing ? all.map((entry) => (entry.id === d.id ? item : entry)) : [...all, item]));
-  draft.set(null);
-}
-async function remove(item: Item) {
-  hide();
-  const { action } = await AlertDialog.show({
-    title: `Remove ${item.title}?`,
-    description: "Bots will no longer be able to use it.",
-    actions: [
-      { label: "Cancel", role: "cancel", id: "cancel" },
-      { label: "Remove", role: "destructive", id: "yes" },
-    ],
-  });
-  if (action === "yes") {
-    items.update((all) => all.filter((entry) => entry.id !== item.id));
-    opened.set(null);
-  }
-}
-function FormField(props: { label: string; placeholder?: string; masked?: boolean; readonly?: boolean }) {
-  return (
-    <Field label={props.label}>
-      <Input
-        class={fieldClass}
-        accessibilityLabel={props.label}
-        placeholder={props.placeholder}
-        masked={props.masked}
-        readonly={props.readonly}
-        value={draft()?.fields[props.label] ?? ""}
-        onChange={({ value }) => updateField(props.label, value)}
-      />
-    </Field>
+  items().filter(
+    (item) =>
+      (activeFilter() === "all" || (item.auth && vaultKind(item.auth.type) === activeFilter())) &&
+      (!needle() || [item.title, vaultItemSubtitle(item), item.origin, item.name].some((text) => text.toLowerCase().includes(needle()))),
   );
-}
-function Editor() {
+const openedItem = () => items().find((item) => item.name === opened());
+
+// Bots are chosen in the Space they're in, and a Space with its own vault never uses the account's.
+const noBots = () => ownVault();
+const botsNote = () => vaultBotsNote({ ownVault: ownVault(), otherSpaces: !noBots() && allSpaces().length > 1 });
+// Bots are offered once it's known this Space can use them, even in an editor already open.
+const editingInitial = (): VaultEditorInitial | undefined => {
+  const initial = editing()?.initial;
+  return initial && { ...initial, access: noBots() ? undefined : initial.access, ...(initial.access ? { botsNote: botsNote() } : {}) };
+};
+
+function NewMenu() {
   return (
-    <View class="gap-4">
-      <View class="flex-row items-center gap-3">
-        <TextButton label="Back" variant="ghost" onPress={() => draft.set(null)} />
-        <Text class="text-base font-medium text-foreground">
-          {draft()?.editing ? draft()?.title : kinds.find((kind) => kind.value === draft()?.kind)?.heading}
-        </Text>
-      </View>
-      <If when={draft()?.kind === "contact"}>
-        <Field label="Label">
-          <Input
-            class={fieldClass}
-            accessibilityLabel="Label"
-            placeholder="Home"
-            value={draft()?.title ?? ""}
-            onChange={({ value }) => draft.update((d) => (d ? { ...d, title: value } : d))}
-          />
-        </Field>
-      </If>
-      <If when={draft()?.editing && draft()?.kind !== "contact"}>
-        <Field label="Name">
-          <Input
-            class={fieldClass}
-            accessibilityLabel="Name"
-            value={draft()?.title ?? ""}
-            onChange={({ value }) => draft.update((d) => (d ? { ...d, title: value } : d))}
-          />
-        </Field>
-      </If>
-      <If when={draft()?.kind === "login"}>
-        <FormField label="Site" placeholder="https://www.example.com" readonly={draft()?.editing} />
-        <Each of={draft()?.login ?? []} key={(field) => field.id}>
-          {(field) => (
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Input
-                class={`${fieldClass} w-32`}
-                accessibilityLabel="Label"
-                placeholder="Label"
-                value={field().label}
-                onChange={({ value }) => updateLogin(field().id, { label: value })}
-              />
-              <Input
-                class={`${fieldClass} min-w-32 flex-1`}
-                accessibilityLabel={field().label || "Value"}
-                value={field().value}
-                masked={field().hidden}
-                onChange={({ value }) => updateLogin(field().id, { value })}
-              />
-              <TextButton
-                label={field().hidden ? "Unhide" : "Hide"}
-                variant="ghost"
-                onPress={() => updateLogin(field().id, { hidden: !field().hidden })}
-              />
-              <If when={(draft()?.login.length ?? 0) > 1}>
-                <TextButton
-                  label="Remove"
-                  variant="ghost"
-                  onPress={() => draft.update((d) => (d ? { ...d, login: d.login.filter((f) => f.id !== field().id) } : d))}
-                />
+    <AppMenu
+      align="end"
+      trigger={
+        <Button
+          testID="vault-new"
+          accessibilityLabel="New"
+          disabled={busy()}
+          class="min-h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 active:bg-primary/80 disabled:opacity-40"
+        >
+          <Icon name="plus" size={14} tone="primary-foreground" />
+          <Text class="text-sm font-medium text-primary-foreground">New</Text>
+          <Icon name="chevron-down" size={14} tone="primary-foreground" />
+        </Button>
+      }
+    >
+      <>
+        <Each of={VAULT_KINDS as VaultKind[]} key={(kind) => kind}>
+          {(kind) => (
+            <>
+              <If when={kind() === "api_key"}>
+                <MenuDivider />
               </If>
-            </View>
+              <MenuItem testID={`vault-new-${kind()}`} onSelect={() => editing.set(newItem(kind()))} class={menuRowClass}>
+                <VaultTile compact kind={kind()} title="" />
+                <Text class="flex-1 text-sm text-popover-foreground">{kindOne[kind()]}</Text>
+              </MenuItem>
+            </>
           )}
         </Each>
-        <If when={(draft()?.login.length ?? 0) < 8}>
-          <TextButton
-            label="Add field"
-            variant="ghost"
-            onPress={() =>
-              draft.update((d) =>
-                d
-                  ? {
-                      ...d,
-                      login: [...d.login, { id: Math.max(0, ...d.login.map((field) => field.id)) + 1, label: "", value: "", hidden: true }],
-                    }
-                  : d,
-              )
-            }
-          />
+        <MenuDivider />
+        <MenuItem testID="vault-import" onSelect={() => void readExport()} class={menuRowClass}>
+          <Icon name="file-up" size={16} tone="muted-foreground" />
+          <Text class="flex-1 text-sm text-popover-foreground">Import CSV</Text>
+        </MenuItem>
+      </>
+    </AppMenu>
+  );
+}
+
+function VaultList() {
+  return (
+    <View class="gap-3" testID="vault">
+      <View class="flex-row flex-wrap items-center gap-2">
+        <If when={kindsShown().length > 1}>
+          <View class="min-w-0 flex-row flex-wrap gap-1" accessibilityLabel="Show">
+            <Each of={["all", ...kindsShown()] as (VaultKind | "all")[]} key={(kind) => kind}>
+              {(kind) => (
+                <FilterChip
+                  variant="ghost"
+                  testID={`vault-filter-${kind()}`}
+                  label={kind() === "all" ? "All" : kindMany[kind() as VaultKind]}
+                  count={kind() === "all" ? items().length : (counts().get(kind() as VaultKind) ?? 0)}
+                  selected={activeFilter() === kind()}
+                  onPress={() => filter.set(kind())}
+                />
+              )}
+            </Each>
+          </View>
         </If>
-      </If>
-      <If when={draft()?.kind === "card"}>
-        <FormField label="Card number" />
-        <FormField label="Expiry" placeholder="MM/YY" />
-        <FormField label="Security code" masked />
-        <FormField label="Name on card" />
-        <If when={items().some((item) => item.kind === "contact")}>
-          <Field label="Billing address">
-            <SelectField
-              label="Billing address"
-              items={[
-                { value: "none", title: "None" },
-                ...items()
-                  .filter((item) => item.kind === "contact")
-                  .map((item) => ({ value: item.id, title: item.title })),
-              ]}
-              value={draft()?.fields["Billing address"] || "none"}
-              onChange={(value) => updateField("Billing address", value === "none" ? "" : value)}
-            />
-          </Field>
+        <View class="flex-1" />
+        <If when={searching()}>
+          <View class="w-44">
+            <ListSearchInput query={search()} onQueryChange={(query) => search.set(query)} label="Search Vault" placeholder="Search" />
+          </View>
         </If>
-      </If>
-      <If when={draft()?.kind === "contact"}>
-        <FormField label="Full name" />
-        <FormField label="Address" />
-        <FormField label="Address line 2" />
-        <FormField label="City" />
-        <FormField label="State or region" />
-        <FormField label="ZIP or postal code" />
-        <FormField label="Country" />
-        <FormField label="Phone" />
-        <FormField label="Email" />
-      </If>
-      <If when={draft()?.kind === "api_key"}>
-        <FormField label="Site" placeholder="https://api.example.com" readonly={draft()?.editing} />
-        <Field label="Type">
-          <SelectField
-            label="Type"
-            items={[
-              { value: "bearer", title: "Bearer token" },
-              { value: "header", title: "Custom header" },
-              { value: "basic", title: "Basic auth" },
-            ]}
-            value={draft()?.fields.Type ?? "bearer"}
-            onChange={(value) => {
-              if (!draft()?.editing) updateField("Type", value);
-            }}
-          />
-        </Field>
-        <If when={draft()?.fields.Type === "header"}>
-          <FormField label="Header name" placeholder="X-Api-Key" readonly={draft()?.editing} />
-        </If>
-        <If when={draft()?.fields.Type === "basic"}>
-          <FormField label="Username" readonly={draft()?.editing} />
-        </If>
-        <FormField label="Value" masked />
-      </If>
-      <If when={draft()?.kind === "variable"}>
-        <FormField label="Variable name" placeholder="DEPLOY_TOKEN" readonly={draft()?.editing} />
-        <If when={draft()?.fields["Variable name"]}>
-          <Text class="text-sm text-muted-foreground">
-            Available to shell commands as ${draft()?.fields["Variable name"]?.toUpperCase()}
-          </Text>
-        </If>
-        <FormField label="Value" masked />
+        <NewMenu />
+      </View>
+      <If when={ownVault()}>
+        <Text class="text-[13px] text-muted-foreground" testID="vault-own-space-note">
+          {vaultOwnSpaceNote()}
+        </Text>
       </If>
       <If
-        when={draft()?.noteShown}
-        else={<TextButton label="Add a note" variant="ghost" onPress={() => draft.update((d) => (d ? { ...d, noteShown: true } : d))} />}
+        when={shown().length > 0}
+        else={
+          <If when={needle() && items().length > 0}>
+            <Text class="py-6 text-center text-[13px] text-muted-foreground">No matches</Text>
+          </If>
+        }
       >
-        <FormField label="When to use" />
+        <View class="overflow-hidden rounded-xl bg-muted/50" testID="vault-card">
+          <Each of={shown()} key={(item) => item.name}>
+            {(item, index) => (
+              <Button
+                testID="vault-credential-row"
+                accessibilityLabel={item().title}
+                onPress={() => {
+                  detailError.set(null);
+                  opened.set(item().name);
+                }}
+                class={`w-full flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-accent focus:bg-accent ${index() === 0 ? "" : "border-t border-border"}`}
+              >
+                <VaultTile kind={item().auth ? vaultKind(item().auth!.type) : null} title={item().title} origin={item().origin} />
+                <View class="min-w-0 flex-1">
+                  <Text class="truncate text-sm font-medium text-foreground">{item().title}</Text>
+                  <If
+                    when={item().auth}
+                    else={
+                      <Text class="truncate text-[13px] text-destructive">
+                        These saved settings can't be read. Remove it and add it again.
+                      </Text>
+                    }
+                  >
+                    <If when={vaultItemSubtitle(item())}>
+                      {(line) => (
+                        <Text
+                          class={`truncate text-[13px] text-muted-foreground ${item().auth && vaultKind(item().auth!.type) === "variable" ? "font-mono" : ""}`}
+                        >
+                          {line()}
+                        </Text>
+                      )}
+                    </If>
+                  </If>
+                </View>
+                <Icon name="chevron-right" size={16} tone="muted-foreground" />
+              </Button>
+            )}
+          </Each>
+        </View>
       </If>
-      <View class="flex-row justify-end">
-        <TextButton label="Save" variant="primary" onPress={save} />
-      </View>
+      <BotEmailAddresses emails={botEmails()} />
     </View>
   );
 }
-function Detail() {
-  return (
-    <If when={current()}>
-      {(item) => (
-        <View class="gap-4">
-          <View class="flex-row items-center gap-3">
-            <TextButton
-              label="Back"
-              variant="ghost"
-              onPress={() => {
-                hide();
-                opened.set(null);
-              }}
-            />
-            <View>
-              <Text class="text-base font-medium text-foreground">{item().title}</Text>
-              <Text class="text-sm text-muted-foreground">{kinds.find((kind) => kind.value === item().kind)?.label}</Text>
-            </View>
-          </View>
-          <SettingsGroup>
-            <If when={item().fields.Site}>
-              <SettingsRow first label="Site" detail={item().fields.Site} />
-            </If>
-            <If when={item().kind === "login"}>
-              <Each of={item().login} key={(field) => field.id}>
-                {(field) => (
-                  <SettingsRow
-                    label={field().label}
-                    detail={field().hidden && !revealed() ? "••••••••" : field().value}
-                    control={
-                      field().hidden ? (
-                        <TextButton label={revealed() ? "Hide" : "Show"} variant="ghost" onPress={toggleReveal} />
-                      ) : undefined
-                    }
-                  />
-                )}
-              </Each>
-            </If>
-            <If when={item().kind === "card"}>
-              <SettingsRow
-                first
-                label="Number"
-                detail={revealed() ? item().fields["Card number"] : `•••• ${(item().fields["Card number"] ?? "").slice(-4)}`}
-                control={<TextButton label={revealed() ? "Hide" : "Show"} variant="ghost" onPress={toggleReveal} />}
-              />
-              <SettingsRow label="Expires" detail={item().fields.Expiry} />
-              <SettingsRow label="Security code" detail={revealed() ? item().fields["Security code"] : "•••"} />
-              <SettingsRow label="Name on card" detail={item().fields["Name on card"]} />
-              <If when={item().fields["Billing address"]}>
-                <SettingsRow
-                  label="Billing address"
-                  detail={items().find((contact) => contact.id === item().fields["Billing address"])?.title}
-                />
-              </If>
-            </If>
-            <If when={item().kind === "contact"}>
-              <Each
-                of={[
-                  "Full name",
-                  "Address",
-                  "Address line 2",
-                  "City",
-                  "State or region",
-                  "ZIP or postal code",
-                  "Country",
-                  "Phone",
-                  "Email",
-                ].filter((label) => item().fields[label])}
-              >
-                {(label, index) => <SettingsRow first={index() === 0} label={label()} detail={item().fields[label()]} />}
-              </Each>
-            </If>
-            <If when={item().kind === "api_key"}>
-              <SettingsRow
-                label="Type"
-                detail={
-                  item().fields.Type === "header"
-                    ? `Header \"${item().fields["Header name"]}\"`
-                    : item().fields.Type === "basic"
-                      ? `Basic auth (${item().fields.Username})`
-                      : "Bearer token"
-                }
-              />
-            </If>
-            <If when={item().kind === "variable"}>
-              <SettingsRow first label="Variable" detail={`$${item().fields["Variable name"]}`} />
-            </If>
-            <If when={item().kind === "api_key" || item().kind === "variable"}>
-              <SettingsRow
-                label="Value"
-                detail={revealed() ? item().fields.Value : "••••••••"}
-                control={<TextButton label={revealed() ? "Hide" : "Show"} variant="ghost" onPress={toggleReveal} />}
-              />
-            </If>
-            <If when={item().fields["When to use"]}>
-              <SettingsRow label="When to use" detail={item().fields["When to use"]} />
-            </If>
-          </SettingsGroup>
-          <View class="flex-row justify-between">
-            <TextButton label="Edit" onPress={() => start(item().kind, item())} />
-            <Button onPress={() => void remove(item())} class="min-h-8 justify-center px-4">
-              <Text class="text-sm font-medium text-destructive">Remove</Text>
-            </Button>
-          </View>
-        </View>
-      )}
-    </If>
-  );
-}
+
+/** The items in the account's vault (rakazo `VaultSettings`, `scope="account"`). */
 export function VaultSettings() {
   return (
+    // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
     <If
-      when={draft()}
+      when={editing()}
       else={
         <If
-          when={opened()}
+          when={importing()}
           else={
-            <View class="gap-4">
-              <View class="flex-row flex-wrap items-center gap-2">
-                <SelectField
-                  label="Show"
-                  items={[{ value: "all", title: "All" }, ...kinds.map((kind) => ({ value: kind.value, title: kind.plural }))]}
-                  value={filter()}
-                  onChange={filter.set}
-                />
-                <Input
-                  class={`${fieldClass} min-w-32 flex-1`}
-                  accessibilityLabel="Search Vault"
-                  placeholder="Search"
-                  value={query()}
-                  onChange={({ value }) => query.set(value)}
-                />
-                <AppMenu trigger={<TextButton label="New" variant="primary" />}>
-                  <MenuRow icon="key-round" label="New login" onSelect={() => start("login")} />
-                  <MenuRow icon="key-round" label="New card" onSelect={() => start("card")} />
-                  <MenuRow icon="user-round" label="New contact" onSelect={() => start("contact")} />
-                  <MenuRow icon="key-round" label="New API key" onSelect={() => start("api_key")} />
-                  <MenuRow icon="key-round" label="New variable" onSelect={() => start("variable")} />
-                </AppMenu>
-              </View>
-              <If when={shown().length} else={<Text class="py-6 text-center text-sm text-muted-foreground">No matches</Text>}>
-                <SettingsGroup>
-                  <Each of={shown()} key={(item) => item.id}>
-                    {(item, index) => (
-                      <SettingsRow
-                        first={index() === 0}
-                        label={item().title}
-                        detail={`${kinds.find((kind) => kind.value === item().kind)?.label} · ${item().kind === "card" ? `•••• ${(item().fields["Card number"] ?? "").slice(-4)}` : item().kind === "variable" ? `$${item().fields["Variable name"]}` : item().kind === "login" ? (item().login.find((field) => !field.hidden)?.value ?? "••••••••") : item().kind === "contact" ? (item().fields["Full name"] ?? "") : "••••••••"}`}
-                        control={
-                          <TextButton
-                            label="Show"
-                            variant="ghost"
-                            onPress={() => {
-                              hide();
-                              opened.set(item().id);
-                            }}
-                          />
-                        }
-                      />
-                    )}
-                  </Each>
-                </SettingsGroup>
-              </If>
-            </View>
+            <If when={openedItem()} else={<VaultList />}>
+              {(item) => (
+                <View testID="vault">
+                  <VaultItemDetail
+                    ownVault={ownVault()}
+                    item={item()}
+                    contactTitles={Object.fromEntries(contacts().map((contact) => [contact.name, contact.title]))}
+                    uses={uses()[item().name] ?? []}
+                    busy={busy()}
+                    error={detailError()}
+                    onClose={closeItem}
+                    onReveal={() => reveal(item().name)}
+                    onEdit={(revealed) => startEdit(item(), revealed)}
+                    onRemove={() => remove(item().name)}
+                  />
+                </View>
+              )}
+            </If>
           }
         >
-          <Detail />
+          {(current) => (
+            <View testID="vault">
+              <VaultImportPage
+                csv={current().csv}
+                saved={items()}
+                onImport={importRows}
+                failureText={() => "Could not import\nSome logins may have been saved. Importing the file again skips them."}
+                onBack={() => {
+                  reads += 1;
+                  importing.set(null);
+                }}
+              />
+            </View>
+          )}
         </If>
       }
     >
-      <Editor />
+      {(current) => (
+        <View testID="vault">
+          <VaultItemEditorPage
+            kind={current().kind}
+            mode={current().mode}
+            heading={current().mode === "edit" ? (current().initial?.title ?? kindOne[current().kind]) : newHeading[current().kind]}
+            initial={editingInitial()}
+            contacts={contacts()}
+            onBack={() => editing.set(null)}
+            onSave={putItem}
+            failureText={() => "Could not save the credential"}
+          />
+        </View>
+      )}
     </If>
   );
 }

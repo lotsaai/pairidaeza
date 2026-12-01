@@ -220,11 +220,17 @@
   "organizations": [
     {
       "id": "o1",
-      "name": "Alex Rivera"
+      "name": "Alex Rivera",
+      "memberCount": 1,
+      "canManage": true,
+      "role": "owner"
     },
     {
       "id": "o2",
-      "name": "Northwind"
+      "name": "Northwind",
+      "memberCount": 1,
+      "canManage": true,
+      "role": "owner"
     }
   ],
   "activeOrganizationId": "o1",
@@ -346,6 +352,8 @@
     "language": "en",
     "timezone": "America/Los_Angeles",
     "sendWithEnter": true,
+    "composerModelPicker": false,
+    "notificationSounds": true,
     "streamReplies": false,
     "showToolActivity": true,
     "loadWebImages": false,

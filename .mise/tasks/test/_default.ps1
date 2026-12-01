@@ -1,4 +1,5 @@
 #MISE description="Verify Rust and desktop suites on Windows"
+#MISE dir="{{config_root}}"
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false

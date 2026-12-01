@@ -1,13 +1,21 @@
 // Artifacts: the files bots made, as cards or a list, with a preview beside (wide) or in place of (phone) the list.
 // Skipped until there is a backend: the bot, date and made-by-bots filters, Download and version history.
 import { Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input, TextView } from "nsh/base";
-import { BotFace, fieldClass, Icon, IconButton, type IconName, TextButton } from "../components/ui";
-import { mainView, nav, persisted, wide } from "../nav";
+import { AlertDialog, Button, TextView } from "nsh/base";
+import { Input } from "../components/ui/Input";
+import { BotFace } from "../components/bots/BotFace";
+import { FailureNote } from "../components/ui/FailureNote";
+
+import { Icon } from "../components/ui/Icon";
+import { IconButton } from "../components/ui/IconButton";
+import { type IconName } from "../components/ui/icons";
+import { TextButton } from "../components/ui/TextButton";
+import { isBusy } from "../ops";
+import { closeArtifacts, persisted, wide } from "../nav";
 import { allArtifacts, type Artifact, botById, deleteArtifact } from "../store";
 
 type ViewMode = "grid" | "list";
-const viewMode = persisted<ViewMode>("pairidaeza.artifactsViewMode", "grid");
+const viewMode = persisted<ViewMode>("pairidaeza.artifactsViewMode", "grid", (v): v is ViewMode => v === "grid" || v === "list");
 const query = signal<string | null>(null);
 const selectedId = signal<string | null>(null);
 
@@ -60,8 +68,7 @@ async function confirmDelete(artifact: Artifact) {
     ],
   });
   if (action !== "delete") return;
-  if (selectedId() === artifact.id) selectedId.set(null);
-  deleteArtifact(artifact.id);
+  void deleteArtifact(artifact.id);
 }
 
 function Badge(props: { children: string }) {
@@ -85,8 +92,17 @@ function Maker(props: { botId: string; size: number }) {
   );
 }
 
+const deleteOp = (artifact: Artifact) => ({ kind: "artifact.delete", target: artifact.id });
+
 function DeleteButton(props: { artifact: Artifact }) {
-  return <IconButton icon="trash" label={`Delete ${props.artifact.name}`} onPress={() => void confirmDelete(props.artifact)} />;
+  return (
+    <IconButton
+      icon="trash"
+      label={`Delete ${props.artifact.name}`}
+      op={deleteOp(props.artifact)}
+      onPress={() => void confirmDelete(props.artifact)}
+    />
+  );
 }
 
 function Card(props: { artifact: Artifact }) {
@@ -122,34 +138,38 @@ function Card(props: { artifact: Artifact }) {
       <View class="absolute bottom-2 right-2">
         <DeleteButton artifact={props.artifact} />
       </View>
+      <FailureNote {...deleteOp(props.artifact)} class="px-1 pt-1" />
     </View>
   );
 }
 
 function ListRow(props: { artifact: Artifact }) {
   return (
-    <View class={`flex-row items-center pr-2 ${selectedId() === props.artifact.id ? "bg-accent/60" : ""}`}>
-      <Button
-        onPress={() => selectedId.set(props.artifact.id)}
-        accessibilityLabel={props.artifact.name}
-        class="min-w-0 flex-1 gap-1 px-4 py-3 hover:bg-accent/40 active:bg-accent/40"
-      >
-        <View class="flex-row items-center gap-2">
-          <Icon name={typeIcon(props.artifact.mimeType)} size={14} tone="accent-foreground" />
-          <Text class="min-w-0 flex-1 truncate font-medium text-foreground">{props.artifact.name}</Text>
-          <If when={props.artifact.versionCount > 1}>
-            <Badge>{`v${props.artifact.version}`}</Badge>
+    <View class={`${selectedId() === props.artifact.id ? "bg-accent/60" : ""} ${isBusy(deleteOp(props.artifact)) ? "opacity-60" : ""}`}>
+      <View class="flex-row items-center pr-2">
+        <Button
+          onPress={() => selectedId.set(props.artifact.id)}
+          accessibilityLabel={props.artifact.name}
+          class="min-w-0 flex-1 gap-1 px-4 py-3 hover:bg-accent/40 active:bg-accent/40"
+        >
+          <View class="flex-row items-center gap-2">
+            <Icon name={typeIcon(props.artifact.mimeType)} size={14} tone="accent-foreground" />
+            <Text class="min-w-0 flex-1 truncate font-medium text-foreground">{props.artifact.name}</Text>
+            <If when={props.artifact.versionCount > 1}>
+              <Badge>{`v${props.artifact.version}`}</Badge>
+            </If>
+          </View>
+          <If when={props.artifact.description}>
+            <Text class="pl-6 text-sm text-muted-foreground">{props.artifact.description}</Text>
           </If>
-        </View>
-        <If when={props.artifact.description}>
-          <Text class="pl-6 text-sm text-muted-foreground">{props.artifact.description}</Text>
-        </If>
-        <View class="flex-row items-center gap-1.5 pl-6">
-          <Maker botId={props.artifact.botId} size={14} />
-          <Text class="text-xs text-muted-foreground">{relativeTime(props.artifact.createdAt)}</Text>
-        </View>
-      </Button>
-      <DeleteButton artifact={props.artifact} />
+          <View class="flex-row items-center gap-1.5 pl-6">
+            <Maker botId={props.artifact.botId} size={14} />
+            <Text class="text-xs text-muted-foreground">{relativeTime(props.artifact.createdAt)}</Text>
+          </View>
+        </Button>
+        <DeleteButton artifact={props.artifact} />
+      </View>
+      <FailureNote {...deleteOp(props.artifact)} class="px-4 pb-2" />
     </View>
   );
 }
@@ -246,7 +266,7 @@ function Search() {
         autoFocus
         placeholder="Search artifacts…"
         accessibilityLabel="Search artifacts"
-        class={`${fieldClass} w-56`}
+        class="w-56"
       />
     </If>
   );
@@ -256,8 +276,7 @@ function Search() {
 function back() {
   if (selectedId() !== null && !wide()) return selectedId.set(null);
   selectedId.set(null);
-  if (wide()) mainView.set("chat");
-  else nav.pop();
+  closeArtifacts();
 }
 
 export function ArtifactsPage() {

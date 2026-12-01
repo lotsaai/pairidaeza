@@ -1,22 +1,29 @@
 // The ways to add something: a plugin from GitHub, a custom source, and the public MCP catalog.
 import { signal, Text, View } from "nsh";
-import { Collapsible, Input } from "nsh/base";
-import { SelectField } from "../../components/settings";
-import { Field, fieldClass, Icon, TextButton } from "../../components/ui";
-import { addServer, addSource, type Preset, presets, previewGithub, searchMcp, servers, type SourceKind } from "./catalog";
+import { Disclosure } from "../../components/ui/Disclosure";
+import { Input } from "../../components/ui/Input";
+import { FailureNote } from "../../components/ui/FailureNote";
+import { Field } from "../../components/ui/Field";
+
+import { SelectField } from "../../components/ui/SelectField";
+import { TextButton } from "../../components/ui/TextButton";
+
+import { isPending, onConfirmed } from "../../ops";
+import { addServer, addSource, type Preset, presets, previewPlugin, searchMcp, servers, type SourceKind } from "./catalog";
 import { Row } from "./parts";
 import { go, showManage } from "./route";
 
 const github = signal("");
-const githubError = signal(false);
+/** The source as `previewPlugin` names it, so a failure note follows the text being typed. */
+const githubSource = () => github().trim().replace(/\/$/, "");
+
+// Previewing succeeded: the plugin's page opens.
+onConfirmed<string>("pages/integrations/forms", "plugin.preview", (source) => go({ name: "plugin", source }));
 
 /** Previewing a plugin from its GitHub URL; the URL stays while the overlay is open. */
 export function GithubImport() {
   const preview = () => {
-    const source = github().trim();
-    if (!source) return;
-    githubError.set(!previewGithub(source));
-    if (!githubError()) go({ name: "plugin", source: source.replace(/\/$/, "") });
+    if (githubSource()) void previewPlugin(githubSource());
   };
   return (
     <View class="max-w-xl gap-4">
@@ -25,22 +32,21 @@ export function GithubImport() {
           accessibilityLabel="Plugin GitHub URL"
           placeholder="https://github.com/owner/plugin"
           value={github()}
-          onChange={({ value }) => {
-            github.set(value);
-            githubError.set(false);
-          }}
+          onChange={({ value }) => github.set(value)}
           onSubmit={preview}
           autoFocus
-          class={fieldClass}
         />
       </Field>
-      <If when={githubError()}>
-        <Text role="alert" class="text-destructive">
-          Could not preview plugin
-        </Text>
-      </If>
+      <FailureNote kind="plugin.preview" target={githubSource()} />
       <View class="items-start">
-        <TextButton variant="primary" label="Preview" disabled={!github().trim()} onPress={preview} />
+        <TextButton
+          variant="primary"
+          label="Preview"
+          busyLabel="Previewing…"
+          op={{ kind: "plugin.preview", target: githubSource() }}
+          disabled={!github().trim()}
+          onPress={preview}
+        />
       </View>
     </View>
   );
@@ -58,6 +64,13 @@ const credential = signal("");
 const authType = signal<AuthType>("none");
 const authName = signal("x-api-key");
 const sourceError = signal(false);
+
+// Adding succeeded: the form is spent and the list of what is connected opens.
+onConfirmed("pages/integrations/forms", "source.add", () => {
+  credential.set("");
+  showManage();
+});
+const adding = () => isPending({ kind: "source.add" });
 
 /** Opens the form for a custom MCP, OpenAPI or GraphQL source; each start fills the fields afresh. */
 export function beginSource(kind: SourceKind, preset?: Preset) {
@@ -78,9 +91,7 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
   const custom = () => !props.preset;
   const add = () => {
     if (!sourceUrl().trim()) return sourceError.set(true);
-    addSource(sourceName().trim() || (props.preset?.name ?? fallbackNames[props.kind]), props.kind, sourceUrl().trim());
-    credential.set("");
-    showManage();
+    void addSource(sourceName().trim() || (props.preset?.name ?? fallbackNames[props.kind]), props.kind, sourceUrl().trim());
   };
   return (
     <View class="max-w-xl gap-4">
@@ -89,8 +100,8 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
           accessibilityLabel="Name"
           value={sourceName()}
           onChange={({ value }) => sourceName.set(value)}
+          readonly={adding()}
           autoFocus
-          class={fieldClass}
         />
       </Field>
       <If when={!props.preset?.url}>
@@ -102,19 +113,25 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
               sourceUrl.set(value);
               sourceError.set(false);
             }}
+            readonly={adding()}
             placeholder={props.preset?.urlPlaceholder ?? placeholders[props.kind]}
-            class={fieldClass}
           />
         </Field>
       </If>
       <If when={custom()}>
         <Field label="Authentication">
-          <SelectField label="Authentication" items={authItems} value={authType()} onChange={(v) => authType.set(v as AuthType)} />
+          <SelectField
+            label="Authentication"
+            items={authItems}
+            value={authType()}
+            disabled={adding()}
+            onChange={(v) => authType.set(v as AuthType)}
+          />
         </Field>
       </If>
       <If when={custom() && authType() === "header"}>
         <Field label="Header name">
-          <Input accessibilityLabel="Header name" value={authName()} onChange={({ value }) => authName.set(value)} class={fieldClass} />
+          <Input accessibilityLabel="Header name" value={authName()} onChange={({ value }) => authName.set(value)} readonly={adding()} />
         </Field>
       </If>
       <If when={!custom() || authType() !== "none"}>
@@ -124,7 +141,7 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
             masked
             value={credential()}
             onChange={({ value }) => credential.set(value)}
-            class={fieldClass}
+            readonly={adding()}
           />
           <Text class="text-sm text-muted-foreground">Credentials are encrypted and never sent to the model.</Text>
         </Field>
@@ -134,8 +151,9 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
           Could not install connector
         </Text>
       </If>
+      <FailureNote kind="source.add" />
       <View class="items-start">
-        <TextButton variant="primary" label="Verify and add" onPress={add} />
+        <TextButton variant="primary" label="Verify and add" busyLabel="Verifying…" op={{ kind: "source.add" }} onPress={add} />
       </View>
     </View>
   );
@@ -163,9 +181,7 @@ export function openMcpBrowse(initialQuery?: string) {
 }
 
 /** Connecting completes at once: the server's own sign-in page is not reachable here. */
-const connect = (name: string, endpoint: string) => {
-  addServer(name, endpoint);
-};
+const connect = (name: string, endpoint: string) => void addServer(name, endpoint);
 
 export function McpBrowse() {
   return (
@@ -180,7 +196,7 @@ export function McpBrowse() {
           value={mcpQuery()}
           onChange={({ value }) => mcpQuery.set(value)}
           onSubmit={() => mcpQuery().trim() && searchRemote(mcpQuery())}
-          class={`${fieldClass} min-w-0 flex-1`}
+          class="min-w-0 flex-1"
         />
         <TextButton
           variant="primary"
@@ -195,6 +211,8 @@ export function McpBrowse() {
             <TextButton
               variant="secondary"
               label={servers().some((server) => server.endpoint === result().endpoint) ? "Connected" : "Connect"}
+              busyLabel="Connecting…"
+              op={{ kind: "server.add", target: result().endpoint }}
               disabled={servers().some((server) => server.endpoint === result().endpoint)}
               accessibilityLabel={`Connect ${result().name}`}
               onPress={() => connect(result().name, result().endpoint)}
@@ -202,41 +220,30 @@ export function McpBrowse() {
           </Row>
         )}
       </Each>
+      <FailureNote kind="server.add" />
       <If when={mcpSearched() && mcpResults().length === 0}>
         <Text class="text-muted-foreground">No remote MCP servers found</Text>
       </If>
-      <Collapsible
-        open={mcpUrlOpen()}
-        content={
-          <View class="gap-3 pt-3">
-            <Input
-              accessibilityLabel="Server URL"
-              value={mcpUrl()}
-              onChange={({ value }) => mcpUrl.set(value)}
-              placeholder="https://example.com/mcp"
-              class={fieldClass}
+      <Disclosure label="Add server URL" open={mcpUrlOpen()} onToggle={() => mcpUrlOpen.update((o) => !o)}>
+        <View class="gap-3 pt-3">
+          <Input
+            accessibilityLabel="Server URL"
+            value={mcpUrl()}
+            onChange={({ value }) => mcpUrl.set(value)}
+            placeholder="https://example.com/mcp"
+          />
+          <View class="items-start">
+            <TextButton
+              variant="primary"
+              label="Connect"
+              busyLabel="Connecting…"
+              op={{ kind: "server.add", target: mcpUrl().trim() }}
+              disabled={!mcpUrl().trim()}
+              onPress={() => connect("MCP server", mcpUrl().trim())}
             />
-            <View class="items-start">
-              <TextButton
-                variant="primary"
-                label="Connect"
-                disabled={!mcpUrl().trim()}
-                onPress={() => connect("MCP server", mcpUrl().trim())}
-              />
-            </View>
           </View>
-        }
-      >
-        <View
-          role="button"
-          accessibilityLabel="Add server URL"
-          onPress={() => mcpUrlOpen.update((o) => !o)}
-          class="flex-row items-center gap-1"
-        >
-          <Text class="text-muted-foreground">Add server URL</Text>
-          <Icon name={mcpUrlOpen() ? "chevron-down" : "chevron-right"} size={14} tone="muted-foreground" />
         </View>
-      </Collapsible>
+      </Disclosure>
     </View>
   );
 }

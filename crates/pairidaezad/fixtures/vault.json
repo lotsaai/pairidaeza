@@ -1,75 +1,115 @@
 {
+  "ownVault": false,
   "items": [
     {
-      "id": "1",
-      "kind": "login",
-      "title": "example.com",
-      "fields": {
-        "Site": "https://www.example.com"
+      "name": "deploy_token",
+      "origin": "",
+      "auth": {
+        "type": "command"
       },
-      "login": [
+      "title": "deploy_token",
+      "note": "",
+      "allBots": true,
+      "botIds": []
+    },
+    {
+      "name": "help-desk",
+      "origin": "https://help.example.com",
+      "auth": {
+        "type": "login"
+      },
+      "title": "Help desk",
+      "note": "",
+      "preview": {
+        "username": "support@example.com",
+        "otp": true
+      },
+      "allBots": true,
+      "botIds": [],
+      "alsoOn": ["https://support.example.com"]
+    },
+    {
+      "name": "home",
+      "origin": "",
+      "auth": {
+        "type": "contact"
+      },
+      "title": "Home",
+      "note": "",
+      "preview": {
+        "contact": {
+          "name": "Sam Fixture",
+          "line1": "1 Example Street",
+          "city": "Springfield",
+          "postalCode": "12345"
+        }
+      },
+      "allBots": true,
+      "botIds": []
+    },
+    {
+      "name": "status-api",
+      "origin": "https://api.example.com",
+      "auth": {
+        "type": "bearer"
+      },
+      "title": "api.example.com",
+      "note": "",
+      "allBots": true,
+      "botIds": []
+    },
+    {
+      "name": "visa-4242",
+      "origin": "",
+      "auth": {
+        "type": "card"
+      },
+      "title": "Visa ·· 4242",
+      "note": "",
+      "preview": {
+        "card": {
+          "brand": "Visa",
+          "last4": "4242",
+          "expMonth": 8,
+          "expYear": 2030,
+          "billing": "home"
+        }
+      },
+      "allBots": true,
+      "botIds": []
+    }
+  ],
+  "secrets": {
+    "deploy_token": {
+      "value": "fixture-deploy-token"
+    },
+    "help-desk": {
+      "fields": [
         {
-          "id": 1,
-          "label": "Username",
-          "value": "alex@example.com",
+          "label": "Email",
+          "value": "support@example.com",
           "hidden": false
         },
         {
-          "id": 2,
           "label": "Password",
-          "value": "example-password",
+          "value": "fixture-password",
           "hidden": true
         }
-      ]
+      ],
+      "otp": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
     },
-    {
-      "id": "2",
-      "kind": "card",
-      "title": "Card •••• 4242",
-      "fields": {
-        "Card number": "4242424242424242",
-        "Expiry": "12/28",
-        "Security code": "123",
-        "Name on card": "Alex Morgan",
-        "Billing address": "3"
-      },
-      "login": []
+    "status-api": {
+      "value": "fixture-status-token"
     },
-    {
-      "id": "3",
-      "kind": "contact",
-      "title": "Home",
-      "fields": {
-        "Full name": "Alex Morgan",
-        "Address": "123 Main Street",
-        "City": "New York",
-        "State or region": "NY",
-        "ZIP or postal code": "10001",
-        "Country": "United States",
-        "Email": "alex@example.com"
-      },
-      "login": []
-    },
-    {
-      "id": "4",
-      "kind": "api_key",
-      "title": "api.example.com",
-      "fields": {
-        "Site": "https://api.example.com",
-        "Type": "bearer",
-        "Value": "example-api-key"
-      },
-      "login": []
-    },
-    {
-      "id": "5",
-      "kind": "variable",
-      "title": "DEPLOY_TOKEN",
-      "fields": {
-        "Variable name": "DEPLOY_TOKEN",
-        "Value": "example-token"
-      },
-      "login": []
+    "visa-4242": {
+      "card": {
+        "number": "4242424242424242",
+        "expMonth": 8,
+        "expYear": 2030,
+        "billing": "home"
+      }
     }
-  ]
+  },
+  "uses": {},
+  "botEmails": []
 }
