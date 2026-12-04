@@ -1,0 +1,146 @@
+import { openUrl, platform, signal } from "nsh";
+import { NativeAuth, type Tokens, type User } from "pairidaeza/native";
+
+export type { User };
+
+const browserOrigin = globalThis.origin !== undefined && globalThis.origin !== "null" ? globalThis.origin : undefined;
+const baseUrl =
+  platform.os === "web"
+    ? browserOrigin || process.env.PAIRIDAEZA_WEB_URL || ""
+    : process.env.PAIRIDAEZA_API_URL || "http://127.0.0.1:17810";
+let tokens: Tokens | null = null;
+let transaction: string | null = null;
+let attempt = 0;
+let refreshInFlight: Promise<boolean> | null = null;
+let storageWrites: Promise<void> = Promise.resolve();
+
+export const sessionUser = signal<User | null>(null);
+export const signInState = signal<"idle" | "starting" | "waiting" | "finishing">("idle");
+export const signInError = signal("");
+
+async function saveTokens(next: Tokens, current: number): Promise<void> {
+  const write = storageWrites.then(async () => {
+    if (current !== attempt) return;
+    await NativeAuth.store(next);
+    if (current !== attempt) await NativeAuth.forget();
+    else tokens = next;
+  });
+  storageWrites = write.catch(() => {});
+  await write;
+}
+
+async function refreshTokens(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = tokens?.refreshToken;
+  if (!refreshToken) return false;
+  const current = attempt;
+  refreshInFlight = (async () => {
+    const next = await NativeAuth.refresh(refreshToken);
+    await saveTokens(next, current);
+    return current === attempt;
+  })();
+  try {
+    return await refreshInFlight;
+  } finally {
+    refreshInFlight = null;
+  }
+}
+
+export async function loadSessionToken(): Promise<boolean> {
+  if (platform.os === "web") return true;
+  tokens = (await NativeAuth.stored()) ?? null;
+  if (tokens?.expiresAt !== null && tokens?.expiresAt !== undefined && tokens.expiresAt * 1000 <= Date.now() + 30000) {
+    return refreshTokens();
+  }
+  return tokens !== null;
+}
+
+export async function authenticatedRequest<Body>(path: string, method = "GET", body?: Body, signal?: AbortSignal): Promise<Response> {
+  const send = () => {
+    const headers: Record<string, string> = {};
+    if (tokens) headers.Authorization = `Bearer ${tokens.accessToken}`;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (platform.os === "web" && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") headers["X-Pairidaeza-Request"] = "1";
+    return fetch(`${baseUrl}${path}`, {
+      method,
+      headers,
+      credentials: "same-origin",
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  };
+  const response = await send();
+  if (platform.os !== "web" && response.status === 401 && (await refreshTokens())) return send();
+  return response;
+}
+
+export function cancelSignIn(): void {
+  attempt++;
+  transaction = null;
+  signInState.set("idle");
+  signInError.set("");
+}
+
+export async function signInSession(): Promise<void> {
+  if (signInState() !== "idle") return;
+  const current = ++attempt;
+  signInError.set("");
+  signInState.set("starting");
+  try {
+    if (platform.os === "web") {
+      if (!globalThis.top) throw new Error("No browser window");
+      globalThis.top.location.assign("/auth/begin");
+      return;
+    }
+    const started = await NativeAuth.begin();
+    if (current !== attempt) return;
+    transaction = started.transaction;
+    signInState.set("waiting");
+    if (!(await openUrl(started.url)).opened) throw new Error("Could not open the browser");
+  } catch {
+    if (current !== attempt) return;
+    transaction = null;
+    signInState.set("idle");
+    signInError.set("Authentication failed. Try again.");
+  }
+}
+
+export async function finishSignIn(url: string, onSignedIn: () => Promise<void>): Promise<void> {
+  if (!transaction || signInState() !== "waiting") return;
+  let link: URL;
+  try {
+    link = new URL(url);
+  } catch {
+    return;
+  }
+  if (link.protocol !== "ai.lotsa.pairidaeza:" || link.host !== "" || link.pathname !== "/auth" || link.hash) return;
+  const current = attempt;
+  const pending = transaction;
+  transaction = null;
+  signInState.set("finishing");
+  try {
+    const next = await NativeAuth.finish(pending, url);
+    await saveTokens(next, current);
+    if (current !== attempt) return;
+    signInState.set("idle");
+    await onSignedIn();
+  } catch {
+    if (current !== attempt) return;
+    signInState.set("idle");
+    signInError.set("Authentication failed. Try again.");
+  }
+}
+
+export async function signOutSession(): Promise<void> {
+  if (platform.os === "web") {
+    const response = await authenticatedRequest("/auth/logout", "POST");
+    if (!response.ok) throw new Error("Authentication failed. Try again.");
+  } else {
+    cancelSignIn();
+    await storageWrites;
+    await NativeAuth.forget();
+  }
+  tokens = null;
+  cancelSignIn();
+  sessionUser.set(null);
+}

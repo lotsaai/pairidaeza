@@ -337,6 +337,17 @@ async fn journey(client: &Client, user: &str, email: &str, password: &str) -> ey
   if idle != json!(true) {
     return Err(eyre!("UI requests must finish before logout"));
   }
+  // The menu slides in: click once the item's centre hit-tests to it, not while an animation still moves it.
+  let settled = client
+    .execute_async(
+      "const done = arguments[arguments.length - 1], deadline = Date.now() + 5000; function check() { const el = document.querySelector(\"[aria-label='Log out']\"); if (el) { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (hit && (hit === el || el.contains(hit))) { done(true); return; } } if (Date.now() >= deadline) { done(false); return; } requestAnimationFrame(check); } check();",
+      vec![],
+    )
+    .await
+    .map_err(|error| eyre::Report::new(error).wrap_err("wait for logout to settle"))?;
+  if settled != json!(true) {
+    return Err(eyre!("Log out must be clickable within 5 seconds"));
+  }
   client
     .wait()
     .for_element(Locator::Css("[aria-label='Log out']"))

@@ -6,7 +6,7 @@ Read this index before driving the app. These are maintained user journeys, not 
 
 - Run from the repository root with the configured mise tools. Use the launch and Doctor instructions in the parent skill.
 - Native sign-in starts a real desktop window with empty storage and live provider discovery. No test password or database is needed for initiation.
-- Fixture UI tests start isolated app state through `test-app.ts`, using the JSON documents in `crates/pairidaezad/fixtures/`. Expect Writer, Finance, Chief of Staff, and Launch team. Missing fixture content is a failed precondition.
+- Fixture UI tests start isolated app state through `app/testing/test-app.ts`, using the JSON documents in `crates/pairidaezad/fixtures/`. Expect Writer, Finance, Chief of Staff, and Launch team. Missing fixture content is a failed precondition.
 - Browser session tests require the actual provider account, configured PostgreSQL database, and the managed API, browser server, and WebDriver. Credentials come from the existing mise task, never from a new mock identity.
 - Do not double-drive native auth, the shared development browser session, or a test identity. Preserve services running before verification.
 
@@ -16,7 +16,7 @@ NSH selectors use `role:button[Account]`, `text:Settings`, and `label:Search`. B
 
 Run desktop UI and native initiation with `mise run test:desktop -- --trace -v`. Run browser UI and real-provider sessions with `mise run test:web -- --trace`. Run both mobile targets with `mise run test:mobile -- --trace`, or select `test:android` or `test:ios` individually. Do not create new launchers or bypass mise tasks.
 
-Each feature file identifies exact existing selectors and expected results. Reuse these steps in the adjacent NSH tests when a journey changes. Fixture tests prove the app's UI against fixture HTTP responses, not authentication or server persistence. Do not use `test-app.ts` for an auth proof.
+Each feature file identifies exact existing selectors and expected results. Reuse these steps in the adjacent NSH tests when a journey changes. Fixture tests prove the app's UI against fixture HTTP responses, not authentication or server persistence. Do not use `app/testing/test-app.ts` for an auth proof.
 
 ## Proof and failure reporting
 

@@ -52,8 +52,8 @@ Each fact has one owner. Everything else reads it.
 
 ### Operations
 
-Every write to a server document is an operation. `ops.ts` holds what the UI reads about them, `replica.ts` the pure functions
-behind them, `api.ts` the namespaces and the transport.
+Every write to a server document is an operation. `app/src/lib/ops.ts` holds what the UI reads about them (the ledger), `app/src/lib/api.ts`
+each namespace's signals, one per document field, and the transport.
 
 - **Classes.** An optimistic operation is a reversible, predictable setting or a flag on one entity: it shows at once and a
   failure rolls it back. A pessimistic operation is a create, a delete, an install, a permission, a credential, or anything
@@ -62,12 +62,12 @@ behind them, `api.ts` the namespaces and the transport.
   operation (kind, target, status, error). Controls derive their busy state, disabled state and error line from it; no control
   keeps a flag of its own. What follows an operation (open the new chat, close a dialog) is declared once per kind with
   `onConfirmed`, or derived from state.
-- **One PATCH per namespace.** A replica holds the confirmed server state with its revision and a queue of pending operations.
-  The visible state is the optimistic operations replayed over the confirmed state. One operation travels per PATCH, one PATCH
-  is in flight per namespace, and a PATCH names each field the operation changed, whole.
-- **Rebase.** A 409 makes the server's state the confirmed state, and the operation is computed again over it, so another
-  device's change survives. A response older than the state already adopted is ignored. A failure drops only its own operation:
-  the visible state recomputes without it, and later operations stay.
+- **One PATCH per namespace.** A namespace keeps the server's values and revision beside its signals. An optimistic save sets
+  the signals first, then sends the fields' current values; a pessimistic commit sends its values and sets the signals once the
+  server confirmed them. One PATCH is in flight per namespace, and it names each field whose value differs from the server's, whole.
+- **Conflicts and failures.** A 409 adopts the server's document, so another device's change survives, and the operation fails
+  with a note. A response or bootstrap older than the revision already adopted is ignored. A failed save puts its fields back to
+  the server's values unless the user changed them since, so later changes stay.
 - **Pending and failed states.** Each pending control dims and keeps its size, is disabled, shows a `Spinner` (in place of its
   icon, or before its label), changes its label (`busyLabel`) and sets `busy` for screen readers. When several controls share one
   operation slot, the operation's `payload` names the one that started it: only that one spins, the others wait disabled.

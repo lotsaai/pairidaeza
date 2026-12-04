@@ -1,18 +1,44 @@
-//! The app's Rust code: what `App.tsx` imports from `pairidaeza/native`. Their
+//! The app's Rust code: what `app/App.tsx` imports from `pairidaeza/native`. Their
 //! TypeScript declarations are generated from these types into
 //! `.nsh/types/pairidaeza/native.d.ts`.
 
 use nsh_core::prelude::*;
 
 mod auth;
+mod bootstrap;
+mod documents;
 mod error;
+mod kept;
+mod record;
+mod union;
 mod workspace;
 use auth::NativeAuth;
+use bootstrap::Decode;
+use documents::{
+  ApprovalsDecoder, BotDecoder, ComputerDecoder, IntegrationsDecoder, MemoryDecoder, ModelsDecoder, TemplatesDecoder, UsageDecoder,
+  VaultDecoder, VoiceDecoder, WorkspaceDecoder,
+};
 pub use error::{Error, Result};
+use kept::Kept;
 use workspace::Workspace;
 
 /// The crate's UI set (`nsh.json` `"rust"`).
 #[native_module("pairidaeza/native")]
 fn native(registry: &mut Registry) {
-  registry.register::<Workspace>().module::<NativeAuth>();
+  registry
+    .register::<Workspace>()
+    .module::<NativeAuth>()
+    .module::<Decode>()
+    .module::<Kept>()
+    .module::<WorkspaceDecoder>()
+    .module::<BotDecoder>()
+    .module::<ModelsDecoder>()
+    .module::<VoiceDecoder>()
+    .module::<MemoryDecoder>()
+    .module::<VaultDecoder>()
+    .module::<UsageDecoder>()
+    .module::<ComputerDecoder>()
+    .module::<ApprovalsDecoder>()
+    .module::<IntegrationsDecoder>()
+    .module::<TemplatesDecoder>();
 }

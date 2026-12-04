@@ -1,19 +1,24 @@
 //! HTTP representations of bot configuration and saved bots.
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use lazy_regex::{Lazy, Regex, lazy_regex};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use validator::{Validate, ValidationError};
+use validator::Validate;
+
+/// A hex colour (`#rgb` or `#rrggbb`) with an optional `::shape_N`, or any `image/*` base64 data URL.
+static COLOR: Lazy<Regex> = lazy_regex!(
+  r"^(?:#(?:\p{AHex}{3}|\p{AHex}{6})(?:::shape_[\p{Nd}&&\p{ASCII}]+)?|data:image/[[\p{Alphabetic}\p{Nd}.+\-]&&\p{ASCII}]+;base64,(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4})*(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{2}==|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{3}=|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4}))$"
+);
 
 /// Model provider and model identifier.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelSelection {
   /// Provider identifier.
-  #[validate(custom(function = "validate_provider"))]
+  #[validate(length(min = 1, max = 80))]
   pub provider: String,
   /// Provider's model identifier.
-  #[validate(custom(function = "validate_model_id"))]
+  #[validate(length(min = 1, max = 200))]
   pub id: String,
 }
 
@@ -88,18 +93,18 @@ fn enabled() -> bool {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BotDefinition {
   /// Display name.
-  #[validate(custom(function = "validate_name"))]
+  #[validate(length(min = 1, max = 80))]
   pub name: String,
   /// Description.
   #[serde(default)]
-  #[validate(custom(function = "validate_description"))]
+  #[validate(length(max = 4000))]
   pub description: String,
   /// Prompt, preserved without trimming.
   #[serde(default)]
-  #[validate(custom(function = "validate_instructions"))]
+  #[validate(length(max = 20000))]
   pub instructions: String,
   /// Encoded color or image avatar.
-  #[validate(custom(function = "validate_color"))]
+  #[validate(length(max = 200000), regex(path = *COLOR))]
   pub color: String,
   /// Optional avatar collection.
   #[serde(default)]
@@ -122,7 +127,7 @@ pub struct BotDefinition {
   pub memory_scope: Option<MemoryScope>,
   /// Optional voice identifier.
   #[serde(default)]
-  #[validate(custom(function = "validate_voice_id"))]
+  #[validate(length(max = 120))]
   pub voice_id: Option<String>,
   /// Speak replies automatically.
   #[serde(default)]
@@ -132,7 +137,7 @@ pub struct BotDefinition {
   pub team_chat_ambient_enabled: bool,
   /// Team chat rules.
   #[serde(default)]
-  #[validate(custom(function = "validate_description"))]
+  #[validate(length(max = 4000))]
   pub team_chat_rules: String,
   /// Permit cross-space communication.
   #[serde(default = "enabled")]
@@ -148,8 +153,8 @@ pub struct BotDefinition {
   pub reply_mode: ReplyMode,
   /// Disabled logical tool identifiers.
   #[serde(default)]
-  #[validate(custom(function = "validate_tools"))]
-  pub disabled_builtin_tools: Vec<String>,
+  #[validate(nested)]
+  pub disabled_builtin_tools: Vec<ToolId>,
 }
 
 impl BotDefinition {
@@ -161,79 +166,19 @@ impl BotDefinition {
       model.id = model.id.trim().to_owned();
     }
     for tool in &mut self.disabled_builtin_tools {
-      *tool = tool.trim().to_owned();
+      tool.id = tool.id.trim().to_owned();
     }
     self.disabled_builtin_tools.sort_unstable();
     self.disabled_builtin_tools.dedup();
   }
 }
 
-fn utf16_length(value: &str, min: usize, max: usize) -> Result<(), ValidationError> {
-  let length = value.encode_utf16().count();
-  if (min..=max).contains(&length) {
-    Ok(())
-  } else {
-    Err(ValidationError::new("length"))
-  }
-}
-
-fn validate_name(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 1, 80)
-}
-
-fn validate_provider(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 1, 80)
-}
-
-fn validate_model_id(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 1, 200)
-}
-
-fn validate_description(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 0, 4000)
-}
-
-fn validate_instructions(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 0, 20000)
-}
-
-fn validate_voice_id(value: &str) -> Result<(), ValidationError> {
-  utf16_length(value, 0, 120)
-}
-
-fn validate_tools(values: &[String]) -> Result<(), ValidationError> {
-  for value in values {
-    utf16_length(value, 1, 64)?;
-  }
-  Ok(())
-}
-
-fn validate_color(value: &str) -> Result<(), ValidationError> {
-  let valid = value.len() <= 200_000
-    && if let Some(hex) = value.strip_prefix('#') {
-      let (hex, shape) = hex.split_once("::").map_or((hex, None), |(hex, shape)| (hex, Some(shape)));
-      matches!(hex.len(), 3 | 6)
-        && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && shape.is_none_or(|shape| {
-          shape
-            .strip_prefix("shape_")
-            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-        })
-    } else {
-      [
-        "data:image/png;base64,",
-        "data:image/jpeg;base64,",
-        "data:image/webp;base64,",
-        "data:image/gif;base64,",
-      ]
-      .iter()
-      .any(|prefix| {
-        value
-          .strip_prefix(prefix)
-          .is_some_and(|data| !data.is_empty() && STANDARD.decode(data).is_ok_and(|bytes| !bytes.is_empty()))
-      })
-    };
-  if valid { Ok(()) } else { Err(ValidationError::new("color")) }
+/// A built-in tool's identifier.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, ToSchema, Validate)]
+#[serde(transparent)]
+pub struct ToolId {
+  #[validate(length(min = 1, max = 64))]
+  id: String,
 }
 
 /// Create a bot in an existing fixture space.
@@ -310,7 +255,10 @@ mod tests {
     assert_eq!(request.definition.instructions, " prompt \n");
     assert_eq!(request.definition.model.as_ref().unwrap().provider, "provider");
     assert_eq!(request.definition.model.as_ref().unwrap().id, "model");
-    assert_eq!(request.definition.disabled_builtin_tools, ["a", "z"]);
+    assert_eq!(
+      serde_json::to_value(&request.definition.disabled_builtin_tools).unwrap(),
+      json!(["a", "z"])
+    );
     request.definition.model.as_mut().unwrap().id.clear();
     assert!(request.validate().is_err());
     let save = SaveBot {
@@ -321,9 +269,9 @@ mod tests {
   }
 
   #[test]
-  fn validates_utf16_limits_and_avatars() {
+  fn validates_character_limits_and_avatars() {
     let mut definition: BotDefinition = serde_json::from_value(json!({
-      "name": "😀".repeat(40), "color": "#aBc123"
+      "name": "😀".repeat(80), "color": "#aBc123"
     }))
     .unwrap();
     definition.validate().unwrap();
@@ -337,14 +285,14 @@ mod tests {
       ("voiceId", 120),
     ] {
       let mut value = serde_json::to_value(&definition).unwrap();
-      value[field] = json!("😀".repeat(limit / 2));
+      value[field] = json!("😀".repeat(limit));
       let valid: BotDefinition = serde_json::from_value(value.clone()).unwrap();
       assert!(valid.validate().is_ok(), "{field}");
-      value[field] = json!(format!("{}x", "😀".repeat(limit / 2)));
+      value[field] = json!(format!("{}x", "😀".repeat(limit)));
       let invalid: BotDefinition = serde_json::from_value(value).unwrap();
       assert!(invalid.validate().is_err(), "{field}");
     }
-    definition.disabled_builtin_tools = vec!["😀".repeat(33)];
+    definition.disabled_builtin_tools = serde_json::from_value(json!(["x".repeat(65)])).unwrap();
     assert!(definition.validate().is_err());
     definition.disabled_builtin_tools.clear();
     for color in [
@@ -354,6 +302,8 @@ mod tests {
       "data:image/jpeg;base64,YQ==",
       "data:image/webp;base64,YQ==",
       "data:image/gif;base64,YQ==",
+      "data:image/svg+xml;base64,YQ==",
+      "data:image/avif;base64,YQ==",
     ] {
       definition.color = color.into();
       assert!(definition.validate().is_ok(), "{color}");
@@ -362,7 +312,7 @@ mod tests {
       "#abcd",
       "#abc::shape_",
       "#abc::shape_a",
-      "data:image/svg+xml;base64,YQ==",
+      "data:text/plain;base64,YQ==",
       "data:image/png;base64,",
       "data:image/png;base64,***",
     ] {

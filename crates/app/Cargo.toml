@@ -9,8 +9,6 @@ publish.workspace = true
 http.workspace = true
 openidconnect.workspace = true
 reqwest.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 url.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -20,6 +18,8 @@ webpki-root-certs.workspace = true
 log.workspace = true
 nsh-base.workspace = true
 nsh-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

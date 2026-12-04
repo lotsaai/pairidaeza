@@ -65,9 +65,9 @@ else:
 print("Desktop suite passed, including native sign-in initiation, cancel, and retry.")
 ```
 
-`auth.integration.test.tsx` imports `open` directly from `nsh/test`. It presses `role:button[Sign in]`, waits for `Complete sign-in in your browser.`, validates the real authorization request, presses `role:button[Cancel]`, and retries with new PKCE, state, and nonce values. Require this named journey to pass within the desktop suite.
+`app/src/features/account/auth.integration.test.tsx` imports `open` directly from `nsh/test`. It presses `role:button[Sign in]`, waits for `Complete sign-in in your browser.`, validates the real authorization request, presses `role:button[Cancel]`, and retries with new PKCE, state, and nonce values. Require this named journey to pass within the desktop suite.
 
-For fixture UI journeys, use `mise run test:desktop -- --trace` on the desktop host, `mise run test:web -- --trace` for browser rendering, or `mise run test:mobile -- --trace` for the host's mobile target. These tasks run the existing platform suites. Do not add filters, custom launchers, or replacement test tasks. `test-app.ts` intercepts the existing bootstrap/document HTTP boundaries and supplies an isolated fixture identity. This proves fixture UI behaviour, never authentication or server persistence. Non-rendered runs cannot prove geometry.
+For fixture UI journeys, use `mise run test:desktop -- --trace` on the desktop host, `mise run test:web -- --trace` for browser rendering, or `mise run test:mobile -- --trace` for the host's mobile target. These tasks run the existing platform suites. Do not add filters, custom launchers, or replacement test tasks. `app/testing/test-app.ts` intercepts the existing bootstrap/document HTTP boundaries and supplies an isolated fixture identity. This proves fixture UI behaviour, never authentication or server persistence. Non-rendered runs cannot prove geometry.
 
 For browser authentication, retain the existing Rust Fantoccini journey at `crates/webui/tests/browser_auth.rs`. It drives the packaged page through real login, profile, reload, and logout. For extra browser interaction or screenshots, open an isolated browser through the available browser tool, navigate to `http://127.0.0.1:17811/`, and use that feature's CSS selectors. Never borrow the user's signed-in tab, inject tokens, call internal setters, or replace provider requests.
 
@@ -81,7 +81,7 @@ Keep all proof in the unique `target/verification/<timestamp>-native-auth/` dire
 - For browser screenshots, capture the app before login and after callback, an accessibility snapshot, and the resulting visible account state. Do not capture populated password fields, cookies, bearer tokens, callback codes, full authorization URLs, or raw authentication HAR files.
 - Verify side effects through a second read-only view. Browser auth checks provider email and `/api/data/bootstrap`, reload persistence, then HTTP 401 after logout. Fixture mutations require reopening the item; they do not prove backend persistence or an external message being sent.
 - Never claim that native `openedUrls()` proves an OS browser opened. NSH records outgoing URLs and reports them opened without launching a browser. The real-host test cannot inject OS callbacks. Native browser navigation and complete callback delivery need separate packaged-app evidence.
-- A dry-run or test label is not proof of isolation. This native test performs real provider discovery; the browser test contacts Zitadel and writes PostgreSQL sessions. Fixture UI tests use the HTTP interception declared in `test-app.ts`.
+- A dry-run or test label is not proof of isolation. This native test performs real provider discovery; the browser test contacts Zitadel and writes PostgreSQL sessions. Fixture UI tests use the HTTP interception declared in `app/testing/test-app.ts`.
 
 ## Cleanup
 

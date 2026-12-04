@@ -18,7 +18,7 @@ Preconditions:
 
 - `mise build` and the parent skill's Doctor pass.
 - A graphical host session is available. No other native auth test or packaged app is handling the callback scheme.
-- Use `auth.integration.test.tsx`, which opens `App.tsx` through `nsh/test` with `network: "live"` and `storage: {}`.
+- Use `app/src/features/account/auth.integration.test.tsx`, which opens `app/App.tsx` through `nsh/test` with `network: "live"` and `storage: {}`.
 
 - **Launch and start.** Run `mise run test:desktop -- --trace -v` through the evidence-capture recipe in the parent skill. The journey waits for `Sign in to Pairidaeza`, then calls `await app.press("role:button[Sign in]")`.
 - **Observe the request.** `await app.waitFor("Complete sign-in in your browser.", { timeout: 20_000 })` must pass. The test requires one recorded URL for `https://auth.lotsa.ai/oauth/v2/authorize`, native client `399234353625923915`, callback `ai.lotsa.pairidaeza:/auth`, response type `code`, S256 PKCE, nonempty state and nonce, and the required identity and project-audience scopes.

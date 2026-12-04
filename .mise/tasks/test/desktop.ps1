@@ -8,14 +8,12 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 $status = 0
-foreach ($pattern in @('./*.test.ts', './*.test.tsx')) {
-    foreach ($testFile in Get-ChildItem -Path $pattern -File -Name) {
-        if ($testFile -like '*.native.test.tsx' -or $testFile -like '*.headless.test.tsx') {
-            nsh test "./$testFile" @args
-        } else {
-            nsh test "./$testFile" @args --target windows
-        }
-        if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
+foreach ($testFile in Get-ChildItem -Path ./app -Recurse -File -Include '*.test.ts', '*.test.tsx' | Where-Object { $_.FullName -notmatch '[\\/]\.nsh[\\/]' }) {
+    if ($testFile.Name -like '*.native.test.tsx' -or $testFile.Name -like '*.headless.test.tsx') {
+        nsh test $testFile.FullName @args
+    } else {
+        nsh test $testFile.FullName @args --target windows
     }
+    if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
 }
 exit $status

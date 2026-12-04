@@ -19,7 +19,7 @@ Open Account at the sidebar footer and choose Settings. Alternatively press Comm
 
 Preconditions:
 
-- Use the existing `test-app.ts` fixture app and `App.test.tsx` journeys.
+- Use the existing `app/testing/test-app.ts` fixture app and `app/App.test.tsx` journeys.
 - Desktop tests use 1280 × 800. The phone-layout journey uses 390 × 844. A narrow macOS window is not an iOS or Android device proof.
 
 - **Run.** Use `mise run test:desktop -- --trace` for the real desktop host or `mise run test:web -- --trace` for browser rendering.

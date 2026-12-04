@@ -40,8 +40,11 @@ local linters = new Mapping<String, Step> {
     check = "oxfmt --check {{files}}"
     fix = "oxfmt {{files}}"
   }
+  ["oxlint"] = (Builtins.ox_lint) {
+    exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
+  }
   ["nsh-check"] = new Step {
-    glob = List("**/*.ts", "**/*.tsx", "**/*.rs", "**/Cargo.toml", "Cargo.lock", "nsh.json", "theme.json", "tsconfig.json")
+    glob = List("**/*.ts", "**/*.tsx", "**/*.rs", "**/Cargo.toml", "Cargo.lock", "nsh.json", "app/theme.json", "app/tsconfig.json")
     exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
     check = "nsh check"
     fix = "nsh check"
@@ -105,7 +108,7 @@ local linters = new Mapping<String, Step> {
       """
   }
   ["no-test-delays"] = new Step {
-    glob = List("**/*.test.ts", "**/*.test.tsx", "test-app.ts")
+    glob = List("**/*.test.ts", "**/*.test.tsx", "app/testing/test-app.ts")
     exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
     check = """
       python -c '

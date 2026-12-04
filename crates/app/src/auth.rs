@@ -1,4 +1,31 @@
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
+#[cfg(not(target_arch = "wasm32"))]
+use serde::{Deserialize, Serialize};
+
+/// Where the native session's tokens are kept on the device.
+const TOKEN_KEY: &str = "pairidaeza.tokens";
+
+/// Provider tokens from a sign-in or a refresh.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Serialize, Deserialize))]
+#[cfg_attr(not(target_arch = "wasm32"), serde(rename_all = "camelCase", deny_unknown_fields))]
+pub struct Tokens {
+  /// Bearer token for the API.
+  pub access_token: String,
+  /// Exchanged for new tokens when the access token expires.
+  pub refresh_token: Option<String>,
+  /// When the access token expires, in seconds since the Unix epoch.
+  pub expires_at: Option<u64>,
+}
+
+/// A started sign-in: the provider page to open, and the transaction `finish` checks the callback against.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SignInStart {
+  /// The provider's authorization page.
+  pub url: String,
+  /// The private state of this sign-in, passed back to `finish`.
+  pub transaction: String,
+}
 
 /// Native OpenID Connect authorization operations.
 #[module]
@@ -6,8 +33,8 @@ pub struct NativeAuth;
 
 #[module]
 impl NativeAuth {
-  /// Starts a PKCE authorization transaction and returns its browser URL and private transaction state.
-  pub async fn begin() -> Result<String, String> {
+  /// Starts a PKCE authorization transaction: the provider page to open and the transaction's private state.
+  pub async fn begin() -> Result<SignInStart, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
       background(native::begin()).await.map_err(|e| e.to_string())?
@@ -19,7 +46,7 @@ impl NativeAuth {
   }
 
   /// Validates a callback and exchanges its code for provider tokens.
-  pub async fn finish(transaction: String, callback: String) -> Result<String, String> {
+  pub async fn finish(transaction: String, callback: String) -> Result<Tokens, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
       background(native::finish(transaction, callback)).await.map_err(|e| e.to_string())?
@@ -31,8 +58,8 @@ impl NativeAuth {
     }
   }
 
-  /// Refreshes a provider access token.
-  pub async fn refresh(refresh_token: String) -> Result<String, String> {
+  /// Exchanges a refresh token for new provider tokens.
+  pub async fn refresh(refresh_token: String) -> Result<Tokens, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
       background(native::refresh(refresh_token)).await.map_err(|e| e.to_string())?
@@ -43,16 +70,52 @@ impl NativeAuth {
       Err("Native authentication is unavailable on web".into())
     }
   }
+
+  /// The tokens kept on the device, if any; kept tokens that are not valid tokens count as none.
+  pub async fn stored() -> Option<Tokens> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+      Storage::get_item(TOKEN_KEY).and_then(|text| serde_json::from_str(&text).ok())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+      None
+    }
+  }
+
+  /// Keeps `tokens` on the device.
+  pub async fn store(tokens: Tokens) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+      let text = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+      Storage::set_item(TOKEN_KEY, text).map_err(|e| e.to_string())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+      let _ = tokens;
+      Err("Native authentication is unavailable on web".into())
+    }
+  }
+
+  /// Removes the tokens kept on the device.
+  pub async fn forget() -> Result<(), String> {
+    Storage::remove_item(TOKEN_KEY);
+    Ok(())
+  }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+  use std::time::{SystemTime, UNIX_EPOCH};
+
   use openidconnect::{
     AuthenticationFlow, AuthorizationCode, ClientId, CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
     RedirectUrl, RefreshToken, Scope,
-    core::{CoreClient, CoreProviderMetadata, CoreResponseType, CoreUserInfoClaims},
+    core::{CoreClient, CoreProviderMetadata, CoreResponseType, CoreTokenResponse, CoreUserInfoClaims},
   };
   use serde::{Deserialize, Serialize};
+
+  use super::{SignInStart, Tokens};
 
   const ISSUER: &str = "https://auth.lotsa.ai";
   const CLIENT: &str = env!("PAIRIDAEZA_AUTH__NATIVE_CLIENT_ID");
@@ -90,16 +153,17 @@ mod native {
     Ok(result)
   }
 
-  fn serialize_tokens(response: &openidconnect::core::CoreTokenResponse, old_refresh: Option<String>) -> Result<String, String> {
-    let refresh = response.refresh_token().map(|t| t.secret().clone()).or(old_refresh);
-    serde_json::to_string(&serde_json::json!({
-      "accessToken": response.access_token().secret(),
-      "refreshToken": refresh,
-      "expiresAt": response.expires_in().map(|d| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() + d.as_secs()),
-    })).map_err(|e| e.to_string())
+  /// The tokens of `response`; a provider that rotates no refresh token keeps `old_refresh`.
+  fn tokens_from(response: &CoreTokenResponse, old_refresh: Option<String>) -> Tokens {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    Tokens {
+      access_token: response.access_token().secret().clone(),
+      refresh_token: response.refresh_token().map(|t| t.secret().clone()).or(old_refresh),
+      expires_at: response.expires_in().map(|d| now.saturating_add(d.as_secs())),
+    }
   }
 
-  pub async fn begin() -> Result<String, String> {
+  pub async fn begin() -> Result<SignInStart, String> {
     let http = http_client()?;
     let send = |r| request(http.clone(), r);
     let metadata = CoreProviderMetadata::discover_async(IssuerUrl::new(ISSUER.into()).map_err(|e| e.to_string())?, &send)
@@ -125,13 +189,13 @@ mod native {
       nonce: nonce.secret().clone(),
       verifier: verifier.secret().clone(),
     };
-    serde_json::to_string(
-      &serde_json::json!({ "url": url.as_str(), "transaction": serde_json::to_string(&transaction).map_err(|e| e.to_string())? }),
-    )
-    .map_err(|e| e.to_string())
+    Ok(SignInStart {
+      url: url.as_str().to_owned(),
+      transaction: serde_json::to_string(&transaction).map_err(|e| e.to_string())?,
+    })
   }
 
-  pub async fn finish(transaction: String, callback: String) -> Result<String, String> {
+  pub async fn finish(transaction: String, callback: String) -> Result<Tokens, String> {
     let transaction: Transaction = serde_json::from_str(&transaction).map_err(|e| e.to_string())?;
     let url = url::Url::parse(&callback).map_err(|e| e.to_string())?;
     if url.scheme() != "ai.lotsa.pairidaeza" || url.host_str().is_some() || url.path() != "/auth" || url.fragment().is_some() {
@@ -186,14 +250,14 @@ mod native {
       .request_async(&send)
       .await
       .map_err(|e| e.to_string())?;
-    serialize_tokens(&response, None)
+    Ok(tokens_from(&response, None))
   }
 
   fn trusted_audience(audience: &openidconnect::Audience) -> bool {
     audience.as_str() == env!("PAIRIDAEZA_AUTH__PROJECT_ID") || audience.as_str() == env!("PAIRIDAEZA_AUTH__CLIENT_ID")
   }
 
-  pub async fn refresh(refresh_token: String) -> Result<String, String> {
+  pub async fn refresh(refresh_token: String) -> Result<Tokens, String> {
     let http = http_client()?;
     let send = |r| request(http.clone(), r);
     let metadata = CoreProviderMetadata::discover_async(IssuerUrl::new(ISSUER.into()).map_err(|e| e.to_string())?, &send)
@@ -206,7 +270,7 @@ mod native {
       .request_async(&send)
       .await
       .map_err(|e| e.to_string())?;
-    serialize_tokens(&response, Some(refresh_token))
+    Ok(tokens_from(&response, Some(refresh_token)))
   }
 
   #[cfg(test)]
@@ -224,29 +288,26 @@ mod native {
     }
 
     #[test]
-    fn token_serialization_preserves_optional_and_rotated_refresh_tokens() {
-      use openidconnect::core::CoreTokenResponse;
+    fn tokens_keep_optional_and_rotated_refresh_tokens() {
       use serde_json::json;
 
       let response: CoreTokenResponse = serde_json::from_value(json!({"access_token": "access", "token_type": "Bearer"})).unwrap();
-      let tokens: serde_json::Value = serde_json::from_str(&serialize_tokens(&response, None).unwrap()).unwrap();
-      assert_eq!(tokens["accessToken"], "access");
-      assert_eq!(tokens["refreshToken"], serde_json::Value::Null);
-      let tokens: serde_json::Value = serde_json::from_str(&serialize_tokens(&response, Some("old".into())).unwrap()).unwrap();
-      assert_eq!(tokens["refreshToken"], "old");
+      let tokens = tokens_from(&response, None);
+      assert_eq!(tokens.access_token, "access");
+      assert_eq!(tokens.refresh_token, None);
+      assert_eq!(tokens_from(&response, Some("old".into())).refresh_token.as_deref(), Some("old"));
 
       let rotated: CoreTokenResponse =
         serde_json::from_value(json!({"access_token": "access", "token_type": "Bearer", "refresh_token": "new"})).unwrap();
-      let tokens: serde_json::Value = serde_json::from_str(&serialize_tokens(&rotated, Some("old".into())).unwrap()).unwrap();
-      assert_eq!(tokens["refreshToken"], "new");
+      assert_eq!(tokens_from(&rotated, Some("old".into())).refresh_token.as_deref(), Some("new"));
     }
 
     #[tokio::test]
     #[ignore = "requires the real identity provider"]
     async fn provider_authorization_request_binds_pkce_state_and_nonce() {
-      let result: serde_json::Value = serde_json::from_str(&begin().await.unwrap()).unwrap();
-      let transaction: Transaction = serde_json::from_str(result["transaction"].as_str().unwrap()).unwrap();
-      let url = url::Url::parse(result["url"].as_str().unwrap()).unwrap();
+      let started = begin().await.unwrap();
+      let transaction: Transaction = serde_json::from_str(&started.transaction).unwrap();
+      let url = url::Url::parse(&started.url).unwrap();
       let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
       let verifier = PkceCodeVerifier::new(transaction.verifier);
       let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
@@ -306,11 +367,8 @@ mod native {
       use serde_json::{Value, json};
 
       async fn journey(client: &Client, user: &str, email: &str, password: &str) -> eyre::Result<()> {
-        let begun = begin().await.map_err(|error| eyre!(error)).wrap_err("start native authorization")?;
-        let started: Value = serde_json::from_str(&begun).wrap_err("parse native authorization")?;
-        let url = started["url"].as_str().ok_or_else(|| eyre!("missing authorization URL"))?;
-        let transaction = started["transaction"].as_str().ok_or_else(|| eyre!("missing transaction"))?;
-        client.goto(url).await.wrap_err("open authorization")?;
+        let started = begin().await.map_err(|error| eyre!(error)).wrap_err("start native authorization")?;
+        client.goto(&started.url).await.wrap_err("open authorization")?;
         client
           .wait()
           .for_element(Locator::Css("input[name='loginName']"))
@@ -379,15 +437,14 @@ mod native {
           tokio::time::sleep(Duration::from_millis(250)).await;
         }
         let callback = callback.ok_or_else(|| eyre!("provider did not redirect to native callback"))?;
-        let finished = finish(transaction.to_owned(), callback)
+        let tokens = finish(started.transaction, callback)
           .await
           .map_err(|error| eyre!(error))
           .wrap_err("finish native authorization")?;
-        let tokens: Value = serde_json::from_str(&finished).wrap_err("parse native tokens")?;
-        let access = tokens["accessToken"]
-          .as_str()
-          .filter(|value| !value.is_empty())
-          .ok_or_else(|| eyre!("missing access token"))?;
+        if tokens.access_token.is_empty() {
+          return Err(eyre!("missing access token"));
+        }
+        let access = tokens.access_token;
         let bootstrap: Value = http
           .get("http://127.0.0.1:17810/api/v1/data/bootstrap")
           .bearer_auth(access)

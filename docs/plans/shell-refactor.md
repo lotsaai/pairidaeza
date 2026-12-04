@@ -58,20 +58,20 @@ This plan is the complete specification. Do not consult other projects. Never as
 
 ## Problems to address
 
-1. **Two navigation models across two trees.** `<If when={wide()}>` swaps the phone `NavStack` for the wide row (`App.tsx:34-98`), and the trees read different state: wide reads `selectedChatId`, `mainView`, `panelBotId`; phones read `nav` routes (`nav.ts:18`, `:27`, `:70`, `:15`). Crossing 768pt shows a different place. Fixed by Task 1 (one record both trees read). The tree swap itself stays: phones use the native stack, wide windows the row.
-2. **Every action checks `wide()` and writes one model** (`nav.ts:35`, `:37`, `:42`, `:83`, `:117`). Close bot details with the system back on a phone and `panelBotId` stays set. Task 1.
-3. **The right column is not one slot.** Bot details and New group each have a side panel, a sheet and a phone page with separate state (`BotPanel.tsx:312-337`, `NewGroup.tsx:103-125`, `App.tsx:95-96`, `:99`, `:106`). `openBotDetails` never clears `newGroupOpen` (`nav.ts:78-84`), so both panels show and the chat can shrink below 320. Tasks 1 and 4.
-4. **Width calculations live in `nav.ts` and depend on each other** (`nav.ts:137-173`). Task 5 moves them into `Workspace`; Task 2 deletes them.
-5. **Resizing is hand-built** with `PanResponder` writing a signal per move (`pages/sidebar/resize.tsx`, `pages/PanelResize.tsx`). The handles claim `role="adjustable"` with no adjust actions. No snap band, press toggle or keyboard. Task 5.
-6. **Window width stands in for touch versus mouse** (`pages/chat/message.tsx:28`, `:37-40`, `:102`): a touch tablet at 768pt or wider gets 28pt buttons and hover-only Reply, React and More. Task 8.
-7. **One-item `<Each of={[x]}>` rebuilds inside `List` cells**: chat messages (`ChatView.tsx:61`) and roster rows (`pages/sidebar/roster.tsx:356`). Rows snapshot their item (`message.tsx:221-222`, roster `:358`) and keep row-local signals (`message.tsx:98-101`). The page-level wrappers in `App.tsx:87`, `Settings.tsx:314` and `Integrations.tsx:213` remount a whole page when its identity changes on purpose and stay. Task 9.
-8. **Opening a chat rewrites `chats` even when nothing changes** (`markOpened`, `store.ts:314-321`, through `patchChat` `:304-306`), so every open recomputes every sidebar group. Task 10.
-9. **Copied state breaks on delete.** `confirmDelete` calls `reselect`, which repairs only `selectedChatId` (`pages/chatActions.tsx:20-22`, `:77-78`); `panelBotId` keeps the deleted id and `BotPanelSide` shows an empty panel. `deleteSpace` never touches the selection; the only repair is `App.tsx:31`, once at mount. Task 1 (one rule for every deletion).
-10. **Overlays are three booleans** (`settingsOpen`, `integrationsOpen`, `skillsOpen`, `nav.ts:102`, `:123`, `:122`). Task 3.
-11. **The 1180 breakpoint and the inspector sheets** (`roomy`, `nav.ts:24`; sheets `BotPanel.tsx:325-337`, `NewGroup.tsx:114-128`) replace the panel's beside/over rule. Tasks 4 and 5.
-12. **The panel follows the user across chats** (`nav.ts:33-35`), so chats open with a panel the user never opened there. Task 1.
+1. **Two navigation models across two trees.** `<If when={wide()}>` swaps the phone `NavStack` for the wide row (`app/App.tsx:34-98`), and the trees read different state: wide reads `selectedChatId`, `mainView`, `panelBotId`; phones read `nav` routes (`app/src/app/nav.ts:18`, `:27`, `:70`, `:15`). Crossing 768pt shows a different place. Fixed by Task 1 (one record both trees read). The tree swap itself stays: phones use the native stack, wide windows the row.
+2. **Every action checks `wide()` and writes one model** (`app/src/app/nav.ts:35`, `:37`, `:42`, `:83`, `:117`). Close bot details with the system back on a phone and `panelBotId` stays set. Task 1.
+3. **The right column is not one slot.** Bot details and New group each have a side panel, a sheet and a phone page with separate state (`BotPanel.tsx:312-337`, `NewGroup.tsx:103-125`, `app/App.tsx:95-96`, `:99`, `:106`). `openBotDetails` never clears `newGroupOpen` (`app/src/app/nav.ts:78-84`), so both panels show and the chat can shrink below 320. Tasks 1 and 4.
+4. **Width calculations live in `app/src/app/nav.ts` and depend on each other** (`app/src/app/nav.ts:137-173`). Task 5 moves them into `Workspace`; Task 2 deletes them.
+5. **Resizing is hand-built** with `PanResponder` writing a signal per move (`app/src/features/conversations/resize.tsx`, `app/pages/PanelResize.tsx`). The handles claim `role="adjustable"` with no adjust actions. No snap band, press toggle or keyboard. Task 5.
+6. **Window width stands in for touch versus mouse** (`app/src/features/conversations/components/message.tsx:28`, `:37-40`, `:102`): a touch tablet at 768pt or wider gets 28pt buttons and hover-only Reply, React and More. Task 8.
+7. **One-item `<Each of={[x]}>` rebuilds inside `List` cells**: chat messages (`ChatView.tsx:61`) and roster rows (`app/src/app/roster.tsx:356`). Rows snapshot their item (`message.tsx:221-222`, roster `:358`) and keep row-local signals (`message.tsx:98-101`). The page-level wrappers in `app/App.tsx:87`, `Settings.tsx:314` and `Integrations.tsx:213` remount a whole page when its identity changes on purpose and stay. Task 9.
+8. **Opening a chat rewrites `chats` even when nothing changes** (`markOpened`, `app/src/*/state.ts:314-321`, through `patchChat` `:304-306`), so every open recomputes every sidebar group. Task 10.
+9. **Copied state breaks on delete.** `confirmDelete` calls `reselect`, which repairs only `selectedChatId` (`app/src/features/conversations/pages/chatActions.tsx:20-22`, `:77-78`); `panelBotId` keeps the deleted id and `BotPanelSide` shows an empty panel. `deleteSpace` never touches the selection; the only repair is `app/App.tsx:31`, once at mount. Task 1 (one rule for every deletion).
+10. **Overlays are three booleans** (`settingsOpen`, `integrationsOpen`, `skillsOpen`, `app/src/app/nav.ts:102`, `:123`, `:122`). Task 3.
+11. **The 1180 breakpoint and the inspector sheets** (`roomy`, `app/src/app/nav.ts:24`; sheets `BotPanel.tsx:325-337`, `NewGroup.tsx:114-128`) replace the panel's beside/over rule. Tasks 4 and 5.
+12. **The panel follows the user across chats** (`app/src/app/nav.ts:33-35`), so chats open with a panel the user never opened there. Task 1.
 13. **`wide()` decides navigation, panel placement and touch affordances** (33 call sites, plus 4 `roomy()`). After this plan, navigation reads the stack, panel placement is the frame's rule, touch reads `platform.desktop`; the remaining `wide()` reads are styling. Task 7 lists them.
-14. **Template leftovers.** `Badge`, `Format` and `Counter` in `crates/app/src/lib.rs:15-17`, `:21-99` are unused; TSX imports only `NativeAuth` (`auth.ts:2`). Task 5.
+14. **Template leftovers.** `Badge`, `Format` and `Counter` in `crates/app/src/lib.rs:15-17`, `:21-99` are unused; TSX imports only `NativeAuth` (`app/src/lib/auth.ts:2`). Task 5.
 
 ## Target design
 
@@ -104,20 +104,20 @@ Deleting a chat, a bot or a space needs no call: one effect drops every route th
 | --- | --- | --- | --- |
 | `pairidaeza.sidebarWidth:<user id>` | `Workspace` | width as an integer string | was `pairidaeza.sidebarWidth` (TSX, not per user); the old key is no longer read |
 | `pairidaeza.panelWidth` | `Workspace` | width as an integer string | owner moves from TSX to Rust; same key and format |
-| `pairidaeza.sidebarCollapsed:<user id>` | `nav.ts` | JSON boolean | was `pairidaeza.sidebarCollapsed`, not per user |
-| `pairidaeza.chatPanels:<user id>` | `nav.ts` | JSON object, chat id to kept panel or null | new |
+| `pairidaeza.sidebarCollapsed:<user id>` | `app/src/app/nav.ts` | JSON boolean | was `pairidaeza.sidebarCollapsed`, not per user |
+| `pairidaeza.chatPanels:<user id>` | `app/src/app/nav.ts` | JSON object, chat id to kept panel or null | new |
 
 ## Tasks
 
 ### Task 0: Preflight
 
 - [ ] Read the skills and references named in "Rules for the executor", in full.
-- [ ] Read the sources you will edit, whole: `nav.ts`, `App.tsx`, `store.ts` (the parts named below), `pages/BotPanel.tsx`, `pages/NewGroup.tsx`, `pages/PanelResize.tsx`, `pages/sidebar/resize.tsx`, `pages/ChatList.tsx`, `pages/ChatView.tsx`, `pages/chat/message.tsx`, `pages/sidebar/roster.tsx`, `pages/chatActions.tsx`, `pages/Artifacts.tsx`, `pages/Settings.tsx`, `pages/Integrations.tsx`, `pages/Skills.tsx`, `pages/AccountMenu.tsx`, `pages/Search.tsx`, `pages/integrations/route.ts`, `pages/integrations/templates.tsx`, `pages/integrations/plugin.tsx`, `crates/app/src/lib.rs`.
+- [ ] Read the sources you will edit, whole: `app/src/app/nav.ts`, `app/App.tsx`, `app/src/*/state.ts` (the parts named below), `app/src/features/bots/pages/BotPanel.tsx`, `app/src/features/conversations/pages/NewGroup.tsx`, `app/pages/PanelResize.tsx`, `app/src/features/conversations/resize.tsx`, `app/src/app/ChatList.tsx`, `app/src/features/conversations/pages/ChatView.tsx`, `app/src/features/conversations/components/message.tsx`, `app/src/app/roster.tsx`, `app/src/features/conversations/pages/chatActions.tsx`, `app/src/features/artifacts/Artifacts.tsx`, `app/src/app/Settings.tsx`, `app/src/features/integrations/pages/Integrations.tsx`, `app/src/features/skills/Skills.tsx`, `app/src/features/account/pages/AccountMenu.tsx`, `app/src/app/Search.tsx`, `app/src/features/integrations/route.ts`, `app/src/features/integrations/pages/templates.tsx`, `app/src/features/integrations/pages/plugin.tsx`, `crates/app/src/lib.rs`.
 - [ ] Run `mise check` once and record its result as the baseline. A failure here is pre-existing: report it, do not fix it.
 
-### Task 1: One navigation record (`nav.ts`)
+### Task 1: One navigation record (`app/src/app/nav.ts`)
 
-Rewrite `nav.ts` so it holds exactly the following, in this order. Keep the existing items this list marks "unchanged" byte for byte.
+Rewrite `app/src/app/nav.ts` so it holds exactly the following, in this order. Keep the existing items this list marks "unchanged" byte for byte.
 
 1. File comment: `// Navigation and surface state: one stack records what is open on every width; the wide layout derives from it.`
 2. Imports: from `"nsh"`: `batch, effect, LayoutAnimation, reduceMotion, type Signal, signal, Storage, untracked, windowSize`; from `"nsh/base"`: `createNavStack`; from `"./auth"`: `sessionUser`; from `"./store"`: `allBots, allChats, botById, botsOfChat, chatById, listedChats, markOpened, routineById`.
@@ -348,11 +348,11 @@ export const overlay = signal<Overlay | null>(null);
 
     - `openSettings(section?)`: same body, but `overlay.set("settings")` replaces `settingsOpen.set(true)`.
 13. Unchanged: `searchOpen`, `newBotOpen`, `newSpaceOpen`, `spaceSettingsId`, `inviteOpen`, `mobileAppOpen`, `sectionDialog`, `sectionName`, `nameSection`.
-14. Deleted (no replacement in `nav.ts`): `selectedChatId`, `roomy`, the `mainView` signal (replaced by the derived function above), `panelBotId`, `newGroupOpen`, `settingsOpen`, `skillsOpen`, `integrationsOpen`, `sidebarWidth`, `SIDEBAR_RAIL_WIDTH`, `SIDEBAR_MIN_WIDTH`, `SIDEBAR_MAX_WIDTH`, `SIDEBAR_SNAP_WIDTH`, `sidebarMaxWidth`, `clampSidebarWidth`, `sidebarDragWidth`, `sidebarShownWidth`, `PANEL_MIN_WIDTH`, `panelWidth`, `panelMaxWidth`, `clampPanelWidth`, `panelDragWidth`, `panelShownWidth`.
+14. Deleted (no replacement in `app/src/app/nav.ts`): `selectedChatId`, `roomy`, the `mainView` signal (replaced by the derived function above), `panelBotId`, `newGroupOpen`, `settingsOpen`, `skillsOpen`, `integrationsOpen`, `sidebarWidth`, `SIDEBAR_RAIL_WIDTH`, `SIDEBAR_MIN_WIDTH`, `SIDEBAR_MAX_WIDTH`, `SIDEBAR_SNAP_WIDTH`, `sidebarMaxWidth`, `clampSidebarWidth`, `sidebarDragWidth`, `sidebarShownWidth`, `PANEL_MIN_WIDTH`, `panelWidth`, `panelMaxWidth`, `clampPanelWidth`, `panelDragWidth`, `panelShownWidth`.
 
-`openSettings` keeps its callers. `store.ts` must export `allBots`, `allChats`, `botsOfChat`, `listedChats`, `routineById` (it already does: `store.ts:584`, `:268`, `:568`, `:277`, `:578`).
+`openSettings` keeps its callers. `app/src/*/state.ts` must export `allBots`, `allChats`, `botsOfChat`, `listedChats`, `routineById` (it already does: `app/src/*/state.ts:584`, `:268`, `:568`, `:277`, `:578`).
 
-- [ ] `nav.ts` matches items 1-14.
+- [ ] `app/src/app/nav.ts` matches items 1-14.
 
 ### Task 2: Callers of the old navigation state
 
@@ -360,17 +360,17 @@ Edit each call site. Line numbers are from the review.
 
 | File:line | Today | Change |
 | --- | --- | --- |
-| `App.tsx:31` | repairs `selectedChatId` at mount | delete the line |
-| `pages/ChatList.tsx:96` | reads `selectedChatId()` | `openChatId()` |
-| `pages/sidebar/roster.tsx:220`, `:259` | `selectedChatId()` for the selected row | `openChatId()`; keep the `wide()` gate |
-| `pages/chatActions.tsx:20-22` | `reselect(id)` | delete the function |
-| `pages/chatActions.tsx:78` | `reselect(id)` after `deleteChat` | delete the call (Task 1's deletion rule covers it) |
-| `pages/chatActions.tsx:127` (snooze preset), `:142` (archive) | `reselect(id)` | `closeChat(id)` |
-| `pages/integrations/plugin.tsx:133` | `botById(selectedChatId())` | `botById(openChatId() ?? "")` (same behavior; see "Noticed, not changed") |
-| `pages/Artifacts.tsx:257-259` | `back()` writes `mainView` on wide, pops on phones | `back()` calls `closeArtifacts()` |
-| `pages/ChatList.tsx:28` (`expand`), `:62` (fold button) | write `sidebarCollapsed` | call `glide(200)` first, then the same write |
-| `pages/Search.tsx:18-19` | `openBotDetails(botId)` / with tab `"pages"` | for a page, pass its id as the third argument instead of writing `panelPageId` afterwards |
-| `pages/NewGroup.tsx:22-27` (`create`) | `createGroup`, `openChat(id)`, `onClose()` | unchanged; `onClose` is now `closePanel`, a no-op once `openChat` replaced the stack |
+| `app/App.tsx:31` | repairs `selectedChatId` at mount | delete the line |
+| `app/src/app/ChatList.tsx:96` | reads `selectedChatId()` | `openChatId()` |
+| `app/src/app/roster.tsx:220`, `:259` | `selectedChatId()` for the selected row | `openChatId()`; keep the `wide()` gate |
+| `app/src/features/conversations/pages/chatActions.tsx:20-22` | `reselect(id)` | delete the function |
+| `app/src/features/conversations/pages/chatActions.tsx:78` | `reselect(id)` after `deleteChat` | delete the call (Task 1's deletion rule covers it) |
+| `app/src/features/conversations/pages/chatActions.tsx:127` (snooze preset), `:142` (archive) | `reselect(id)` | `closeChat(id)` |
+| `app/src/features/integrations/pages/plugin.tsx:133` | `botById(selectedChatId())` | `botById(openChatId() ?? "")` (same behavior; see "Noticed, not changed") |
+| `app/src/features/artifacts/Artifacts.tsx:257-259` | `back()` writes `mainView` on wide, pops on phones | `back()` calls `closeArtifacts()` |
+| `app/src/app/ChatList.tsx:28` (`expand`), `:62` (fold button) | write `sidebarCollapsed` | call `glide(200)` first, then the same write |
+| `app/src/app/Search.tsx:18-19` | `openBotDetails(botId)` / with tab `"pages"` | for a page, pass its id as the third argument instead of writing `panelPageId` afterwards |
+| `app/src/features/conversations/pages/NewGroup.tsx:22-27` (`create`) | `createGroup`, `openChat(id)`, `onClose()` | unchanged; `onClose` is now `closePanel`, a no-op once `openChat` replaced the stack |
 
 - [ ] Every row of the table is done.
 - [ ] `search_code "selectedChatId|panelBotId|newGroupOpen|roomy|sidebarShownWidth|panelShownWidth|reselect" home-ivan-github-lotsaai-pairidaeza --mode files` lists no TSX file outside `docs/`.
@@ -379,12 +379,12 @@ Edit each call site. Line numbers are from the review.
 
 | File:line | Change |
 | --- | --- |
-| `pages/Settings.tsx:50`, `:404`, `:405` | `settingsOpen()` becomes `overlay() === "settings"`; `settingsOpen.set(false)` becomes `overlay.set(null)` |
-| `pages/AccountMenu.tsx:62`, `:76` | `integrationsOpen.set(true)` becomes `overlay.set("integrations")` |
-| `pages/AccountMenu.tsx:65` | `skillsOpen.set(true)` becomes `overlay.set("skills")` |
-| `pages/Integrations.tsx:160`, `:169`, `:170` | reads become `overlay() === "integrations"`; closing writes `overlay.set(null)` |
-| `pages/integrations/route.ts:23`, `pages/integrations/templates.tsx:86` | same replacement for `integrationsOpen` |
-| `pages/Skills.tsx:30`, `:123` | `skillsOpen` becomes `overlay() === "skills"` / `overlay.set(null)` |
+| `app/src/app/Settings.tsx:50`, `:404`, `:405` | `settingsOpen()` becomes `overlay() === "settings"`; `settingsOpen.set(false)` becomes `overlay.set(null)` |
+| `app/src/features/account/pages/AccountMenu.tsx:62`, `:76` | `integrationsOpen.set(true)` becomes `overlay.set("integrations")` |
+| `app/src/features/account/pages/AccountMenu.tsx:65` | `skillsOpen.set(true)` becomes `overlay.set("skills")` |
+| `app/src/features/integrations/pages/Integrations.tsx:160`, `:169`, `:170` | reads become `overlay() === "integrations"`; closing writes `overlay.set(null)` |
+| `app/src/features/integrations/route.ts:23`, `app/src/features/integrations/pages/templates.tsx:86` | same replacement for `integrationsOpen` |
+| `app/src/features/skills/Skills.tsx:30`, `:123` | `skillsOpen` becomes `overlay() === "skills"` / `overlay.set(null)` |
 
 A write of `false` to one of the old booleans becomes `overlay.set(null)` only when that overlay is the open one: `if (overlay() === "integrations") overlay.set(null)`.
 
@@ -392,15 +392,15 @@ A write of `false` to one of the old booleans becomes `overlay.set(null)` only w
 
 ### Task 4: One panel slot (TSX)
 
-1. `pages/BotPanel.tsx`:
+1. `app/src/features/bots/pages/BotPanel.tsx`:
    - Delete `closePanel` (`:309`), `BotPanelSide` (`:312-322`) and `BotPanelSheet` (`:325-337`) and their comments, and the imports only they used (`roomy`, `panelBotId`, `Sheet`, `SidePanel`).
    - `BotDetails` keeps its signature `{ botId, onClose }`. Its Back (`:261-263`) and Close (`:268-270`) buttons keep their `wide()` choice: bot details are a page only on phones.
    - `BotPage` (`:340-350`): `onClose` becomes `closePanel` imported from `../nav` (it pops the page).
-2. `pages/NewGroup.tsx`:
+2. `app/src/features/conversations/pages/NewGroup.tsx`:
    - Delete `close` (`:100`), `NewGroupPanelSide` (`:103-111`), `NewGroupPanelSheet` (`:114-128`), their comments, and imports only they used (`roomy`, `newGroupOpen`, `Sheet`, `SidePanel`). Update the file comment at `:1`, which describes the sheet.
    - `NewGroupPage` (`:131-140`): `onClose` becomes `closePanel`.
-3. Delete `pages/PanelResize.tsx` and `pages/sidebar/resize.tsx`.
-4. Create `pages/Panel.tsx`:
+3. Delete `app/pages/PanelResize.tsx` and `app/src/features/conversations/resize.tsx`.
+4. Create `app/src/app/Panel.tsx`:
 
 ```tsx
 // The panel slot's content on wide windows: bot details or New group, whichever the stack's top route names.
@@ -428,7 +428,7 @@ export function PanelContent() {
 ```
 
    If `BotDetails` or `NewGroupForm` is not exported today, export it.
-5. `pages/ChatView.tsx`: export a way to return focus to the header's details button:
+5. `app/src/features/conversations/pages/ChatView.tsx`: export a way to return focus to the header's details button:
 
 ```tsx
 let detailsButton: ViewRef | undefined;
@@ -571,10 +571,10 @@ If `StyleRefinement` lacks one of the methods `style_with` needs, find the equiv
 
 - [ ] `workspace.rs` written; `lib.rs` updated.
 
-### Task 6: Compose the shell (`App.tsx`)
+### Task 6: Compose the shell (`app/App.tsx`)
 
-1. Imports: add `Workspace` from `"pairidaeza/native"`, `PanelContent` from `"./pages/Panel"`, `focusDetailsButton` from `"./pages/ChatView"`, and from `"./nav"`: `closePanel, mainView, nav, openChatId, panel, panelTab, sidebarCollapsed, sidebarPreview, wide`. Remove the imports of `SidebarResizeHandle`, `BotPanelSheet`, `BotPanelSide`, `NewGroupPanelSheet`, `NewGroupPanelSide`, `selectedChatId`, `sidebarShownWidth`, and `allChats` from `"./store"` (only the deleted line 31 used it). `sessionUser` is already imported (`App.tsx:8`).
-2. Replace the wide branch (`App.tsx:77-97`) with:
+1. Imports: add `Workspace` from `"pairidaeza/native"`, `PanelContent` from `"./pages/Panel"`, `focusDetailsButton` from `"./pages/ChatView"`, and from `"./nav"`: `closePanel, mainView, nav, openChatId, panel, panelTab, sidebarCollapsed, sidebarPreview, wide`. Remove the imports of `SidebarResizeHandle`, `BotPanelSheet`, `BotPanelSide`, `NewGroupPanelSheet`, `NewGroupPanelSide`, `selectedChatId`, `sidebarShownWidth`, and `allChats` from `"./store"` (only the deleted line 31 used it). `sessionUser` is already imported (`app/App.tsx:8`).
+2. Replace the wide branch (`app/App.tsx:77-97`) with:
 
 ```tsx
 <Workspace
@@ -608,7 +608,7 @@ If `StyleRefinement` lacks one of the methods `style_with` needs, find the equiv
 
 3. Delete `<BotPanelSheet />` (`:99`) and `<NewGroupPanelSheet />` (`:106`).
 4. The phone branch (`:36-75`) is unchanged: it renders the same `nav`.
-5. Update the file comment (`:1`): `// The shell: the Workspace row on wide windows, a navigation stack on phones; both render one navigation record (nav.ts).`
+5. Update the file comment (`:1`): `// The shell: the Workspace row on wide windows, a navigation stack on phones; both render one navigation record (app/src/app/nav.ts).`
 
 - [ ] Items 1-5 done.
 - [ ] **Checkpoint A:** run `mise check` once. It regenerates `.nsh/types/pairidaeza/native.d.ts`; confirm it declares `Workspace` with the props and events of Task 5. Fix every error it reports in files this plan touched, then rerun it once.
@@ -619,39 +619,39 @@ After Tasks 1-6 and 8, `search_code "wide\(\)" home-ivan-github-lotsaai-pairidae
 
 | File | Reads | Decides |
 | --- | --- | --- |
-| `App.tsx` | 1 | wide row or phone stack |
-| `nav.ts` | 2 | `sidebarRail` (phones never show the rail), `glide` (motion only in the row) |
-| `pages/ChatList.tsx` | 1 | fold button shown only in the sidebar |
-| `pages/ChatView.tsx` | 2 | Back chevron on the phone page; transcript padding |
-| `pages/chat/composer.tsx` | 1 | composer padding |
-| `pages/BotPanel.tsx` | 2 | Back on the phone page, Close in the panel |
-| `pages/Artifacts.tsx` | 1 | list hidden behind a preview on phones |
-| `pages/Settings.tsx` | 3 | Escape closes, cancel, two-column versus stacked sections |
-| `pages/Integrations.tsx` | 6 | connected marks, header and content classes, Escape, cancel, stack versus single page |
-| `pages/integrations/parts.tsx` | 1 | two columns |
-| `pages/sidebar/roster.tsx` | 2 | selected-row highlight |
+| `app/App.tsx` | 1 | wide row or phone stack |
+| `app/src/app/nav.ts` | 2 | `sidebarRail` (phones never show the rail), `glide` (motion only in the row) |
+| `app/src/app/ChatList.tsx` | 1 | fold button shown only in the sidebar |
+| `app/src/features/conversations/pages/ChatView.tsx` | 2 | Back chevron on the phone page; transcript padding |
+| `app/src/features/conversations/components/composer.tsx` | 1 | composer padding |
+| `app/src/features/bots/pages/BotPanel.tsx` | 2 | Back on the phone page, Close in the panel |
+| `app/src/features/artifacts/Artifacts.tsx` | 1 | list hidden behind a preview on phones |
+| `app/src/app/Settings.tsx` | 3 | Escape closes, cancel, two-column versus stacked sections |
+| `app/src/features/integrations/pages/Integrations.tsx` | 6 | connected marks, header and content classes, Escape, cancel, stack versus single page |
+| `app/src/features/integrations/components/parts.tsx` | 1 | two columns |
+| `app/src/app/roster.tsx` | 2 | selected-row highlight |
 
 - [ ] The search output matches the table (22 reads). Any other read is a missed task: fix it there.
 
 ### Task 8: Touch versus mouse in message actions
 
-NSH defines a mouse environment as `platform.desktop` (`.nsh/types/nsh/index.d.ts:1255-1261`: macOS, Windows, Linux, browsers in the desktop idiom, terminals). Use it in `pages/chat/message.tsx` instead of `wide()`:
+NSH defines a mouse environment as `platform.desktop` (`.nsh/types/nsh/index.d.ts:1255-1261`: macOS, Windows, Linux, browsers in the desktop idiom, terminals). Use it in `app/src/features/conversations/components/message.tsx` instead of `wide()`:
 
 - `:28` action buttons: `platform.desktop ? "size-7" : "size-11"` (28pt with a mouse, 44pt on touch).
 - `:37-40` the actions rail: beside the bubble with a mouse, under it on touch (same two layouts as today).
 - `:102` `shown`: `!platform.desktop || hovered() || reactOpen() || moreOpen() || copied()`.
 - Import `platform` from `"nsh"`; drop the `wide` import if unused.
 
-Test update, `mobile.test.tsx:27` ("message actions quote a reply and retain a reaction"): desktop targets run it at 390×844 with a mouse, where actions now show on hover. Import `platform` from `"nsh"` and, before each press of a message action, `if (platform.desktop) await app.hover(<the bubble's text selector>)`, as `App.test.tsx:29` hovers `text:what does this week look like?`. Take the text of message `c2` from `crates/pairidaezad/fixtures/workspace.json`.
+Test update, `app/src/app/mobile.test.tsx:27` ("message actions quote a reply and retain a reaction"): desktop targets run it at 390×844 with a mouse, where actions now show on hover. Import `platform` from `"nsh"` and, before each press of a message action, `if (platform.desktop) await app.hover(<the bubble's text selector>)`, as `app/App.test.tsx:29` hovers `text:what does this week look like?`. Take the text of message `c2` from `crates/pairidaezad/fixtures/workspace.json`.
 
-- [ ] `message.tsx` updated; `mobile.test.tsx:27` updated.
+- [ ] `message.tsx` updated; `app/src/app/mobile.test.tsx:27` updated.
 
 ### Task 9: List rows without one-item `Each`
 
 NSH `List` runs a row function once per cell and reuses the cell for other items: a value read in the row body is stale, and a signal made in the row travels with the cell (`tsx.md`, "If, Each, List"). Rows read their item through the accessor inside JSX, and per-item UI state is keyed by id.
 
-1. `pages/ChatView.tsx:59-64`: the cell becomes `{(message) => <Row chatId={props.chatId} message={message} group={group()} bubble={bubble()} />}` (delete the `Each` and its comment).
-2. `pages/chat/message.tsx`, `Row` (`:220-274`):
+1. `app/src/features/conversations/pages/ChatView.tsx:59-64`: the cell becomes `{(message) => <Row chatId={props.chatId} message={message} group={group()} bubble={bubble()} />}` (delete the `Each` and its comment).
+2. `app/src/features/conversations/components/message.tsx`, `Row` (`:220-274`):
    - Its `message` prop becomes an accessor: `message: () => Message`. Replace the snapshots `const m = props.message` and `const mine = …` (`:221-222`) with `const m = props.message;` (the accessor) and `const mine = () => m().kind === "user";`, and read `m()` / `mine()` everywhere below.
    - Replace the `switch` in an immediately called function (`:227-270`) with sibling `If`s on the kind, each passing the narrowed message to its accessor child: `<If when={m().kind === "date" ? (m() as Extract<Message, { kind: "date" }>) : undefined}>{(d) => …{d().label}…</If>`, one for `"tool"`, and one for the default kinds (`m().kind !== "date" && m().kind !== "tool"`). Inside the default branch, choose the user, bot and ask bodies the same way. An `If` builds its branch only when its condition flips, so a reused cell rebuilds only when the kind changes.
    - Pass accessors or JSX-read values down: `Frame`, `AskCard`, `Speak`, `Reactions`, `ReplyLine` must not read their message props in their bodies. Audit each and move body reads into JSX or functions called from JSX.
@@ -677,7 +677,7 @@ function flag(open: Signal<string | null>, id: () => string) {
 ```
 
    In `Frame`, `const id = () => props.message().id;` then `hovered = flag(hoveredId, id)` and likewise for the other three; `onMouseEnter`/`onMouseLeave` call `hovered.set(true)` / `hovered.set(false)`; `testID={\`message-${id()}\`}`. Change `Rail`'s `reactOpen`, `moreOpen`, `copied` prop types to `{ (): boolean; set(value: boolean): void }`. In the Copy handler (`:29-33`), capture the id before the timer and clear only that id: `const key = props.message().id; copiedId.set(key); setTimeout(() => { if (copiedId() === key) copiedId.set(null); }, 1500);`.
-4. `pages/sidebar/roster.tsx:354-363`: the cell becomes:
+4. `app/src/app/roster.tsx:354-363`: the cell becomes:
 
 ```tsx
 {(id) => {
@@ -693,29 +693,29 @@ function flag(open: Signal<string | null>, id: () => string) {
 
    Narrow with the row type's discriminant if TypeScript asks. Then audit `ChatRow` (`:213-342`) and `RosterHeader`: every read of `props.chatId` / `props.groupKey` in a component body (for example `onLayout={measure(props.chatId)}` at `:253`, evaluated once) moves into JSX or a function called at event time (`onLayout={(e) => measure(props.chatId)(e)}`). Any signal made in `ChatRow` that belongs to the chat moves to a module-level map keyed by chat id, as in item 3.
 
-- [ ] Items 1-4 done. `search_code "Each of=\{\[" home-ivan-github-lotsaai-pairidaeza --regex` lists only `App.tsx`, `pages/Settings.tsx`, `pages/Integrations.tsx`.
+- [ ] Items 1-4 done. `search_code "Each of=\{\[" home-ivan-github-lotsaai-pairidaeza --regex` lists only `app/App.tsx`, `app/src/app/Settings.tsx`, `app/src/features/integrations/pages/Integrations.tsx`.
 
 ### Task 10: Opening a read chat writes nothing
 
-`store.ts:314-321`, `markOpened`: after `if (!chat) return;`, add `if (!chat.unread && !hasWoken(chat) && unreadMarkers()[id] === undefined) return;` with the comment `// Nothing changes: no write, so the sidebar does not regroup.`
+`app/src/*/state.ts:314-321`, `markOpened`: after `if (!chat) return;`, add `if (!chat.unread && !hasWoken(chat) && unreadMarkers()[id] === undefined) return;` with the comment `// Nothing changes: no write, so the sidebar does not regroup.`
 
 - [ ] Done.
 
 ### Task 11: Tests for the fixed behavior
 
-Create `shell.test.tsx` at the repository root. Follow `App.test.tsx` for imports, `open()` (from `test-app.ts`, with `{ width, height }`) and selectors; check `.nsh/types/nsh/test.d.ts` for each `app` method you use. One behavior per test:
+Create `app/src/app/shell.test.tsx` at the repository root. Follow `app/App.test.tsx` for imports, `open()` (from `app/testing/test-app.ts`, with `{ width, height }`) and selectors; check `.nsh/types/nsh/test.d.ts` for each `app` method you use. One behavior per test:
 
 1. "the panel sits beside the chat at 1000pt" (1000×800): press `role:button[Writer]`, press `role:button[Writer details]`; `role:tab[Settings]` and `text:Message Writer` are both visible. (Problem 11.)
 2. "each chat keeps its own panel" (1400×900): open Writer and its details; press `role:button[Researcher]`: `role:tab[Settings]` is gone; press `role:button[Writer]`: `role:tab[Settings]` is back. (Problem 12.)
 3. "bot details replace New group" (1400×900): press `role:button[Create]`, then `text:New group chat`; `text:Members (0)` shows in the panel. Without opening another chat, press the header's `role:button[Chief of Staff details]` (the default chat): `role:tab[Settings]` is visible and `text:Members (0)` is gone. Before this plan both panels showed. (Problem 3.)
-4. "deleting the open chat closes its panel" (1400×900): open Writer and its details, delete the Writer chat through its sidebar row's actions (the "Delete…" entry of `ChatActions`, `pages/chatActions.tsx:147`, then the confirm button of `confirmDelete`, `:67-80`); `role:tab[Settings]` is gone and `text:Message Writer` is gone. (Problem 9.)
+4. "deleting the open chat closes its panel" (1400×900): open Writer and its details, delete the Writer chat through its sidebar row's actions (the "Delete…" entry of `ChatActions`, `app/src/features/conversations/pages/chatActions.tsx:147`, then the confirm button of `confirmDelete`, `:67-80`); `role:tab[Settings]` is gone and `text:Message Writer` is gone. (Problem 9.)
 
 Update existing tests this plan changes:
-- `App.test.tsx:104-117`: the default chat is the first listed chat, `chief` ("Chief of Staff", first in `crates/pairidaezad/fixtures/workspace.json:67-77`), not the removed `selectedChatId` default `"launch"`. Replace both `text:Message Launch team` with `text:Message Chief of Staff`.
-- `sidebar.test.tsx:115-120`: the default chat changes as above, so `role:button[Launch team details]` (`:117`) becomes `role:button[Chief of Staff details]`; the label becomes `label:Resize panel`; the expected stored width stays `"484"` (1280 − 316 − 320 = 644 allows it).
-- `mobile.test.tsx:27`: Task 8.
+- `app/App.test.tsx:104-117`: the default chat is the first listed chat, `chief` ("Chief of Staff", first in `crates/pairidaezad/fixtures/workspace.json:67-77`), not the removed `selectedChatId` default `"launch"`. Replace both `text:Message Launch team` with `text:Message Chief of Staff`.
+- `app/src/app/sidebar.test.tsx:115-120`: the default chat changes as above, so `role:button[Launch team details]` (`:117`) becomes `role:button[Chief of Staff details]`; the label becomes `label:Resize panel`; the expected stored width stays `"484"` (1280 − 316 − 320 = 644 allows it).
+- `app/src/app/mobile.test.tsx:27`: Task 8.
 
-- [ ] `shell.test.tsx` written; existing tests updated.
+- [ ] `app/src/app/shell.test.tsx` written; existing tests updated.
 
 ### Task 12: Documentation
 
@@ -746,7 +746,7 @@ Update existing tests this plan changes:
 | 1 Two navigation models across two trees | Task 1, Task 6 |
 | 2 Actions check `wide()` | Task 1, Task 2 |
 | 3 Right column not one slot | Task 1, Task 4, test 3 |
-| 4 Width calculations in `nav.ts` | Task 1, Task 5 |
+| 4 Width calculations in `app/src/app/nav.ts` | Task 1, Task 5 |
 | 5 Hand-built resizing | Task 4, Task 5 |
 | 6 Width stands in for touch | Task 8 |
 | 7 One-item `Each` in `List` cells | Task 9 |
@@ -762,10 +762,10 @@ Update existing tests this plan changes:
 
 - **Separate bot and group records.** `Chat.botIds` still tells a group by its length. Splitting chats into bots and groups changes the stored workspace document (`crates/pairidaezad/fixtures/workspace.json` and every saved copy), which needs a migration of its own. Task 10 removes the recomputation that made it visible.
 - **Right-to-left layouts.** Edge keys and drags assume left-to-right, as the app does today.
-- **The page-level keyed `Each` in `App.tsx`, `Settings.tsx` and `Integrations.tsx`.** They remount a page when its identity changes, which is intended.
+- **The page-level keyed `Each` in `app/App.tsx`, `Settings.tsx` and `Integrations.tsx`.** They remount a page when its identity changes, which is intended.
 
 ## Noticed, not changed
 
-- `pages/integrations/plugin.tsx:133` passes a chat id to `botById`; it is right only while a bot's chat id equals the bot id (always for bot chats, never for groups).
-- `store.ts` creates ids with `crypto.randomUUID()` (UUID v4) at `:441`, `:598` and elsewhere; `AGENTS.md` forbids UUID v4.
-- `nav.ts:110` and `pages/sidebar/state.ts:10` both export a `searchOpen`; they are different signals with the same name.
+- `app/src/features/integrations/pages/plugin.tsx:133` passes a chat id to `botById`; it is right only while a bot's chat id equals the bot id (always for bot chats, never for groups).
+- `app/src/*/state.ts` creates ids with `crypto.randomUUID()` (UUID v4) at `:441`, `:598` and elsewhere; `AGENTS.md` forbids UUID v4.
+- `app/src/app/nav.ts:110` and `app/src/app/sidebar.ts:10` both export a `searchOpen`; they are different signals with the same name.

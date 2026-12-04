@@ -15,7 +15,6 @@ axum = "0.8"
 axum-extra = { version = "0.12.6", features = ["typed-header", "cookie"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "main", default-features = false }
 axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
-base64 = "0.23.1"
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
@@ -28,11 +27,12 @@ http-body-util = "0.1"
 init-tracing-opentelemetry = { version = "0.44.0", features = ["otlp", "tracer", "logs", "metrics"] }
 jiff = "0.2"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
+lazy-regex = "3.6.2"
 log = "0.4"
-nsh-base = "0.8.0"
-nsh-core = "0.8.0"
-nsh-engine = "0.8.0"
-nsh-testing = "0.8.0"
+nsh-base = "0.8.1"
+nsh-core = "0.8.1"
+nsh-engine = "0.8.1"
+nsh-testing = "0.8.1"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
 opentelemetry = { version = "0.33.1", features = ["metrics"] }

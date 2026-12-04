@@ -4,8 +4,9 @@
   "schemes": ["ai.lotsa.pairidaeza"],
   "version": "1.0.0",
   "build": 1,
+  "entry": "app/App.tsx",
   "rust": "crates/app",
-  "theme": "theme.json",
+  "theme": "app/theme.json",
   "tailwind": {
     "spacing": 4,
     "tracking": { "normal": 0 },

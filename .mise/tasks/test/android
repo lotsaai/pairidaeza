@@ -13,7 +13,7 @@ if [[ $PAIRIDAEZA_API_URL =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+)(/|$) ]]
 fi
 
 status=0
-for test_file in ./auth.integration.test.tsx ./account.test.tsx ./api.test.tsx ./mobile.test.tsx; do
+for test_file in ./app/src/features/account/auth.integration.test.tsx ./app/src/features/account/account.test.tsx ./app/src/lib/api.test.tsx ./app/mobile.test.tsx; do
 	nsh test "$test_file" "$@" --target android || status=$?
 done
 exit "$status"

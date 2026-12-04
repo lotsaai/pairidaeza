@@ -33,31 +33,31 @@ This plan is the complete specification. Do not consult other projects. Never as
 
 ## Verified starting point
 
-- `api.ts:125-138` `apiSignal.set` writes the local signal, records the field in `ns.pending`, then `void flush()`. Nothing remembers which user action wrote it.
-- `api.ts:78-109` `flush` sends every pending field as one PATCH. On 409 (`:86-92`) it takes the server's revision and re-sends its own whole arrays over the newer state (`ns.pending = { ...changes, ...ns.pending }`), which overwrites other devices. On success (`:94-98`) it applies server fields only when they are not locally pending. On any other failure (`:99-105`) it re-queues and sets one global `apiError` string. `saving` (`:10`) is one global flag.
-- `api.ts:111-123` `retrySaving` reads the bootstrap, copies only the revisions, and flushes the local arrays: the same overwrite.
-- `api.ts:8`, `:53-72`, `App.tsx:133-146` `bootState` is a hand-set mirror of an async load. `App.tsx:116-125` shows one global "Retry saving" banner. `store.ts:528-534` `signOut` refuses while `saving()`.
+- `app/src/lib/api.ts:125-138` `apiSignal.set` writes the local signal, records the field in `ns.pending`, then `void flush()`. Nothing remembers which user action wrote it.
+- `app/src/lib/api.ts:78-109` `flush` sends every pending field as one PATCH. On 409 (`:86-92`) it takes the server's revision and re-sends its own whole arrays over the newer state (`ns.pending = { ...changes, ...ns.pending }`), which overwrites other devices. On success (`:94-98`) it applies server fields only when they are not locally pending. On any other failure (`:99-105`) it re-queues and sets one global `apiError` string. `saving` (`:10`) is one global flag.
+- `app/src/lib/api.ts:111-123` `retrySaving` reads the bootstrap, copies only the revisions, and flushes the local arrays: the same overwrite.
+- `app/src/lib/api.ts:8`, `:53-72`, `app/App.tsx:133-146` `bootState` is a hand-set mirror of an async load. `app/App.tsx:116-125` shows one global "Retry saving" banner. `app/src/*/state.ts:528-534` `signOut` refuses while `saving()`.
 - The server (`crates/pairidaezad/src/server.rs:132-161`) rejects unknown fields and the read-only `workspace.account` with 400, answers 409 with the full current document, replaces whole fields, and answers 200 without a revision bump for empty `changes`. `protocol` documents the same (`crates/protocol/src/lib.rs:92-103`). Nothing here changes.
-- `store.ts` has 45 exported mutations. Creates return an id synchronously (`:343`, `:377`, `:442`, `:471`, `:599`, `:628`). `sendMessage` (`:660-671`) appends and then a `setTimeout` appends a canned reply.
-- Ids: `crypto.randomUUID()` (UUID v4) at `store.ts:344`, `:378`, `:414`, `:443`, `:472`, `:600`, `:607`, `:629`, `:648`, `:664`, `:667`; ad hoc ids at `pages/settings/Models.tsx:209`, `pages/settings/Vault.tsx:58`, and the sequence ids of `pages/integrations/catalog.ts:219-224`.
+- `app/src/*/state.ts` has 45 exported mutations. Creates return an id synchronously (`:343`, `:377`, `:442`, `:471`, `:599`, `:628`). `sendMessage` (`:660-671`) appends and then a `setTimeout` appends a canned reply.
+- Ids: `crypto.randomUUID()` (UUID v4) at `app/src/*/state.ts:344`, `:378`, `:414`, `:443`, `:472`, `:600`, `:607`, `:629`, `:648`, `:664`, `:667`; ad hoc ids at `app/src/features/models/pages/Models.tsx:209`, `app/src/features/vault/pages/Vault.tsx:58`, and the sequence ids of `app/src/features/integrations/catalog.ts:219-224`.
 - Installed NSH offers `crypto.randomUUID`, `randomBytes`, `randomInt` and `getRandomValues` (`.nsh/types/nsh/globals.d.ts:74`); there is no UUIDv7. The workspace `Cargo.toml:54` has `uuid` with `v7`, but `AGENTS.md:69` forbids editing `Cargo.toml` or `src/lib.rs` unasked.
 - The harness (`.nsh/types/nsh/test.d.ts`): `open({ network })` routes are `StubResponse | (request) => StubResponse | Promise<StubResponse>`; `app.requests()` lists requests; `open({ host: {} })` gives `app.host.send(name, data)`, which the app hears with `host.on(name)`. A route that awaits a promise blocks the step that triggered it, and a `StubResponse.delay` takes real time on device targets, so neither holds an answer.
-- `Button` has `busy` ("its action is running ... Presses still count; the app sets `disabled` as well") and `Input` has `readonly`; `AccessibilityState` has `busy` and `invalid`. There is no spinner element and none in `components/ui.tsx`.
+- `Button` has `busy` ("its action is running ... Presses still count; the app sets `disabled` as well") and `Input` has `readonly`; `AccessibilityState` has `busy` and `invalid`. There is no spinner element and none in `app/components/ui.tsx`.
 
 ## Problems to address
 
 | # | Problem | Fixed by |
 | --- | --- | --- |
-| P1 | A write has no identity, no status and no rollback (`api.ts:125-138`) | Tasks 2-4 |
-| P2 | 409 and `retrySaving` overwrite other devices (`api.ts:86-92`, `:111-123`) | Task 4 |
-| P3 | One global `saving` flag and `apiError` string; one banner (`App.tsx:116-125`) | Tasks 3, 9, 14 |
-| P4 | A failed write stays visible and is re-queued forever (`api.ts:99-105`) | Task 4 |
+| P1 | A write has no identity, no status and no rollback (`app/src/lib/api.ts:125-138`) | Tasks 2-4 |
+| P2 | 409 and `retrySaving` overwrite other devices (`app/src/lib/api.ts:86-92`, `:111-123`) | Task 4 |
+| P3 | One global `saving` flag and `apiError` string; one banner (`app/App.tsx:116-125`) | Tasks 3, 9, 14 |
+| P4 | A failed write stays visible and is re-queued forever (`app/src/lib/api.ts:99-105`) | Task 4 |
 | P5 | Creates return ids synchronously and assume success | Tasks 6-8 |
 | P6 | UUID v4 and ad hoc ids | Tasks 1, 6-8 |
 | P7 | Handlers script several steps and assume each succeeded (table "Procedural handlers") | Tasks 10-13 |
-| P8 | `sendMessage` is a canned timer with no delivery state (`store.ts:660-671`) | Tasks 6, 13 |
+| P8 | `sendMessage` is a canned timer with no delivery state (`app/src/*/state.ts:660-671`) | Tasks 6, 13 |
 | P9 | `bootState` mirrors an async load by hand | Tasks 4, 14 |
-| P10 | Settings forms save each keystroke of a draft to the server (`pages/settings/Memory.tsx:123-217`, `Models.tsx`, `Voice.tsx`, `Computer.tsx:21-22`) | Task 8 |
+| P10 | Settings forms save each keystroke of a draft to the server (`app/src/features/memory/pages/Memory.tsx:123-217`, `Models.tsx`, `Voice.tsx`, `Computer.tsx:21-22`) | Task 8 |
 | P11 | Dead exports and imperative scheduling (`setDefaultModel`, `setApprovalMode`, `restoreWorkspace`, `scheduleWake`) | Task 6 |
 | P12 | Copied state repaired by hand after a delete (`currentSpace.set("personal")`, `selectedId.set(null)`, `panelRoutineId.set(null)`, `opened.set(null)`) | Tasks 6, 8, 11 |
 
@@ -70,7 +70,7 @@ This plan is the complete specification. Do not consult other projects. Never as
 - **Ledger**: one signal, `operations`, holding plain records of the operations that are pending or failed. The UI reads only the ledger.
 - **Registry**: follow-ups declared once per operation kind (`onConfirmed`).
 
-Files: `id.ts` (identity), `replica.ts` (pure functions, imports nothing from `nsh`, `auth` or the app, so a test file can import it without loading the native module), `ops.ts` (ledger, errors, registry, selectors), `api.ts` (namespaces, queue pump, transport, bootstrap). `store.ts` holds the workspace operations.
+Files: `app/src/lib/id.ts` (identity), `replica.ts` (pure functions, imports nothing from `nsh`, `auth` or the app, so a test file can import it without loading the native module), `app/src/lib/ops.ts` (ledger, errors, registry, selectors), `app/src/lib/api.ts` (namespaces, queue pump, transport, bootstrap). `app/src/*/state.ts` holds the workspace operations.
 
 ### Operation (`replica.ts`)
 
@@ -151,7 +151,7 @@ export function enqueue<Q extends { op: Op<any> }>(queue: readonly Q[], entry: Q
 
 `sameJson` is a `JSON.stringify` comparison: two equal values with different key order compare unequal, which costs one redundant field in a PATCH and never a wrong result. `// shortcut: ...` comment it; upgrade to a stable stringify when profiling shows it.
 
-### Replica (`api.ts`)
+### Replica (`app/src/lib/api.ts`)
 
 ```ts
 interface Queued<S extends Fields> {
@@ -184,13 +184,13 @@ export function defineNamespace<S extends Fields>(name: string, initial: S): Nam
 
 `RunSpec<S, R>` is `Omit<Op<S>, "id" | "target"> & { target?: string; result?: R; payload?: unknown }`: the layer adds the id, defaults `target` to `""`, and keeps `payload` (JSON) on the ledger record.
 
-`defineNamespace` registers the replica in a module map at module load. Every page module is imported statically before `mount(App)` runs, so every namespace is registered before the first bootstrap response arrives. The keys of `initial` are the required fields: bootstrap fails if a document lacks one (the check at `api.ts:37-41` today).
+`defineNamespace` registers the replica in a module map at module load. Every page module is imported statically before `mount(App)` runs, so every namespace is registered before the first bootstrap response arrives. The keys of `initial` are the required fields: bootstrap fails if a document lacks one (the check at `app/src/lib/api.ts:37-41` today).
 
 `visible` is a `computed`, not a copied signal. `field(key)` is `computed(() => visible()[key])`. Because `apply` keeps the reference of a field it does not change and `mergeState` keeps the reference of an unchanged server field, a list that depends on `chats` does not recompute when `messages` changes.
 
 `// shortcut: replaying the queue is O(queue length x apply cost) per change. The queue holds the unsent ops plus one in flight; coalescing bounds it. Upgrade to a memoised fold if a profile shows it.`
 
-### Ledger (`ops.ts`)
+### Ledger (`app/src/lib/ops.ts`)
 
 ```ts
 export type OpKind = string;
@@ -242,7 +242,7 @@ Ledger rules:
 - A new dispatch of the same kind and target removes the earlier failed record of that kind and target. A confirmed dispatch does too.
 - `dismiss(id)` removes a failed record. `reset` (sign-out) empties the ledger.
 - `onConfirmed(owner, kind, fn)` registers by `(owner, kind)`: a second registration with the same pair replaces the first, so a hot update never doubles a follow-up. `fn` runs once per confirmed operation, after the confirmed state was adopted (so it reads the new state), in dispatch order. An operation that changes nothing is confirmed at once.
-- Only `api.ts` writes the ledger, through functions `ops.ts` exports for it (`recordPending`, `recordConfirmed`, `recordFailed`). UI code reads selectors only.
+- Only `app/src/lib/api.ts` writes the ledger, through functions `app/src/lib/ops.ts` exports for it (`recordPending`, `recordConfirmed`, `recordFailed`). UI code reads selectors only.
 
 Failure copy (`failureMessage`; sentence case, full sentences end with a period, no status codes, `design-guides.md:1463-1488`):
 
@@ -254,9 +254,9 @@ Failure copy (`failureMessage`; sentence case, full sentences end with a period,
 | `unauthorized`, `signed-out` | Authentication failed. Try again. |
 | `rejected` | The kind's own line from `kindMessages`, else "Couldn't do that. Try again." |
 
-`kindMessages` (one table in `ops.ts`) overrides the line for one kind: `session.signOut` is "Couldn't log out. Try again."; `plugin.preview` is "Could not preview plugin" (the existing line, `forms.tsx:39`).
+`kindMessages` (one table in `app/src/lib/ops.ts`) overrides the line for one kind: `session.signOut` is "Couldn't log out. Try again."; `plugin.preview` is "Could not preview plugin" (the existing line, `forms.tsx:39`).
 
-### Flow rules (`api.ts`)
+### Flow rules (`app/src/lib/api.ts`)
 
 Dispatch, `namespace.run(spec)`:
 
@@ -312,9 +312,9 @@ Another device edited `chats` meanwhile (revision 4 became 5 on the server, with
 
 Bootstrap (`GET /api/data/bootstrap`) and refresh use `adopt` with `started` taken when the request was sent: a snapshot that arrives after a newer response is ignored.
 
-`reset()`: on sign-out (an effect in `api.ts` on `sessionUser()` becoming null) every replica gets `epoch + 1`, an empty queue, its initial `confirmed`, `loaded = false`, `inflight = null`; the ledger is emptied; unresolved promises reject with `signed-out`.
+`reset()`: on sign-out (an effect in `app/src/lib/api.ts` on `sessionUser()` becoming null) every replica gets `epoch + 1`, an empty queue, its initial `confirmed`, `loaded = false`, `inflight = null`; the ledger is emptied; unresolved promises reject with `signed-out`.
 
-### Identity (`id.ts`)
+### Identity (`app/src/lib/id.ts`)
 
 NSH offers only `crypto.randomUUID` (v4). The plan writes UUIDv7 (RFC 9562: 48-bit Unix milliseconds, then random bits) with `Date.now` and `crypto.getRandomValues`, once:
 
@@ -337,7 +337,7 @@ export function newId(): string {
 
 Every id the app mints (entities, messages, operations, invite links) calls `newId()`. See "Open decisions" for the alternatives.
 
-### Bootstrap as a resource (`api.ts`)
+### Bootstrap as a resource (`app/src/lib/api.ts`)
 
 ```ts
 const bootRequest = signal(0);
@@ -360,7 +360,7 @@ export const bootStage = (): "loading" | "error" | "ready" =>
 - All documents are validated before any is adopted, so a malformed namespace never half-loads (the existing rule).
 - `boot.refetch()` is also the refresh: it keeps the shell mounted (`boot()` keeps its value) and adopts through the stale-response guard. A failed refresh leaves the workspace shown.
 - `bootStage` replaces `bootState`; `apiError`, `saving`, `loadApi` and `retrySaving` are deleted.
-- `authenticatedRequest(path, method, body, signal?)` in `auth.ts` gains an optional fourth argument, `signal`, passed to `fetch`.
+- `authenticatedRequest(path, method, body, signal?)` in `app/src/lib/auth.ts` gains an optional fourth argument, `signal`, passed to `fetch`.
 - `finishSignIn(url, onSignedIn)` receives `async () => reloadBoot()`.
 - Copy: the error screen says "Couldn't load your workspace. Check your connection and try again." with a Retry button (`TextButton busy={boot.loading()}`).
 - `// If a module-level resource does not start in the headless runtime, create it in the body of App and keep its handle in a module variable.` Verify in Task 4.
@@ -382,7 +382,7 @@ A control names the operation it starts, as an `OpRef`, and derives its state fr
 - A list row dims (`opacity-60`) while an operation on its id is pending: `isPending({ kind: "chat.delete", target: id })`.
 - Follow-ups: a registered `onConfirmed` callback, one per owner and kind (table below), or a derived value.
 
-### Components (`components/ui.tsx`, `components/settings.tsx`)
+### Components (`app/components/ui.tsx`, `app/components/settings.tsx`)
 
 | Component | Change |
 | --- | --- |
@@ -394,39 +394,39 @@ A control names the operation it starts, as an `OpRef`, and derives its state fr
 | `SettingsRow` | add `op?: OpRef`: renders `FailureNote` under its content and dims while a pessimistic operation of `op` is pending. |
 | `Segmented`, `SelectField`, `SwitchSetting` | add `disabled?: boolean` (`Toggle`, `Select` and `Switch` all take `disabled`). The caller passes `isPending(op)` for a pessimistic setting. |
 
-Correction (2026-11-28): a spinner is added. The Design Guides list `Spinner` in the app's `ui` core set, and NSH runs a native `spin` keyframe animation (`animationName: "spin"`, `reduceMotion()`). `Spinner` in `components/ui.tsx` turns a Lucide `loader-circle`; busy `TextButton`s show it before the label, busy `IconButton`s and `MenuRow`s in place of the icon, a busy `SettingsRow` before its control. Controls that share one operation slot read the op's `payload` so only the pressed one spins.
+Correction (2026-11-28): a spinner is added. The Design Guides list `Spinner` in the app's `ui` core set, and NSH runs a native `spin` keyframe animation (`animationName: "spin"`, `reduceMotion()`). `Spinner` in `app/components/ui.tsx` turns a Lucide `loader-circle`; busy `TextButton`s show it before the label, busy `IconButton`s and `MenuRow`s in place of the icon, a busy `SettingsRow` before its control. Controls that share one operation slot read the op's `payload` so only the pressed one spins.
 
 ### Registered follow-ups (`onConfirmed(owner, kind, fn)`)
 
 | Owner file | Kind | What runs |
 | --- | --- | --- |
-| `nav.ts` | `bot.create` | `newBotOpen.set(false)`; close the Integrations overlay if it is open; `openChat(bot.id)` |
-| `nav.ts` | `group.create` | `openChat(group.id)` (it replaces the stack, so the New group panel closes) |
-| `nav.ts` | `space.create` | `setCurrentSpace(space.id)`; `newSpaceOpen.set(false)` |
-| `nav.ts` | `section.create`, `section.rename` | `sectionDialog.set(null)` |
-| `nav.ts` | `space.leave`, `space.delete` | `spaceSettingsId.set(null)` |
-| `nav.ts` | `routine.add` | `panelRoutineId.set(routine.id)` |
-| `store.ts` | `message.send` | the fake responder (see "sendMessage") |
-| `pages/Skills.tsx` | `skill.create` | `edit(skill)` |
-| `pages/Skills.tsx` | `skill.save`, `skill.delete` | `closeEditor()` |
-| `pages/SpaceSettings.tsx` | `space.invite` | `Clipboard.writeText(link)` |
-| `pages/integrations/forms.tsx` | `source.add` | `credential.set("")`; `showManage()` |
-| `pages/integrations/forms.tsx` | `plugin.preview` | `go({ name: "plugin", source })` |
-| `pages/settings/Computer.tsx` | `computer.saveProvider` | `saved.set(true)` |
-| `pages/settings/Memory.tsx` | `memory.connect` | `apiKey.set("")`; `adding.set(false)` |
-| `pages/settings/Models.tsx` | `model.connect` | `key.set("")`; `active.set("")` |
-| `pages/settings/Models.tsx` | `model.disconnect` | `active.set("")` |
-| `pages/settings/Vault.tsx` | `vault.save` | `draft.set(null)` |
-| `pages/settings/Voice.tsx` | `voice.connect`, `voice.disconnect` | `apiKey.set("")` |
+| `app/src/app/nav.ts` | `bot.create` | `newBotOpen.set(false)`; close the Integrations overlay if it is open; `openChat(bot.id)` |
+| `app/src/app/nav.ts` | `group.create` | `openChat(group.id)` (it replaces the stack, so the New group panel closes) |
+| `app/src/app/nav.ts` | `space.create` | `setCurrentSpace(space.id)`; `newSpaceOpen.set(false)` |
+| `app/src/app/nav.ts` | `section.create`, `section.rename` | `sectionDialog.set(null)` |
+| `app/src/app/nav.ts` | `space.leave`, `space.delete` | `spaceSettingsId.set(null)` |
+| `app/src/app/nav.ts` | `routine.add` | `panelRoutineId.set(routine.id)` |
+| `app/src/*/state.ts` | `message.send` | the fake responder (see "sendMessage") |
+| `app/src/features/skills/Skills.tsx` | `skill.create` | `edit(skill)` |
+| `app/src/features/skills/Skills.tsx` | `skill.save`, `skill.delete` | `closeEditor()` |
+| `app/src/features/spaces/SpaceSettings.tsx` | `space.invite` | `Clipboard.writeText(link)` |
+| `app/src/features/integrations/components/forms.tsx` | `source.add` | `credential.set("")`; `showManage()` |
+| `app/src/features/integrations/components/forms.tsx` | `plugin.preview` | `go({ name: "plugin", source })` |
+| `app/src/features/computer/pages/Computer.tsx` | `computer.saveProvider` | `saved.set(true)` |
+| `app/src/features/memory/pages/Memory.tsx` | `memory.connect` | `apiKey.set("")`; `adding.set(false)` |
+| `app/src/features/models/pages/Models.tsx` | `model.connect` | `key.set("")`; `active.set("")` |
+| `app/src/features/models/pages/Models.tsx` | `model.disconnect` | `active.set("")` |
+| `app/src/features/vault/pages/Vault.tsx` | `vault.save` | `draft.set(null)` |
+| `app/src/features/voice/pages/Voice.tsx` | `voice.connect`, `voice.disconnect` | `apiKey.set("")` |
 
 Derived instead of scripted (no write at all):
 
-- `currentSpaceId` becomes `spaceById(currentSpace()) ? currentSpace() : "personal"`, so deleting or leaving the current space needs no `currentSpace.set("personal")` (`store.ts:407`, `:435`).
+- `currentSpaceId` becomes `spaceById(currentSpace()) ? currentSpace() : "personal"`, so deleting or leaving the current space needs no `currentSpace.set("personal")` (`app/src/*/state.ts:407`, `:435`).
 - The Artifacts preview is already `allArtifacts().find(id === selectedId())`; delete `selectedId.set(null)` (`Artifacts.tsx:63`).
 - The routine editor is already `routineById(panelRoutineId())`; delete `panelRoutineId.set(null)` (`BotPanel.tsx:94`).
 - Vault detail: replace the `opened()` test by `current()` in `VaultSettings`, and delete `opened.set(null)` (`Vault.tsx:113`).
-- The Integrations connector page leaves when its app is not connected: one `effect` in `pages/integrations/route.ts` that pops `stack` while its top route is `connector` and `!isConnected(id)` (the same shape as the existing effect in `nav.ts` that drops stale routes). It replaces `leaveIfGone` (`connector.tsx:12-14`, `:31`, `:52`).
-- The colour scheme follows `appearance`: `effect(() => setColorScheme(currentAppearance()))` in `store.ts` replaces `setColorScheme` in `setAppearance` (`:297`) and `restoreWorkspace` (`:259-265`).
+- The Integrations connector page leaves when its app is not connected: one `effect` in `app/src/features/integrations/route.ts` that pops `stack` while its top route is `connector` and `!isConnected(id)` (the same shape as the existing effect in `app/src/app/nav.ts` that drops stale routes). It replaces `leaveIfGone` (`connector.tsx:12-14`, `:31`, `:52`).
+- The colour scheme follows `appearance`: `effect(() => setColorScheme(currentAppearance()))` in `app/src/*/state.ts` replaces `setColorScheme` in `setAppearance` (`:297`) and `restoreWorkspace` (`:259-265`).
 - The snooze wake timer is one effect. It replaces `scheduleWake`, the loop in `restoreWorkspace`, and `clock.set(Date.now())` in `snoozeChat`:
 
 ```ts
@@ -447,25 +447,25 @@ effect(() => {
 - A function is `namespace.run({ kind, target, mode, fields, apply, ... })` and nothing else. It builds ids, times and entities before dispatch and captures them in `apply`.
 - Class (`coding-guides.md:820-826`). **Optimistic**: a reversible, predictable setting or a flag on one entity, with an undo in the UI. **Pessimistic**: a create (its id is shown only once it exists), a delete, a removal, an install, a permission, a credential, anything that changes what bots may do, anything whose result the client cannot predict.
 - Text fields commit per keystroke as today and are optimistic with a `coalesce` key (the latest text wins in the queue). See "Open decisions".
-- Retry: only `message.send` is `retryable` (its `apply` appends when absent, so it is idempotent). The others are not offered "Try again"; the user repeats the action. Failure of the response can hide a write the server did apply; the next refresh shows the server's truth. State that in `ops.ts` as a comment.
+- Retry: only `message.send` is `retryable` (its `apply` appends when absent, so it is idempotent). The others are not offered "Try again"; the user repeats the action. Failure of the response can hide a write the server did apply; the next refresh shows the server's truth. State that in `app/src/lib/ops.ts` as a comment.
 - A guard that returns early today (a blank name, the default space) stays a guard before dispatch and resolves immediately.
 - Local UI state is not a server interaction and stays synchronous: `setCurrentSpace`, `sidebarCollapsed`, drafts, searches, dialogs.
 
-### A. `store.ts` (namespace `workspace`)
+### A. `app/src/*/state.ts` (namespace `workspace`)
 
 State type: the existing exported interfaces. Fields kept: `bots, chats, routines, pages, sections, spaces, organizations, activeOrganizationId, runs, skills, artifacts, preferences, appearance, messages, unreadMarkers`. Fields dropped from the client (no reader, the server still has them): `account`, `defaultModel`, `approvalMode`.
 
-| Today (`store.ts`) | New | Kind (target) | Mode | Callers |
+| Today (`app/src/*/state.ts`) | New | Kind (target) | Mode | Callers |
 | --- | --- | --- | --- | --- |
 | `setPreference` `:235` | `setPreference(key, value): Promise<void>` | `preference.set` (key); coalesce per key | optimistic; `letBotsUseComputer` pessimistic (it grants access) | `Settings.tsx:122,141,151,157,158,159,163,171,250` |
 | `setAppearance` `:295` | `Promise<void>` | `appearance.set` | optimistic | `Settings.tsx:111` |
-| `markOpened` `:314` | `Promise<void>`; the "nothing changes" guard returns a resolved promise | `chat.open` (id) | optimistic | `nav.ts:221,254` |
+| `markOpened` `:314` | `Promise<void>`; the "nothing changes" guard returns a resolved promise | `chat.open` (id) | optimistic | `app/src/app/nav.ts:221,254` |
 | `setChatPinned` `:308` | `Promise<void>` | `chat.pin` (id); coalesce | optimistic | `chatActions.tsx:81` |
 | `setChatUnread` `:309` | `Promise<void>` | `chat.unread` (id); coalesce | optimistic | `chatActions.tsx:86` |
-| `setChatArchived` `:310` | `Promise<void>` | `chat.archive` (id); coalesce | optimistic | `nav.ts` (`archiveChat`), `shelves.tsx:73,74` |
+| `setChatArchived` `:310` | `Promise<void>` | `chat.archive` (id); coalesce | optimistic | `app/src/app/nav.ts` (`archiveChat`), `shelves.tsx:73,74` |
 | `setChatSection` `:311` | `Promise<void>` | `chat.section` (id); coalesce | optimistic | `chatActions.tsx:94,101`; `roster.tsx:123` |
 | `markMessageUnread` `:326` | `Promise<void>` | `message.markUnread` (message id) | optimistic | `message.tsx:101` |
-| `snoozeChat` `:334` | `Promise<void>`; scheduling removed | `chat.snooze` (id); coalesce | optimistic | `nav.ts` (`snoozeAndLeave`), `chatActions.tsx:126`; `shelves.tsx:63` |
+| `snoozeChat` `:334` | `Promise<void>`; scheduling removed | `chat.snooze` (id); coalesce | optimistic | `app/src/app/nav.ts` (`snoozeAndLeave`), `chatActions.tsx:126`; `shelves.tsx:63` |
 | `reorderChat` `:350` | `Promise<void>` | `chat.reorder` (source id) | optimistic; not retryable | `roster.tsx:79,122` |
 | `createSection` `:343` | `createSection(name, options?: { spaceId?: string; chatId?: string }): Promise<Section>`; the chat assignment is part of the same `apply` | `section.create` (space id) | pessimistic | `SectionDialog.tsx:15` (and `:16` folds in) |
 | `renameSection` `:536` | `Promise<void>` | `section.rename` (id) | pessimistic (dialog commit) | `SectionDialog.tsx:13` |
@@ -496,15 +496,15 @@ State type: the existing exported interfaces. Fields kept: `bots, chats, routine
 | `addRoutine` `:628` | `Promise<Routine>` | `routine.add` (bot id) | pessimistic | `BotPanel.tsx:168` |
 | `removeRoutine` `:638` | `Promise<void>` | `routine.remove` (id) | pessimistic | `BotPanel.tsx:93` |
 | `runRoutine` `:643` | `Promise<void>` | `routine.run` (id) | pessimistic; not retryable | `BotPanel.tsx:140` |
-| `sendMessage` `:660` | `sendMessage(chatId, text, reply?): Promise<Message>` | `message.send` (message id) | optimistic; `retryable` | `pages/chat/state.ts` (`sendDraft`) |
+| `sendMessage` `:660` | `sendMessage(chatId, text, reply?): Promise<Message>` | `message.send` (message id) | optimistic; `retryable` | `app/src/features/conversations/composer-state.ts` (`sendDraft`) |
 | `answerAsk` `:673` | `Promise<void>` | `ask.answer` (message id) | pessimistic | `ask.tsx:88,128,158` |
 | `reactToMessage` `:683` | `Promise<void>` | `message.react` (message id) | optimistic; not retryable | `message.tsx:77` |
-| `restoreWorkspace` `:259` | deleted (derived effects, above) | | | `App.tsx:31` |
+| `restoreWorkspace` `:259` | deleted (derived effects, above) | | | `app/App.tsx:31` |
 | `setDefaultModel` `:300`, `currentDefaultModel` `:293`, `setApprovalMode` `:594`, `currentApprovalMode` `:592`, `isSignedIn` `:527` | deleted: no caller (grep of the whole repository found only the definitions) | | | none |
 
-`createBot`'s `apply` appends the bot, its chat (`time: "Now"`, `preview: "New bot"`) and its first greeting message in one step, as `store.ts:599-612` does. A template passes `instructions`, so a template creates a bot in one operation instead of `createBot` then `updateBot`.
+`createBot`'s `apply` appends the bot, its chat (`time: "Now"`, `preview: "New bot"`) and its first greeting message in one step, as `app/src/*/state.ts:599-612` does. A template passes `instructions`, so a template creates a bot in one operation instead of `createBot` then `updateBot`.
 
-### B. `pages/integrations/catalog.ts` (namespace `integrations`) and `templates-data.ts` (namespace `templates`)
+### B. `app/src/features/integrations/catalog.ts` (namespace `integrations`) and `templates-data.ts` (namespace `templates`)
 
 `apps`, `plugins`, `presets`, `servers`, `sources` and the other `apiSignal` fields become `integrations.field(...)` accessors with the same exported names (readers do not change). `previewFixture`, `mcpDirectory`, `previews`, `connectedIds`, `accounts`, `installs`, `assigned` stay module-private fields. `templates` becomes `templatesNs.field("templates")`.
 
@@ -570,15 +570,15 @@ Each page defines its namespace once with `defineNamespace(name, initial)` (init
 | `Artifacts.tsx:50-65` | confirm, `selectedId.set(null)`, `deleteArtifact` | confirm, `void deleteArtifact(id)`; delete the `selectedId.set(null)` (the preview is derived). `DeleteButton` gets `op={{ kind: "artifact.delete", target: id }}`. |
 | `BotPanel.tsx:84-94` | confirm, `removeRoutine`, `panelRoutineId.set(null)` | confirm, `void removeRoutine(id)`; the editor is already derived from `routineById`. |
 | `BotPanel.tsx:168` | `panelRoutineId.set(addRoutine(botId))` (a sync id) | `void addRoutine(botId)`; registry `routine.add` selects it. The New routine button gets `op`. |
-| `chatActions.tsx:107-120` | `snoozeChat` then `closeChat` | `snoozeAndLeave(id, until)` in `nav.ts`: one command that dispatches `chat.snooze` and drops the route. |
-| `chatActions.tsx:128-134` | `setChatArchived` then `closeChat` | `archiveChat(id)` in `nav.ts`: the same shape. (The route cannot be derived from "archived or snoozed": the Archived and Snoozed shelves open such chats on purpose.) |
+| `chatActions.tsx:107-120` | `snoozeChat` then `closeChat` | `snoozeAndLeave(id, until)` in `app/src/app/nav.ts`: one command that dispatches `chat.snooze` and drops the route. |
+| `chatActions.tsx:128-134` | `setChatArchived` then `closeChat` | `archiveChat(id)` in `app/src/app/nav.ts`: the same shape. (The route cannot be derived from "archived or snoozed": the Archived and Snoozed shelves open such chats on purpose.) |
 | `roster.tsx:118-125` | `drop` picks one of three calls from `resolveDrop` | stays: it dispatches exactly one operation chosen by pure data; the three calls become `void` dispatches. |
 | `roster.tsx:127-137`, `:155` | confirm, `deleteSpace` | confirm, `void deleteSpace(id)`; the space header dims through `op`. |
-| `composer.tsx:18-26` | `sendMessage`, `setDraft("")`, `setReply(undefined)`, `attachments.set([])` | `sendDraft(chatId)` in `pages/chat/state.ts` (the owner of drafts, replies and, after this plan, attachments) reads, clears and sends once; the handler is `() => sendDraft(props.chatId)`. See "sendMessage". |
+| `composer.tsx:18-26` | `sendMessage`, `setDraft("")`, `setReply(undefined)`, `attachments.set([])` | `sendDraft(chatId)` in `app/src/features/conversations/composer-state.ts` (the owner of drafts, replies and, after this plan, attachments) reads, clears and sends once; the handler is `() => sendDraft(props.chatId)`. See "sendMessage". |
 | `ask.tsx:87-90` | `answerAsk` then `closeDraft(id)` | `void answerAsk(...)`; `editing()` becomes `drafts()[id] !== undefined && !answered()`, so an answered card hides its editor without a write. |
 | `AccountMenu.tsx:72` | `signOut` refuses while `saving()` and writes `apiError` | `MenuRow ... disabled={anyPending()} detail={anyPending() ? "Saving…" : undefined}`; `FailureNote kind="session.signOut"` under the account row. |
-| `App.tsx:116-125` | global "Retry saving" banner | deleted: errors are per control. |
-| `App.tsx:31`, `store.ts:259-265` | `restoreWorkspace()` sets the colour scheme and schedules wakes | deleted: two derived effects (above). |
+| `app/App.tsx:116-125` | global "Retry saving" banner | deleted: errors are per control. |
+| `app/App.tsx:31`, `app/src/*/state.ts:259-265` | `restoreWorkspace()` sets the colour scheme and schedules wakes | deleted: two derived effects (above). |
 | `integrations/connector.tsx:26-34`, `:49-53` | uninstall or remove, then `leaveIfGone` | `void uninstallApp(id)` / `void removeAccount(id, index)`; the page leaves through the derived effect in `route.ts`. |
 | `integrations/forms.tsx:15-21` | `githubError.set(!previewGithub(source))`, then `go(plugin)` | `void previewPlugin(source)`; the error line is `FailureNote kind="plugin.preview" target={github().trim()}` (editing the text changes the target, so the note disappears by itself); registry navigates. |
 | `integrations/forms.tsx:79-85` | `addSource`, `credential.set("")`, `showManage()` | `void addSource(...)`; registry. |
@@ -616,24 +616,24 @@ All text follows `design-guides.md:1426-1488` (sentence case; labels without a f
 - A failed message is rolled back like any optimistic op, so it leaves the visible transcript. The transcript therefore reads `transcriptOf(chatId)`: `messagesFor(chatId)` followed by the messages carried by failed `message.send` records for that chat. They keep their text, so the user can Retry. This is the only place a rolled-back operation stays on screen, and it comes from the ledger.
 - The composer clears when `sendDraft` runs, because the message is then in the transcript as "Sending…". A failure does not return the text to the composer; the failed row holds it.
 - The fake responder is store code behind the same async path. `onConfirmed("store", "message.send", ({ chatId }) => ...)` waits 600 ms and dispatches `message.reply` (pessimistic, `apply` appends the canned bot message `on it. I'll report back here when it's done.` with `newId()`), standing in for the server writing the reply. It runs after confirmation, as a server's reply would. No new endpoint, no new field.
-- Attachments move from a `Composer`-local signal to `pages/chat/state.ts` (`attachmentsOf`, `setAttachments`, as drafts are) so `sendDraft` can read them. Picker flows stay in `composer.tsx`.
+- Attachments move from a `Composer`-local signal to `app/src/features/conversations/composer-state.ts` (`attachmentsOf`, `setAttachments`, as drafts are) so `sendDraft` can read them. Picker flows stay in `composer.tsx`.
 
 ## Tasks
 
 ### Task 0: Preflight
 
 - [x] Read the skills and references named in "Rules for the executor", in full.
-- [x] Read, whole: `api.ts`, `auth.ts`, `store.ts`, `nav.ts`, `App.tsx`, `test-app.ts`, `api-test-app.tsx`, `components/ui.tsx`, `components/settings.tsx`, every file in `pages/` that this plan names, every `*.test.tsx`.
+- [x] Read, whole: `app/src/lib/api.ts`, `app/src/lib/auth.ts`, `app/src/*/state.ts`, `app/src/app/nav.ts`, `app/App.tsx`, `app/testing/test-app.ts`, `app/testing/api-test-app.tsx`, `app/components/ui.tsx`, `app/components/settings.tsx`, every file in `app/src/` that this plan names, every `*.test.tsx`.
 - [x] Run `mise check` once and record its result as the baseline. A failure here is pre-existing: report it, do not fix it.
 
 Evidence: `mise check` before any edit finished with every hk step `✔` (betterleaks, cargo-sort, shfmt, oxfmt, shellcheck, yamllint, chrome-lock, pkl, taplo, rustfmt, cargo-check, cargo-clippy, nsh-check: "checked app", "built the Rust crate app"). The baseline is clean.
 
 ### Task 1: Identity
 
-- [x] Create `id.ts` with `newId()` exactly as in "Identity".
-- [x] Create `id.test.tsx` (pure; imports `expect, test` from `nsh/test` and `./id`): "newId is a UUID version 7" (`/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`); "newId carries the current time" (the first 12 hex digits, read as a number, lie between `Date.now()` before and after the call); "newId does not repeat" (10 000 ids, all different).
+- [x] Create `app/src/lib/id.ts` with `newId()` exactly as in "Identity".
+- [x] Create `app/src/lib/id.test.tsx` (pure; imports `expect, test` from `nsh/test` and `./id`): "newId is a UUID version 7" (`/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`); "newId carries the current time" (the first 12 hex digits, read as a number, lie between `Date.now()` before and after the call); "newId does not repeat" (10 000 ids, all different).
 
-Evidence: `id.ts` and `id.test.tsx` exist; `grep '^test('` lists the three named cases. Not run alone (`AGENTS.md:153`); Task 17 runs the suite.
+Evidence: `app/src/lib/id.ts` and `app/src/lib/id.test.tsx` exist; `grep '^test('` lists the three named cases. Not run alone (`AGENTS.md:153`); Task 17 runs the suite.
 
 ### Task 2: The pure replica
 
@@ -644,23 +644,23 @@ Evidence: `replica.ts` has no import (the `// shortcut:` comment on `sameJson` i
 
 ### Task 3: The ledger
 
-- [x] Create `ops.ts` with the API of "Ledger", `failureMessage` with the table above and `kindMessages`, `track`, `reject`, and the registry.
-- [x] `retry(id)` re-enqueues through a hook `api.ts` installs (`ops.ts` must not import `api.ts`).
+- [x] Create `app/src/lib/ops.ts` with the API of "Ledger", `failureMessage` with the table above and `kindMessages`, `track`, `reject`, and the registry.
+- [x] `retry(id)` re-enqueues through a hook `app/src/lib/api.ts` installs (`app/src/lib/ops.ts` must not import `app/src/lib/api.ts`).
 
-Evidence: `ops.ts` imports only `nsh`, `./id` and the `OpMode` type of `./replica`; `api.ts` calls `installHooks({ retry, forget })`. Writers are `recordPending`, `recordConfirmed`, `recordFailed`, `resetLedger` and `runFollowUps`; `dismiss` also tells api.ts to drop what it kept for a failed op (`forget`).
+Evidence: `app/src/lib/ops.ts` imports only `nsh`, `./id` and the `OpMode` type of `./replica`; `app/src/lib/api.ts` calls `installHooks({ retry, forget })`. Writers are `recordPending`, `recordConfirmed`, `recordFailed`, `resetLedger` and `runFollowUps`; `dismiss` also tells app/src/lib/api.ts to drop what it kept for a failed op (`forget`).
 
 ### Task 4: The sync layer and the bootstrap resource
 
-- [x] Rewrite `api.ts` around `defineNamespace`, `pump`, `adopt`, `confirm`, `fail`, `reset`, `boot`, `reloadBoot`, `bootStage`, per "Flow rules" and "Bootstrap as a resource". Delete `apiSignal`, `bootState`, `apiError`, `saving`, `loadApi`, `retrySaving`, `flush`, `updateSaving`.
-- [x] `auth.ts`: `authenticatedRequest(path, method = "GET", body?, signal?)` passes `signal` to `fetch`.
+- [x] Rewrite `app/src/lib/api.ts` around `defineNamespace`, `pump`, `adopt`, `confirm`, `fail`, `reset`, `boot`, `reloadBoot`, `bootStage`, per "Flow rules" and "Bootstrap as a resource". Delete `apiSignal`, `bootState`, `apiError`, `saving`, `loadApi`, `retrySaving`, `flush`, `updateSaving`.
+- [x] `app/src/lib/auth.ts`: `authenticatedRequest(path, method = "GET", body?, signal?)` passes `signal` to `fetch`.
 - [x] `MAX_REBASES = 3`, counted on every 409, so a server that keeps answering 409 cannot hold the queue.
 - [x] Verify the module-level `resource` starts in the headless runtime (Task 5's first test proves it); if it does not, apply the fallback in "Bootstrap as a resource".
 
-Evidence: `grep` for `apiSignal|bootState|apiError|retrySaving|loadApi|saving()|restoreWorkspace|scheduleWake|randomUUID` over `api.ts`, `store.ts`, `ops.ts`, `replica.ts`, `id.ts`, `auth.ts`, `test-app.ts`, `api-test-app.tsx` finds nothing. The module-level `boot` resource starts without the fallback: a throwaway app that only imported `api.ts` printed `ready` and the loaded value (`Value: initial`) in `nsh test` headless (`spike.headless.test.tsx`) and on `--target linux` (`spike.test.tsx`), through `mise run test:desktop -- --filter spike`. Both spike files were deleted.
+Evidence: `grep` for `apiSignal|bootState|apiError|retrySaving|loadApi|saving()|restoreWorkspace|scheduleWake|randomUUID` over `app/src/lib/api.ts`, `app/src/*/state.ts`, `app/src/lib/ops.ts`, `replica.ts`, `app/src/lib/id.ts`, `app/src/lib/auth.ts`, `app/testing/test-app.ts`, `app/testing/api-test-app.tsx` finds nothing. The module-level `boot` resource starts without the fallback: a throwaway app that only imported `app/src/lib/api.ts` printed `ready` and the loaded value (`Value: initial`) in `nsh test` headless (`spike.headless.test.tsx`) and on `--target linux` (`spike.test.tsx`), through `mise run test:desktop -- --filter spike`. Both spike files were deleted.
 
 ### Task 5: Harness and layer tests
 
-- [x] `test-app.ts`: add `fixtureServer()` returning `FixtureServer`; `fixtureApps()` becomes `(await fixtureServer()).open`; `open()` keeps its signature.
+- [x] `app/testing/test-app.ts`: add `fixtureServer()` returning `FixtureServer`; `fixtureApps()` becomes `(await fixtureServer()).open`; `open()` keeps its signature.
 
 A route awaiting a promise blocks the step (see the spike), so the gate lives in the app instead of the server; the interface as built drops `hold`, `holdBootstrap` and `Gate` from the server, and adds `failBootstrap` and `start`:
 
@@ -675,7 +675,7 @@ export interface FixtureServer {
   edit(namespace: string, changes: Record<string, unknown>): void;
   /** The next bootstrap GET answers `status` (500 by default). */
   failBootstrap(status?: number): void;
-  /** Starts the app against this server and waits for the workspace (`App.tsx` shows its first chat). */
+  /** Starts the app against this server and waits for the workspace (`app/App.tsx` shows its first chat). */
   open(entry: string, options?: OpenOptions | null): Promise<App>;
   /** Starts the app against this server and waits for nothing: the caller decides what to wait for (a failed bootstrap shows no chat). */
   start(entry: string, options?: OpenOptions | null): Promise<App>;
@@ -683,43 +683,43 @@ export interface FixtureServer {
 ```
 
 - [x] The routes are functions answering with a `StubResponse` at once (the PATCH route is a wildcard over the namespace, so a test adds a document such as `server.documents.test`). The PATCH route logs the request, answers a `failNext`, else applies the existing rule (409 with the current document when the revision differs, else merge and bump).
-- [x] Gates in the app. `api.ts` exports `setTransport(send)`; the app keeps `authenticatedRequest`. `answer-gate.ts`, imported only by test entries (`api-test-app.tsx`, `gated-app.tsx`), wraps the transport: `host.on("hold")` marks the next request sent, whose answer then waits in the app until `host.on("release")` (the oldest held, or the oldest of a method). The request finishes at the server at once, so no request stays open and steps return. `test-app.ts` exports `hold(app)` and `release(app, method?)` over `app.host.send`.
+- [x] Gates in the app. `app/src/lib/api.ts` exports `setTransport(send)`; the app keeps `authenticatedRequest`. `app/testing/answer-gate.ts`, imported only by test entries (`app/testing/api-test-app.tsx`, `app/testing/gated-app.tsx`), wraps the transport: `host.on("hold")` marks the next request sent, whose answer then waits in the app until `host.on("release")` (the oldest held, or the oldest of a method). The request finishes at the server at once, so no request stays open and steps return. `app/testing/test-app.ts` exports `hold(app)` and `release(app, method?)` over `app.host.send`.
 
 Evidence of the first spike (`mise run test:desktop -- --filter spike`): with a route that awaits a promise, `press` never returned (`the test did not end in 12 s`). The harness answers a function route inline (`nsh-testing` `serve()` awaits the route's promise before polling the step again). Delays were used next and failed on Android: there a route's `delay` takes real time, and a slow emulator saw the answer before the test looked (`no pressable view matches role:button[Adding…]`). Both were replaced by the in-app gate; `mise verify` passes on desktop, web and Android. The hold is decided when a request is sent, not when an answer arrives: deciding on arrival held an earlier save still in flight on the web and blocked the queue.
-- [x] Rewrite `api-test-app.tsx` as a small app on a `test` namespace: fields `value: string` and `items: string[]`; buttons First, Second, Third (optimistic `test.setValue`, coalesce `test.setValue`), Add item (pessimistic `test.addItem` with `retryable` and an idempotent `apply`, `TextButton op busyLabel="Adding…"`), Refresh (`boot.refetch()`), Sign out (`signOutSession()`); text for `value()`, `items()`, `anyPending() ? "Saving" : "Saved"`, `bootStage()`; `FailureNote` for both kinds. It imports no store.
-- [x] Rewrite `api.test.tsx` and update `api.headless.test.tsx` and `api.native.test.tsx` per "Tests".
+- [x] Rewrite `app/testing/api-test-app.tsx` as a small app on a `test` namespace: fields `value: string` and `items: string[]`; buttons First, Second, Third (optimistic `test.setValue`, coalesce `test.setValue`), Add item (pessimistic `test.addItem` with `retryable` and an idempotent `apply`, `TextButton op busyLabel="Adding…"`), Refresh (`boot.refetch()`), Sign out (`signOutSession()`); text for `value()`, `items()`, `anyPending() ? "Saving" : "Saved"`, `bootStage()`; `FailureNote` for both kinds. It imports no store.
+- [x] Rewrite `app/src/lib/api.test.tsx` and update `app/src/lib/api.headless.test.tsx` and `app/src/lib/api.native.test.tsx` per "Tests".
 
-Evidence: `api-test-app.tsx` imports `TextButton` and `FailureNote` from `components/ui` (Task 9 adds them) and no store. `api.test.tsx` lists the nine cases of the "api.test.tsx" table (`grep '^test('`); the three files cannot build until Task 9, so they run at Checkpoint A and Task 17. The state documents of the headless and native tests gained `items: []`, because bootstrap fails when a document lacks a key of `initial`.
+Evidence: `app/testing/api-test-app.tsx` imports `TextButton` and `FailureNote` from `app/src/ui` (Task 9 adds them) and no store. `app/src/lib/api.test.tsx` lists the nine cases of the "app/src/lib/api.test.tsx" table (`grep '^test('`); the three files cannot build until Task 9, so they run at Checkpoint A and Task 17. The state documents of the headless and native tests gained `items: []`, because bootstrap fails when a document lacks a key of `initial`.
 
-### Task 6: `store.ts`
+### Task 6: `app/src/*/state.ts`
 
 - [x] Declare `const workspace = defineNamespace("workspace", {...})` and replace every `apiSignal`. Rewrite each mutation per table A. Delete the dead exports (including `isSignedIn` and the `signedIn` helper behind it), `restoreWorkspace`, `scheduleWake`, and the `account`, `defaultModel` and `approvalMode` fields. Add the two effects ("Derived instead of scripted"). Make `currentSpaceId` derived.
 - [x] Replace every `crypto.randomUUID()` with `newId()`. The invite link is `https://pairidaeza.example/invite/${spaceId}-${newId()}`.
 - [x] Add `deliveryOf`, `transcriptOf`, and the `message.send` and `message.reply` pieces ("sendMessage"). Export `signOut` as the tracked async function.
 
-Evidence: the `grep` of Task 4 finds no `apiSignal`, `restoreWorkspace`, `scheduleWake` or `randomUUID` in `store.ts`. Deviations, each for a reason in the code: `sendMessage` returns `Promise<Message | undefined>` (a blank message or an unknown chat has no message to resolve with); the wake timer sets the clock to `Date.now()` when the wait was longer than a timer takes, instead of jumping to the wake time `next` (the plan's formula would wake a chat early after 24.8 days); `message.reply` is targeted at the sent message's id, so two quick messages do not share one pessimistic slot; the follow-up of `message.send` reads `chatId` from the record's payload, because the result is the message.
+Evidence: the `grep` of Task 4 finds no `apiSignal`, `restoreWorkspace`, `scheduleWake` or `randomUUID` in `app/src/*/state.ts`. Deviations, each for a reason in the code: `sendMessage` returns `Promise<Message | undefined>` (a blank message or an unknown chat has no message to resolve with); the wake timer sets the clock to `Date.now()` when the wait was longer than a timer takes, instead of jumping to the wake time `next` (the plan's formula would wake a chat early after 24.8 days); `message.reply` is targeted at the sent message's id, so two quick messages do not share one pessimistic slot; the follow-up of `message.send` reads `chatId` from the record's payload, because the result is the message.
 
 ### Task 7: Integrations state
 
 - [x] `catalog.ts` and `templates-data.ts` per table B. Delete `nextId`.
 
-Evidence: `grep` for `apiSignal|nextId|randomUUID|Math.random` over `catalog.ts`, `templates-data.ts`, `pages/settings/`, `components/` and `nav.ts` finds nothing, and `catalog.ts` has no `.set(` or `.update(`. `catalog.ts` declares the `integrations` namespace (the twelve keys the old `apiSignal` calls used) and `templates-data.ts` the `templates` namespace; every reader keeps its exported name. Exports changed: `previewGithub` is `previewPlugin(url): Promise<string>` (resolves with the source; an unknown repo is `reject({ kind: "plugin.preview", target: source }, "rejected")`), `signIn` is `signInPlugin(source, servers: string[])`, and `connectApp`, `uninstallApp`, `addAccount`, `renameAccount`, `removeAccount`, `setPart`, `assign`, `addServer`, `addSource`, `removeSource` return `Promise<void>`. Kinds, targets and modes are those of table B (`account.rename` optimistic with a coalesce key per `id:index`, the rest pessimistic). Server and source ids come from `newId()`. Callers of the renamed exports are Task 12's.
+Evidence: `grep` for `apiSignal|nextId|randomUUID|Math.random` over `catalog.ts`, `templates-data.ts`, `app/src/`, `app/src/` and `app/src/app/nav.ts` finds nothing, and `catalog.ts` has no `.set(` or `.update(`. `catalog.ts` declares the `integrations` namespace (the twelve keys the old `apiSignal` calls used) and `templates-data.ts` the `templates` namespace; every reader keeps its exported name. Exports changed: `previewGithub` is `previewPlugin(url): Promise<string>` (resolves with the source; an unknown repo is `reject({ kind: "plugin.preview", target: source }, "rejected")`), `signIn` is `signInPlugin(source, servers: string[])`, and `connectApp`, `uninstallApp`, `addAccount`, `renameAccount`, `removeAccount`, `setPart`, `assign`, `addServer`, `addSource`, `removeSource` return `Promise<void>`. Kinds, targets and modes are those of table B (`account.rename` optimistic with a coalesce key per `id:index`, the rest pessimistic). Server and source ids come from `newId()`. Callers of the renamed exports are Task 12's.
 
 ### Task 8: Settings pages
 
 - [x] Each page per table C: its namespace, its operations, its local drafts, its registry entries.
 
-Evidence: the same `grep` finds no `apiSignal` in `pages/settings/`. Each of the seven pages declares its namespace with today's defaults; `Usage.tsx` only reads `usage.summary`. Kinds: `approvals.setMode`, `approvals.addRule`, `approvals.setRuleEffect`, `approvals.removeRule`, `computer.saveProvider`, `computer.setAllowed`, `computer.removeDevice`, `memory.connect`, `memory.disconnect`, `memory.setScope`, `model.setRole`, `model.saveConnection`, `model.connect`, `model.disconnect`, `vault.save`, `vault.remove`, `voice.connect`, `voice.disconnect`, `voice.setProvider`, `voice.set`, in the modes of table C. Registry entries (`onConfirmed`, owner `pages/settings/<Page>`): `computer.saveProvider` sets `saved`; `memory.connect` closes the form; `model.connect` clears `key` and `active`; `model.disconnect` clears `active`; `vault.save` clears `draft`; `voice.connect` and `voice.disconnect` clear `apiKey`. Deviations: (1) `Memory.tsx` mounts its connect form as a component (`ConnectForm`) only while `adding()`, with every draft local to it, so the registry entry for `memory.connect` only closes the form and the API key is cleared by the form's unmounting; (2) `model.connect` takes its target from `connection.provider`, so its dispatch has one argument; (3) `Computer.tsx` keeps `saved` at module level (the registry cannot reach a signal made in the body) and resets it with `cleanup`; (4) the `voice` field map is edited with `voice.set` (target `voice`, coalesce key per provider); (5) the Vault `LoginField.id` counter is a field index inside one item, not an entity id, and stays a number.
+Evidence: the same `grep` finds no `apiSignal` in `app/src/`. Each of the seven pages declares its namespace with today's defaults; `Usage.tsx` only reads `usage.summary`. Kinds: `approvals.setMode`, `approvals.addRule`, `approvals.setRuleEffect`, `approvals.removeRule`, `computer.saveProvider`, `computer.setAllowed`, `computer.removeDevice`, `memory.connect`, `memory.disconnect`, `memory.setScope`, `model.setRole`, `model.saveConnection`, `model.connect`, `model.disconnect`, `vault.save`, `vault.remove`, `voice.connect`, `voice.disconnect`, `voice.setProvider`, `voice.set`, in the modes of table C. Registry entries (`onConfirmed`, owner `app/src/<Page>`): `computer.saveProvider` sets `saved`; `memory.connect` closes the form; `model.connect` clears `key` and `active`; `model.disconnect` clears `active`; `vault.save` clears `draft`; `voice.connect` and `voice.disconnect` clear `apiKey`. Deviations: (1) `Memory.tsx` mounts its connect form as a component (`ConnectForm`) only while `adding()`, with every draft local to it, so the registry entry for `memory.connect` only closes the form and the API key is cleared by the form's unmounting; (2) `model.connect` takes its target from `connection.provider`, so its dispatch has one argument; (3) `Computer.tsx` keeps `saved` at module level (the registry cannot reach a signal made in the body) and resets it with `cleanup`; (4) the `voice` field map is edited with `voice.set` (target `voice`, coalesce key per provider); (5) the Vault `LoginField.id` counter is a field index inside one item, not an entity id, and stays a number.
 
 ### Task 9: Shared components
 
-- [x] `components/ui.tsx` and `components/settings.tsx` per "Components". Export `OpRef`. `FailureNote` uses `Text role="alert"` and `TextButton` ghost for Dismiss and Try again.
+- [x] `app/components/ui.tsx` and `app/components/settings.tsx` per "Components". Export `OpRef`. `FailureNote` uses `Text role="alert"` and `TextButton` ghost for Dismiss and Try again.
 
-Evidence: `ui.tsx` exports type `OpRef` (re-exported from `ops.ts`), `isBusy(op?)` (a pessimistic operation of `op` is pending), `FailureNote(props: OpRef & { class?: string })`; `TextButton` gains `op` and `busyLabel`, `IconButton` gains `op`, `MenuRow` gains `disabled` and `op`, `SwitchRow` gains `op`. `settings.tsx`: `SettingsRow` gains `op`, `Segmented`, `SelectField` and `SwitchSetting` gain `disabled`. Deviation: `SwitchSetting` also takes `op` and passes it to its `SettingsRow`, because the row is what shows the failure note after an optimistic rollback and dims for a pessimistic one.
+Evidence: `ui.tsx` exports type `OpRef` (re-exported from `app/src/lib/ops.ts`), `isBusy(op?)` (a pessimistic operation of `op` is pending), `FailureNote(props: OpRef & { class?: string })`; `TextButton` gains `op` and `busyLabel`, `IconButton` gains `op`, `MenuRow` gains `disabled` and `op`, `SwitchRow` gains `op`. `settings.tsx`: `SettingsRow` gains `op`, `Segmented`, `SelectField` and `SwitchSetting` gain `disabled`. Deviation: `SwitchSetting` also takes `op` and passes it to its `SettingsRow`, because the row is what shows the failure note after an optimistic rollback and dims for a pessimistic one.
 
 ### Task 10: Navigation commands and registrations
 
-- [x] `nav.ts`: add `archiveChat(id)` and `snoozeAndLeave(id, until)`; keep `closeChat` private. Register the `nav.ts` rows of the follow-up table. Import `onConfirmed` and the store functions it needs.
+- [x] `app/src/app/nav.ts`: add `archiveChat(id)` and `snoozeAndLeave(id, until)`; keep `closeChat` private. Register the `app/src/app/nav.ts` rows of the follow-up table. Import `onConfirmed` and the store functions it needs.
 - [x] Do not change `liveRoutes`.
 
 Evidence: `closeChat` is no longer exported (only `chatActions.tsx` imported it; Task 11 switches it to the two commands). `archiveChat(id)` and `snoozeAndLeave(id, until)` dispatch `void setChatArchived(id, true)` / `void snoozeChat(id, until)` and then drop the route. `onConfirmed("nav", ...)` registers `bot.create`, `group.create`, `space.create`, `section.create`, `section.rename`, `space.leave`, `space.delete` and `routine.add` as in the follow-up table. `liveRoutes` is untouched.
@@ -729,32 +729,32 @@ Evidence: `closeChat` is no longer exported (only `chatActions.tsx` imported it;
 - [x] `NewBot.tsx`, `NewGroup.tsx`, `NewSpace.tsx`, `SectionDialog.tsx`, `SpaceSettings.tsx`, `Skills.tsx`, `Artifacts.tsx`, `BotPanel.tsx`, `chatActions.tsx`, `sidebar/roster.tsx`, `sidebar/shelves.tsx`, `AccountMenu.tsx`, `Settings.tsx`: each per "Procedural handlers" and "UI state per caller". Dialog content becomes a component mounted only while open.
 - [x] Every handler that dispatches writes `void store.fn(...)`. No handler awaits a mutation.
 
-Evidence (supervisor-verified against source, not agent reports): the four create dialogs mount their form under `<If when={open}>` and pass `closeOnEscape`/`closeOnBackdropPress={!pending()}`; a grep for mutation calls not prefixed by `void`/`return` in `pages/`, `components/`, `App.tsx` finds none (only `markOpened` inside `nav.ts` commands); a grep for `await` in UI code finds only `AlertDialog`/`confirm`/`Picker`/`Clipboard`. Every row of "Registered follow-ups" has its `onConfirmed` (grep). Deviations: one `FailureNote kind="bot.update"` per BotPanel tab instead of per field (one record per bot); create dialogs disable Cancel and Close while pending; a failed create's note stays until dismissed or the next dispatch (the ledger rule).
+Evidence (supervisor-verified against source, not agent reports): the four create dialogs mount their form under `<If when={open}>` and pass `closeOnEscape`/`closeOnBackdropPress={!pending()}`; a grep for mutation calls not prefixed by `void`/`return` in `app/src/`, `app/src/`, `app/App.tsx` finds none (only `markOpened` inside `app/src/app/nav.ts` commands); a grep for `await` in UI code finds only `AlertDialog`/`confirm`/`Picker`/`Clipboard`. Every row of "Registered follow-ups" has its `onConfirmed` (grep). Deviations: one `FailureNote kind="bot.update"` per BotPanel tab instead of per field (one record per bot); create dialogs disable Cancel and Close while pending; a failed create's note stays until dismissed or the next dispatch (the ledger rule).
 
 ### Task 12: Integrations pages
 
 - [x] `integrations/parts.tsx`, `connector.tsx`, `plugin.tsx`, `manage.tsx`, `forms.tsx`, `templates.tsx`, `route.ts` (the leave effect) per the same tables.
 
-Evidence: `leaveIfGone`, `previewGithub`, `githubError` and `closeChat(` outside `nav.ts` are gone (grep). `previewPlugin` runs the `plugin.preview` op for a known plugin too, so the follow-up in `forms.tsx` navigates. Deviation: `server.add` is targeted at the endpoint, so only the pressed Connect button reads "Connecting…".
+Evidence: `leaveIfGone`, `previewGithub`, `githubError` and `closeChat(` outside `app/src/app/nav.ts` are gone (grep). `previewPlugin` runs the `plugin.preview` op for a known plugin too, so the follow-up in `forms.tsx` navigates. Deviation: `server.add` is targeted at the endpoint, so only the pressed Connect button reads "Connecting…".
 
 ### Task 13: Chat
 
-- [x] `pages/chat/state.ts`: attachments and `sendDraft`. `composer.tsx` calls it. `message.tsx` shows delivery state and the failed row. `ChatView.tsx` lists `transcriptOf`. `ask.tsx` per table. `message.tsx:77` and `:101` become `void` dispatches.
+- [x] `app/src/features/conversations/composer-state.ts`: attachments and `sendDraft`. `composer.tsx` calls it. `message.tsx` shows delivery state and the failed row. `ChatView.tsx` lists `transcriptOf`. `ask.tsx` per table. `message.tsx:77` and `:101` become `void` dispatches.
 
 Evidence: `sendDraft` clears draft, reply and attachments in one `batch` and dispatches `void sendMessage`; `ChatView` reads `transcriptOf`. Deviation: a failed message's hover rail is hidden (React, Reply and Mark as unread would act on a message the server never had).
 
 ### Task 14: Shell
 
-- [x] `App.tsx`: `bootStage()` selects the loading screen, the error screen (message and Retry) or the shell; delete the banner and the `loadApi` calls; `finishSignIn(url, async () => reloadBoot())`; remove `restoreWorkspace()`.
+- [x] `app/App.tsx`: `bootStage()` selects the loading screen, the error screen (message and Retry) or the shell; delete the banner and the `loadApi` calls; `finishSignIn(url, async () => reloadBoot())`; remove `restoreWorkspace()`.
 - [x] **Checkpoint A:** run `mise check` once. Fix every error in files this plan touched, then run it once more. Search that no file imports `apiSignal`, `bootState`, `apiError`, `saving`, `loadApi`, `retrySaving` or `crypto.randomUUID` (`search_code ... --regex`): expect none outside `docs/` and `.agents/`.
 
 Evidence: the first `mise check` stopped at oxfmt (8 files unformatted); after `mise format`, `mise check` passed every step including `nsh-check` ("checked app"). The grep finds none of the removed names outside `docs/` and `.agents/`. `TextButton` gained `busy` so Retry is `busy={boot.loading()}`.
 
 ### Task 15: Tests
 
-- [x] Add `async-ui.test.tsx` and update the existing tests as listed under "Tests".
+- [x] Add `app/src/lib/async-ui.test.tsx` and update the existing tests as listed under "Tests".
 
-Evidence: `async-ui.test.tsx` has the eleven cases of its table, in the order of the table, against `gated-app.tsx`. Each held answer is `hold`/`release`, never a delay. Changes to existing tests: `account.headless.test.tsx` "bootstrap failure never opens the workspace" waits for "Couldn't load your workspace. Check your connection and try again."; `api.test.tsx` "a 409 rebases pending changes over another device's change" waits until the rebased save reached the server before it releases it; `mobile.test.tsx` "mobile integrations install, remove and create a bot from a template" waits for "5 apps connected" and "4 apps connected" (the saves' results) before it presses Close, because on the web a Close pressed while the removal was in flight left the overlay open (a second press after the save closed it). The other rows of "Existing tests that assume synchronous results" needed no change, and their tests passed in the desktop run. Deviation: after Retry the error screen gives way to "Loading workspace" (`bootStage` is "loading" while `boot()` has no value), so the Retry button is never visible while busy and the boot test asserts the loading screen instead of a busy Retry.
+Evidence: `app/src/lib/async-ui.test.tsx` has the eleven cases of its table, in the order of the table, against `app/testing/gated-app.tsx`. Each held answer is `hold`/`release`, never a delay. Changes to existing tests: `app/src/features/account/account.headless.test.tsx` "bootstrap failure never opens the workspace" waits for "Couldn't load your workspace. Check your connection and try again."; `app/src/lib/api.test.tsx` "a 409 rebases pending changes over another device's change" waits until the rebased save reached the server before it releases it; `app/src/app/mobile.test.tsx` "mobile integrations install, remove and create a bot from a template" waits for "5 apps connected" and "4 apps connected" (the saves' results) before it presses Close, because on the web a Close pressed while the removal was in flight left the overlay open (a second press after the save closed it). The other rows of "Existing tests that assume synchronous results" needed no change, and their tests passed in the desktop run. Deviation: after Retry the error screen gives way to "Loading workspace" (`bootStage` is "loading" while `boot()` has no value), so the Retry button is never visible while busy and the boot test asserts the loading screen instead of a busy Retry.
 
 ### Task 16: Documentation
 
@@ -771,7 +771,7 @@ Evidence: `DESIGN.md` has the section "Operations", the two state rows and the t
 - [x] `mise run --force test`: passes. A suite that fails on a dependency gets the "Rules for the executor" treatment: investigate and use the documented step.
 - [x] Do not launch the app (the user forbids `mise run dev:*`). Report that pixels are unverified: tests prove structure, state, copy and timing, not the look. List for the user, to check by eye: the dimmed busy button and rows, the failure note spacing under a settings row and inside a dialog, the "Sending…" and "Not sent." lines under a bubble, in light and dark.
 
-Evidence (run by the supervisor): `mise run --force test` finished with 0 failures in every suite (Rust 111 passed, 3 skipped; desktop, web and Android each "N passed, 0 failed"). The final `mise check` passed every step, including `nsh-check`, `cargo-clippy` and `betterleaks`. Found and not fixed: on the web, pressing Close on Integrations while an uninstall's save is in flight leaves `id:integrations` on screen (reproduced with `mise run test:web` after removing the wait at `mobile.test.tsx:127-128`: "`id:integrations` gone never happened in 5000 ms"). The test waits for the save before Close. Root cause unproven. Unobservable plan line: Retry's `busy={boot.loading()}` never shows, because `bootStage()` returns "loading" during a retry and the error screen unmounts.
+Evidence (run by the supervisor): `mise run --force test` finished with 0 failures in every suite (Rust 111 passed, 3 skipped; desktop, web and Android each "N passed, 0 failed"). The final `mise check` passed every step, including `nsh-check`, `cargo-clippy` and `betterleaks`. Found and not fixed: on the web, pressing Close on Integrations while an uninstall's save is in flight leaves `id:integrations` on screen (reproduced with `mise run test:web` after removing the wait at `app/src/app/mobile.test.tsx:127-128`: "`id:integrations` gone never happened in 5000 ms"). The test waits for the save before Close. Root cause unproven. Unobservable plan line: Retry's `busy={boot.loading()}` never shows, because `bootStage()` returns "loading" during a retry and the error screen unmounts.
 
 ## Tests
 
@@ -779,9 +779,9 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 
 ### New files
 
-`id.test.tsx` and `replica.test.tsx`: Tasks 1 and 2.
+`app/src/lib/id.test.tsx` and `replica.test.tsx`: Tasks 1 and 2.
 
-`api.test.tsx` (the layer, through `api-test-app.tsx` and `fixtureServer`):
+`app/src/lib/api.test.tsx` (the layer, through `app/testing/api-test-app.tsx` and `fixtureServer`):
 
 | Case | Proves |
 | --- | --- |
@@ -795,7 +795,7 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 | "a snapshot that answers after a newer save is ignored" | hold twice; Refresh (snapshot at revision 0), First; `release(app, "PATCH")` (revision 1), then `release(app, "GET")`; the saved value stays |
 | "sign-out discards queued operations and rejects them" | hold a PATCH, sign out; the ledger is empty after reset |
 
-`async-ui.test.tsx` (the app, through `fixtureServer`, 1280×800 unless said):
+`app/src/lib/async-ui.test.tsx` (the app, through `fixtureServer`, 1280×800 unless said):
 
 | Class | Case |
 | --- | --- |
@@ -815,15 +815,15 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 
 | Test | Assumption | Change |
 | --- | --- | --- |
-| `api.test.tsx` "failed save retains later edits and retry persists the latest value" | a global `Error: Saving test failed (HTTP 500)` string, a global Retry button, `saving()` text | replaced by the layer cases above |
-| `api-test-app.tsx` | `bootState`, `apiError`, `retrySaving`, `saving` | rewritten (Task 5) |
-| `api.headless.test.tsx` | waits for the text `Saved` from `saving()` | the test app prints `Saved` from `anyPending()`; the test body keeps its assertions |
-| `api.native.test.tsx` | the test app's `bootState` | adapted to the rewritten test app |
-| `account.headless.test.tsx` "bootstrap failure never opens the workspace" | waits for `Error: Loading workspace failed (HTTP 500)` and a `Retry` button | wait for "Couldn't load your workspace. Check your connection and try again."; the Retry button stays |
-| `mobile.test.tsx` "mobile bot creation validates its name and survives a fresh fixture session" | the new session starts right after `dispose` | unchanged, and stronger than before: Create is pessimistic, so the bot is persisted before the chat shows |
-| `api-ui.test.tsx` | a created bot and a connected app persist | unchanged: both are pessimistic, so the text it waits for appears only after confirmation |
-| `account.test.tsx` "a skill is edited, saved and deleted in two steps" | the editor closes right after Save and Confirm delete | unchanged: it waits for "Your skills", which now appears after confirmation |
-| `App.test.tsx`, `sidebar.test.tsx`, `create.test.tsx`, `shell.test.tsx` | steps wait with `waitFor` or `waitUntil` after each action | unchanged; they pass if the registry follow-ups run (new bot opens its chat, new group closes its panel, deleting the open chat closes its panel) |
+| `app/src/lib/api.test.tsx` "failed save retains later edits and retry persists the latest value" | a global `Error: Saving test failed (HTTP 500)` string, a global Retry button, `saving()` text | replaced by the layer cases above |
+| `app/testing/api-test-app.tsx` | `bootState`, `apiError`, `retrySaving`, `saving` | rewritten (Task 5) |
+| `app/src/lib/api.headless.test.tsx` | waits for the text `Saved` from `saving()` | the test app prints `Saved` from `anyPending()`; the test body keeps its assertions |
+| `app/src/lib/api.native.test.tsx` | the test app's `bootState` | adapted to the rewritten test app |
+| `app/src/features/account/account.headless.test.tsx` "bootstrap failure never opens the workspace" | waits for `Error: Loading workspace failed (HTTP 500)` and a `Retry` button | wait for "Couldn't load your workspace. Check your connection and try again."; the Retry button stays |
+| `app/src/app/mobile.test.tsx` "mobile bot creation validates its name and survives a fresh fixture session" | the new session starts right after `dispose` | unchanged, and stronger than before: Create is pessimistic, so the bot is persisted before the chat shows |
+| `app/src/lib/api-ui.test.tsx` | a created bot and a connected app persist | unchanged: both are pessimistic, so the text it waits for appears only after confirmation |
+| `app/src/features/account/account.test.tsx` "a skill is edited, saved and deleted in two steps" | the editor closes right after Save and Confirm delete | unchanged: it waits for "Your skills", which now appears after confirmation |
+| `app/App.test.tsx`, `app/src/app/sidebar.test.tsx`, `app/src/app/create.test.tsx`, `app/src/app/shell.test.tsx` | steps wait with `waitFor` or `waitUntil` after each action | unchanged; they pass if the registry follow-ups run (new bot opens its chat, new group closes its panel, deleting the open chat closes its panel) |
 
 ## Coverage
 
@@ -853,8 +853,8 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 
 ## Noticed, not changed
 
-- `TODO.md` still lists the tasks of `docs/plans/shell-refactor.md` as open although `nav.ts`, `App.tsx`, `pages/Panel.tsx` and `shell.test.tsx` already implement them.
-- `pages/settings/Voice.tsx:25` and the Memory and Models forms say credentials are not stored; this plan keeps that (the API key never enters an operation).
+- `TODO.md` still lists the tasks of `docs/plans/shell-refactor.md` as open although `app/src/app/nav.ts`, `app/App.tsx`, `app/src/app/Panel.tsx` and `app/src/app/shell.test.tsx` already implement them.
+- `app/src/features/voice/pages/Voice.tsx:25` and the Memory and Models forms say credentials are not stored; this plan keeps that (the API key never enters an operation).
 - `sameJson` compares by `JSON.stringify` and the server may order keys differently; the cost is a redundant field in a PATCH.
 - A PATCH of an array field always sends the whole array (`messages` is the largest). That is the existing transport.
 
@@ -862,6 +862,6 @@ All tests use the NSH harness (`nsh/test`). None is run alone (`AGENTS.md:153`);
 
 Each has a default the plan already follows. Change it only if the user chooses otherwise.
 
-1. **Identifier source.** Default A: `id.ts` writes UUIDv7 from `Date.now` and `crypto.getRandomValues` (about 15 lines, tested). B: a native `Id.new()` in `crates/app` using the workspace's `uuid` crate with `v7`, which edits `crates/app/Cargo.toml` and `src/lib.rs` (forbidden unasked, `AGENTS.md:69`). C: keep `crypto.randomUUID`, which is UUID v4 and banned (`AGENTS.md:72`). A needs no dependency and no Rust edit.
+1. **Identifier source.** Default A: `app/src/lib/id.ts` writes UUIDv7 from `Date.now` and `crypto.getRandomValues` (about 15 lines, tested). B: a native `Id.new()` in `crates/app` using the workspace's `uuid` crate with `v7`, which edits `crates/app/Cargo.toml` and `src/lib.rs` (forbidden unasked, `AGENTS.md:69`). C: keep `crypto.randomUUID`, which is UUID v4 and banned (`AGENTS.md:72`). A needs no dependency and no Rust edit.
 2. **Text fields.** Default: commit per keystroke as today, optimistic, coalesced so the queue holds at most one unsent text op per field. Alternative: keep a local draft and commit on blur or Enter, which changes how the bot panel and settings feel but sends fewer PATCHes.
 3. **Which settings are consequential.** Default pessimistic: approvals mode and rules, computer access (`letBotsUseComputer`, `computer.setAllowed`), connections and credentials, installs, deletes. Alternative: treat approvals mode and rules as optimistic radio choices, which makes them respond at once and risks showing a safer mode than the server has for the length of one round trip.

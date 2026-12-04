@@ -18,7 +18,7 @@ Press Command+K on macOS, or the platform's equivalent modifier, for global sear
 Preconditions:
 
 - The fixture app has Finance and a visible sidebar. Use 1280 × 800.
-- Existing journeys live in `App.test.tsx` and `sidebar.test.tsx`. Palette entries and its empty state are declared in `pages/Search.tsx`.
+- Existing journeys live in `app/App.test.tsx` and `app/src/features/conversations/sidebar.test.tsx`. The palette and its empty state are declared in `app/src/app/Search.tsx`; its entries in each feature's `feature.ts` or `feature.tsx`.
 
 - **Run.** Use `mise run test:desktop -- --trace` or `mise run test:web -- --trace`. Keep individual journey results.
 - **Find Finance.** `await app.keyboard.press("mod+k")`, `await app.type("text:Search chats, bots and pages", "finance")`, and `await app.keyboard.press("enter")`. Require `text:Message Finance`.

@@ -16,8 +16,8 @@ Choose Writer in the sidebar to send a message. Choose Chief of Staff, hover the
 
 Preconditions:
 
-- Launch through the existing platform suite and its `test-app.ts` fixture helper. Writer and Chief of Staff must exist.
-- Use a desktop viewport for hover actions. The adjacent `App.test.tsx` journeys use 1280 × 800 and the macOS platform.
+- Launch through the existing platform suite and its `app/testing/test-app.ts` fixture helper. Writer and Chief of Staff must exist.
+- Use a desktop viewport for hover actions. The adjacent `app/App.test.tsx` journeys use 1280 × 800 and the macOS platform.
 
 - **Run.** Use `mise run test:desktop -- --trace`; for real browser rendering use `mise run test:web -- --trace`. Retain the named journey results, not just the suite exit code.
 - **Send.** `await app.press("role:button[Writer]")`, `await app.type("text:Message Writer", "tighten the intro")`, and `await app.press("role:button[Send]")`. Require `tighten the intro`, then `on it. I'll report back here when it's done.`. `app.value("text:Message Writer")` must be empty.

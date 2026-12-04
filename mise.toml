@@ -19,7 +19,6 @@ chrome_release_index = "https://googlechromelabs.github.io/chrome-for-testing/la
 
 [tools]
 worktrunk = { version = "latest", workflow = "release.yaml" }
-"npm:oxfmt" = "latest"
 "aqua:nextest-rs/nextest/cargo-nextest" = "latest"
 "http:chrome-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-linux64.zip" }
 "http:chromedriver-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chromedriver-linux64.zip" }
@@ -64,6 +63,8 @@ android-sdk = { version = "latest", os = ["linux"] }
 "android-sdkmanager:emulator" = { version = "latest", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
 "android-sdkmanager:system-images/google_apis/x86_64" = { version = "android-35", os = ["linux"], depends = ["android-sdk", "java", "android-sdkmanager:platform-tools"] }
 "cargo:docsrs-mcp" = { version = "latest", install_env = { PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig" } }
+oxfmt = "latest"
+oxlint = "latest"
 
 [secrets.fnox]
 
@@ -93,13 +94,7 @@ watch = [
   "crates/webui/**",
   "crates/telemetry/**",
   "crates/app/**",
-  "*.ts",
-  "*.tsx",
-  "pages/**",
-  "components/**",
-  "icons/**",
-  "fonts/**",
-  "theme.json",
+  "app/**",
   "nsh.json",
   ".mise/tasks/dev/web",
   ".mise/tasks/build/**",

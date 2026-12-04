@@ -3,33 +3,33 @@
 lockfile_version = 4
 
 [[tools.android-sdk]]
-version = "23.0"
+version = "24.0"
 backend = "vfox:mise-plugins/vfox-android-sdk"
 specifiers = ["latest"]
 
 [tools.android-sdk."platforms.linux-arm64"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [tools.android-sdk."platforms.linux-arm64-musl"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [tools.android-sdk."platforms.linux-x64"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [tools.android-sdk."platforms.linux-x64-baseline"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [tools.android-sdk."platforms.linux-x64-musl"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [tools.android-sdk."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
 
 [[tools."android-sdkmanager:build-tools"]]
 version = "35.0.1"
@@ -219,6 +219,7 @@ url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aar
 [tools.bun."platforms.linux-x64"]
 checksum = "sha256:94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782581"
 
 [tools.bun."platforms.linux-x64-baseline"]
 checksum = "sha256:dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"
@@ -415,75 +416,74 @@ signer = "sigstore-oidc:https://github.com/jdx/fnox/.github/workflows/release.ym
 repository_ids = { repository = "1078762196" }
 
 [[tools."github:longbridge/nsh"]]
-version = "0.8.0"
+version = "0.8.1"
 backend = "github:longbridge/nsh"
 specifiers = ["latest"]
 
 [tools."github:longbridge/nsh"."platforms.linux-arm64"]
-checksum = "sha256:29f26339e41945a3b968b934db8cdfec41eb263d0f4a0d19e406423fcbe59160"
+checksum = "sha256:abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364748"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309435"
 
 [tools."github:longbridge/nsh"."platforms.linux-arm64-musl"]
-checksum = "sha256:29f26339e41945a3b968b934db8cdfec41eb263d0f4a0d19e406423fcbe59160"
+checksum = "sha256:abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364748"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309435"
 
 [tools."github:longbridge/nsh"."platforms.linux-x64"]
-checksum = "sha256:fe6790b05448eae72c31638d998022c11053e5eeca8d01f3a846088e8d266f8c"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364775"
+checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
 
 [tools."github:longbridge/nsh"."platforms.linux-x64-baseline"]
-checksum = "sha256:fe6790b05448eae72c31638d998022c11053e5eeca8d01f3a846088e8d266f8c"
+checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364775"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
 
 [tools."github:longbridge/nsh"."platforms.linux-x64-musl"]
-checksum = "sha256:fe6790b05448eae72c31638d998022c11053e5eeca8d01f3a846088e8d266f8c"
+checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364775"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
 
 [tools."github:longbridge/nsh"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:fe6790b05448eae72c31638d998022c11053e5eeca8d01f3a846088e8d266f8c"
+checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364775"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
 
 [tools."github:longbridge/nsh"."platforms.macos-arm64"]
-checksum = "sha256:b1e2c66a6bc33ccfc46d32fddf1ff7c28afa4cb77634524b5e614a0cbb6d2dd9"
+checksum = "sha256:9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364755"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309398"
 
 [tools."github:longbridge/nsh"."platforms.macos-x64"]
-checksum = "sha256:3389b7a3ac5da147394370837928f2ce24ce5e2359230693af1368c719231587"
+checksum = "sha256:a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-macos-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364736"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309420"
 
 [tools."github:longbridge/nsh"."platforms.macos-x64-baseline"]
-checksum = "sha256:3389b7a3ac5da147394370837928f2ce24ce5e2359230693af1368c719231587"
+checksum = "sha256:a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-macos-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364736"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309420"
 
 [tools."github:longbridge/nsh"."platforms.windows-x64"]
-checksum = "sha256:fb6fcd2b3822572dfbfe55170c3b1013b41209948bc19a164e53e102bd5d5761"
+checksum = "sha256:8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364730"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309382"
 
 [tools."github:longbridge/nsh"."platforms.windows-x64-baseline"]
-checksum = "sha256:fb6fcd2b3822572dfbfe55170c3b1013b41209948bc19a164e53e102bd5d5761"
+checksum = "sha256:8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274"
 checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/820364730"
+url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309382"
 
 [[tools.go]]
 version = "1.27.4"
@@ -608,7 +608,7 @@ signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
 repository_ids = { repository = "922514152" }
 
 [[tools."http:chrome-for-testing"]]
-version = "158.0.8127.88"
+version = "158.0.8127.107"
 backend = "http:chrome-for-testing"
 specifiers = ["latest"]
 unsupported_platforms = [
@@ -617,23 +617,23 @@ unsupported_platforms = [
 ]
 
 [tools."http:chrome-for-testing"."platforms.linux-x64"]
-checksum = "blake3:a895e8eb3e43453ca06bc825de755b877a451500d57773815b56280192f86f73"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip"
+checksum = "blake3:ee73cec4bcfb7c937c03eb4e0a866095916b598050352901795c6f1454d82d30"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip"
 
 [tools."http:chrome-for-testing"."platforms.linux-x64-baseline"]
-checksum = "sha256:59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip"
+checksum = "sha256:6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip"
 
 [tools."http:chrome-for-testing"."platforms.linux-x64-musl"]
-checksum = "sha256:59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip"
+checksum = "sha256:6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip"
 
 [tools."http:chrome-for-testing"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip"
+checksum = "sha256:6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip"
 
 [[tools."http:chromedriver-for-testing"]]
-version = "158.0.8127.88"
+version = "158.0.8127.107"
 backend = "http:chromedriver-for-testing"
 specifiers = ["latest"]
 unsupported_platforms = [
@@ -642,20 +642,20 @@ unsupported_platforms = [
 ]
 
 [tools."http:chromedriver-for-testing"."platforms.linux-x64"]
-checksum = "blake3:aa9c19334ebcbb2fd8e3a378f953a0061f1a4b4e2dae61f8f5891cb4fa8777d7"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chromedriver-linux64.zip"
+checksum = "blake3:3766b60bf6b3116948896364bb59bc9b5da7004e49bb1415d109cd9267e558ed"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chromedriver-linux64.zip"
 
 [tools."http:chromedriver-for-testing"."platforms.linux-x64-baseline"]
-checksum = "sha256:afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chromedriver-linux64.zip"
+checksum = "sha256:704dba58d8bc7a1f9d1492e8fe7a9f843edb49550f7488cb543e8226f9286e26"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chromedriver-linux64.zip"
 
 [tools."http:chromedriver-for-testing"."platforms.linux-x64-musl"]
-checksum = "sha256:afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chromedriver-linux64.zip"
+checksum = "sha256:704dba58d8bc7a1f9d1492e8fe7a9f843edb49550f7488cb543e8226f9286e26"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chromedriver-linux64.zip"
 
 [tools."http:chromedriver-for-testing"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e"
-url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chromedriver-linux64.zip"
+checksum = "sha256:704dba58d8bc7a1f9d1492e8fe7a9f843edb49550f7488cb543e8226f9286e26"
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chromedriver-linux64.zip"
 
 [[tools.java]]
 version = "25.0.5.1+2.0.LTS"
@@ -738,14 +738,85 @@ url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip"
 checksum = "sha256:7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772"
 url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip"
 
-[[tools."npm:oxfmt"]]
+[[tools.oxfmt]]
 version = "0.81.0"
-aube = { path = ".mise/locks/npm-oxfmt/0.81.0", digest = "sha256:f5ce8443939e5c8ac1b4a53f915abd71d5b5703321dba9269e363616ccffcc10" }
+aube = { path = ".mise/locks/oxfmt/0.81.0", digest = "sha256:f5ce8443939e5c8ac1b4a53f915abd71d5b5703321dba9269e363616ccffcc10" }
 backend = "npm:oxfmt"
 specifiers = ["latest"]
 
-[tools."npm:oxfmt".provenance]
+[tools.oxfmt.provenance]
 repository = "github.com/oxc-project/oxc"
+
+[[tools.oxlint]]
+version = "1.96.0"
+backend = "aqua:oxc-project/oxc/oxlint"
+specifiers = ["latest"]
+
+[tools.oxlint."platforms.linux-arm64"]
+checksum = "sha256:6671370b54984d174fc27f3f40c52db9a8d6710407276b344ca75ca63af05acc"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686678"
+
+[tools.oxlint."platforms.linux-arm64-musl"]
+checksum = "sha256:9fb4e80136f26cf2be73c6b667db251cfde6dce5c022b3599d748ab3816711a6"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686682"
+
+[tools.oxlint."platforms.linux-x64"]
+checksum = "sha256:267b10565670f459d33fcb9978800e404f4a1e2393061a513d83e2bbe4e57978"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686778"
+
+[tools.oxlint."platforms.linux-x64-baseline"]
+checksum = "sha256:267b10565670f459d33fcb9978800e404f4a1e2393061a513d83e2bbe4e57978"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686778"
+
+[tools.oxlint."platforms.linux-x64-musl"]
+checksum = "sha256:d710abf51b1feef457bf0d91b344337171f0f08fcfce768f7ed06ac2a15c160e"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686799"
+
+[tools.oxlint."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:d710abf51b1feef457bf0d91b344337171f0f08fcfce768f7ed06ac2a15c160e"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686799"
+
+[tools.oxlint."platforms.macos-arm64"]
+checksum = "sha256:de7912ef4965037145a36e20f64afbadd234e8913a824d2740cd372ab8e4d7e1"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686683"
+
+[tools.oxlint."platforms.macos-x64"]
+checksum = "sha256:c0b91af9c9956cda3ccb06356d6e05e1ece6821bc4d5ebbfb8d64cc981d44b05"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686756"
+
+[tools.oxlint."platforms.macos-x64-baseline"]
+checksum = "sha256:c0b91af9c9956cda3ccb06356d6e05e1ece6821bc4d5ebbfb8d64cc981d44b05"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686756"
+
+[tools.oxlint."platforms.windows-x64"]
+checksum = "sha256:7a95068c38fab3697c761d8dd605b757aede58b057d5e8a187d30d2f202ebffe"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686772"
+
+[tools.oxlint."platforms.windows-x64-baseline"]
+checksum = "sha256:7a95068c38fab3697c761d8dd605b757aede58b057d5e8a187d30d2f202ebffe"
+checksum_source = "mise-versions"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686772"
 
 [[tools.pitchfork]]
 version = "2.37.0"
@@ -949,7 +1020,6 @@ url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/8255
 
 [tools.shellcheck."platforms.linux-x64"]
 checksum = "sha256:28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
-checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569156"
 
@@ -1019,7 +1089,6 @@ url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817761931"
 
 [tools.shfmt."platforms.linux-x64"]
 checksum = "sha256:f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41"
-checksum_source = "mise-versions"
 url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64"
 url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762022"
 
