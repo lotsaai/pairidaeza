@@ -1,4 +1,4 @@
-use protocol::StoredBot;
+use protocol::{Organization, Space, StoredBot};
 
 /// Application operation failure.
 #[derive(Debug, thiserror::Error)]
@@ -6,15 +6,36 @@ pub enum Error {
   /// Invalid space or parent relationship.
   #[error("invalid space or parent")]
   InvalidRelationship,
-  /// Bot does not exist for this owner.
-  #[error("bot not found")]
+  /// The resource does not exist, or the caller cannot see it.
+  #[error("not found")]
   NotFound,
+  /// The caller can see the resource but their role does not allow the change.
+  #[error("not allowed for this role")]
+  Forbidden,
+  /// An organization's default space cannot be deleted.
+  #[error("default space cannot be deleted")]
+  DefaultSpace,
+  /// A personal organization cannot be deleted.
+  #[error("personal organization cannot be deleted")]
+  PersonalOrganization,
+  /// A different writer renamed this organization.
+  #[error("organization revision conflict")]
+  OrganizationConflict(Box<Organization>),
+  /// A different writer renamed this space.
+  #[error("space revision conflict")]
+  SpaceConflict(Box<Space>),
   /// The owner's default bot cannot be deleted.
   #[error("default bot cannot be deleted")]
   DefaultBot,
   /// A different writer updated this bot.
   #[error("bot revision conflict")]
   Conflict(Box<StoredBot>),
+  /// A stored membership role this version does not know.
+  #[error("unknown stored role {role:?}")]
+  UnknownRole {
+    /// The stored role.
+    role: String,
+  },
   /// PostgreSQL operation or configuration failure.
   #[error(transparent)]
   Postgres(#[from] tokio_postgres::Error),

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 
-#MISE description="Run UI tests on ios using the managed API"
+#MISE description="Run UI tests on ios against the real API"
 #MISE depends=["build:debug"]
-#MISE daemons=["api"]
+#MISE daemons=["webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+source .mise/lib/test-api.sh
 # A new simulator spends its first minutes after boot on setup (photo analysis, widgets, health); on the 3-core CI runner the
 # test files run in those minutes went 2-10x slower and passed the 30 s test limit. nsh boots its simulator only after building
 # its host and tests on a booted one when there is one (nsh-cli run.rs `simulator`), so boot one now, during that build.
@@ -17,8 +18,11 @@ device=$(xcrun simctl list devices available --json | jq -r '
 if [[ -n "$device" ]]; then
 	xcrun simctl boot "$device"
 fi
-status=0
+trap 'stop_test_api || exit 1' EXIT
+start_test_api
+test_session_sign_in
+seed_test_api
+
 for test_file in ./app/src/features/account/auth.integration.test.tsx ./app/src/features/account/account.test.tsx ./app/src/lib/api.test.tsx ./app/mobile.test.tsx; do
-	env -u SDKROOT nsh test "$test_file" "$@" --target ios || status=$?
+	env -u SDKROOT nsh test "$test_file" "$@" --target ios
 done
-exit "$status"

@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 
-#MISE description="Run UI tests on android using the managed API"
+#MISE description="Run UI tests on android against the real API"
 #MISE depends=["build:debug"]
-#MISE daemons=["api", "android-emulator"]
+#MISE daemons=["webdriver", "android-emulator"]
+#MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE env={ADB_SERVER_SOCKET="tcp:127.0.0.1:17813"}
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+source .mise/lib/test-api.sh
 
-if [[ $PAIRIDAEZA_API_URL =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+)(/|$) ]]; then
-	adb -s emulator-5680 reverse "tcp:${BASH_REMATCH[2]}" "tcp:${BASH_REMATCH[2]}"
-fi
+# The app on the device does not get PAIRIDAEZA_API_URL and calls its default port: route that port to the run's API.
+adb -s emulator-5680 reverse tcp:17810 "tcp:${test_api_addr##*:}"
 
-status=0
+trap 'stop_test_api || exit 1' EXIT
+start_test_api
+test_session_sign_in
+seed_test_api
 for test_file in ./app/src/features/account/auth.integration.test.tsx ./app/src/features/account/account.test.tsx ./app/src/lib/api.test.tsx ./app/mobile.test.tsx; do
-	nsh test "$test_file" "$@" --target android || status=$?
+	nsh test "$test_file" "$@" --target android
 done
-exit "$status"

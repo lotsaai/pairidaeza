@@ -13,8 +13,6 @@ Darwin) targets=(ios) ;;
 	;;
 esac
 
-status=0
 for target in "${targets[@]}"; do
-	mise run "test:$target" "$@" || status=$?
+	mise run "test:$target" "$@"
 done
-exit "$status"

@@ -1,62 +1,85 @@
-import { signal } from "nsh";
-import type { Space } from "pairidaeza/native";
+import { effect, signal } from "nsh";
+import { type Space, TenancyDecoder } from "pairidaeza/native";
 import { sessionUser } from "../../lib/auth";
+import { boot, bootstrapped, send } from "../../lib/api";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
+import { reject, track } from "../../lib/ops";
+import { activeOrganization } from "../account";
 
 export type { Member, Space } from "pairidaeza/native";
 
 export const SPACE_NAME_MAX_LENGTH = 60;
 
-const spaces = fixtures.field("spaces");
-const sections = fixtures.field("sections");
+// Spaces are written through /api/v1/orgs/{org}/spaces and only read through bootstrap.
+const spaces = signal<Space[]>([]);
+effect(() => {
+  const loaded = bootstrapped();
+  if (loaded) spaces.set(loaded.documents.workspace.state.spaces);
+});
+effect(() => {
+  if (sessionUser() === null) spaces.set([]);
+});
 const storedChats = fixtures.field("chats");
-const runs = fixtures.field("runs");
 
-/** The space new bots, groups and sections go into: the one the user chose, while it exists. */
-const currentSpace = signal("personal");
-export const currentSpaceId = () => (spaceById(currentSpace()) ? currentSpace() : "personal");
+/** The space new bots, groups and sections go into: the one the user chose while it exists, else the default space. */
+const currentSpace = signal<string | null>(null);
+export const currentSpaceId = () => {
+  const chosen = currentSpace();
+  return chosen !== null && spaceById(chosen) ? chosen : (spaces().find((s) => s.isDefault)?.id ?? "");
+};
 export const allSpaces = () => spaces();
 export const spaceById = (id: string) => spaces().find((s) => s.id === id);
 /** More than one person belongs. */
 export const isShared = (space: Space) => space.members.length > 1;
 export const setCurrentSpace = (id: string) => currentSpace.set(id);
 
-/** Creates a private space with only the user in it; resolves with it once saved. */
+const spacePath = (space: Space) => `/api/v1/orgs/${encodeURIComponent(space.organizationId)}/spaces/${encodeURIComponent(space.id)}`;
+
+/** Creates a private space with only the user in it, in the organization in use; resolves with it once saved. */
 export function createSpace(name: string): Promise<Space> {
-  const user = sessionUser();
-  const space: Space = {
-    id: newId(),
-    name: name.trim(),
-    isDefault: false,
-    members: [{ id: user?.id ?? "", name: user?.name ?? "", email: user?.email ?? "", role: "owner" }],
-    openInvites: 0,
-  };
-  return fixtures.commit({ kind: "space.create", values: { spaces: [...spaces(), space] }, result: space });
+  const owner = sessionUser();
+  if (!owner) return reject({ kind: "space.create" }, "signed-out");
+  return track({ kind: "space.create" }, async () => {
+    const response = await send(`/api/v1/orgs/${encodeURIComponent(activeOrganization())}/spaces`, "POST", { name: name.trim() });
+    if (!response.ok) throw new Error(`Creating space failed (HTTP ${response.status})`);
+    const created = TenancyDecoder.space(await response.text());
+    if (sessionUser() !== owner) throw new Error("Session changed while creating space. Reload the app.");
+    spaces.update((all) => (all.some((s) => s.id === created.id) ? all : [...all, created]));
+    return created;
+  });
 }
 
-export const renameSpace = (id: string, name: string): Promise<void> => {
-  spaces.update((all) => all.map((x) => (x.id === id ? { ...x, name: name.trim() } : x)));
-  return fixtures.save({ kind: "space.rename", target: id, fields: ["spaces"] });
-};
+/** Renames a space: the name shows at once, and goes back if the save fails; another device's rename wins a race. */
+export function renameSpace(id: string, name: string): Promise<void> {
+  const before = spaceById(id);
+  if (!before) return Promise.resolve();
+  spaces.update((all) => all.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)));
+  return track({ kind: "space.rename", target: id }, async () => {
+    const response = await send(spacePath(before), "PUT", { revision: before.revision, name: name.trim() });
+    if (response.status === 409) {
+      const current = TenancyDecoder.space(await response.text());
+      spaces.update((all) => all.map((s) => (s.id === id ? current : s)));
+      throw new Error("Another device renamed this space.");
+    }
+    if (!response.ok) {
+      spaces.update((all) => all.map((s) => (s.id === id ? before : s)));
+      throw new Error(`Renaming space failed (HTTP ${response.status})`);
+    }
+    const saved = TenancyDecoder.space(await response.text());
+    spaces.update((all) => all.map((s) => (s.id === id ? saved : s)));
+  });
+}
 
-/** Deletes a space and everything in it; the default space can't be deleted. */
+/** Deletes a space and everything in it; the default space can't be deleted. The server removes its bots, so the workspace reloads. */
 export function deleteSpace(id: string): Promise<void> {
-  if (spaceById(id)?.isDefault) return Promise.resolve();
-  const gone = new Set(
-    storedChats()
-      .filter((c) => c.spaceId === id)
-      .map((c) => c.id),
-  );
-  return fixtures.commit({
-    kind: "space.delete",
-    target: id,
-    values: {
-      spaces: spaces().filter((x) => x.id !== id),
-      sections: sections().filter((x) => x.spaceId !== id),
-      chats: storedChats().filter((c) => !gone.has(c.id)),
-      runs: runs().filter((r) => !gone.has(r.chatId)),
-    },
+  const space = spaceById(id);
+  if (!space || space.isDefault) return reject({ kind: "space.delete", target: id }, "rejected");
+  return track({ kind: "space.delete", target: id }, async () => {
+    const response = await send(spacePath(space), "DELETE");
+    if (!response.ok && response.status !== 404) throw new Error(`Deleting space failed (HTTP ${response.status})`);
+    spaces.update((all) => all.filter((s) => s.id !== id));
+    boot.refetch();
   });
 }
 

@@ -6,7 +6,7 @@ import { currentAccount } from "../state";
 export function AccountSettingsHeader() {
   return (
     <View class="flex-row items-center gap-3 px-1">
-      <AccountAvatar name={currentAccount().name} size={44} />
+      <AccountAvatar name={currentAccount().name} picture={currentAccount().picture} size={44} />
       <View class="flex-1 gap-0.5">
         <Text class="font-medium text-foreground">{currentAccount().name}</Text>
         <Text class="text-sm text-muted-foreground">{currentAccount().email}</Text>

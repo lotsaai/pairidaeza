@@ -7,7 +7,7 @@ use axum::{
   extract::{OriginalUri, Query, State},
   http::{HeaderMap, Method, StatusCode, header::CONTENT_TYPE},
   response::{Redirect, Response},
-  routing::{get, patch, post},
+  routing::{any, get, post},
 };
 use axum_login::{AuthManagerLayerBuilder, AuthSession};
 use deadpool_postgres::Pool;
@@ -104,10 +104,7 @@ pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> 
       .route("/auth/begin", get(begin))
       .route("/auth/zitadel/callback", get(callback))
       .route("/auth/logout", post(logout))
-      .route("/api/v1/data/bootstrap", get(proxy))
-      .route("/api/v1/data/documents/{namespace}", patch(proxy))
-      .route("/api/v1/bots", get(proxy).post(proxy))
-      .route("/api/v1/bots/{id}", get(proxy).put(proxy).delete(proxy))
+      .route("/api/v1/{*path}", any(proxy))
       .with_state(app)
       .layer(layer),
   )

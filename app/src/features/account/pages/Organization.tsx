@@ -35,11 +35,11 @@ const deleteError = signal<string | null>(null);
 const activeOrg = () => allOrganizations().find((o) => o.id === activeOrganization());
 
 /** The owner and admins invite people, change their roles and remove them (rakazo's `canManageOrganizationMembers`, packages/core/src/account/organizations.ts:51). */
-const canManageMembers = (organization: OrganizationRecord) => organization.role !== "member";
+const canManageMembers = (organization: OrganizationRecord) => organization.role === "owner" || organization.role === "admin";
 
-/** Its owner can delete it while nobody else belongs to it and they still own another organization to land in (organizations.ts:39). */
+/** Its owner can delete it while nobody else belongs to it; their personal organization stays, so they always land in one (organizations.ts:39). */
 const canDelete = (organization: OrganizationRecord) =>
-  organization.canManage && organization.memberCount === 1 && allOrganizations().filter((each) => each.canManage).length > 1;
+  organization.role === "owner" && !organization.isPersonal && organization.memberCount === 1;
 
 /** The organization's activity log and, when allowed, its deletion. */
 export function OrganizationOptionsMenu() {

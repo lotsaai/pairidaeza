@@ -10,6 +10,7 @@ use axum_extra::{
 };
 use openidconnect::core::CoreUserInfoClaims;
 use protocol::User;
+use reqwest::StatusCode;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub(crate) fn router() -> OpenApiRouter<Api> {
@@ -18,7 +19,11 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 impl Api {
   pub(crate) async fn user(&self, subject: &AccessClaims, token: &str) -> Result<User> {
-    let response = self.http.get(&self.userinfo).bearer_auth(token).send().await?.error_for_status()?;
+    let response = self.http.get(&self.userinfo).bearer_auth(token).send().await?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+      return Err(Error::RejectedToken);
+    }
+    let response = response.error_for_status()?;
     let body = response.bytes().await?;
     let expected_subject = openidconnect::SubjectIdentifier::new(subject.sub.clone());
     let claims = CoreUserInfoClaims::from_json::<reqwest::Error>(&body, Some(&expected_subject))?;

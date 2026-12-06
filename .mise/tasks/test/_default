@@ -4,6 +4,7 @@
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+
 case "$(uname -s)" in
 Linux) suites=(rust desktop web mobile) ;;
 Darwin) suites=(rust desktop mobile) ;;
@@ -13,8 +14,6 @@ Darwin) suites=(rust desktop mobile) ;;
 	;;
 esac
 
-status=0
 for suite in "${suites[@]}"; do
-	mise run "test:$suite" "$@" || status=$?
+	mise run "test:$suite" "$@"
 done
-exit "$status"

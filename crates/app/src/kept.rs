@@ -72,6 +72,11 @@ impl Kept {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 
+  /// A saved identifier, such as the organization in use.
+  pub fn text(text: String) -> Result<String, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
   /// The saved artifacts view.
   pub fn artifacts_view_mode(text: String) -> Result<ArtifactsViewMode, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())

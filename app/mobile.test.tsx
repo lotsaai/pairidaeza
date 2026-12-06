@@ -1,5 +1,5 @@
 import { type App, expect, test } from "nsh/test";
-import { fixtureApps, open } from "./testing/test-app";
+import { open, unique } from "./testing/test-app";
 
 /** Hovers where the app's platform has a mouse (a desktop, the web); the driver rejects on a phone, where the actions always show. */
 async function hoverWhereMouse(app: App, selector: string) {
@@ -39,10 +39,10 @@ test("mobile message actions quote a reply and retain a reaction", async () => {
   await app.scroll("id:chat-messages", -800);
   await hoverWhereMouse(app, "text:what does this week look like?");
   await app.press("id:message-c2 >> role:button[React]");
-  await app.waitFor("role:button[🎉]");
-  await app.press("role:button[🎉]");
-  await app.waitFor("role:button[🎉]", { state: "gone" });
-  await app.waitFor("🎉");
+  await app.waitFor("role:button[👍]");
+  await app.press("role:button[👍]");
+  await app.waitFor("role:button[👍]", { state: "gone" });
+  await app.waitFor("👍");
   await app.scroll("id:chat-messages", -800);
   await hoverWhereMouse(app, "text:what does this week look like?");
   await app.press("id:message-c2 >> role:button[Reply]");
@@ -54,27 +54,27 @@ test("mobile message actions quote a reply and retain a reaction", async () => {
   await app.waitFor("role:button[Cancel reply]", { state: "gone" });
   await app.press("role:button[Back]");
   await app.press("role:button[Chief of Staff]");
-  await app.waitFor("🎉");
+  await app.waitFor("👍");
 });
 
-test("mobile bot creation validates its name and survives a fresh fixture session", async () => {
-  const open = await fixtureApps();
+test("mobile bot creation validates its name and survives a fresh session", async () => {
   const app = await open("./App.tsx");
+  const name = unique("Recruiter");
   await app.press("role:button[Create]");
   await app.type("id:bot-create-picker >> text:Search", "new bot");
-  await app.press("text:New bot");
+  await app.press("id:bot-create-picker >> text:New bot");
   await app.waitFor("label:Bot name");
   expect(app.enabled("role:button[Create bot]")).toBe(false);
   await app.waitFor("role:button[Cancel]");
-  await app.type("text:Name", "Recruiter");
+  await app.type("text:Name", name);
   await app.press("text:Create");
-  await app.waitFor("hi, I'm Recruiter. tell me what you'd like me to take on.");
+  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
   await app.press("role:button[Back]");
-  await app.waitFor("role:button[Recruiter]");
+  await app.waitFor(`role:button[${name}]`);
   app.dispose();
   const fresh = await open("./App.tsx");
-  await fresh.press("role:button[Recruiter]");
-  await fresh.waitFor("text:Message Recruiter");
+  await fresh.press(`role:button[${name}]`);
+  await fresh.waitFor(`text:Message ${name}`);
 });
 
 test("mobile settings sections return to the list and workspace", async () => {
@@ -113,22 +113,28 @@ test("mobile sidebar search filters chats, handles no matches and opens Finance"
 
 test("mobile integrations install, remove and create a bot from a template", async () => {
   const app = await open("./App.tsx");
+  const connected = Number(
+    app
+      .texts()
+      .find((text) => text.endsWith(" apps connected"))
+      ?.split(" ")[0],
+  );
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
   // The count changes once the add is saved.
-  await app.waitFor("text:5 apps connected");
+  await app.waitFor(`text:${connected + 1} apps connected`);
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
   await app.press("text:Connect apps");
-  await app.press("role:button[5 connected]");
+  await app.press(`role:button[${connected + 1} connected]`);
   await app.press("role:button[Open Notion]");
   app.onDialog(() => "Remove");
   await app.press("role:button[Uninstall]");
   // The count changes once the removal is saved; on the web a Close pressed before then is not honored.
-  await app.waitFor("text:4 apps connected");
+  await app.waitFor(`text:${connected} apps connected`);
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
-  await app.waitFor("text:4 apps connected");
+  await app.waitFor(`text:${connected} apps connected`);
   await app.press("text:Connect apps");
   await app.press("role:button[Templates]");
   await app.press("role:button[Productivity]");

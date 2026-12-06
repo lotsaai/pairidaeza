@@ -92,10 +92,14 @@ pub struct Member {
 pub struct Space {
   /// The space's identity.
   pub id: String,
+  /// The organization it belongs to.
+  pub organization_id: String,
   /// The space's name.
   pub name: String,
-  /// The user's own space, which cannot be deleted.
+  /// The organization's default space, which cannot be deleted.
   pub is_default: bool,
+  /// The revision its next rename carries.
+  pub revision: u64,
   /// Everyone who belongs to it.
   pub members: Vec<Member>,
   /// Invite links not used yet.
@@ -112,6 +116,8 @@ pub enum OrganizationRole {
   Admin,
   /// Belongs to the organization.
   Member,
+  /// Belongs to one or more of its spaces only.
+  Guest,
 }
 
 /// An organization the user belongs to.
@@ -122,6 +128,10 @@ pub struct Organization {
   pub id: String,
   /// The organization's name.
   pub name: String,
+  /// The user's own organization, made at their first sign-in, which cannot be deleted.
+  pub is_personal: bool,
+  /// The revision its next rename carries.
+  pub revision: u64,
   /// Everyone who belongs to it.
   pub member_count: u32,
   /// The signed-in user can rename and delete it.
@@ -686,8 +696,6 @@ pub struct WorkspaceState {
   pub spaces: Vec<Space>,
   /// Every organization.
   pub organizations: Vec<Organization>,
-  /// The organization in use.
-  pub active_organization_id: String,
   /// Every run, newest first.
   pub runs: Vec<Run>,
   /// Every skill.
@@ -740,6 +748,105 @@ impl BotDecoder {
   /// Decodes `text` as the list of bots (`/api/v1/bots`).
   pub fn bots(text: String) -> Result<Vec<Bot>, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+}
+
+/// A space member as the organization and space endpoints answer.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MemberAnswer {
+  id: String,
+  name: String,
+  email: String,
+  #[serde(rename = "picture")]
+  _picture: Option<String>,
+  role: MemberRole,
+}
+
+/// A space as the organization and space endpoints answer.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SpaceAnswer {
+  id: String,
+  organization_id: String,
+  name: String,
+  is_default: bool,
+  revision: u64,
+  #[serde(rename = "role")]
+  _role: MemberRole,
+  members: Vec<MemberAnswer>,
+}
+
+/// An organization as the organization endpoints answer.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OrganizationAnswer {
+  id: String,
+  name: String,
+  is_personal: bool,
+  revision: u64,
+  member_count: u32,
+  role: OrganizationRole,
+  #[serde(rename = "spaces")]
+  _spaces: Vec<SpaceAnswer>,
+}
+
+impl From<SpaceAnswer> for Space {
+  fn from(space: SpaceAnswer) -> Self {
+    Self {
+      id: space.id,
+      organization_id: space.organization_id,
+      name: space.name,
+      is_default: space.is_default,
+      revision: space.revision,
+      members: space
+        .members
+        .into_iter()
+        .map(|member| Member {
+          id: member.id,
+          name: member.name,
+          email: member.email,
+          role: member.role,
+        })
+        .collect(),
+      // Invites are not stored yet: the bootstrap's workspace document answers 0 too.
+      open_invites: 0,
+    }
+  }
+}
+
+impl From<OrganizationAnswer> for Organization {
+  fn from(organization: OrganizationAnswer) -> Self {
+    Self {
+      id: organization.id,
+      name: organization.name,
+      is_personal: organization.is_personal,
+      revision: organization.revision,
+      member_count: organization.member_count,
+      can_manage: matches!(organization.role, OrganizationRole::Owner | OrganizationRole::Admin),
+      role: organization.role,
+    }
+  }
+}
+
+/// Decodes what the organization and space endpoints answer with.
+#[module]
+pub struct TenancyDecoder;
+
+#[module]
+impl TenancyDecoder {
+  /// Decodes `text` as one organization (a created or renamed one).
+  pub fn organization(text: String) -> Result<Organization, String> {
+    serde_json::from_str::<OrganizationAnswer>(&text)
+      .map(Organization::from)
+      .map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as one space (a created or renamed one).
+  pub fn space(text: String) -> Result<Space, String> {
+    serde_json::from_str::<SpaceAnswer>(&text)
+      .map(Space::from)
+      .map_err(|e| e.to_string())
   }
 }
 

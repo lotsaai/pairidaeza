@@ -1,11 +1,8 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{
-  Decoder, auth, bots,
-  mock_api::MockDocuments,
-  workspace::{self, Workspace},
-};
+use crate::{Decoder, auth, bots, mock_api::MockDocuments, tenancy, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
+use pairidaezad_engine::Identity;
 use serde::Deserialize;
 use std::sync::Arc;
 use utoipa::{
@@ -24,6 +21,15 @@ pub(crate) struct AccessClaims {
   pub(crate) sub: String,
 }
 
+impl From<AccessClaims> for Identity {
+  fn from(claims: AccessClaims) -> Self {
+    Self {
+      issuer: claims.iss,
+      subject: claims.sub,
+    }
+  }
+}
+
 #[derive(Clone)]
 pub(crate) struct Api {
   pub(crate) decoder: Decoder<AccessClaims>,
@@ -31,7 +37,6 @@ pub(crate) struct Api {
   pub(crate) userinfo: String,
   pub(crate) pool: deadpool_postgres::Pool,
   pub(crate) documents: MockDocuments,
-  pub(crate) workspace: Workspace,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -45,6 +50,7 @@ impl Api {
     let versioned = OpenApiRouter::new()
       .merge(auth::router())
       .merge(bots::router())
+      .merge(tenancy::router())
       .merge(workspace::router());
     let (router, document) = OpenApiRouter::with_openapi(ApiDoc::openapi())
       .routes(routes!(health))
@@ -107,7 +113,6 @@ mod tests {
       .build()
       .unwrap(),
       documents: MockDocuments::new().unwrap(),
-      workspace: Workspace::new().unwrap(),
     }
     .router()
   }

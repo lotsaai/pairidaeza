@@ -1,4 +1,4 @@
-use crate::{Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result, api::Api};
+use crate::{Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result, api::Api, mock_api::MockDocuments};
 use axum::Router;
 use jsonwebtoken::{Algorithm, Validation};
 use openidconnect::core::CoreProviderMetadata;
@@ -24,8 +24,7 @@ fn access_token_validation(issuer: &str, audience: &str) -> Validation {
 /// Returns configuration, discovery, JWKS, or fixture parsing failures before serving requests.
 pub async fn application(config: &Config) -> Result<(Router, CancellationToken)> {
   let pool = postgres_pool(config.database_url.expose_secret())?;
-  let documents = crate::mock_api::MockDocuments::new()?;
-  let workspace = crate::workspace::Workspace::new()?;
+  let documents = MockDocuments::new()?;
   let config = &config.auth;
   if config.project_id.trim().is_empty() {
     return Err(Error::MissingAudience);
@@ -59,7 +58,6 @@ pub async fn application(config: &Config) -> Result<(Router, CancellationToken)>
     userinfo,
     pool,
     documents,
-    workspace,
   };
   Ok((HttpTelemetry::router(api.router()), shutdown))
 }

@@ -66,7 +66,7 @@ impl MockDocuments {
     if patch
       .changes
       .keys()
-      .any(|key| !document.state.contains_key(key) || (namespace == "workspace" && (key == "account" || key == "bots")))
+      .any(|key| !document.state.contains_key(key) || (namespace == "workspace" && matches!(key.as_str(), "account" | "bots" | "spaces")))
     {
       return Err((StatusCode::BAD_REQUEST, None));
     }
@@ -111,7 +111,7 @@ mod tests {
   #[tokio::test]
   async fn protected_fields_cannot_be_patched_and_owners_are_isolated() {
     let documents = MockDocuments::new().unwrap();
-    for field in ["account", "bots"] {
+    for field in ["account", "bots", "spaces"] {
       let changes = serde_json::Map::from_iter([(field.to_owned(), serde_json::json!([]))]);
       let result = documents
         .update(

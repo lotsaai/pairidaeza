@@ -50,7 +50,7 @@ function AccountRow(props: { mini: boolean }) {
                 : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius) px-2 py-1.5 hover:bg-sidebar-accent/60"
             }
           >
-            <AccountAvatar name={currentAccount().name} size={props.mini ? 32 : 28} />
+            <AccountAvatar name={currentAccount().name} picture={currentAccount().picture} size={props.mini ? 32 : 28} />
             <If when={!props.mini}>
               <View class="min-w-0 flex-1">
                 <Text class="truncate text-sm font-medium text-sidebar-foreground">{currentAccount().name}</Text>

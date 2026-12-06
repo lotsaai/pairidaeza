@@ -24,7 +24,9 @@
   },
   "capabilities": {
     "network": { "hosts": ["127.0.0.1", "localhost", "auth.lotsa.ai"] },
-    "process": { "env": ["PAIRIDAEZA_API_URL", "PAIRIDAEZA_WEB_URL"] },
+    "process": {
+      "env": ["PAIRIDAEZA_API_URL", "PAIRIDAEZA_WEB_URL", "PAIRIDAEZA_TEST_TOKENS", "PAIRIDAEZA_TEST_EXPIRED_TOKENS", "TEST_USER_EMAIL"]
+    },
     "clipboard": true,
     "application": true,
     "picker": true,

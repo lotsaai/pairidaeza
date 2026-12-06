@@ -7,6 +7,6 @@ $PSNativeCommandUseErrorActionPreference = $false
 $status = 0
 foreach ($suite in @('rust', 'desktop')) {
     mise run "test:$suite" @args
-    if ($LASTEXITCODE -ne  0) { $status = $LASTEXITCODE }
+    if ($LASTEXITCODE -ne  0) { exit $LASTEXITCODE }
 }
-exit $status
+exit $LASTEXITCODE

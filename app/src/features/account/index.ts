@@ -7,4 +7,5 @@ export { ApiKeysSettings } from "./components/ApiKeysSettings";
 export { PasskeySettings } from "./components/PasskeySettings";
 export { TrustedLinkSitesSettings } from "./components/TrustedLinkSitesSettings";
 export { AccountMenu } from "./pages/AccountMenu";
+export { activeOrganization } from "./organizations";
 export { currentAccount } from "./state";

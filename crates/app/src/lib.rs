@@ -8,6 +8,7 @@ mod auth;
 mod bootstrap;
 mod documents;
 mod error;
+mod ids;
 mod kept;
 mod record;
 mod union;
@@ -15,10 +16,11 @@ mod workspace;
 use auth::NativeAuth;
 use bootstrap::Decode;
 use documents::{
-  ApprovalsDecoder, BotDecoder, ComputerDecoder, IntegrationsDecoder, MemoryDecoder, ModelsDecoder, TemplatesDecoder, UsageDecoder,
-  VaultDecoder, VoiceDecoder, WorkspaceDecoder,
+  ApprovalsDecoder, BotDecoder, ComputerDecoder, IntegrationsDecoder, MemoryDecoder, ModelsDecoder, TemplatesDecoder, TenancyDecoder,
+  UsageDecoder, VaultDecoder, VoiceDecoder, WorkspaceDecoder,
 };
 pub use error::{Error, Result};
+use ids::Ids;
 use kept::Kept;
 use workspace::Workspace;
 
@@ -30,8 +32,10 @@ fn native(registry: &mut Registry) {
     .module::<NativeAuth>()
     .module::<Decode>()
     .module::<Kept>()
+    .module::<Ids>()
     .module::<WorkspaceDecoder>()
     .module::<BotDecoder>()
+    .module::<TenancyDecoder>()
     .module::<ModelsDecoder>()
     .module::<VoiceDecoder>()
     .module::<MemoryDecoder>()

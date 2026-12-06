@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 
-#MISE description="Verify browser UI and real-provider authentication"
+#MISE description="Verify the browser UI against the real API"
 #MISE depends=["build:debug"]
-#MISE daemons=["webui", "webdriver"]
+#MISE daemons=["webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+source .mise/lib/test-api.sh
 chrome=$(mise where http:chrome-for-testing)
 export PAIRIDAEZA_TEST_CHROME="$chrome/chrome"
 driver_version=$(mise current http:chromedriver-for-testing)
@@ -15,12 +16,16 @@ if [[ "$running_version" != "$driver_version" ]]; then
 	echo "Running ChromeDriver is $running_version, expected $driver_version. Run mise daemons restart webdriver." >&2
 	exit 1
 fi
-status=0
+trap 'stop_test_api || exit 1' EXIT
+start_test_api
+test_session_sign_in
+seed_test_api
+
 shopt -s globstar
 for test_file in ./app/**/*.test.ts ./app/**/*.test.tsx; do
 	[[ -f "$test_file" ]] || continue
 	[[ "$test_file" != */auth.integration.test.tsx && "$test_file" != *.native.test.tsx && "$test_file" != *.headless.test.tsx ]] || continue
-	nsh test "$test_file" "$@" --target web --browser "$PAIRIDAEZA_TEST_CHROME" || status=$?
+	nsh test "$test_file" "$@" --target web --browser "$PAIRIDAEZA_TEST_CHROME"
 done
-cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only -E 'test(real_provider_browser_auth) | test(provider_authorization_request_binds_pkce_state_and_nonce) | test(real_provider_native_finish_and_bootstrap)' || status=$?
-exit "$status"
+cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
+	-E 'test(provider_authorization_request_binds_pkce_state_and_nonce)'

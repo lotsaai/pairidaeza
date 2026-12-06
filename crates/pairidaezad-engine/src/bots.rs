@@ -1,30 +1,29 @@
 use deadpool_postgres::Client;
-use pairidaezad_storage::{DeleteBot, GetBot, InitializeOwner, InsertBot, InsertDefaultBot, ListBots, UpdateBot};
+use pairidaezad_storage::{DeleteBot, GetBot, InsertBot, ListBots, UpdateBot};
 use protocol::{BotDefinition, ComputerMode, CreateBot, ReplyMode, SaveBot, StoredBot};
 use uuid::Uuid;
 
 use crate::{Error, Result};
 
-/// Identity that owns a bot.
+/// A verified identity: the access token's issuer and subject.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Owner {
+pub struct Identity {
   /// Identity provider issuer.
   pub issuer: String,
   /// Subject within the issuer.
   pub subject: String,
 }
 
-/// Owner-scoped bot operations using a caller-owned PostgreSQL connection.
+/// Bot operations for one caller, who reaches a bot only through membership of its space.
 #[derive(Debug)]
 pub struct BotService<'a> {
-  client: &'a mut Client,
-  spaces: &'a [String],
+  client: &'a Client,
 }
 
 impl<'a> BotService<'a> {
-  /// Construct an owner-scoped bot service without accessing the database.
-  pub fn new(client: &'a mut Client, spaces: &'a [String]) -> Self {
-    Self { client, spaces }
+  /// Construct a bot service without accessing the database.
+  pub fn new(client: &'a Client) -> Self {
+    Self { client }
   }
 }
 
@@ -45,148 +44,110 @@ macro_rules! stored_bot {
 }
 
 impl BotService<'_> {
-  /// List bots for an owner.
+  /// List the bots of every space the caller belongs to.
   ///
   /// # Errors
   /// Returns a database or stored-data error.
-  pub async fn list(&self, owner: &Owner) -> Result<Vec<StoredBot>> {
+  pub async fn list(&self, caller: &Identity) -> Result<Vec<StoredBot>> {
     let rows = ListBots::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
       .build()
-      .query_many(&*self.client)
+      .query_many(self.client)
       .await?;
     rows.into_iter().map(|row| Ok(stored_bot!(row))).collect()
   }
 
-  /// Get a bot for an owner.
+  /// Get a bot in a space the caller belongs to.
   ///
   /// # Errors
   /// Returns a database or stored-data error.
-  pub async fn get(&self, owner: &Owner, id: &str) -> Result<Option<StoredBot>> {
+  pub async fn get(&self, caller: &Identity, id: &str) -> Result<Option<StoredBot>> {
     let row = GetBot::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(self.client)
       .await?;
     row.map(|row| Ok(stored_bot!(row))).transpose()
   }
 
-  /// Create a bot for an owner.
+  /// Create a bot in a space the caller belongs to; its parent must be in the same space.
   ///
   /// # Errors
   /// Returns an invalid relationship, database, or serialization error.
-  pub async fn create(&mut self, owner: &Owner, request: CreateBot) -> Result<StoredBot> {
-    if !self.spaces.contains(&request.space_id) {
-      return Err(Error::InvalidRelationship);
-    }
+  pub async fn create(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
     if let Some(parent_id) = &request.parent_bot_id {
-      let parent = self.get(owner, parent_id).await?.ok_or(Error::InvalidRelationship)?;
+      let parent = self.get(caller, parent_id).await?.ok_or(Error::InvalidRelationship)?;
       if parent.space_id != request.space_id {
         return Err(Error::InvalidRelationship);
       }
     }
-    let id = Uuid::now_v7().to_string();
     let definition = serde_json::to_value(request.definition)?;
-    let transaction = self.client.transaction().await?;
-    InitializeOwner::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
-      .build()
-      .query_opt(&transaction)
-      .await?;
     let row = InsertBot::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
-      .id(&id)
-      .space_id(&request.space_id)
+      .id(&Uuid::now_v7().to_string())
       .parent_bot_id(request.parent_bot_id.as_deref())
       .definition(&definition)
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
+      .space_id(&request.space_id)
       .build()
-      .query_one(&transaction)
-      .await?;
-    let bot = stored_bot!(row);
-    transaction.commit().await?;
-    Ok(bot)
+      .query_opt(self.client)
+      .await?
+      .ok_or(Error::InvalidRelationship)?;
+    Ok(stored_bot!(row))
   }
 
   /// Save a bot at the requested revision.
   ///
   /// # Errors
   /// Returns a conflict, missing bot, database, or stored-data error.
-  pub async fn save(&self, owner: &Owner, id: &str, request: SaveBot) -> Result<StoredBot> {
+  pub async fn save(&self, caller: &Identity, id: &str, request: SaveBot) -> Result<StoredBot> {
     let revision = i64::try_from(request.revision)?;
     let definition = serde_json::to_value(request.definition)?;
     let row = UpdateBot::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
+      .definition(&definition)
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
       .id(id)
       .revision(revision)
-      .definition(&definition)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(self.client)
       .await?;
     if let Some(row) = row {
       return Ok(stored_bot!(row));
     }
-    match self.get(owner, id).await? {
+    match self.get(caller, id).await? {
       Some(bot) => Err(Error::Conflict(Box::new(bot))),
       None => Err(Error::NotFound),
     }
-  }
-
-  /// Create the owner's default bot in `space_id` unless the owner already has one.
-  ///
-  /// # Errors
-  /// Returns a database or serialization error.
-  pub async fn ensure_default(&mut self, owner: &Owner, space_id: &str) -> Result<()> {
-    let definition = serde_json::to_value(default_bot())?;
-    let transaction = self.client.transaction().await?;
-    InitializeOwner::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
-      .build()
-      .query_opt(&transaction)
-      .await?;
-    InsertDefaultBot::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
-      .id(&Uuid::now_v7().to_string())
-      .space_id(space_id)
-      .definition(&definition)
-      .build()
-      .query_opt(&transaction)
-      .await?;
-    transaction.commit().await?;
-    Ok(())
   }
 
   /// Delete a bot; bots it created stay, without a parent.
   ///
   /// # Errors
   /// Returns a default-bot, missing bot, or database error.
-  pub async fn delete(&self, owner: &Owner, id: &str) -> Result<()> {
+  pub async fn delete(&self, caller: &Identity, id: &str) -> Result<()> {
     let deleted = DeleteBot::builder()
-      .issuer(&owner.issuer)
-      .subject(&owner.subject)
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(self.client)
       .await?;
     if deleted.is_some() {
       return Ok(());
     }
-    match self.get(owner, id).await? {
+    match self.get(caller, id).await? {
       Some(_) => Err(Error::DefaultBot),
       None => Err(Error::NotFound),
     }
   }
 }
 
-/// The bot every owner starts with; the same values a new bot gets in the UI.
-fn default_bot() -> BotDefinition {
+/// The bot every space starts with; the same values a new bot gets in the UI.
+pub(crate) fn default_bot() -> BotDefinition {
   BotDefinition {
     name: "Assistant".into(),
     description: String::new(),
@@ -213,246 +174,120 @@ fn default_bot() -> BotDefinition {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use deadpool_postgres::Pool;
-  use pairidaezad_storage::postgres_pool;
-  use test_context::{AsyncTestContext, test_context};
-  use url::Url;
-
-  struct Database {
-    admin: Pool,
-    name: String,
-    pool: Pool,
-  }
-
-  impl AsyncTestContext for Database {
-    async fn setup() -> Self {
-      let url = std::env::var("PAIRIDAEZA_DATABASE_URL").expect("database URL");
-      let admin = postgres_pool(&url).expect("admin pool");
-      let client = admin.get().await.expect("admin connection");
-      let name = format!("bot_test_{}", Uuid::now_v7().simple());
-      client
-        .batch_execute(&format!("CREATE DATABASE \"{name}\""))
-        .await
-        .expect("create database");
-      let mut database_url = Url::parse(&url).expect("database URL");
-      database_url.set_path(&name);
-      let status = std::process::Command::new("mise")
-        .args(["run", "migration:run"])
-        .env("DATABASE_URL", database_url.as_str())
-        .status();
-      if !matches!(status, Ok(exit) if exit.success()) {
-        client
-          .batch_execute(&format!("DROP DATABASE \"{name}\""))
-          .await
-          .expect("drop test database after migration failure");
-        panic!("migration:run failed: {status:?}");
-      }
-      drop(client);
-      let pool = postgres_pool(database_url.as_str()).expect("test database pool");
-      Self { admin, name, pool }
-    }
-
-    async fn teardown(self) {
-      self.pool.close();
-      drop(self.pool);
-      self
-        .admin
-        .get()
-        .await
-        .expect("admin connection")
-        .batch_execute(&format!("DROP DATABASE \"{}\" WITH (FORCE)", self.name))
-        .await
-        .expect("drop database");
-    }
-  }
+  use crate::{TenancyService, test_database::Database};
+  use deadpool_postgres::Object;
+  use protocol::User;
+  use test_context::test_context;
 
   fn definition(name: &str) -> BotDefinition {
     serde_json::from_value(serde_json::json!({"name": name, "color": "#123456"})).expect("definition")
   }
 
+  fn create(space_id: &str, parent_bot_id: Option<&str>, name: &str) -> CreateBot {
+    CreateBot {
+      space_id: space_id.into(),
+      parent_bot_id: parent_bot_id.map(Into::into),
+      definition: definition(name),
+    }
+  }
+
+  fn save(revision: u64, name: &str) -> SaveBot {
+    SaveBot {
+      revision,
+      definition: definition(name),
+    }
+  }
+
+  /// Signs `subject` in and returns their identity and the id of their default space.
+  async fn sign_in(client: &mut Object, subject: &str) -> (Identity, String) {
+    let identity = Identity {
+      issuer: "issuer".into(),
+      subject: subject.into(),
+    };
+    let profile: User = serde_json::from_value(serde_json::json!({
+      "id": subject, "name": subject, "email": format!("{subject}@example.com"), "emailVerified": true
+    }))
+    .expect("profile");
+    let mut tenancy = TenancyService::new(client);
+    let user_id = tenancy.ensure_user(&identity, &profile).await.expect("sign in");
+    let organizations = tenancy.organizations(&user_id).await.expect("organizations");
+    let space = organizations[0]
+      .spaces
+      .iter()
+      .find(|space| space.is_default)
+      .expect("default space")
+      .id
+      .clone();
+    (identity, space)
+  }
+
   #[test_context(Database)]
   #[tokio::test]
-  async fn persists_owner_scoped_bots_and_conflicts(database: &mut Database) {
-    let owner = Owner {
-      issuer: "issuer".into(),
-      subject: "subject".into(),
-    };
-    let other = Owner {
-      issuer: "issuer".into(),
-      subject: "other".into(),
-    };
-    let spaces = vec!["space".to_owned(), "other-space".to_owned()];
+  async fn members_reach_bots_of_their_spaces_only(database: &mut Database) {
     let mut client = database.pool.get().await.expect("connection");
-    let mut service = BotService::new(&mut client, &spaces);
-    assert!(service.list(&owner).await.expect("list").is_empty());
+    let (ada, ada_space) = sign_in(&mut client, "ada").await;
+    let (bob, bob_space) = sign_in(&mut client, "bob").await;
+    let service = BotService::new(&client);
+
+    let [assistant]: [StoredBot; 1] = service.list(&ada).await.expect("list").try_into().expect("one default bot");
+    assert!(assistant.is_default);
+    assert_eq!(assistant.space_id, ada_space);
+    assert_eq!(assistant.definition.name, "Assistant");
+
     let parent = service
-      .create(
-        &owner,
-        CreateBot {
-          space_id: "space".into(),
-          parent_bot_id: None,
-          definition: definition("Parent"),
-        },
-      )
+      .create(&ada, create(&ada_space, None, "Parent"))
       .await
       .expect("create parent");
-    assert!(service.get(&other, &parent.id).await.expect("other owner").is_none());
-    let request = CreateBot {
-      space_id: "space".into(),
-      parent_bot_id: Some(parent.id.clone()),
-      definition: definition("New"),
-    };
-    let created = service.create(&owner, request).await.expect("create");
-    let saved = service
-      .save(
-        &owner,
-        &created.id,
-        SaveBot {
-          revision: created.revision,
-          definition: definition("Edited"),
-        },
-      )
+    assert!(service.get(&bob, &parent.id).await.expect("other member").is_none());
+    assert!(matches!(
+      service.create(&ada, create(&bob_space, None, "Intruder")).await,
+      Err(Error::InvalidRelationship)
+    ));
+    assert!(matches!(
+      service.create(&bob, create(&bob_space, Some(&parent.id), "Across")).await,
+      Err(Error::InvalidRelationship)
+    ));
+    assert!(matches!(
+      service.save(&bob, &parent.id, save(parent.revision, "Stolen")).await,
+      Err(Error::NotFound)
+    ));
+    assert!(matches!(service.delete(&bob, &parent.id).await, Err(Error::NotFound)));
+    assert_eq!(service.list(&bob).await.expect("bob's bots").len(), 1);
+
+    let child = service
+      .create(&ada, create(&ada_space, Some(&parent.id), "Child"))
       .await
-      .expect("save");
-    assert_eq!(saved.definition.name, "Edited");
+      .expect("create child");
+    let saved = service.save(&ada, &child.id, save(child.revision, "Edited")).await.expect("save");
     assert_eq!(saved.revision, 1);
     let stale = service
-      .save(
-        &owner,
-        &created.id,
-        SaveBot {
-          revision: created.revision,
-          definition: definition("Stale"),
-        },
-      )
+      .save(&ada, &child.id, save(child.revision, "Stale"))
       .await
       .expect_err("conflict");
     assert!(matches!(&stale, Error::Conflict(bot) if bot.definition.name == "Edited" && bot.revision == 1));
-    assert!(matches!(
-      service
-        .save(
-          &owner,
-          "missing",
-          SaveBot {
-            revision: 0,
-            definition: definition("Missing"),
-          },
-        )
-        .await,
-      Err(Error::NotFound)
-    ));
-    let invalid = CreateBot {
-      space_id: "other-space".into(),
-      parent_bot_id: Some(parent.id),
-      definition: definition("Invalid"),
-    };
-    assert!(matches!(service.create(&owner, invalid).await, Err(Error::InvalidRelationship)));
-    let service = BotService::new(&mut client, &spaces);
-    assert_eq!(
-      service
-        .get(&owner, &created.id)
-        .await
-        .expect("reload")
-        .expect("saved bot")
-        .definition
-        .name,
-      "Edited"
-    );
-    assert_eq!(service.list(&owner).await.expect("list after restart").len(), 2);
-  }
 
-  #[test_context(Database)]
-  #[tokio::test]
-  async fn reads_and_invalid_create_do_not_write(database: &mut Database) {
-    let owner = Owner {
-      issuer: "issuer".into(),
-      subject: "subject".into(),
-    };
-    let spaces = vec!["space".to_owned()];
-    let mut client = database.pool.get().await.expect("connection");
-    let mut service = BotService::new(&mut client, &spaces);
-    assert!(service.list(&owner).await.expect("list").is_empty());
-    assert!(service.get(&owner, "missing").await.expect("get").is_none());
-    assert!(matches!(
-      service
-        .save(
-          &owner,
-          "missing",
-          SaveBot {
-            revision: 0,
-            definition: definition("Missing")
-          }
-        )
-        .await,
-      Err(Error::NotFound)
-    ));
-    assert!(matches!(
-      service
-        .create(
-          &owner,
-          CreateBot {
-            space_id: "missing".into(),
-            parent_bot_id: None,
-            definition: definition("Invalid"),
-          }
-        )
-        .await,
-      Err(Error::InvalidRelationship)
-    ));
-    let row = client
-      .query_one("SELECT (SELECT count(*) FROM bot_owners), (SELECT count(*) FROM bots)", &[])
-      .await
-      .expect("count rows");
-    assert_eq!(row.get::<_, i64>(0), 0);
-    assert_eq!(row.get::<_, i64>(1), 0);
-  }
-
-  #[test_context(Database)]
-  #[tokio::test]
-  async fn default_bot_is_created_once_and_survives_delete(database: &mut Database) {
-    let owner = Owner {
-      issuer: "issuer".into(),
-      subject: "subject".into(),
-    };
-    let spaces = vec!["space".to_owned()];
-    let mut client = database.pool.get().await.expect("connection");
-    let mut service = BotService::new(&mut client, &spaces);
-    service.ensure_default(&owner, "space").await.expect("seed");
-    service.ensure_default(&owner, "space").await.expect("seed again");
-    let bots = service.list(&owner).await.expect("list");
-    let [assistant] = bots.as_slice() else {
-      panic!("one default bot, got {bots:?}")
-    };
-    assert!(assistant.is_default);
-    assert_eq!(assistant.definition.name, "Assistant");
-    assert!(matches!(service.delete(&owner, &assistant.id).await, Err(Error::DefaultBot)));
-
-    let parent = service
-      .create(
-        &owner,
-        CreateBot {
-          space_id: "space".into(),
-          parent_bot_id: None,
-          definition: definition("Parent"),
-        },
-      )
-      .await
-      .expect("create parent");
-    let child = service
-      .create(
-        &owner,
-        CreateBot {
-          space_id: "space".into(),
-          parent_bot_id: Some(parent.id.clone()),
-          definition: definition("Child"),
-        },
-      )
-      .await
-      .expect("create child");
-    service.delete(&owner, &parent.id).await.expect("delete parent");
-    assert!(matches!(service.delete(&owner, &parent.id).await, Err(Error::NotFound)));
-    let child = service.get(&owner, &child.id).await.expect("get child").expect("child stays");
+    assert!(matches!(service.delete(&ada, &assistant.id).await, Err(Error::DefaultBot)));
+    service.delete(&ada, &parent.id).await.expect("delete parent");
+    let child = service.get(&ada, &child.id).await.expect("get child").expect("child stays");
     assert_eq!(child.parent_bot_id, None);
-    assert_eq!(service.list(&owner).await.expect("list").len(), 2);
+    assert_eq!(service.list(&ada).await.expect("list").len(), 2);
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn deleting_a_space_deletes_its_bots(database: &mut Database) {
+    let mut client = database.pool.get().await.expect("connection");
+    let (ada, space) = sign_in(&mut client, "ada").await;
+    BotService::new(&client)
+      .create(&ada, create(&space, None, "Doomed"))
+      .await
+      .expect("create");
+    client
+      .execute("DELETE FROM spaces WHERE id = $1", &[&space])
+      .await
+      .expect("delete space");
+    assert!(BotService::new(&client).list(&ada).await.expect("list").is_empty());
+    let row = client.query_one("SELECT count(*) FROM bots", &[]).await.expect("count bots");
+    assert_eq!(row.get::<_, i64>(0), 0);
   }
 }

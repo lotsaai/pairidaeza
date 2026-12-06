@@ -4,7 +4,7 @@ import { track } from "../../lib/ops";
 
 export const currentAccount = () => {
   const user = sessionUser();
-  return { name: user?.name ?? "", email: user?.email ?? "" };
+  return { name: user?.name ?? "", email: user?.email ?? "", picture: user?.picture ?? null };
 };
 
 /** The user's invite link: a friend who signs up with it gets a longer trial (placeholder URL). */

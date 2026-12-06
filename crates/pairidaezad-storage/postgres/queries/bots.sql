@@ -1,26 +1,40 @@
--- name: InitializeOwner :one
-INSERT INTO bot_owners (issuer, subject) VALUES ($1, $2)
-ON CONFLICT DO NOTHING RETURNING issuer;
+-- Every bot query reaches bots only through the caller's space memberships.
 
 -- name: ListBots :many
-SELECT * FROM bots WHERE issuer = $1 AND subject = $2 ORDER BY created_at, id;
+SELECT b.* FROM bots b
+JOIN space_members m ON m.space_id = b.space_id
+JOIN users u ON u.id = m.user_id
+WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject)
+ORDER BY b.created_at, b.id;
 
 -- name: GetBot :one
-SELECT * FROM bots WHERE issuer = $1 AND subject = $2 AND id = $3;
+SELECT b.* FROM bots b
+JOIN space_members m ON m.space_id = b.space_id
+JOIN users u ON u.id = m.user_id
+WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND b.id = sqlc.arg(id);
 
 -- name: InsertBot :one
-INSERT INTO bots (issuer, subject, id, space_id, parent_bot_id, definition)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
-
--- name: UpdateBot :one
-UPDATE bots SET definition = $5, revision = revision + 1, updated_at = now()
-WHERE issuer = $1 AND subject = $2 AND id = $3 AND revision = $4
+INSERT INTO bots (id, organization_id, space_id, created_by, parent_bot_id, definition)
+SELECT sqlc.arg(id), m.organization_id, m.space_id, u.id, sqlc.narg(parent_bot_id), sqlc.arg(definition)
+FROM space_members m JOIN users u ON u.id = m.user_id
+WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND m.space_id = sqlc.arg(space_id)
 RETURNING *;
 
+-- name: UpdateBot :one
+UPDATE bots b SET definition = sqlc.arg(definition), revision = b.revision + 1, updated_at = now()
+FROM space_members m JOIN users u ON u.id = m.user_id
+WHERE m.space_id = b.space_id AND u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject)
+  AND b.id = sqlc.arg(id) AND b.revision = sqlc.arg(revision)
+RETURNING b.*;
+
 -- name: InsertDefaultBot :one
-INSERT INTO bots (issuer, subject, id, space_id, definition, is_default)
-VALUES ($1, $2, $3, $4, $5, true)
-ON CONFLICT (issuer, subject) WHERE is_default DO NOTHING RETURNING id;
+INSERT INTO bots (id, organization_id, space_id, created_by, definition, is_default)
+VALUES (sqlc.arg(id), sqlc.arg(organization_id), sqlc.arg(space_id), sqlc.arg(created_by), sqlc.arg(definition), true)
+ON CONFLICT (space_id) WHERE is_default DO NOTHING RETURNING id;
 
 -- name: DeleteBot :one
-DELETE FROM bots WHERE issuer = $1 AND subject = $2 AND id = $3 AND NOT is_default RETURNING id;
+DELETE FROM bots b
+USING space_members m JOIN users u ON u.id = m.user_id
+WHERE m.space_id = b.space_id AND u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject)
+  AND b.id = sqlc.arg(id) AND NOT b.is_default
+RETURNING b.id;

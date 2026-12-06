@@ -1,11 +1,18 @@
-import { Text, View } from "nsh";
+import { Text } from "nsh";
+import { Avatar } from "nsh/base";
 
-/** The account's round initial. */
-export function AccountAvatar(props: { name: string; size?: number }) {
+/** The account's picture, or its round initial while the picture loads, when it fails and when there is none. */
+export function AccountAvatar(props: { name: string; picture: string | null; size?: number }) {
   const size = () => props.size ?? 32;
   return (
-    <View class="items-center justify-center rounded-full bg-primary" style={{ width: size(), height: size() }}>
-      <Text class="text-sm font-medium text-primary-foreground">{props.name.slice(0, 1).toUpperCase()}</Text>
-    </View>
+    <Avatar
+      src={props.picture}
+      name={props.name}
+      class="overflow-hidden rounded-full"
+      style={{ width: size(), height: size() }}
+      imageClass="size-full rounded-full"
+      fallbackClass="items-center justify-center rounded-full bg-primary"
+      fallback={<Text class="text-sm font-medium text-primary-foreground">{props.name.slice(0, 1).toUpperCase()}</Text>}
+    />
   );
 }

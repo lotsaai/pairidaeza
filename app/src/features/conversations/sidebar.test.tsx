@@ -1,5 +1,5 @@
-import { expect, test } from "nsh/test";
-import { open } from "../../../testing/test-app";
+import { type App, expect, test } from "nsh/test";
+import { createBot, open, unique } from "../../../testing/test-app";
 import {
   activityAttention,
   appliedFilters,
@@ -19,11 +19,11 @@ test("the + menu filters bots, and New bot hides unless the query matches it", a
   await app.waitFor("text:New group chat");
   await app.waitFor("text:New private space");
   await app.type("id:bot-create-picker", "zzz");
-  await app.waitFor("text:New bot", { state: "gone" });
+  await app.waitFor("id:bot-create-picker >> text:New bot", { state: "gone" });
   expect(app.shows("text:New group chat")).toBe(true);
   await app.clear("id:bot-create-picker");
   await app.type("id:bot-create-picker", "new");
-  await app.waitFor("text:New bot");
+  await app.waitFor("id:bot-create-picker >> text:New bot");
 });
 
 test("New private space opens its dialog from the + menu", async () => {
@@ -65,34 +65,41 @@ test("activity filters show as chips, narrow the runs and reset together", async
   await app.waitFor("text:Search: vendor", { state: "gone" });
 });
 
+/** Whether row `a` is listed above row `b`; the list's texts may come bottom row first, so the Chats header says which way they run. */
+const above = (app: App, a: string, b: string) => {
+  const texts = app.texts();
+  return texts.indexOf(a) < texts.indexOf(b) === texts.indexOf("Chats") < texts.indexOf("Sales");
+};
+
 test("Alt+Up moves a bot row up within its group, and stops at the top", async () => {
   const app = await open("../../../App.tsx", wideWindow);
-  // The list's texts may come bottom row first, so the Chats header says which way they run.
-  const above = (a: string, b: string) => {
-    const texts = app.texts();
-    return texts.indexOf(a) < texts.indexOf(b) === texts.indexOf("Chats") < texts.indexOf("Sales");
-  };
-  await app.press("role:button[Writer]");
-  expect(above("Researcher", "Writer")).toBe(true);
+  const lower = unique("Lower");
+  const upper = unique("Upper");
+  await createBot(app, lower);
+  await createBot(app, upper);
+  await app.press(`role:button[${lower}]`);
+  expect(above(app, upper, lower)).toBe(true);
   await app.keyboard.press("alt+up");
-  await app.waitUntil(() => above("Writer", "Researcher"));
-  await app.keyboard.press("alt+up");
-  await app.keyboard.press("alt+up");
-  await app.keyboard.press("alt+up");
-  await app.waitUntil(() => above("Writer", "Inbox"));
-  await app.keyboard.press("alt+up");
-  expect(above("Writer", "Inbox")).toBe(true);
+  await app.waitUntil(() => above(app, lower, upper));
+  // Up past every row of the group, then once more: the row stays where it is.
+  let before: string[] = [];
+  while (JSON.stringify(before) !== JSON.stringify(app.texts())) {
+    before = app.texts();
+    await app.keyboard.press("alt+up");
+    await app.wait(100);
+  }
+  expect(above(app, lower, upper)).toBe(true);
 });
 
 test("dragging a bot row above another reorders them", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, platform: "macos" });
-  const above = (a: string, b: string) => {
-    const texts = app.texts();
-    return texts.indexOf(a) < texts.indexOf(b) === texts.indexOf("Chats") < texts.indexOf("Sales");
-  };
-  expect(above("Researcher", "Writer")).toBe(true);
-  await app.drag("role:button[Writer]", { y: -64 });
-  await app.waitUntil(() => above("Writer", "Researcher"));
+  const lower = unique("Lower");
+  const upper = unique("Upper");
+  await createBot(app, lower);
+  await createBot(app, upper);
+  expect(above(app, upper, lower)).toBe(true);
+  await app.drag(`role:button[${lower}]`, { y: -64 });
+  await app.waitUntil(() => above(app, lower, upper));
 });
 
 test("the toggle folds the sidebar to a rail of tiles and back", async () => {
@@ -114,6 +121,7 @@ test("dragging the sidebar's edge below the snap width folds it to the rail", as
 
 test("dragging the details panel's edge resizes it and saves the width", async () => {
   const app = await open("../../../App.tsx", wideWindow);
+  await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.drag("label:Resize panel", { x: -100 });
   await app.waitUntil(() => app.storage()["pairidaeza.panelWidth"] === "484");
@@ -122,6 +130,7 @@ test("dragging the details panel's edge resizes it and saves the width", async (
 test("dragging the details panel's edge far left widens it to all the room the sidebar leaves", async () => {
   const sidebarWidth = 316;
   const app = await open("../../../App.tsx", wideWindow);
+  await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.drag("label:Resize panel", { x: -2000 });
   await app.waitUntil(() => app.storage()["pairidaeza.panelWidth"] === String(wideWindow.width - sidebarWidth));
@@ -129,26 +138,28 @@ test("dragging the details panel's edge far left widens it to all the room the s
 
 test("the details panel keeps its resize edge when it sits over the chat", async () => {
   const app = await open("../../../App.tsx", { width: 800, height: 800 });
+  await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.waitFor("label:Resize panel");
 });
 
 test("with several spaces, headers name the space, and its actions delete it", async () => {
   const app = await open("../../../App.tsx", wideWindow);
+  const name = unique("Support");
   await app.press("role:button[Create]");
   await app.press("text:New private space");
-  await app.type("label:Name", "Support");
+  await app.type("label:Name", name);
   await app.press("role:button[Create space]");
-  await app.waitFor("role:button[Actions for Support]");
+  await app.waitFor(`role:button[Actions for ${name}]`);
   await app.waitFor("role:button[Personal, Pinned]");
   expect(app.shows("role:button[Actions for Personal]")).toBe(true);
   app.onDialog((dialog) => {
-    expect(dialog.title).toBe('Delete "Support"?');
+    expect(dialog.title).toBe(`Delete "${name}"?`);
     return "Delete space";
   });
-  await app.press("role:button[Actions for Support]");
+  await app.press(`role:button[Actions for ${name}]`);
   await app.press("text:Delete space");
-  await app.waitFor("role:button[Actions for Support]", { state: "gone" });
+  await app.waitFor(`role:button[Actions for ${name}]`, { state: "gone" });
 });
 
 test("activityAttention: failed counts only when unread, queued only once it is old", () => {
@@ -199,8 +210,8 @@ test("rowAt finds the row a drag ends over", () => {
 test("with several spaces a group keeps its space name over the section, and an empty space keeps a header", () => {
   const member = { id: "u", name: "A", email: "a@x", role: "owner" as const };
   const spaces = [
-    { id: "p", name: "Personal", isDefault: true, members: [member], openInvites: 0 },
-    { id: "q", name: "Support", isDefault: false, members: [member], openInvites: 0 },
+    { id: "p", organizationId: "o", name: "Personal", isDefault: true, revision: 0, members: [member], openInvites: 0 },
+    { id: "q", organizationId: "o", name: "Support", isDefault: false, revision: 0, members: [member], openInvites: 0 },
   ];
   const chat = { id: "c", botIds: ["c"], title: "C", preview: "", time: "", spaceId: "p" };
   const groups = sidebarGroups({ spaces, chats: [chat], sections: [{ id: "s1", spaceId: "p", name: "Ops" }], query: "" });

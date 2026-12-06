@@ -1,7 +1,10 @@
 use axum::{
+  Json,
+  extract::rejection::JsonRejection,
   http::StatusCode,
   response::{IntoResponse, Response},
 };
+use pairidaezad_engine::Error as EngineError;
 use std::io;
 use thiserror::Error;
 
@@ -11,12 +14,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Errors raised by API configuration and request handling.
 #[derive(Debug, Error)]
 pub enum Error {
-  /// Bot application operation failed.
+  /// Application operation failed.
   #[error(transparent)]
-  Engine(#[from] pairidaezad_engine::Error),
-  /// Bot request JSON is malformed.
-  #[error("invalid bot request")]
-  InvalidBotRequest(#[source] axum::extract::rejection::JsonRejection),
+  Engine(#[from] EngineError),
+  /// Request JSON is malformed.
+  #[error("invalid request body")]
+  InvalidRequest(#[source] JsonRejection),
   /// Config failed to load from the environment.
   #[error(transparent)]
   ConfigLoad(#[from] confique::Error),
@@ -38,9 +41,9 @@ pub enum Error {
   /// PostgreSQL pool checkout failed.
   #[error(transparent)]
   Pool(#[from] deadpool_postgres::PoolError),
-  /// Bot definition was invalid.
+  /// Request content failed validation.
   #[error(transparent)]
-  InvalidBot(#[from] validator::ValidationErrors),
+  Invalid(#[from] validator::ValidationErrors),
   /// Stored revision cannot be represented by the API.
   #[error("stored bot revision is invalid")]
   InvalidRevision(#[from] std::num::TryFromIntError),
@@ -74,6 +77,9 @@ pub enum Error {
   /// The profile does not belong to the bearer-token subject.
   #[error("the UserInfo subject does not match the access token")]
   SubjectMismatch,
+  /// The provider no longer accepts the bearer token (revoked, or replaced by a refresh).
+  #[error("the provider rejected the access token")]
+  RejectedToken,
   /// A required profile field was absent.
   #[error("the provider profile is missing {0}")]
   MissingProfile(&'static str),
@@ -82,14 +88,20 @@ pub enum Error {
 impl IntoResponse for Error {
   fn into_response(self) -> Response {
     match self {
-      Error::SubjectMismatch => (StatusCode::UNAUTHORIZED, "Authentication failed").into_response(),
-      Error::InvalidBotRequest(_) => (StatusCode::BAD_REQUEST, "Invalid bot request").into_response(),
-      Error::InvalidBot(_) | Error::Engine(pairidaezad_engine::Error::InvalidRelationship) => {
-        (StatusCode::BAD_REQUEST, "Invalid bot").into_response()
+      Error::SubjectMismatch | Error::RejectedToken => (StatusCode::UNAUTHORIZED, "Authentication failed").into_response(),
+      Error::InvalidRequest(_) | Error::Invalid(_) | Error::Engine(EngineError::InvalidRelationship) => {
+        (StatusCode::BAD_REQUEST, "Invalid request").into_response()
       }
-      Error::Engine(pairidaezad_engine::Error::NotFound) => StatusCode::NOT_FOUND.into_response(),
-      Error::Engine(pairidaezad_engine::Error::Conflict(bot)) => (StatusCode::CONFLICT, axum::Json(*bot)).into_response(),
-      Error::Engine(pairidaezad_engine::Error::DefaultBot) => (StatusCode::CONFLICT, "The default bot cannot be deleted").into_response(),
+      Error::Engine(EngineError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+      Error::Engine(EngineError::Forbidden) => StatusCode::FORBIDDEN.into_response(),
+      Error::Engine(EngineError::Conflict(bot)) => (StatusCode::CONFLICT, Json(*bot)).into_response(),
+      Error::Engine(EngineError::OrganizationConflict(organization)) => (StatusCode::CONFLICT, Json(*organization)).into_response(),
+      Error::Engine(EngineError::SpaceConflict(space)) => (StatusCode::CONFLICT, Json(*space)).into_response(),
+      Error::Engine(EngineError::DefaultBot) => (StatusCode::CONFLICT, "The default bot cannot be deleted").into_response(),
+      Error::Engine(EngineError::DefaultSpace) => (StatusCode::CONFLICT, "The default space cannot be deleted").into_response(),
+      Error::Engine(EngineError::PersonalOrganization) => {
+        (StatusCode::CONFLICT, "A personal organization cannot be deleted").into_response()
+      }
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)
@@ -99,8 +111,8 @@ impl IntoResponse for Error {
       | Error::SerdeJson(_)
       | Error::InvalidWorkspace(_)
       | Error::Time(_)) => {
-        tracing::error!(error = ?error, "bot persistence failed");
-        (StatusCode::INTERNAL_SERVER_ERROR, "Bot persistence failed").into_response()
+        tracing::error!(error = ?error, "persistence failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, "Persistence failed").into_response()
       }
       error => {
         tracing::error!(error = %error, "API request failed");

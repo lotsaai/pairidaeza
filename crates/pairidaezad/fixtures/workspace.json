@@ -204,8 +204,10 @@
   "spaces": [
     {
       "id": "personal",
+      "organizationId": "o1",
       "name": "Personal",
       "isDefault": true,
+      "revision": 0,
       "members": [
         {
           "id": "u1",
@@ -221,6 +223,8 @@
     {
       "id": "o1",
       "name": "Alex Rivera",
+      "isPersonal": true,
+      "revision": 0,
       "memberCount": 1,
       "canManage": true,
       "role": "owner"
@@ -228,12 +232,13 @@
     {
       "id": "o2",
       "name": "Northwind",
+      "isPersonal": false,
+      "revision": 0,
       "memberCount": 1,
       "canManage": true,
       "role": "owner"
     }
   ],
-  "activeOrganizationId": "o1",
   "runs": [
     {
       "id": "run1",

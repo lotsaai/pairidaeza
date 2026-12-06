@@ -1,21 +1,30 @@
-import { expect, test } from "nsh/test";
-import { fixtureApps } from "../../testing/test-app";
+import { test } from "nsh/test";
+import { createBot, open, start, unique } from "../../testing/test-app";
+
+// Two apps at once, as two devices of one user: the desktops and the web run them side by side, a phone runs one.
 
 test("a UI-created bot and connected app survive a fresh UI session", async () => {
-  const open = await fixtureApps();
   const app = await open("../../App.tsx", { width: 1280, height: 800 });
-  await app.press("role:button[Create]");
-  await app.press("text:New bot");
-  await app.type("label:Bot name", "API persistence probe");
-  await app.press("role:button[Create bot]");
-  await app.waitFor("role:button[API persistence probe]");
+  const name = unique("API persistence probe");
+  await createBot(app, name);
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
   await app.press("id:close-integrations");
   await app.waitFor("text:5 apps connected");
 
   const fresh = await open("../../App.tsx", { width: 1280, height: 800 });
-  await fresh.waitFor("role:button[API persistence probe]");
+  await fresh.waitFor(`role:button[${name}]`);
   await fresh.waitFor("text:5 apps connected");
-  expect(fresh.texts()).toContain("API persistence probe");
+});
+
+test("a 409 adopts another device's change and fails the save with a note", async () => {
+  const stale = await start("../../testing/api-test-app.tsx");
+  await stale.waitFor("ready");
+  const other = await start("../../testing/api-test-app.tsx");
+  await other.waitFor("ready");
+  await other.press("role:button[First]");
+  await other.waitFor("Saved");
+  await stale.press("role:button[Add item]");
+  await stale.waitFor("text:Value: first");
+  await stale.waitFor("This changed on another device. Try again.");
 });

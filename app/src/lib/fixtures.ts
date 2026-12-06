@@ -13,7 +13,6 @@ export const fixtures = defineNamespace<WorkspaceState>(
     sections: [],
     spaces: [],
     organizations: [],
-    activeOrganizationId: "",
     runs: [],
     skills: [],
     artifacts: [],

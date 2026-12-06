@@ -344,6 +344,11 @@ version = "0.9.1"
 backend = "cargo:sqlx-cli"
 specifiers = ["latest"]
 
+[[tools."cargo:wasm-bindgen-cli"]]
+version = "0.2.130"
+backend = "cargo:wasm-bindgen-cli"
+specifiers = ["latest"]
+
 [[tools.fnox]]
 version = "1.51.0"
 backend = "packslip:github.com/jdx/fnox"

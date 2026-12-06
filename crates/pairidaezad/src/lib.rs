@@ -8,6 +8,7 @@ mod config;
 mod error;
 mod mock_api;
 mod server;
+mod tenancy;
 mod workspace;
 
 pub use axumext::{

@@ -16,7 +16,10 @@ Pairidaeza combines an NSH TSX interface with Rust native bindings, a browser se
 |---|---|---|
 | `app` | NSH native bindings and native authentication | NSH/platform and authentication libraries; no server implementation crates |
 | `webui` | Browser HTTP server, OAuth, PostgreSQL sessions, asset serving, API forwarding | `protocol`, `telemetry`, HTTP/authentication/storage libraries |
-| `pairidaezad` | API HTTP server, JWT validation, application state | `protocol`, `telemetry`, HTTP/authentication/application-storage libraries |
+| `pairidaezad` | API HTTP server, JWT validation, request parsing, response mapping | `protocol`, `telemetry`, `pairidaezad-engine`, HTTP/authentication libraries |
+| `pairidaezad-engine` | Application operations and authorization: tenancy, bots | `protocol`, `pairidaezad-storage`; no HTTP or JWT libraries |
+| `pairidaezad-storage` | PostgreSQL pool, SQLx migrations, sqlc-generated queries | PostgreSQL libraries; no other workspace crates |
+| `bot-runtime` | Bot behaviour and runtime contracts (ADR-001) | Runtime libraries; no server crates |
 | `protocol` | Shared API contracts and schemas | Serialization, schema, and validation libraries; no other workspace crates |
 | `telemetry` | Shared tracing, metrics, logs, and shutdown | Observability libraries; no other workspace crates |
 
@@ -29,7 +32,7 @@ Pairidaeza combines an NSH TSX interface with Rust native bindings, a browser se
 5. **Browser sessions belong to `webui`.** Do not move browser cookies, token refresh, callback handling, or the PostgreSQL session store into `pairidaezad` or `protocol`.
 6. **API authorization belongs to `pairidaezad`.** Browser authentication does not replace API bearer verification. Native clients must not need a browser-session record to call the API.
 7. **Native authentication belongs to `app`.** Native clients use the system browser and platform callback handling; do not route native login through browser cookie sessions.
-8. **Storage integrations remain distinct.** Application SQL belongs under `crates/pairidaezad/postgres/`; browser-session persistence belongs to `webui`. Do not convert the session store to application sqlc queries.
+8. **Storage integrations remain distinct.** Application SQL belongs under `crates/pairidaezad-storage/postgres/`; browser-session persistence belongs to `webui`. Do not convert the session store to application sqlc queries.
 
 Hakari integration is deferred. Do not add a workspace-hack crate or change mise tasks as part of documentation maintenance.
 
@@ -140,7 +143,7 @@ Do not write NSH code from memory or by analogy with React, React Native or CSS.
 - **Simplicity**: boring over clever; deletion over addition.
 - **Naming**: `UpperCamelCase` types and variants, `snake_case` fns/modules/variables, `SCREAMING_SNAKE_CASE` consts. Preserve registered callback URIs, protocol field names, and the exact package name in `nsh.json`; do not guess spellings.
 - **Exports**: keep modules private and expose named public items through explicit re-exports. Do not add `pub mod` or glob re-exports.
-- **Testing**: follow adjacent Rust unit-test modules and existing integration tests. Application database tests use isolated PostgreSQL `test-context` fixtures; the browser session store retains its separate integration pattern. UI tests use the NSH harness, which owns windows and cleanup. Keep mocked application documents separate from real-provider authentication tests. Do not add bespoke test tasks, ignored tests, or custom app launchers.
+- **Testing**: follow adjacent Rust unit-test modules and existing integration tests. Application database tests use isolated PostgreSQL `test-context` fixtures; the browser session store retains its separate integration pattern. UI tests use the NSH harness, which owns windows and cleanup, against the real API: never stub the app's network or stand in for `pairidaezad`. Do not add bespoke test tasks, ignored tests, or custom app launchers.
 
 These are change/review requirements, not a claim that every existing module already complies. Do not perform unrelated migrations while implementing a scoped request.
 
@@ -160,7 +163,7 @@ Run `mise install` after changing the project's tool configuration.
 | `mise test` | Run Rust, desktop, browser, and Android verification on Linux; Rust, desktop, and iOS on macOS; Rust and desktop on Windows using native PowerShell. |
 | `mise run test:mobile` | Run Android verification on Linux or iOS verification on macOS. |
 | `mise run test:desktop` | Run host desktop UI and native sign-in checks, plus non-rendered model and binding tests. |
-| `mise run test:web` | Run browser UI journeys and real-provider browser and native auth regressions. |
+| `mise run test:web` | Run browser UI journeys and the real-provider native auth regression. |
 | `mise run test:android` / `mise run test:ios` | Run native sign-in initiation, account, API, and touch UI checks on the selected mobile target. |
 | `mise run test:rust` | Run workspace Rust tests with nextest. |
 | `mise run --force test` | Force a fresh full test run (bypass cache). |
@@ -184,14 +187,15 @@ Run `mise install` after changing the project's tool configuration.
 
 - Keep `test` and `test:mobile` as platform-aware scripts, not dependency lists. Run selected suites sequentially because NSH targets share build output. Attempt every selected suite and return failure if any suite fails. Windows verification uses native PowerShell.
 - On Linux, `test:desktop` runs the rendered suites under `xvfb-run` with `WAYLAND_DISPLAY` unset and `GDK_BACKEND=x11`, so test windows open on a virtual X display instead of the desktop session. Install Xvfb (`xvfb-run`) on the host.
-- `test:web` uses managed `webui`, `api`, and `webdriver` daemons. It needs the PostgreSQL setup above and the Chrome for Testing pair from `mise install` on Linux x64. NSH drives Chrome directly. The real-provider login test uses ChromeDriver on port 17812 with the same Chrome binary. The Zitadel test account must allow password sign-in without an interactive second factor. The task requests `TEST_USER`, `TEST_USER_EMAIL`, and `TEST_PASSWORD` through mise. NSH arguments like `--trace` apply to UI journeys, not nextest.
+- `test:web` uses the managed `webdriver` daemon. It needs the PostgreSQL setup above and the Chrome for Testing pair from `mise install` on Linux x64. NSH drives Chrome directly. The real-provider login test uses ChromeDriver on port 17812. The Zitadel test account must allow password sign-in without an interactive second factor. The task requests `TEST_USER`, `TEST_USER_EMAIL`, and `TEST_PASSWORD` through mise. NSH arguments like `--trace` apply to UI journeys, not nextest.
 - Check for a new stable Chrome release with `mise lock --bump --dry-run --json --platform linux-x64 http:chrome-for-testing http:chromedriver-for-testing`. Omit `--dry-run --json` to update both lock entries, then run `mise install` and restart any running `webdriver` daemon. HK's `chrome-lock` lint rejects missing or mismatched lock entries. Run it through `mise check`.
+- The UI test tasks source `.mise/lib/test-api.sh` and start one stack per run: one `pairidaezad` on port 17820 with a fresh PostgreSQL database, removed on exit. No other server is started or used, and `PAIRIDAEZA_API_URL` points the app and the sign-in test at that API. Each run signs `TEST_USER` in twice through the native flow (`real_provider_native_finish_and_bootstrap`, so ChromeDriver must run): a refresh replaces the access token, so the refresh test gets an expired copy of its own sign-in and every other test shares the other. The sign-in's workspace load records the test user, then `.mise/lib/seed-test-api.sql` adds the workspace fixture's bots, with the fixture's ids. Test files read the tokens from `PAIRIDAEZA_TEST_TOKENS` and `PAIRIDAEZA_TEST_EXPIRED_TOKENS` (`app/testing/test-app.ts`).
 - Native sign-in tests that record an outgoing URL prove initiation, not that the OS opened a browser or delivered a callback. Verify callback delivery separately in the packaged app. Non-rendered tests do not prove native layout or system navigation.
 - CI provisions runner prerequisites and calls `mise verify`. Do not duplicate HK, builds, or suite selection in workflow YAML. Reuse the Compose database and SQLx rather than installing another PostgreSQL. Use unversioned hosted runner labels. Leave CI changes local for review until the user explicitly authorises publishing.
 
 ### Regenerate application SQL bindings
 
-Keep queries in `crates/pairidaezad/postgres/queries/` and SQLx migrations in `crates/pairidaezad/postgres/migrations/`. After changing either, run `mise run generate:sql:pairidaezad`. `sqlc.json` configures the Rust generator for `deadpool-postgres`. Keep browser-session migrations and persistence separate.
+Keep queries in `crates/pairidaezad-storage/postgres/queries/` and SQLx migrations in `crates/pairidaezad-storage/postgres/migrations/`. Create migrations with `mise run migration:add <description>`. After changing either, run `mise run generate:sql:pairidaezad-storage`. `sqlc.json` configures the Rust generator for `deadpool-postgres`. Keep browser-session migrations and persistence separate.
 
 **IMPORTANT**: After changes, run `mise verify`. It covers every check and test suite (`check` and `test`); do not run `mise check` or `mise run --force test` separately. If it fails on lint or formatting, `mise format` may auto-fix some of it; fix the rest by hand and rerun `mise verify`. A clean `mise format` is never verification.
 
@@ -212,7 +216,7 @@ For UI changes, complete the NSH check/build/test/run loop using the existing mi
 - Preserve security checks, typed error sources, and user-visible accessibility.
 - **When adding an API operation**: define its shared contract in `protocol`, authenticate and authorize at the API boundary, and update the OpenAPI description and affected clients.
 - **When adding UI/native behavior**: prefer TSX; use `app` only for required platform bindings, verify generated declarations, and exercise the real surface through NSH tooling.
-- **When adding SQL**: place application queries/migrations under `crates/pairidaezad/postgres/`, regenerate using the existing `generate:sql:pairidaezad` task, and retain isolated database tests.
+- **When adding SQL**: place application queries/migrations under `crates/pairidaezad-storage/postgres/`, regenerate using the existing `generate:sql:pairidaezad-storage` task, and retain isolated database tests.
 - **When adding a crate or entrypoint**: establish its dependency direction and error boundary first, update this table, and reuse existing mise conventions. Do not add hakari integration without instruction.
 
 ## Before Committing Checklist

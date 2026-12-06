@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { open } from "./testing/test-app";
+import { open, unique } from "./testing/test-app";
 
 test("sending a message shows it and a reply arrives", async () => {
   const app = await open("./App.tsx");
@@ -9,14 +9,6 @@ test("sending a message shows it and a reply arrives", async () => {
   await app.waitFor("tighten the intro");
   await app.waitFor("on it. I'll report back here when it's done.");
   expect(app.value("text:Message Writer")).toBe("");
-});
-
-test("an approval card is answered once", async () => {
-  const app = await open("./App.tsx");
-  await app.press("role:button[Chief of Staff]");
-  await app.press("role:button[Allow once]");
-  await app.waitFor("Allowed once");
-  await app.waitFor("role:button[Deny]", { state: "gone" });
 });
 
 test("an option question keeps its options once answered", async () => {
@@ -54,18 +46,19 @@ test("a reaction shows under its message", async () => {
 
 test("a new bot gets its own chat", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const name = unique("Recruiter");
   await app.press("role:button[Create]");
-  await app.press("text:New bot");
-  await app.type("label:Bot name", "Recruiter");
+  await app.press("id:bot-create-picker >> text:New bot");
+  await app.type("label:Bot name", name);
   await app.press("role:button[Create bot]");
-  await app.waitFor("hi, I'm Recruiter. tell me what you'd like me to take on.");
-  await app.waitFor("role:button[Recruiter]");
+  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
+  await app.waitFor(`role:button[${name}]`);
 });
 
 test("a new bot needs a name", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
   await app.press("role:button[Create]");
-  await app.press("text:New bot");
+  await app.press("id:bot-create-picker >> text:New bot");
   expect(app.enabled("role:button[Create bot]")).toBe(false);
   await app.waitFor("role:button[Cancel]");
 });
@@ -109,7 +102,7 @@ test("settings open as a dialog with sections beside the page", async () => {
   await app.press("role:button[Usage]");
   await app.waitFor("text:Send with Enter", { state: "gone" });
   await app.press("role:button[Close user settings]");
-  await app.waitFor("text:Message Chief of Staff");
+  await app.waitFor("role:button[Close user settings]", { state: "gone" });
 });
 
 test("on a phone, settings sections are pages with a way back", async () => {
@@ -126,13 +119,18 @@ test("on a phone, settings sections are pages with a way back", async () => {
 
 test("connecting and removing an app updates the sidebar count", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800 });
-  await app.waitFor("text:4 apps connected");
+  const connected = Number(
+    app
+      .texts()
+      .find((text) => text.endsWith(" apps connected"))
+      ?.split(" ")[0],
+  );
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
   await app.press("id:close-integrations");
-  await app.waitFor("text:5 apps connected");
+  await app.waitFor(`text:${connected + 1} apps connected`);
   await app.press("text:Connect apps");
-  await app.press("role:button[5 connected]");
+  await app.press(`role:button[${connected + 1} connected]`);
   await app.press("role:button[Open Notion]");
   app.onDialog((dialog) => {
     expect(dialog.title).toBe("Remove from every space?");
@@ -140,7 +138,7 @@ test("connecting and removing an app updates the sidebar count", async () => {
   });
   await app.press("role:button[Uninstall]");
   await app.press("id:close-integrations");
-  await app.waitFor("text:4 apps connected");
+  await app.waitFor(`text:${connected} apps connected`);
 });
 
 test("a template makes a bot with its prompt and opens its chat", async () => {

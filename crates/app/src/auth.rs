@@ -1,14 +1,12 @@
 use nsh_core::{prelude::*, storage::Storage};
-#[cfg(not(target_arch = "wasm32"))]
 use serde::{Deserialize, Serialize};
 
 /// Where the native session's tokens are kept on the device.
 const TOKEN_KEY: &str = "pairidaeza.tokens";
 
 /// Provider tokens from a sign-in or a refresh.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-#[cfg_attr(not(target_arch = "wasm32"), derive(Serialize, Deserialize))]
-#[cfg_attr(not(target_arch = "wasm32"), serde(rename_all = "camelCase", deny_unknown_fields))]
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tokens {
   /// Bearer token for the API.
   pub access_token: String,
@@ -73,28 +71,13 @@ impl NativeAuth {
 
   /// The tokens kept on the device, if any; kept tokens that are not valid tokens count as none.
   pub async fn stored() -> Option<Tokens> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-      Storage::get_item(TOKEN_KEY).and_then(|text| serde_json::from_str(&text).ok())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-      None
-    }
+    Storage::get_item(TOKEN_KEY).and_then(|text| serde_json::from_str(&text).ok())
   }
 
   /// Keeps `tokens` on the device.
   pub async fn store(tokens: Tokens) -> Result<(), String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-      let text = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
-      Storage::set_item(TOKEN_KEY, text).map_err(|e| e.to_string())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-      let _ = tokens;
-      Err("Native authentication is unavailable on web".into())
-    }
+    let text = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+    Storage::set_item(TOKEN_KEY, text).map_err(|e| e.to_string())
   }
 
   /// Removes the tokens kept on the device.
@@ -276,6 +259,7 @@ mod native {
   #[cfg(test)]
   mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn only_configured_additional_audiences_are_trusted() {
@@ -289,16 +273,14 @@ mod native {
 
     #[test]
     fn tokens_keep_optional_and_rotated_refresh_tokens() {
-      use serde_json::json;
-
-      let response: CoreTokenResponse = serde_json::from_value(json!({"access_token": "access", "token_type": "Bearer"})).unwrap();
+      let response: CoreTokenResponse = serde_json::from_str(r#"{"access_token": "access", "token_type": "Bearer"}"#).unwrap();
       let tokens = tokens_from(&response, None);
       assert_eq!(tokens.access_token, "access");
       assert_eq!(tokens.refresh_token, None);
       assert_eq!(tokens_from(&response, Some("old".into())).refresh_token.as_deref(), Some("old"));
 
       let rotated: CoreTokenResponse =
-        serde_json::from_value(json!({"access_token": "access", "token_type": "Bearer", "refresh_token": "new"})).unwrap();
+        serde_json::from_str(r#"{"access_token": "access", "token_type": "Bearer", "refresh_token": "new"}"#).unwrap();
       assert_eq!(tokens_from(&rotated, Some("old".into())).refresh_token.as_deref(), Some("new"));
     }
 
@@ -317,23 +299,72 @@ mod native {
       assert_eq!(params.get("code_challenge_method").map(String::as_str), Some("S256"));
     }
 
-    fn callback_from_event(message: &serde_json::Value) -> Option<&str> {
-      let event = &message["message"];
-      let params = &event["params"];
+    /// What ChromeDriver answers a performance log read with (`/se/log`).
+    #[derive(serde::Deserialize)]
+    struct PerformanceLog {
+      value: Vec<PerformanceEntry>,
+    }
+
+    /// One performance log entry: a DevTools event, encoded.
+    #[derive(serde::Deserialize)]
+    struct PerformanceEntry {
+      message: String,
+    }
+
+    /// A DevTools event, as a performance log entry's message holds it.
+    #[derive(serde::Deserialize)]
+    struct DevtoolsEvent {
+      message: DevtoolsMessage,
+    }
+
+    /// The event's method and the parameters a native redirect can show in.
+    #[derive(serde::Deserialize)]
+    struct DevtoolsMessage {
+      #[serde(default)]
+      method: String,
+      params: DevtoolsParams,
+    }
+
+    /// The parameters of the events a redirect or navigation shows in.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DevtoolsParams {
+      #[serde(default)]
+      headers: HashMap<String, String>,
+      response: Option<DevtoolsResponse>,
+      redirect_response: Option<DevtoolsResponse>,
+      request: Option<DevtoolsRequest>,
+      url: Option<String>,
+    }
+
+    /// A response's headers.
+    #[derive(serde::Deserialize)]
+    struct DevtoolsResponse {
+      #[serde(default)]
+      headers: HashMap<String, String>,
+    }
+
+    /// A request's URL.
+    #[derive(serde::Deserialize)]
+    struct DevtoolsRequest {
+      url: String,
+    }
+
+    fn callback_from_event(event: &DevtoolsEvent) -> Option<&str> {
+      let params = &event.message.params;
       let headers = [
-        &params["headers"],
-        &params["response"]["headers"],
-        &params["redirectResponse"]["headers"],
+        Some(&params.headers),
+        params.response.as_ref().map(|r| &r.headers),
+        params.redirect_response.as_ref().map(|r| &r.headers),
       ];
-      let locations = headers.into_iter().filter_map(|headers| {
+      let locations = headers.into_iter().flatten().filter_map(|headers| {
         headers
-          .as_object()?
           .iter()
-          .find_map(|(key, value)| key.eq_ignore_ascii_case("location").then(|| value.as_str()).flatten())
+          .find_map(|(key, value)| key.eq_ignore_ascii_case("location").then_some(value.as_str()))
       });
-      let navigation = match event["method"].as_str() {
-        Some("Network.requestWillBeSent") => params["request"]["url"].as_str(),
-        Some("Page.frameRequestedNavigation" | "Page.frameScheduledNavigation") => params["url"].as_str(),
+      let navigation = match event.message.method.as_str() {
+        "Network.requestWillBeSent" => params.request.as_ref().map(|request| request.url.as_str()),
+        "Page.frameRequestedNavigation" | "Page.frameScheduledNavigation" => params.url.as_deref(),
         _ => None,
       };
       locations
@@ -343,30 +374,57 @@ mod native {
 
     #[test]
     fn captures_native_redirect_from_chrome_events() {
-      use serde_json::json;
-
       let callback = "ai.lotsa.pairidaeza:/auth?code=example&state=example";
       for event in [
-        json!({"message": {"method": "Network.responseReceivedExtraInfo", "params": {"headers": {"location": callback}}}}),
-        json!({"message": {"method": "Network.requestWillBeSent", "params": {"redirectResponse": {"headers": {"Location": callback}}}}}),
-        json!({"message": {"method": "Network.requestWillBeSent", "params": {"request": {"url": callback}}}}),
-        json!({"message": {"method": "Page.frameRequestedNavigation", "params": {"url": callback}}}),
+        format!(
+          r#"{{"message": {{"method": "Network.responseReceivedExtraInfo", "params": {{"headers": {{"location": "{callback}"}}}}}}}}"#
+        ),
+        format!(
+          r#"{{"message": {{"method": "Network.requestWillBeSent", "params": {{"redirectResponse": {{"headers": {{"Location": "{callback}"}}}}}}}}}}"#
+        ),
+        format!(r#"{{"message": {{"method": "Network.requestWillBeSent", "params": {{"request": {{"url": "{callback}"}}}}}}}}"#),
+        format!(r#"{{"message": {{"method": "Page.frameRequestedNavigation", "params": {{"url": "{callback}"}}}}}}"#),
       ] {
+        let event: DevtoolsEvent = serde_json::from_str(&event).unwrap();
         assert_eq!(callback_from_event(&event), Some(callback));
       }
-      assert!(callback_from_event(&json!({"message": {"params": {"headers": {"Location": "https://example.com/"}}}})).is_none());
+      let other: DevtoolsEvent =
+        serde_json::from_str(r#"{"message": {"params": {"headers": {"Location": "https://example.com/"}}}}"#).unwrap();
+      assert!(callback_from_event(&other).is_none());
     }
 
     #[tokio::test]
     #[ignore = "requires the real identity provider and managed browser"]
     async fn real_provider_native_finish_and_bootstrap() {
-      use std::time::Duration;
+      use std::{fs, path::Path, time::Duration};
 
       use eyre::{WrapErr, eyre};
       use fantoccini::{Client, ClientBuilder, Locator};
-      use serde_json::{Value, json};
+      use reqwest::StatusCode;
+      use serde::Serialize;
 
-      async fn journey(client: &Client, user: &str, email: &str, password: &str) -> eyre::Result<()> {
+      use crate::bootstrap::Bootstrap;
+
+      /// A ChromeDriver log read.
+      #[derive(Serialize)]
+      struct LogRequest {
+        r#type: &'static str,
+      }
+
+      /// The Chrome binary and its arguments (`goog:chromeOptions`).
+      #[derive(Serialize)]
+      struct ChromeOptions {
+        binary: String,
+        args: [&'static str; 1],
+      }
+
+      /// Which browser logs to keep (`goog:loggingPrefs`).
+      #[derive(Serialize)]
+      struct LoggingPrefs {
+        performance: &'static str,
+      }
+
+      async fn journey(client: &Client, user: &str, email: &str, password: &str) -> eyre::Result<Tokens> {
         let started = begin().await.map_err(|error| eyre!(error)).wrap_err("start native authorization")?;
         client.goto(&started.url).await.wrap_err("open authorization")?;
         client
@@ -409,9 +467,9 @@ mod native {
         let log_url = format!("http://127.0.0.1:17812/session/{session}/se/log");
         let mut callback = None;
         for _ in 0..60 {
-          let entries: Value = http
+          let log: PerformanceLog = http
             .post(&log_url)
-            .json(&json!({"type": "performance"}))
+            .json(&LogRequest { r#type: "performance" })
             .send()
             .await
             .wrap_err("read browser network events")?
@@ -419,16 +477,15 @@ mod native {
             .wrap_err("browser network events rejected")?
             .json()
             .await
-            .wrap_err("parse browser network events")?;
-          if let Some(entries) = entries["value"].as_array() {
-            for entry in entries {
-              let Some(message) = entry["message"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
-                continue;
-              };
-              callback = callback_from_event(&message).map(str::to_owned);
-              if callback.is_some() {
-                break;
-              }
+            .wrap_err("decode browser network events")?;
+          for entry in log.value {
+            // The log holds every DevTools event; only those with a redirect's or navigation's shape can carry the callback.
+            let Ok(event) = serde_json::from_str::<DevtoolsEvent>(&entry.message) else {
+              continue;
+            };
+            callback = callback_from_event(&event).map(str::to_owned);
+            if callback.is_some() {
+              break;
             }
           }
           if callback.is_some() {
@@ -444,9 +501,14 @@ mod native {
         if tokens.access_token.is_empty() {
           return Err(eyre!("missing access token"));
         }
-        let access = tokens.access_token;
-        let bootstrap: Value = http
-          .get("http://127.0.0.1:17810/api/v1/data/bootstrap")
+        let access = tokens.access_token.clone();
+        // The run's API (.mise/lib/test-api.sh): this workspace load is the user's first, so it records them before the seed.
+        let workspace = format!(
+          "{}/api/v1/data/bootstrap",
+          std::env::var("PAIRIDAEZA_API_URL").expect("PAIRIDAEZA_API_URL must be set")
+        );
+        let bootstrap: Bootstrap = http
+          .get(workspace.as_str())
           .bearer_auth(access)
           .send()
           .await
@@ -455,18 +517,30 @@ mod native {
           .wrap_err("native bootstrap rejected")?
           .json()
           .await
-          .wrap_err("parse native bootstrap")?;
-        let fixture = bootstrap["documents"]["models"]["state"]["providers"]
-          .as_array()
-          .is_some_and(|providers| {
-            providers
-              .iter()
-              .any(|provider| provider["id"] == "openai-codex" && provider["name"] == "OpenAI Codex" && provider["model"] == "gpt-5.6-luna")
-          });
-        if bootstrap["user"]["email"].as_str() != Some(email) || !fixture {
-          return Err(eyre!("native bootstrap missing provider profile or workspace"));
+          .wrap_err("decode native bootstrap")?;
+        if bootstrap.user.email != email {
+          return Err(eyre!("native bootstrap is not the signed-in user's"));
         }
-        Ok(())
+        // The provider replaces the access token on refresh: the API must refuse the old one with 401, so a client refreshes or signs in.
+        let refresh_token = tokens
+          .refresh_token
+          .clone()
+          .ok_or_else(|| eyre!("the provider must issue a refresh token"))?;
+        let refreshed = refresh(refresh_token)
+          .await
+          .map_err(|error| eyre!(error))
+          .wrap_err("refresh native tokens")?;
+        let replaced = http
+          .get(workspace.as_str())
+          .bearer_auth(&tokens.access_token)
+          .send()
+          .await
+          .wrap_err("request bootstrap with the replaced token")?
+          .status();
+        if replaced != StatusCode::UNAUTHORIZED {
+          return Err(eyre!("a replaced access token must answer 401, got {replaced}"));
+        }
+        Ok(refreshed)
       }
 
       let user = std::env::var("TEST_USER").expect("TEST_USER must be set");
@@ -477,8 +551,18 @@ mod native {
         .install_default()
         .expect("install rustls crypto provider");
       let mut caps = serde_json::Map::new();
-      caps.insert("goog:chromeOptions".into(), json!({"binary": chrome, "args": ["--headless=new"]}));
-      caps.insert("goog:loggingPrefs".into(), json!({"performance": "ALL"}));
+      let chrome_options = ChromeOptions {
+        binary: chrome,
+        args: ["--headless=new"],
+      };
+      caps.insert(
+        "goog:chromeOptions".into(),
+        serde_json::to_value(chrome_options).expect("encode Chrome options"),
+      );
+      caps.insert(
+        "goog:loggingPrefs".into(),
+        serde_json::to_value(LoggingPrefs { performance: "ALL" }).expect("encode logging preferences"),
+      );
       let client = ClientBuilder::rustls()
         .expect("WebDriver TLS setup failed")
         .capabilities(caps)
@@ -487,8 +571,25 @@ mod native {
         .expect("WebDriver session could not start");
       let result = journey(&client, &user, &email, &password).await;
       let closed = client.close().await;
-      result.expect("native provider authentication journey failed");
+      let tokens = result.expect("native provider authentication journey failed");
       closed.expect("WebDriver session could not close");
+      // The UI test runs start the app signed in with these tokens, and the refresh test with them expired (app/testing/test-app.ts);
+      // the journey's workspace load against the run's API is the user's first, which records them before the seed (.mise/lib/test-api.sh).
+      let session = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-session");
+      fs::create_dir_all(&session).expect("create the test session directory");
+      let expired = Tokens {
+        access_token: "expired".into(),
+        expires_at: Some(0),
+        ..tokens.clone()
+      };
+      fs::write(session.join("tokens.json"), serde_json::to_string(&tokens).expect("encode tokens"))
+        .expect("write the test session tokens");
+      fs::write(
+        session.join("expired.json"),
+        serde_json::to_string(&expired).expect("encode tokens"),
+      )
+      .expect("write the expired test session tokens");
+      fs::write(session.join("access-token"), &tokens.access_token).expect("write the test session access token");
     }
 
     #[tokio::test]

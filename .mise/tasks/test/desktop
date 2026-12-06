@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 
-#MISE description="Verify the desktop application, including native authentication"
+#MISE description="Verify the desktop application, including native authentication, against the real API"
 #MISE depends=["build:debug"]
-#MISE daemons=["api"]
+#MISE daemons=["webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
+source .mise/lib/test-api.sh
 # Linux: nsh runs its GTK host on X11; a virtual display keeps test windows off the user's session.
 run=()
 case "$(uname -s)" in
@@ -22,14 +23,17 @@ MINGW* | MSYS* | CYGWIN*) target=windows ;;
 	;;
 esac
 
-status=0
+trap 'stop_test_api || exit 1' EXIT
+start_test_api
+test_session_sign_in
+seed_test_api
+
 shopt -s globstar
 for test_file in ./app/**/*.test.ts ./app/**/*.test.tsx; do
 	[[ -f "$test_file" ]] || continue
 	if [[ "$test_file" == *.native.test.tsx || "$test_file" == *.headless.test.tsx ]]; then
-		nsh test "$test_file" "$@" || status=$?
+		nsh test "$test_file" "$@"
 	else
-		${run[@]+"${run[@]}"} nsh test "$test_file" "$@" --target "$target" || status=$?
+		${run[@]+"${run[@]}"} nsh test "$test_file" "$@" --target "$target"
 	fi
 done
-exit "$status"

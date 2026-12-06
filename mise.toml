@@ -65,6 +65,7 @@ android-sdk = { version = "latest", os = ["linux"] }
 "cargo:docsrs-mcp" = { version = "latest", install_env = { PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig" } }
 oxfmt = "latest"
 oxlint = "latest"
+"cargo:wasm-bindgen-cli" = "latest"
 
 [secrets.fnox]
 
