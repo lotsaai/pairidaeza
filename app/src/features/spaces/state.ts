@@ -5,6 +5,7 @@ import { boot, bootstrapped, send } from "../../lib/api";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
 import { reject, track } from "../../lib/ops";
+import { chats } from "../../lib/sidebar";
 import { activeOrganization } from "../account";
 
 export type { Member, Space } from "pairidaeza/native";
@@ -20,7 +21,6 @@ effect(() => {
 effect(() => {
   if (sessionUser() === null) spaces.set([]);
 });
-const storedChats = fixtures.field("chats");
 
 /** The space new bots, groups and sections go into: the one the user chose while it exists, else the default space. */
 const currentSpace = signal<string | null>(null);
@@ -109,15 +109,11 @@ export const removeMember = (spaceId: string, memberId: string): Promise<void> =
   });
 
 /** The user leaves a space: it leaves their sidebar. */
-export const leaveSpace = (spaceId: string): Promise<void> => {
-  const gone = new Set(
-    storedChats()
-      .filter((c) => c.spaceId === spaceId)
-      .map((c) => c.id),
-  );
-  return fixtures.commit({
-    kind: "space.leave",
-    target: spaceId,
-    values: { spaces: spaces().filter((x) => x.id !== spaceId), chats: storedChats().filter((c) => !gone.has(c.id)) },
-  });
-};
+export const leaveSpace = (spaceId: string): Promise<void> =>
+  fixtures
+    .commit({
+      kind: "space.leave",
+      target: spaceId,
+      values: { spaces: spaces().filter((x) => x.id !== spaceId) },
+    })
+    .then(() => chats.update((all) => all.filter((c) => c.spaceId !== spaceId)));

@@ -27,6 +27,15 @@ pub enum Error {
   /// The owner's default bot cannot be deleted.
   #[error("default bot cannot be deleted")]
   DefaultBot,
+  /// A bot's own chat goes with the bot; only group chats are deleted on their own.
+  #[error("a bot's own chat cannot be deleted")]
+  BotThread,
+  /// A stored thread has no title: its bot is missing or its definition has no name.
+  #[error("thread {id} has no title")]
+  UntitledThread {
+    /// The thread's identifier.
+    id: String,
+  },
   /// A different writer updated this bot.
   #[error("bot revision conflict")]
   Conflict(Box<StoredBot>),

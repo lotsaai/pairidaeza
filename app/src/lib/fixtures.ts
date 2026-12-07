@@ -31,7 +31,6 @@ export const fixtures = defineNamespace<WorkspaceState>(
     },
     appearance: "system",
     messages: {},
-    unreadMarkers: {},
   },
   { select: (bootstrap) => bootstrap.documents.workspace, decode: (text) => WorkspaceDecoder.decode(text) },
 );

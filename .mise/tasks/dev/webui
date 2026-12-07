@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+#MISE description="Run the development browser server behind the NSH dev server (dev:web)"
+#MISE depends=["build:debug", "dist:web"]
+#MISE dir="{{config_root}}"
+
+set -euo pipefail
+
+export PAIRIDAEZA_WEB_DIST="${PAIRIDAEZA_WEB_DIST:-target/dist/web/pairidaeza}"
+exec target/debug/webui "$@"

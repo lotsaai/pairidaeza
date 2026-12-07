@@ -48,14 +48,15 @@ struct App {
 pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> {
   let origin = security::web_origin(&config.origin).ok_or_else(|| eyre::eyre!("invalid web origin"))?;
   let redirect = Url::parse(&config.auth.redirect_uri)?;
-  if redirect.origin() != origin.origin()
+  // The callback is the browser's address for this server, which a forwarding development server may give a different origin.
+  if !matches!(redirect.scheme(), "http" | "https")
     || !redirect.username().is_empty()
     || redirect.password().is_some()
     || redirect.path() != "/auth/zitadel/callback"
     || redirect.query().is_some()
     || redirect.fragment().is_some()
   {
-    eyre::bail!("callback URI must match the web origin");
+    eyre::bail!("callback URI must be the sign-in callback path");
   }
   if config.auth.client_id.trim().is_empty() || config.auth.project_id.trim().is_empty() || config.auth.session_ttl_hours == 0 {
     eyre::bail!("OAuth client, audience and session lifetime are required");

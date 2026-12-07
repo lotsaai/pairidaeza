@@ -23,6 +23,8 @@ test("a 409 adopts another device's change and fails the save with a note", asyn
   const other = await start("../../testing/api-test-app.tsx");
   await other.waitFor("ready");
   await other.press("role:button[First]");
+  // "Saved" shows before the press too: wait for the PATCH to go out, then for its answer.
+  await other.waitUntil(() => other.requests().some((request) => request.method === "PATCH"));
   await other.waitFor("Saved");
   await stale.press("role:button[Add item]");
   await stale.waitFor("text:Value: first");

@@ -37,4 +37,4 @@ DELETE FROM bots b
 USING space_members m JOIN users u ON u.id = m.user_id
 WHERE m.space_id = b.space_id AND u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject)
   AND b.id = sqlc.arg(id) AND NOT b.is_default
-RETURNING b.id;
+RETURNING b.id, b.space_id;

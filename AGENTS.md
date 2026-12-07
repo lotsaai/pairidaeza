@@ -17,9 +17,9 @@ Pairidaeza combines an NSH TSX interface with Rust native bindings, a browser se
 | `app` | NSH native bindings and native authentication | NSH/platform and authentication libraries; no server implementation crates |
 | `webui` | Browser HTTP server, OAuth, PostgreSQL sessions, asset serving, API forwarding | `protocol`, `telemetry`, HTTP/authentication/storage libraries |
 | `pairidaezad` | API HTTP server, JWT validation, request parsing, response mapping | `protocol`, `telemetry`, `pairidaezad-engine`, HTTP/authentication libraries |
-| `pairidaezad-engine` | Application operations and authorization: tenancy, bots | `protocol`, `pairidaezad-storage`; no HTTP or JWT libraries |
+| `pairidaezad-engine` | Application host: authorization, persistence, credentials and coordination. Vertical slices (`access`, `bots`, `conversations`) implement `bot-runtime`'s state traits directly; `coordination` holds every operation whose effects cross slices | `bot-runtime`, `protocol`, `pairidaezad-storage`; no HTTP or JWT libraries |
 | `pairidaezad-storage` | PostgreSQL pool, SQLx migrations, sqlc-generated queries | PostgreSQL libraries; no other workspace crates |
-| `bot-runtime` | Bot behaviour and runtime contracts (ADR-001) | Runtime libraries; no server crates |
+| `bot-runtime` | Bot domain (ADR-001): `Bot`, conversation and thread types, and later messages, history, run events and tools, plus the typed state-access traits the host implements. Uses the shared `protocol` types (`BotDefinition` and its value types) rather than copies. No Rig or authorization | `protocol`; no other workspace crates |
 | `protocol` | Shared API contracts and schemas | Serialization, schema, and validation libraries; no other workspace crates |
 | `telemetry` | Shared tracing, metrics, logs, and shutdown | Observability libraries; no other workspace crates |
 
@@ -171,11 +171,11 @@ Run `mise install` after changing the project's tool configuration.
 | `mise build` | Run the tests, then build release `pairidaezad` and `webui` in `target/release/`. |
 | `mise run dev:desktop` | Run the packaged desktop app in the foreground. |
 | `mise run dev:ios` / `mise run dev:android` | Run the app on an iOS simulator or an Android device or emulator. |
-| `mise run dev:web` | Run `webui` with development assets. Does not launch a browser. |
+| `mise run dev:web` | Run the app from the NSH dev server on `http://127.0.0.1:17811/` with hot reload; `/api` and `/auth` go to the `webui` daemon on 17815. |
 
 ### Run the app and services
 
-- For a managed browser run, use `mise daemons start webui`, then open `http://127.0.0.1:17811/`. The `webui` daemon starts or reuses `api`. The defaults are port 17811 for `webui` and 17810 for `api`. Both expose `/healthz`. Inspect their logs with `mise daemons logs api webui`.
+- For a browser run, use `mise run dev:web`, then open `http://127.0.0.1:17811/`, the registered callback's origin. It starts or reuses the `webui` daemon on 17815, which starts or reuses `api` on 17810, and forwards `/api` and `/auth` there (`nsh.json` `web.proxy`). Both daemons expose `/healthz`. Inspect their logs with `mise daemons logs api webui`.
 - Browser sessions need PostgreSQL. Start the existing service with `docker compose up -d --wait postgres`. Create the configured database with SQLx (`sqlx database create` with `DATABASE_URL` set to `PAIRIDAEZA_DATABASE_URL`). The development database is `pairidaeza_dev` by default. `webui` creates its session tables at startup. Fixture application data needs no seed.
 - Desktop and mobile launch tasks start or reuse `api`. Desktop packages the app when its inputs change. Use `mise watch dev:desktop` to relaunch after edits, but finish any sign-in first: restarting loses the pending authentication transaction. Close other Pairidaeza instances before testing the shared native callback. The macOS launch task registers the packaged app with Launch Services. Linux requires `xdg-mime` on `PATH`.
 - Start an iOS simulator before running an iOS task. Connect an Android target before running `mise run dev:android`. Both Android tasks set up `adb reverse` for a loopback API URL.

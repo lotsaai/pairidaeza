@@ -6,12 +6,14 @@ Replace the fixture `workspace` document with a persistent domain model, then de
 
 ## Status
 
-- **T1, T2, T3: implemented.**
+- **Contract order for every following PR (messages, runs, tools).** Define the domain contract in `bot-runtime` first (types plus the state-access trait the run needs), then implement it in the matching `pairidaezad-engine` slice, which maps to and from the `protocol` wire types. `protocol` keeps only the HTTP contract. Operations whose effects cross slices go through the engine's `coordination` module.
+- **T1, T2, T3, T4: implemented.**
 - **Differences from the sections below:**
   - T2 kept all existing bot ids, because every stored id was already a UUIDv7.
   - Only an organization's default space gets the default bot; spaces created later start empty.
   - Organization management covers create, rename and delete. The client offers only rename, delete and switching, because no screen creates organizations yet.
   - The active organization is a per-user client setting, saved under `pairidaeza.activeOrganization`.
+  - T4 has no `chat_groups` table: a group is a thread with a name (`threads.bot_id` XOR `threads.name`), and a bot's own thread has the bot's id. Per-user state is one `thread_states` row (pinned, archived, unread, unread marker, snooze, section, position) instead of `thread_reads` plus a section assignment table; sections are `sections`, per user per space. `preview` and `time` stay empty until T5. Sidebar order is the caller's `position`, with never-reordered chats first, newest first.
 - **Still mock-backed until T8:** space invites, removing a member and leaving a space. These still write the `spaces` field of the mock document. The real API refuses those writes, so the actions show a failure.
 
 ## Domain model

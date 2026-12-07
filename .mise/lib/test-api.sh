@@ -1,11 +1,15 @@
 # shellcheck shell=bash
 # Sourced by the UI test tasks. The app under test talks to a real pairidaezad: each test run gets one server on its own
-# PostgreSQL database (start_test_api, removed by stop_test_api), and no other server is started or used. The run's sign-in
-# (test_session_sign_in) loads the workspace against that server, which records the test user; seed_test_api then adds the bots
-# the tests start from. Test files read the tokens from PAIRIDAEZA_TEST_TOKENS and PAIRIDAEZA_TEST_EXPIRED_TOKENS.
+# PostgreSQL database (start_test_api, removed by stop_test_api). The browser UI task also starts the run's own webui in front of
+# it (start_test_webui). The run's sign-in (test_session_sign_in) loads the workspace against the API, which records the test user;
+# seed_test_api then adds the bots the tests start from. Test files read the tokens from PAIRIDAEZA_TEST_TOKENS and
+# PAIRIDAEZA_TEST_EXPIRED_TOKENS, and the browser session from PAIRIDAEZA_TEST_WEB_SESSION.
 
 test_api_addr=127.0.0.1:17820
 export PAIRIDAEZA_API_URL="http://$test_api_addr"
+# The run's browser server: its own origin and registered callback, apart from the development one.
+test_web_addr=127.0.0.1:17821
+test_web_url="http://$test_web_addr"
 
 # Starts one fresh API and database for the whole test run. A task traps EXIT with stop_test_api first.
 start_test_api() {
@@ -39,8 +43,33 @@ seed_test_api() {
 	docker compose exec -T postgres psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-api.sql
 }
 
-# Stops the API the run started and drops its database.
+# Starts the run's browser server in front of the run's API, with its sessions in the run's database. The browser UI tests reach
+# it through the NSH dev server (`nsh test --proxy`). After start_test_api.
+start_test_webui() {
+	RUST_LOG=warn PAIRIDAEZA_DATABASE_URL=$test_api_database_url PAIRIDAEZA_WEB_DIST=target/dist/web/pairidaeza \
+		PAIRIDAEZA_WEB_ADDR=$test_web_addr PAIRIDAEZA_WEB_URL=$test_web_url PAIRIDAEZA_WEB_ORIGIN=$test_web_url \
+		PAIRIDAEZA_AUTH__REDIRECT_URI="$test_web_url/auth/zitadel/callback" target/debug/webui &
+	test_webui_pid=$!
+	curl --fail --silent --show-error --retry 100 --retry-delay 1 --retry-connrefused --retry-max-time 60 "$test_web_url/healthz"
+	# Another server on the port answers the health check too: the run's own browser server must still be running.
+	kill -0 "$test_webui_pid"
+}
+
+# Signs TEST_USER in through the run's browser server; the browser UI tests start their pages with its session cookie.
+test_web_session_sign_in() {
+	PAIRIDAEZA_WEB_ORIGIN=$test_web_url PAIRIDAEZA_TEST_CHROME=$(command -v chrome) \
+		cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
+		-E 'test(real_provider_web_session)'
+	PAIRIDAEZA_TEST_WEB_SESSION=$(<target/test-session/web-session)
+	export PAIRIDAEZA_TEST_WEB_SESSION
+}
+
+# Stops the servers the run started and drops its database.
 stop_test_api() {
+	if [[ -n "${test_webui_pid:-}" ]]; then
+		kill "$test_webui_pid"
+		wait "$test_webui_pid" || true
+	fi
 	if [[ -n "${test_api_pid:-}" ]]; then
 		kill "$test_api_pid"
 		wait "$test_api_pid" || true

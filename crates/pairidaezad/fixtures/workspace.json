@@ -64,77 +64,6 @@
       "computer": "team"
     }
   ],
-  "chats": [
-    {
-      "id": "chief",
-      "botIds": ["chief"],
-      "title": "Chief of Staff",
-      "preview": "three things matter this week: Board deck is due Thursday.",
-      "time": "8:32 AM",
-      "pinned": true,
-      "unread": true,
-      "spaceId": "personal"
-    },
-    {
-      "id": "inbox",
-      "botIds": ["inbox"],
-      "title": "Inbox",
-      "preview": "sent. the other 8 drafts are waiting in Drafts.",
-      "time": "7:14 AM",
-      "unread": true,
-      "spaceId": "personal"
-    },
-    {
-      "id": "researcher",
-      "botIds": ["researcher"],
-      "title": "Researcher",
-      "preview": "here's the weekly growth review. best week since March.",
-      "time": "9:04 AM",
-      "spaceId": "personal"
-    },
-    {
-      "id": "writer",
-      "botIds": ["writer"],
-      "title": "Writer",
-      "preview": "cut it to 284 words. kept the customer quote.",
-      "time": "Fri",
-      "spaceId": "personal"
-    },
-    {
-      "id": "sales",
-      "botIds": ["sales"],
-      "title": "Sales",
-      "preview": "done. 40 accounts researched, 18 drafts ready.",
-      "time": "Yesterday",
-      "spaceId": "personal"
-    },
-    {
-      "id": "finance",
-      "botIds": ["finance"],
-      "title": "Finance",
-      "preview": "filed. 9 receipts, €1,284 total, nothing outstanding.",
-      "time": "Yesterday",
-      "sectionId": "ops",
-      "spaceId": "personal"
-    },
-    {
-      "id": "triage",
-      "botIds": ["triage"],
-      "title": "Bug Triage",
-      "preview": "12 new issues: 3 duplicates closed, 2 reproduced.",
-      "time": "Fri",
-      "sectionId": "ops",
-      "spaceId": "personal"
-    },
-    {
-      "id": "launch",
-      "botIds": ["researcher", "writer", "sales"],
-      "title": "Launch team",
-      "preview": "checked. nothing in the note contradicts what we quote.",
-      "time": "9:55 AM",
-      "spaceId": "personal"
-    }
-  ],
   "routines": [
     {
       "id": "r1",
@@ -192,13 +121,6 @@
       "title": "Accounts watch",
       "updated": "Fri",
       "markdown": "- **Orbit**: renewal in 30 days\n- **Northwind**: asked about guests"
-    }
-  ],
-  "sections": [
-    {
-      "id": "ops",
-      "spaceId": "personal",
-      "name": "Operations"
     }
   ],
   "spaces": [
@@ -501,6 +423,5 @@
       }
     ]
   },
-  "unreadMarkers": {},
   "approvalMode": "auto"
 }

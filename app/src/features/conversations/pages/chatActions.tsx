@@ -18,7 +18,7 @@ import {
 import { botById, deleteBot } from "../../bots";
 
 /** The operations that remove a chat: deleting a group chat, or a bot with its own chat. */
-export const deleteOpKinds = ["chat.delete", "bot.delete", "bot.delete.cleanup"] as const;
+export const deleteOpKinds = ["chat.delete", "chat.delete.cleanup", "bot.delete", "bot.delete.cleanup"] as const;
 
 /** Every operation a chat row can start: a failure of one shows under the row. */
 export const chatOpKinds = [
@@ -29,6 +29,7 @@ export const chatOpKinds = [
   "chat.snooze",
   "chat.reorder",
   "chat.delete",
+  "chat.delete.cleanup",
   "bot.delete",
   "bot.delete.cleanup",
   "chat.clearHistory",

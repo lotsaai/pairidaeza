@@ -2,6 +2,7 @@ import { effect, signal } from "nsh";
 import { BotDecoder, type Chat, type Message, type Routine } from "pairidaeza/native";
 import { sessionUser, type User } from "../../lib/auth";
 import { bootstrapped, send } from "../../lib/api";
+import { chats as storedChats, reloadChats } from "../../lib/sidebar";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
 import { reject, track } from "../../lib/ops";
@@ -42,7 +43,6 @@ effect(() => {
 effect(() => {
   if (sessionUser() === null) bots.set([]);
 });
-const storedChats = fixtures.field("chats");
 const routines = fixtures.field("routines");
 const pages = fixtures.field("pages");
 const runs = fixtures.field("runs");
@@ -67,7 +67,7 @@ export const allBots = () => bots();
 /** Every page (tracked where read). */
 export const allPages = () => pages();
 
-/** Creates a bot on its own endpoint, then its chat with the first greeting; resolves with the bot once both are saved. */
+/** Creates a bot on its own endpoint, which gives it its own chat, then writes the first greeting; resolves with the bot once both are saved. */
 export function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
   const name = spec.name.trim();
   const spaceId = currentSpaceId();
@@ -82,7 +82,6 @@ export function createBot(spec: { name: string; color: string; instructions?: st
     const created = BotDecoder.bot(await response.text());
     if (sessionUser() !== owner) throw new Error("Session changed while creating bot. Reload the app.");
     bots.update((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
-    const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "New bot", time: "Now", spaceId };
     const greeting: Message = {
       id: newId(),
       kind: "bot",
@@ -92,8 +91,12 @@ export function createBot(spec: { name: string; color: string; instructions?: st
     await fixtures.commit({
       kind: "bot.chat",
       target: created.id,
-      values: { chats: [chat, ...storedChats()], messages: { ...messages(), [created.id]: [greeting] } },
+      values: { messages: { ...messages(), [created.id]: [greeting] } },
     });
+    // The server made the chat with the bot. It joins the list only now: listed earlier, the wide layout would show it before
+    // `bot.create` confirms, and the follow-up that opens it would close whatever the user opened in the meantime.
+    const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "", time: "", spaceId };
+    storedChats.update((all) => (all.some((c) => c.id === chat.id) ? all : [chat, ...all]));
     return created;
   });
 }
@@ -171,8 +174,8 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
   return done;
 }
 
-/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. Groups lose it;
- * one left under two bots goes. Bots it created stay. The default bot cannot be deleted. */
+/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. The server takes
+ * the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot cannot be deleted. */
 export function deleteBot(id: string): Promise<void> {
   const bot = botById(id);
   if (!bot || bot.isDefault) return reject({ kind: "bot.delete", target: id }, "rejected");
@@ -184,22 +187,14 @@ export function deleteBot(id: string): Promise<void> {
     if (sessionUser() !== owner) throw new Error("Session changed while deleting bot. Reload the app.");
     botWrites.delete(id);
     bots.update((all) => all.filter((b) => b.id !== id));
-    const kept = storedChats().flatMap((c) => {
-      if (c.id === id) return [];
-      if (!c.botIds.includes(id)) return [c];
-      const botIds = c.botIds.filter((b) => b !== id);
-      return botIds.length >= GROUP_MEMBER_MIN ? [{ ...c, botIds }] : [];
-    });
-    const gone = new Set(
-      storedChats()
-        .filter((c) => !kept.some((k) => k.id === c.id))
-        .map((c) => c.id),
-    );
+    const before = storedChats();
+    await reloadChats();
+    const kept = new Set(storedChats().map((c) => c.id));
+    const gone = new Set(before.filter((c) => !kept.has(c.id)).map((c) => c.id));
     await fixtures.commit({
       kind: "bot.delete.cleanup",
       target: id,
       values: {
-        chats: kept,
         messages: Object.fromEntries(Object.entries(messages()).filter(([chatId]) => !gone.has(chatId))),
         runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
         routines: routines().filter((r) => r.botId !== id),

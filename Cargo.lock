@@ -488,6 +488,10 @@ dependencies = [
 [[package]]
 name = "bot-runtime"
 version = "0.1.0"
+dependencies = [
+ "protocol",
+ "serde_json",
+]
 
 [[package]]
 name = "brotli"
@@ -3851,6 +3855,7 @@ dependencies = [
 name = "pairidaezad-engine"
 version = "0.1.0"
 dependencies = [
+ "bot-runtime",
  "deadpool-postgres",
  "jiff 0.2.46",
  "pairidaezad-storage",

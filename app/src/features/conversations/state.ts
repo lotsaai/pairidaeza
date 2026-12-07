@@ -1,18 +1,19 @@
 import { cleanup, effect, signal } from "nsh";
-import type { Chat, Message, Reply, Section } from "pairidaeza/native";
+import { type Chat, ChatDecoder, type Message, type Reply, type Section } from "pairidaeza/native";
 import { allBots, botById, GROUP_MEMBER_MAX, updateBot } from "../bots";
 import { type Bot } from "../bots";
+import { send } from "../../lib/api";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
-import { failedOp, onConfirmed, operations, pendingOp } from "../../lib/ops";
+import { failedOp, onConfirmed, operations, pendingOp, track } from "../../lib/ops";
+import { chats as storedChats, sections } from "../../lib/sidebar";
 import { currentSpaceId } from "../spaces";
 
 export type { AskAction, AskVariant, Chat, Message, Reply, Run, RunStatus, Section } from "pairidaeza/native";
 
 export const GROUP_NAME_MAX_LENGTH = 80;
 
-const storedChats = fixtures.field("chats");
-/** A bot's own chat (its id is the bot's) shows the bot's name, as bootstrap titles it on the server: a rename writes only the bot. */
+/** A bot's own chat (its id is the bot's) shows the bot's name, as the server titles it: a rename writes only the bot. */
 const chats = () => {
   const names = new Map(allBots().map((b) => [b.id, b.name]));
   return storedChats().map((c) => {
@@ -20,17 +21,8 @@ const chats = () => {
     return name === undefined || name === c.title ? c : { ...c, title: name };
   });
 };
-const sections = fixtures.field("sections");
 const runs = fixtures.field("runs");
 const messages = fixtures.field("messages");
-const unreadMarkers = fixtures.field("unreadMarkers");
-
-/** A record without `key`; the same record when it has none. */
-function without<V>(record: Record<string, V>, key: string): Record<string, V> {
-  if (!(key in record)) return record;
-  const { [key]: _gone, ...rest } = record;
-  return rest;
-}
 
 /** The longest delay `setTimeout` takes. */
 const MAX_TIMEOUT = 2147483647;
@@ -49,7 +41,7 @@ effect(() => {
   cleanup(() => clearTimeout(id));
 });
 
-export const unreadMarker = (chatId: string) => unreadMarkers()[chatId];
+export const unreadMarker = (chatId: string): string | undefined => chatById(chatId)?.unreadMarker ?? undefined;
 
 /** Chats not archived (tracked where read). */
 export const allChats = () => chats().filter((c) => !c.archived);
@@ -72,14 +64,63 @@ export const allRuns = () => runs();
 /** A chat's newest run, or undefined (tracked where read). */
 export const latestRun = (chatId: string) => runs().find((r) => r.chatId === chatId);
 
-/** The stored chats with `patch` applied to one. */
-const patchChat = (id: string, patch: Partial<Chat>) => storedChats().map((c) => (c.id === id ? { ...c, ...patch } : c));
+const chatPath = (id: string) => `/api/v1/chats/${encodeURIComponent(id)}`;
+const sectionPath = (id: string) => `/api/v1/sections/${encodeURIComponent(id)}`;
 
-/** An optimistic change to one chat. */
-const setChat = (kind: string, id: string, patch: Partial<Chat>): Promise<void> => {
-  storedChats.set(patchChat(id, patch));
-  return fixtures.save({ kind, target: id, fields: ["chats"] });
-};
+/** Throws once the request failed, after `undo` put back what the screen showed ahead of it. */
+async function confirmed(request: Promise<Response>, failure: string, undo: () => void = () => {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await request;
+  } catch (error) {
+    undo();
+    throw error;
+  }
+  if (!response.ok) {
+    undo();
+    throw new Error(`${failure} (HTTP ${response.status})`);
+  }
+  return response;
+}
+
+/** One write at a time, in the order made: a chat's state goes whole, so two in flight could land the older one last. */
+let writes: Promise<void> = Promise.resolve();
+function queued<T>(work: () => Promise<T>): Promise<T> {
+  const run = writes.then(work);
+  writes = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+/** What the server keeps about a chat for the user. */
+const stateOf = (chat: Chat) => ({
+  pinned: chat.pinned ?? false,
+  archived: chat.archived ?? false,
+  unread: chat.unread ?? false,
+  unreadMarker: chat.unreadMarker ?? null,
+  snoozedUntil: chat.snoozedUntil ?? null,
+  sectionId: chat.sectionId ?? null,
+});
+
+/** A change to one chat: it shows at once, is saved as the chat's state, and goes back if the save fails. */
+function setChat(kind: string, id: string, patch: Partial<Chat>, target = id): Promise<void> {
+  const before = storedChats().find((c) => c.id === id);
+  if (!before) return Promise.resolve();
+  const undo: Partial<Chat> = Object.fromEntries((Object.keys(patch) as (keyof Chat)[]).map((key) => [key, before[key]]));
+  storedChats.update((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  return track({ kind, target }, () =>
+    queued(async () => {
+      const current = storedChats().find((c) => c.id === id);
+      // Deleted meanwhile: nothing left to save.
+      if (!current) return;
+      await confirmed(send(`${chatPath(id)}/state`, "PUT", stateOf(current)), "Saving chat failed", () =>
+        storedChats.update((all) => all.map((c) => (c.id === id ? { ...c, ...undo } : c))),
+      );
+    }),
+  );
+}
 
 export const setChatPinned = (id: string, pinned: boolean) => setChat("chat.pin", id, { pinned });
 export const setChatUnread = (id: string, unread: boolean) => setChat("chat.unread", id, { unread });
@@ -90,53 +131,51 @@ export const setChatSection = (id: string, sectionId: string | null) => setChat(
 export function markOpened(id: string): Promise<void> {
   const chat = chatById(id);
   // Nothing changes: no write, so the sidebar does not regroup.
-  if (!chat || (!chat.unread && !hasWoken(chat) && unreadMarkers()[id] === undefined)) return Promise.resolve();
+  if (!chat || (!chat.unread && !hasWoken(chat) && !chat.unreadMarker)) return Promise.resolve();
   const now = Date.now();
-  storedChats.set(
-    storedChats().map((c) =>
-      c.id === id ? { ...c, unread: false, snoozedUntil: c.snoozedUntil != null && c.snoozedUntil <= now ? null : c.snoozedUntil } : c,
-    ),
-  );
-  unreadMarkers.set(without(unreadMarkers(), id));
-  return fixtures.save({ kind: "chat.open", target: id, fields: ["chats", "unreadMarkers"] });
+  const snoozedUntil = chat.snoozedUntil != null && chat.snoozedUntil <= now ? null : chat.snoozedUntil;
+  return setChat("chat.open", id, { unread: false, unreadMarker: null, snoozedUntil });
 }
 
 /** Marks a chat unread from one message on: the sidebar shows it unread and a divider shows before the message. */
-export const markMessageUnread = (chatId: string, messageId: string): Promise<void> => {
-  storedChats.set(patchChat(chatId, { unread: true }));
-  unreadMarkers.update((m) => ({ ...m, [chatId]: messageId }));
-  return fixtures.save({ kind: "message.markUnread", target: messageId, fields: ["chats", "unreadMarkers"] });
-};
+export const markMessageUnread = (chatId: string, messageId: string): Promise<void> =>
+  setChat("message.markUnread", chatId, { unread: true, unreadMarker: messageId }, messageId);
 
 /** Snoozes a chat until `until` (ms), or wakes it with null; the list redraws when it wakes. */
 export const snoozeChat = (id: string, until: number | null) => setChat("chat.snooze", id, { snoozedUntil: until, pinned: false });
 
 /** Adds a section at the end of a space's sections (and moves `chatId` into it); resolves with it once saved. */
 export function createSection(name: string, options: { spaceId?: string; chatId?: string } = {}): Promise<Section> {
-  const section: Section = { id: newId(), spaceId: options.spaceId ?? currentSpaceId(), name: name.trim() };
+  const spaceId = options.spaceId ?? currentSpaceId();
   const { chatId } = options;
-  return fixtures.commit({
-    kind: "section.create",
-    target: section.spaceId,
-    values: {
-      sections: [...sections(), section],
-      ...(chatId ? { chats: patchChat(chatId, { sectionId: section.id, pinned: false }) } : {}),
-    },
-    result: section,
+  return track({ kind: "section.create", target: spaceId }, async () => {
+    const response = await confirmed(send("/api/v1/sections", "POST", { spaceId, name: name.trim() }), "Creating section failed");
+    const section = ChatDecoder.section(await response.text());
+    sections.update((all) => [...all, section]);
+    // The move is a chat operation of its own: its failure shows under the chat's row.
+    if (chatId) void setChat("chat.section", chatId, { sectionId: section.id, pinned: false });
+    return section;
   });
 }
 
 /** Moves `sourceId` to `targetId`'s place in the order (array order is the sidebar order). */
-export const reorderChat = (sourceId: string, targetId: string): Promise<void> => {
-  const next = [...storedChats()];
+export function reorderChat(sourceId: string, targetId: string): Promise<void> {
+  const before = storedChats();
+  const next = [...before];
   const from = next.findIndex((c) => c.id === sourceId);
   const to = next.findIndex((c) => c.id === targetId);
   if (from < 0 || to < 0 || from === to) return Promise.resolve();
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
   storedChats.set(next);
-  return fixtures.save({ kind: "chat.reorder", target: sourceId, fields: ["chats"] });
-};
+  return track({ kind: "chat.reorder", target: sourceId }, () =>
+    queued(async () => {
+      await confirmed(send("/api/v1/chats/order", "PUT", { chatIds: storedChats().map((c) => c.id) }), "Saving order failed", () =>
+        storedChats.set(before),
+      );
+    }),
+  );
+}
 
 /** Bots whose own chat is in `spaceId`, not archived (tracked where read). */
 export const botsInSpace = (spaceId: string) =>
@@ -146,45 +185,49 @@ export const botsInSpace = (spaceId: string) =>
 
 /** Creates a group chat of 2–10 bots at the top of the list; resolves with it once saved. */
 export function createGroup(name: string, botIds: string[]): Promise<Chat> {
-  const chat: Chat = {
-    id: newId(),
-    botIds: [...new Set(botIds)].slice(0, GROUP_MEMBER_MAX),
-    title: name.trim(),
-    preview: "",
-    time: "Now",
-    spaceId: currentSpaceId(),
-  };
-  return fixtures.commit({ kind: "group.create", target: chat.spaceId, values: { chats: [chat, ...storedChats()] }, result: chat });
+  const spaceId = currentSpaceId();
+  const body = { spaceId, name: name.trim(), botIds: [...new Set(botIds)].slice(0, GROUP_MEMBER_MAX) };
+  return track({ kind: "group.create", target: spaceId }, async () => {
+    const response = await confirmed(send("/api/v1/groups", "POST", body), "Creating group failed");
+    const chat = ChatDecoder.chat(await response.text());
+    storedChats.update((all) => [chat, ...all.filter((c) => c.id !== chat.id)]);
+    return chat;
+  });
 }
 
 /** Adds a bot to a group chat, up to the limit; a bot already in it changes nothing. */
-export const joinGroup = (groupId: string, botId: string): Promise<void> =>
-  fixtures.commit({
-    kind: "group.join",
-    target: groupId,
-    values: {
-      chats: storedChats().map((c) =>
-        c.id === groupId && !c.botIds.includes(botId) && c.botIds.length < GROUP_MEMBER_MAX ? { ...c, botIds: [...c.botIds, botId] } : c,
-      ),
-    },
+export function joinGroup(groupId: string, botId: string): Promise<void> {
+  const group = storedChats().find((c) => c.id === groupId);
+  if (!group || group.botIds.includes(botId) || group.botIds.length >= GROUP_MEMBER_MAX) return Promise.resolve();
+  return track({ kind: "group.join", target: groupId }, async () => {
+    const response = await confirmed(send(`/api/v1/groups/${encodeURIComponent(groupId)}/bots`, "POST", { botId }), "Joining group failed");
+    const joined = ChatDecoder.chat(await response.text());
+    storedChats.update((all) => all.map((c) => (c.id === groupId ? joined : c)));
   });
+}
 
-export const renameSection = (id: string, name: string): Promise<void> =>
-  fixtures.commit({
-    kind: "section.rename",
-    target: id,
-    values: { sections: sections().map((x) => (x.id === id ? { ...x, name: name.trim() } : x)) },
+/** Renames a section: the name shows at once and goes back if the save fails. */
+export function renameSection(id: string, name: string): Promise<void> {
+  const before = sections().find((x) => x.id === id);
+  if (!before) return Promise.resolve();
+  const trimmed = name.trim();
+  sections.update((all) => all.map((x) => (x.id === id ? { ...x, name: trimmed } : x)));
+  return track({ kind: "section.rename", target: id }, async () => {
+    const response = await confirmed(send(sectionPath(id), "PUT", { name: trimmed }), "Renaming section failed", () =>
+      sections.update((all) => all.map((x) => (x.id === id ? before : x))),
+    );
+    const saved = ChatDecoder.section(await response.text());
+    sections.update((all) => all.map((x) => (x.id === id ? saved : x)));
   });
+}
 
 /** Removes a section; its chats return to Chats. */
 export const deleteSection = (id: string): Promise<void> =>
-  fixtures.commit({
-    kind: "section.delete",
-    target: id,
-    values: {
-      sections: sections().filter((x) => x.id !== id),
-      chats: storedChats().map((c) => (c.sectionId === id ? { ...c, sectionId: null } : c)),
-    },
+  track({ kind: "section.delete", target: id }, async () => {
+    const response = await send(sectionPath(id), "DELETE");
+    if (!response.ok && response.status !== 404) throw new Error(`Deleting section failed (HTTP ${response.status})`);
+    sections.update((all) => all.filter((x) => x.id !== id));
+    storedChats.update((all) => all.map((c) => (c.sectionId === id ? { ...c, sectionId: null } : c)));
   });
 
 /** Empties a chat's transcript; the bot and its settings stay. */
@@ -192,15 +235,16 @@ export const clearHistory = (id: string): Promise<void> =>
   fixtures.commit({
     kind: "chat.clearHistory",
     target: id,
-    values: { chats: patchChat(id, { preview: "" }), messages: { ...messages(), [id]: [] } },
+    values: { messages: { ...messages(), [id]: [] } },
   });
 
-/** Deletes a group chat; a bot's own chat goes with its bot (`deleteBot`). */
+/** Deletes a group chat, then the runs that were filed under it; a bot's own chat goes with its bot (`deleteBot`). */
 export const deleteChat = (id: string): Promise<void> =>
-  fixtures.commit({
-    kind: "chat.delete",
-    target: id,
-    values: { chats: storedChats().filter((c) => c.id !== id), runs: runs().filter((r) => r.chatId !== id) },
+  track({ kind: "chat.delete", target: id }, async () => {
+    const response = await send(chatPath(id), "DELETE");
+    if (!response.ok && response.status !== 404) throw new Error(`Deleting chat failed (HTTP ${response.status})`);
+    storedChats.update((all) => all.filter((c) => c.id !== id));
+    await fixtures.commit({ kind: "chat.delete.cleanup", target: id, values: { runs: runs().filter((r) => r.chatId !== id) } });
   });
 
 /** One chat, or undefined (tracked where read). */

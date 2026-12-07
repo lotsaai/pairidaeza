@@ -10,7 +10,8 @@ pub struct Config {
   /// The packaged browser application's asset directory.
   #[config(env = "PAIRIDAEZA_WEB_DIST", default = "public")]
   pub web_dist: PathBuf,
-  /// Public origin used for redirects and CSRF checks.
+  /// The origin the browser's writes come from, as this server receives them (a forwarding development server presents its own):
+  /// what the CSRF check compares `Origin` with.
   #[config(env = "PAIRIDAEZA_WEB_ORIGIN", default = "http://127.0.0.1:17800")]
   pub origin: String,
   /// Base URL of the bearer-token API.

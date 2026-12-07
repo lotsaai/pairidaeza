@@ -6,6 +6,7 @@
   "build": 1,
   "entry": "app/App.tsx",
   "rust": "crates/app",
+  "web": { "proxy": { "/api": "http://127.0.0.1:17815", "/auth": "http://127.0.0.1:17815" } },
   "theme": "app/theme.json",
   "tailwind": {
     "spacing": 4,
@@ -25,7 +26,14 @@
   "capabilities": {
     "network": { "hosts": ["127.0.0.1", "localhost", "auth.lotsa.ai"] },
     "process": {
-      "env": ["PAIRIDAEZA_API_URL", "PAIRIDAEZA_WEB_URL", "PAIRIDAEZA_TEST_TOKENS", "PAIRIDAEZA_TEST_EXPIRED_TOKENS", "TEST_USER_EMAIL"]
+      "env": [
+        "PAIRIDAEZA_API_URL",
+        "PAIRIDAEZA_WEB_URL",
+        "PAIRIDAEZA_TEST_TOKENS",
+        "PAIRIDAEZA_TEST_EXPIRED_TOKENS",
+        "PAIRIDAEZA_TEST_WEB_SESSION",
+        "TEST_USER_EMAIL"
+      ]
     },
     "clipboard": true,
     "application": true,

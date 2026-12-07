@@ -15,14 +15,11 @@ use axum_extra::{
   TypedHeader,
   headers::{Authorization, authorization::Bearer},
 };
-use pairidaezad_engine::{BotService, Identity};
-use protocol::{Organization, OrganizationRole, StoredBot, User};
+use pairidaezad_engine::{BotService, ConversationService, Identity};
+use protocol::{Chat, Organization, OrganizationRole, Section, StoredBot, User};
 use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa_axum::{router::OpenApiRouter, routes};
-
-/// The space id the fixture document's chats and sections were written against.
-const FIXTURE_SPACE: &str = "personal";
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct Bootstrap {
@@ -34,31 +31,43 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new().routes(routes!(bootstrap)).routes(routes!(patch_document))
 }
 
-/// What the workspace document shows from durable state: the caller's profile, organizations and bots.
+/// What the workspace document shows from durable state: the caller's profile, organizations, bots, chats and sections.
 struct Durable {
   user: User,
   organizations: Vec<Organization>,
   bots: Vec<StoredBot>,
+  chats: Vec<Chat>,
+  sections: Vec<Section>,
 }
 
 impl Api {
   async fn durable(&self, claims: &AccessClaims, token: &str) -> Result<Durable> {
     let user = self.user(claims, token).await?;
     let organizations = self.organizations(claims, &user).await?;
-    let client = self.pool.get().await?;
-    let bots = BotService::new(&client).list(&Identity::from(claims.clone())).await?;
-    Ok(Durable { user, organizations, bots })
+    let identity = Identity::from(claims.clone());
+    let mut client = self.pool.get().await?;
+    let bots = BotService::new(&mut client).list(&identity).await?;
+    let threads = ConversationService::new(&mut client);
+    let chats = threads.chats(&identity).await?;
+    let sections = threads.sections(&identity).await?;
+    Ok(Durable {
+      user,
+      organizations,
+      bots,
+      chats,
+      sections,
+    })
   }
 }
 
 fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
-  let Durable { user, organizations, bots } = durable;
-  let personal_space = organizations
-    .iter()
-    .filter(|organization| organization.is_personal)
-    .flat_map(|organization| &organization.spaces)
-    .find(|space| space.is_default)
-    .ok_or(Error::InvalidWorkspace("default space"))?;
+  let Durable {
+    user,
+    organizations,
+    bots,
+    chats,
+    sections,
+  } = durable;
   document
     .state
     .insert("account".into(), json!({ "name": user.name, "email": user.email }));
@@ -90,58 +99,8 @@ fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
     })
     .collect();
   document.state.insert("organizations".into(), organizations.into());
-  // Fixture chats and sections still name the fixture's space; they belong to the caller's own default space.
-  for field in ["chats", "sections"] {
-    let items = document
-      .state
-      .get_mut(field)
-      .and_then(Value::as_array_mut)
-      .ok_or(Error::InvalidWorkspace(field))?;
-    for item in items.iter_mut() {
-      if let Some(space_id) = item.get_mut("spaceId").filter(|space_id| *space_id == FIXTURE_SPACE) {
-        *space_id = personal_space.id.clone().into();
-      }
-    }
-  }
-  let chats = document
-    .state
-    .get_mut("chats")
-    .and_then(Value::as_array_mut)
-    .ok_or(Error::InvalidWorkspace("chats"))?;
-  for bot in bots {
-    let mut found = false;
-    for chat in chats.iter_mut() {
-      let Some(chat) = chat.as_object_mut() else {
-        return Err(Error::InvalidWorkspace("chats"));
-      };
-      let Some(ids) = chat.get("botIds").and_then(Value::as_array) else {
-        return Err(Error::InvalidWorkspace("chat botIds"));
-      };
-      if ids.len() == 1 && ids.first().and_then(Value::as_str) == Some(bot.id.as_str()) {
-        chat.insert("title".into(), bot.definition.name.clone().into());
-        found = true;
-      }
-    }
-    if !found {
-      chats.push(
-        json!({ "id": bot.id, "botIds": [bot.id], "title": bot.definition.name, "preview": "", "time": "", "spaceId": bot.space_id }),
-      );
-    }
-  }
-  // Chats keep only bots that exist: a bot's own chat goes with it, a group under two members dissolves.
-  let mut pruned = Vec::with_capacity(chats.len());
-  for mut chat in chats.drain(..) {
-    let ids = chat
-      .get_mut("botIds")
-      .and_then(Value::as_array_mut)
-      .ok_or(Error::InvalidWorkspace("chat botIds"))?;
-    let own = ids.len() == 1;
-    ids.retain(|id| bots.iter().any(|bot| id.as_str() == Some(bot.id.as_str())));
-    if ids.len() >= if own { 1 } else { 2 } {
-      pruned.push(chat);
-    }
-  }
-  *chats = pruned;
+  document.state.insert("chats".into(), serde_json::to_value(chats)?);
+  document.state.insert("sections".into(), serde_json::to_value(sections)?);
   Ok(())
 }
 
@@ -230,7 +189,7 @@ mod tests {
     }
   }
 
-  fn durable(bots: Vec<StoredBot>) -> Durable {
+  fn durable(bots: Vec<StoredBot>, chats: Vec<Chat>, sections: Vec<Section>) -> Durable {
     Durable {
       user: User {
         id: "issuer|subject".into(),
@@ -267,22 +226,45 @@ mod tests {
         }],
       }],
       bots,
+      chats,
+      sections,
+    }
+  }
+
+  fn chat(id: &str, title: &str) -> Chat {
+    Chat {
+      id: id.into(),
+      bot_ids: vec![id.into()],
+      title: title.into(),
+      preview: String::new(),
+      time: String::new(),
+      space_id: "space-1".into(),
+      pinned: true,
+      unread: true,
+      archived: false,
+      section_id: Some("section-1".into()),
+      snoozed_until: Some(1_800_000_000_000),
+      unread_marker: Some("message-1".into()),
     }
   }
 
   #[test]
-  fn overlay_shows_durable_spaces_bots_and_their_chats() {
+  fn overlay_shows_durable_spaces_bots_chats_and_sections_over_the_fixture() {
     let mut document = MockDocuments::fixtures().unwrap().remove("workspace").unwrap();
+    for field in ["chats", "sections", "unreadMarkers"] {
+      assert!(!document.state.contains_key(field), "the fixture no longer holds {field}");
+    }
     let messages = document.state["messages"].clone();
-    let bots = vec![
-      bot("chief", "Renamed"),
-      bot("new-bot", "New bot"),
-      bot("researcher", "Researcher"),
-      bot("writer", "Writer"),
-    ];
-    overlay(&mut document, &durable(bots)).unwrap();
+    let chats = vec![chat("chief", "Renamed"), chat("new-bot", "New bot")];
+    let sections = vec![Section {
+      id: "section-1".into(),
+      space_id: "space-1".into(),
+      name: "Operations".into(),
+    }];
+    let bots = vec![bot("chief", "Renamed"), bot("new-bot", "New bot")];
+    overlay(&mut document, &durable(bots, chats, sections)).unwrap();
     assert_eq!(document.state["messages"], messages);
-    assert_eq!(document.state["bots"].as_array().unwrap().len(), 4);
+    assert_eq!(document.state["bots"].as_array().unwrap().len(), 2);
     assert_eq!(document.state["account"]["name"], "Real user");
     assert_eq!(
       document.state["spaces"],
@@ -293,35 +275,19 @@ mod tests {
       document.state["organizations"],
       json!([{ "id": "org-1", "name": "Real user", "isPersonal": true, "revision": 2, "memberCount": 1, "canManage": true, "role": "owner" }])
     );
-    assert!(
-      document.state["sections"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|section| section["spaceId"] == "space-1")
+    assert_eq!(
+      document.state["sections"],
+      json!([{ "id": "section-1", "spaceId": "space-1", "name": "Operations" }])
     );
-    let chats = document.state["chats"].as_array().unwrap();
-    assert!(
-      chats.iter().all(|chat| chat["spaceId"] == "space-1"),
-      "fixture chats move into the real default space"
+    assert_eq!(
+      document.state["chats"][0],
+      json!({ "id": "chief", "botIds": ["chief"], "title": "Renamed", "preview": "", "time": "", "spaceId": "space-1",
+        "pinned": true, "unread": true, "archived": false, "sectionId": "section-1", "snoozedUntil": 1_800_000_000_000_u64,
+        "unreadMarker": "message-1" })
     );
-    assert!(
-      chats
-        .iter()
-        .any(|chat| chat["id"] == "chief" && chat["title"] == "Renamed" && chat["preview"].as_str().is_some_and(|s| !s.is_empty()))
-    );
-    assert!(chats.iter().any(|chat| chat["id"] == "new-bot" && chat["botIds"][0] == "new-bot"));
-    assert!(!chats.iter().any(|chat| chat["id"] == "inbox"), "a missing bot's own chat goes");
-    assert!(
-      chats
-        .iter()
-        .any(|chat| chat["id"] == "launch" && chat["botIds"] == json!(["researcher", "writer"])),
-      "a group keeps its remaining bots"
-    );
-    overlay(&mut document, &durable(vec![bot("researcher", "Researcher")])).unwrap();
-    let chats = document.state["chats"].as_array().unwrap();
-    assert!(!chats.iter().any(|chat| chat["id"] == "launch"), "a group under two bots dissolves");
-    overlay(&mut document, &durable(Vec::new())).unwrap();
+    assert_eq!(document.state["chats"].as_array().unwrap().len(), 2);
+    assert!(!document.state.contains_key("unreadMarkers"));
+    overlay(&mut document, &durable(Vec::new(), Vec::new(), Vec::new())).unwrap();
     assert!(document.state["bots"].as_array().unwrap().is_empty());
     assert!(document.state["chats"].as_array().unwrap().is_empty());
     assert_eq!(document.state["messages"], messages);

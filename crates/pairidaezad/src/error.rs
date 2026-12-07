@@ -50,9 +50,6 @@ pub enum Error {
   /// Workspace fixture is missing.
   #[error("workspace fixture is missing")]
   MissingWorkspace,
-  /// Workspace document has an invalid required field.
-  #[error("invalid workspace field: {0}")]
-  InvalidWorkspace(&'static str),
   /// Time arithmetic or parsing failed.
   #[error("time failed")]
   Time(#[from] jiff::Error),
@@ -102,6 +99,7 @@ impl IntoResponse for Error {
       Error::Engine(EngineError::PersonalOrganization) => {
         (StatusCode::CONFLICT, "A personal organization cannot be deleted").into_response()
       }
+      Error::Engine(EngineError::BotThread) => (StatusCode::CONFLICT, "A bot's own chat is deleted with the bot").into_response(),
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)
@@ -109,7 +107,6 @@ impl IntoResponse for Error {
       | Error::InvalidRevision(_)
       | Error::MissingWorkspace
       | Error::SerdeJson(_)
-      | Error::InvalidWorkspace(_)
       | Error::Time(_)) => {
         tracing::error!(error = ?error, "persistence failed");
         (StatusCode::INTERNAL_SERVER_ERROR, "Persistence failed").into_response()

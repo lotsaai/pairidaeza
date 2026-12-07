@@ -1,8 +1,6 @@
 //! The `workspace` namespace document (chats, messages, spaces, routines, bots and the rest) and the answers of the bot endpoints,
 //! decoded from the server's JSON.
 
-use std::collections::BTreeMap;
-
 use nsh_core::{
   element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
   prelude::*,
@@ -48,6 +46,10 @@ pub struct Chat {
   #[prop(skip_none)]
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub snoozed_until: Option<u64>,
+  /// The message the chat was marked unread from: a divider shows before it until the chat is opened again.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub unread_marker: Option<String>,
 }
 
 /// A user-named group of chats in one space's part of the sidebar.
@@ -708,8 +710,6 @@ pub struct WorkspaceState {
   pub appearance: Appearance,
   /// Each chat's transcript, oldest first, by chat id.
   pub messages: StringRecord<Vec<Message>>,
-  /// The message each chat was marked unread from: a divider shows before it until the chat is opened again.
-  pub unread_markers: BTreeMap<String, String>,
 }
 
 /// The workspace namespace's state at a revision.
@@ -747,6 +747,28 @@ impl BotDecoder {
 
   /// Decodes `text` as the list of bots (`/api/v1/bots`).
   pub fn bots(text: String) -> Result<Vec<Bot>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+}
+
+/// Decodes what the chat and section endpoints answer with.
+#[module]
+pub struct ChatDecoder;
+
+#[module]
+impl ChatDecoder {
+  /// Decodes `text` as one chat (`/api/v1/groups`, a group joined).
+  pub fn chat(text: String) -> Result<Chat, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as the list of chats (`/api/v1/chats`).
+  pub fn chats(text: String) -> Result<Vec<Chat>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as one section (a created or renamed one).
+  pub fn section(text: String) -> Result<Section, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }
@@ -871,6 +893,15 @@ mod tests {
     })
   }
 
+  /// A chat as the API serves it, with the optional fields it has set.
+  fn chat_json(id: &str) -> Value {
+    json!({
+      "id": id, "botIds": [id], "title": "Chief of Staff", "preview": "", "time": "", "spaceId": "personal",
+      "pinned": true, "unread": true, "archived": false, "sectionId": "ops", "snoozedUntil": 1800000000000_u64,
+      "unreadMarker": "message-1"
+    })
+  }
+
   /// The fixture as the server serves it: its own bots and `account` replace the fixture's, and the keys of other namespaces go.
   fn served() -> Value {
     let mut state: Value = serde_json::from_str(FIXTURE).unwrap();
@@ -879,6 +910,11 @@ mod tests {
     object.remove("defaultModel");
     object.remove("account");
     object.insert("bots".into(), json!([bot_json("chief"), bot_json("inbox")]));
+    object.insert("chats".into(), json!([chat_json("chief"), chat_json("inbox")]));
+    object.insert(
+      "sections".into(),
+      json!([{ "id": "ops", "spaceId": "personal", "name": "Operations" }]),
+    );
     state
   }
 
@@ -926,5 +962,34 @@ mod tests {
     let mut bot = bot_json("chief");
     bot["extra"] = json!(1);
     BotDecoder::bot(bot.to_string()).unwrap_err();
+  }
+
+  #[test]
+  fn chat_endpoints_decode_a_chat_a_list_and_a_section() {
+    let wire = json!({
+      "id": "c", "botIds": ["c"], "title": "C", "preview": "", "time": "", "spaceId": "p",
+      "pinned": false, "unread": false, "archived": false, "sectionId": null, "snoozedUntil": null, "unreadMarker": null
+    });
+    let chat = ChatDecoder::chat(wire.to_string()).unwrap();
+    assert_eq!(
+      (
+        chat.pinned,
+        chat.section_id.as_deref(),
+        chat.snoozed_until,
+        chat.unread_marker.as_deref()
+      ),
+      (Some(false), None, None, None)
+    );
+    let full = ChatDecoder::chat(chat_json("chief").to_string()).unwrap();
+    assert_eq!(
+      (full.snoozed_until, full.unread_marker.as_deref()),
+      (Some(1_800_000_000_000), Some("message-1"))
+    );
+    assert_eq!(ChatDecoder::chats(json!([wire, chat_json("chief")]).to_string()).unwrap().len(), 2);
+    let section = ChatDecoder::section(json!({ "id": "s", "spaceId": "p", "name": "Ops" }).to_string()).unwrap();
+    assert_eq!(section.name, "Ops");
+    let mut extra = chat_json("chief");
+    extra["extra"] = json!(1);
+    ChatDecoder::chat(extra.to_string()).unwrap_err();
   }
 }

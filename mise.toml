@@ -86,9 +86,9 @@ watch = [
 ]
 
 [daemons.webui]
-task = "dev:web"
+task = "dev:webui"
 depends = ["api"]
-ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_WEB_ADDR:-127.0.0.1:17811}/healthz"'
+ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_WEB_ADDR:-127.0.0.1:17815}/healthz"'
 watch = [
   "Cargo.toml",
   "Cargo.lock",
@@ -97,7 +97,7 @@ watch = [
   "crates/app/**",
   "app/**",
   "nsh.json",
-  ".mise/tasks/dev/web",
+  ".mise/tasks/dev/webui",
   ".mise/tasks/build/**",
   ".mise/tasks/dist/web",
 ]
@@ -132,9 +132,11 @@ test -n "$(adb -H 127.0.0.1 -P 17813 -s emulator-5680 logcat -b system -d -v raw
 [env]
 PAIRIDAEZA_ADDR = "127.0.0.1:17810"
 PAIRIDAEZA_API_URL = "http://127.0.0.1:17810"
-PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17811"
+# The browser opens the NSH dev server on PAIRIDAEZA_WEB_URL (dev:web, the registered callback's origin); it forwards /auth and
+# /api to webui on PAIRIDAEZA_WEB_ADDR, presenting that address as the Origin of writes.
+PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17815"
 PAIRIDAEZA_WEB_URL = "http://127.0.0.1:17811"
-PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17811"
+PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17815"
 PAIRIDAEZA_DATABASE_URL = "postgres://postgres@localhost:5432/pairidaeza_dev"
 PAIRIDAEZA_AUTH__ISSUER = "https://auth.lotsa.ai"
 PAIRIDAEZA_AUTH__CLIENT_ID = "399106586653524654"

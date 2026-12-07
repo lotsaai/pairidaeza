@@ -13,6 +13,8 @@ const tokens = required("PAIRIDAEZA_TEST_TOKENS");
 export const expiredTokens = required("PAIRIDAEZA_TEST_EXPIRED_TOKENS");
 /** The test user's email. */
 export const email = required("TEST_USER_EMAIL");
+/** The test user's browser session (`webui`'s cookie), set only by the browser UI task: on `--target web` the app signs in with it. */
+const webSession = process.env.PAIRIDAEZA_TEST_WEB_SESSION;
 
 // A test holds an answer with a gate, never with time: an entry that imports answer-gate.ts (api-test-app.tsx, gated-app.tsx) keeps the
 // app's next answers until the test releases them. The server got and applied the request; only the app hears late.
@@ -29,6 +31,7 @@ export const start = (entry: string, options?: OpenOptions | null) =>
     clock: {},
     ...options,
     storage: { "pairidaeza.tokens": tokens, ...options?.storage },
+    ...(webSession ? { cookies: { id: webSession } } : {}),
     network: "live",
   });
 

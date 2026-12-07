@@ -102,6 +102,58 @@ test("dragging a bot row above another reorders them", async () => {
   await app.waitUntil(() => above(app, lower, upper));
 });
 
+/** Whether `title`'s row is listed between the headers `from` and `to`, whichever way the list's texts run. */
+function listedBetween(app: App, title: string, from: string, to: string) {
+  const texts = app.texts();
+  const [a, b] = [texts.indexOf(from), texts.indexOf(to)].sort((x, y) => x - y);
+  const at = texts.indexOf(title);
+  return at > a && at < b;
+}
+
+test("a pin survives a new session", async () => {
+  const app = await open("../../../App.tsx", wideWindow);
+  const name = unique("Pinned");
+  await createBot(app, name);
+  expect(listedBetween(app, name, "Pinned", "Chats")).toBe(false);
+  await app.rightClick(`role:button[${name}]`);
+  await app.press("role:menuitem[Pin]");
+  await app.waitUntil(() => listedBetween(app, name, "Pinned", "Operations"));
+  const fresh = await open("../../../App.tsx", wideWindow);
+  await fresh.waitFor(`role:button[${name}]`);
+  expect(listedBetween(fresh, name, "Pinned", "Operations")).toBe(true);
+});
+
+test("a new section holds its chat in a new session", async () => {
+  const app = await open("../../../App.tsx", wideWindow);
+  const name = unique("Sectioned");
+  const section = unique("Section");
+  await createBot(app, name);
+  await app.rightClick(`role:button[${name}]`);
+  await app.press("role:menuitem[Move to]");
+  await app.press("text:New section…");
+  await app.type("label:Section name", section);
+  await app.keyboard.press("enter");
+  await app.waitFor(`role:button[${section}]`);
+  await app.waitUntil(() => listedBetween(app, name, section, "Chats"));
+  const fresh = await open("../../../App.tsx", wideWindow);
+  await fresh.waitFor(`role:button[${section}]`);
+  expect(listedBetween(fresh, name, section, "Chats")).toBe(true);
+});
+
+test("a new group chat is listed in a new session", async () => {
+  const app = await open("../../../App.tsx", wideWindow);
+  const name = unique("Crew");
+  await app.press("role:button[Create]");
+  await app.press("text:New group chat");
+  await app.type("label:Name", name);
+  await app.press("role:checkbox[Add Writer group]");
+  await app.press("role:checkbox[Add Researcher group]");
+  await app.press("role:button[Create group]");
+  await app.waitFor(`text:${name}`);
+  const fresh = await open("../../../App.tsx", wideWindow);
+  await fresh.waitFor(`text:${name}`);
+});
+
 test("the toggle folds the sidebar to a rail of tiles and back", async () => {
   const app = await open("../../../App.tsx", wideWindow);
   await app.waitFor("role:button[Operations]");

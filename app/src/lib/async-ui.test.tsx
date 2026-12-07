@@ -38,25 +38,21 @@ test("typing a bot name writes only the bot, and its chat shows the new name", a
   await fresh.waitFor(`role:button[${name} Pro]`);
 });
 
-test("pinning a chat moves its row at once and a 409 shows another device's pin and fails this one", async () => {
+test("pinning a chat moves its row at once and saves only the chat's own state", async () => {
   const app = await opened();
   const mine = unique("Pin here");
-  const theirs = unique("Pin there");
   await createBot(app, mine);
-  await createBot(app, theirs);
-  const other = await opened();
-  await other.rightClick(`role:button[${theirs}]`);
-  await other.press("role:menuitem[Pin]");
-  await other.waitUntil(() => saves(other) === 1);
+  const before = saves(app);
   await hold(app);
   expect(pinned(app, mine)).toBe(false);
   await app.rightClick(`role:button[${mine}]`);
   await app.press("role:menuitem[Pin]");
   await app.waitUntil(() => pinned(app, mine));
-  await release(app);
-  await app.waitFor("This changed on another device. Try again.");
-  await app.waitUntil(() => pinned(app, theirs));
-  expect(pinned(app, mine)).toBe(false);
+  await release(app, "PUT");
+  expect(saves(app)).toBe(before);
+  const fresh = await opened();
+  await fresh.waitFor(`role:button[${mine}]`);
+  expect(pinned(fresh, mine)).toBe(true);
 });
 
 test("Create bot keeps the dialog, dims Create and opens the chat only after the save", async () => {
