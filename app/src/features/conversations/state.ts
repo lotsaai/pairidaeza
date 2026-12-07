@@ -1,15 +1,26 @@
-import { cleanup, effect, signal } from "nsh";
-import { type Chat, ChatDecoder, type Message, type Reply, type Section } from "pairidaeza/native";
+import { cleanup, effect, LayoutAnimation, reduceMotion, signal } from "nsh";
+import {
+  type Chat,
+  ChatDecoder,
+  type MessageAuthor,
+  type MessageRole,
+  type ReplyPreview,
+  type Section,
+  type ThreadMessage,
+  TranscriptDecoder,
+} from "pairidaeza/native";
 import { allBots, botById, GROUP_MEMBER_MAX, updateBot } from "../bots";
 import { type Bot } from "../bots";
 import { send } from "../../lib/api";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
-import { failedOp, onConfirmed, operations, pendingOp, track } from "../../lib/ops";
+import { dismiss, failedOp, onConfirmed, pendingOp, track } from "../../lib/ops";
 import { chats as storedChats, sections } from "../../lib/sidebar";
+import { addMessage, addStandIn, forgetTranscripts, messagesPath, openTranscript, removeMessage } from "../../lib/transcripts";
 import { currentSpaceId } from "../spaces";
+import { quoteOf, spokenText } from "./transcript";
 
-export type { AskAction, AskVariant, Chat, Message, Reply, Run, RunStatus, Section } from "pairidaeza/native";
+export type { AskAction, AskBlock, Chat, MessageBlock, Run, RunStatus, Section, ThreadMessage } from "pairidaeza/native";
 
 export const GROUP_NAME_MAX_LENGTH = 80;
 
@@ -22,7 +33,6 @@ const chats = () => {
   });
 };
 const runs = fixtures.field("runs");
-const messages = fixtures.field("messages");
 
 /** The longest delay `setTimeout` takes. */
 const MAX_TIMEOUT = 2147483647;
@@ -230,12 +240,13 @@ export const deleteSection = (id: string): Promise<void> =>
     storedChats.update((all) => all.map((c) => (c.sectionId === id ? { ...c, sectionId: null } : c)));
   });
 
-/** Empties a chat's transcript; the bot and its settings stay. */
+/** Empties a chat's transcript in one request; the bot and its settings stay. The server removes what the caller may delete (a bot's, the application's, their own); what is left is read again. */
 export const clearHistory = (id: string): Promise<void> =>
-  fixtures.commit({
-    kind: "chat.clearHistory",
-    target: id,
-    values: { messages: { ...messages(), [id]: [] } },
+  track({ kind: "chat.clearHistory", target: id }, async () => {
+    const response = await send(messagesPath(id), "DELETE");
+    if (!response.ok) throw new Error(`Clearing history failed (HTTP ${response.status})`);
+    forgetTranscripts(new Set([id]));
+    await openTranscript(id);
   });
 
 /** Deletes a group chat, then the runs that were filed under it; a bot's own chat goes with its bot (`deleteBot`). */
@@ -254,28 +265,98 @@ export const chatById = (id: string) => chats().find((chat) => chat.id === id);
 export const botsOfChat = (chatId: string) =>
   (chatById(chatId)?.botIds ?? []).map((id) => botById(id)).filter((b): b is Bot => b !== undefined);
 
-/** A chat's transcript, oldest first (tracked where read). */
-export const messagesFor = (chatId: string) => messages()[chatId] ?? [];
+/** The message a reply quotes: what to send as `replyToMessageId`, who wrote it as the composer names them, and how the sent message shows it. */
+export interface Quote {
+  messageId: string;
+  author: string;
+  preview: ReplyPreview;
+}
+
+/** Whether the signed-in user wrote the message: the server decides, per caller. */
+export const isMine = (message: ThreadMessage): boolean => message.mine;
+
+/** Who wrote a message, or the message a reply quotes, as the transcript names them (tracked where read). */
+export function speakerName(source: { role: MessageRole; botId?: string | null; author?: MessageAuthor | null; mine: boolean }): string {
+  if (source.role === "bot") return (source.botId ? botById(source.botId)?.name : undefined) ?? "Bot";
+  if (source.role === "system") return "System";
+  if (source.mine) return "You";
+  return source.author?.name ?? "Someone";
+}
+
+/** A message as the composer quotes it when replying to it (tracked where read). */
+export const quoteOfMessage = (message: ThreadMessage): Quote => ({
+  messageId: message.id,
+  author: speakerName(message),
+  preview: { role: message.role, botId: message.botId, author: message.author, mine: message.mine, text: quoteOf(spokenText(message)) },
+});
+
+/** Messages and reactions glide in, and the ones below make room, unless the user asked for less motion. */
+function glide(): void {
+  if (!reduceMotion())
+    LayoutAnimation.configureNext({ duration: 200, create: { type: "easeOut", property: "opacity" }, update: { type: "easeOut" } });
+}
+
+/** A message of the user's own, as it shows while it is being sent. `replyTo` is the message it answers, with how the reply shows it. */
+function written(chatId: string, text: string, replyTo?: { id: string; preview?: ReplyPreview }): ThreadMessage {
+  const message: ThreadMessage = {
+    id: newId(),
+    threadId: chatId,
+    role: "user",
+    blocks: [{ kind: "text", text }],
+    mine: true,
+    createdAt: new Date().toISOString(),
+  };
+  if (!replyTo) return message;
+  return { ...message, replyToMessageId: replyTo.id, ...(replyTo.preview ? { replyPreview: replyTo.preview } : {}) };
+}
 
 /**
- * Sends a message, quoting `reply` when given; resolves with it once saved. It shows at once ("sending" until then) and a failed
- * one stays in `transcriptOf` with Retry. A blank message sends nothing and resolves with nothing.
+ * Shows `message` at once, then saves it: the saved message takes its place. A message that is kept stays on screen when saving fails,
+ * "Not sent." with Retry (the same message again: the server stores an id once) and Delete; one that is not kept goes, and Try again
+ * puts it back. The server's answer is the only place a message's time and quote come from.
  */
-export function sendMessage(chatId: string, text: string, reply?: Reply): Promise<Message | undefined> {
+function post(chatId: string, message: ThreadMessage, op: { kind: string; target: string; keep: boolean }): Promise<ThreadMessage> {
+  glide();
+  addMessage(chatId, message);
+  const attempt = (): Promise<ThreadMessage> =>
+    track(
+      {
+        kind: op.kind,
+        target: op.target,
+        retry: async () => {
+          if (!op.keep) addMessage(chatId, message);
+          await attempt();
+        },
+      },
+      async () => {
+        try {
+          const response = await send(messagesPath(chatId), "POST", {
+            id: message.id,
+            blocks: message.blocks,
+            replyToMessageId: message.replyToMessageId,
+          });
+          if (!response.ok) throw new Error(`Sending failed (HTTP ${response.status})`);
+          const saved = TranscriptDecoder.message(await response.text());
+          addMessage(chatId, saved);
+          return saved;
+        } catch (error) {
+          if (!op.keep) removeMessage(chatId, message.id);
+          throw error;
+        }
+      },
+    );
+  return attempt();
+}
+
+/**
+ * Sends a message, quoting `quote` when given; resolves with it once saved. It shows at once ("sending" until then) and a failed one
+ * stays in the transcript with Retry. A blank message sends nothing and resolves with nothing.
+ */
+export function sendMessage(chatId: string, text: string, quote?: Quote): Promise<ThreadMessage | undefined> {
   const trimmed = text.trim();
   if (!trimmed || !chatById(chatId)) return Promise.resolve(undefined);
-  const message: Message = { id: newId(), kind: "user", text: trimmed, reply };
-  const add = () => messages.update((all) => ({ ...all, [chatId]: [...(all[chatId] ?? []), message] }));
-  add();
-  return fixtures.save({
-    kind: "message.send",
-    target: message.id,
-    fields: ["messages"],
-    result: message,
-    retryable: true,
-    redo: add,
-    payload: { op: "message.send", chatId, message },
-  });
+  const message = written(chatId, trimmed, quote && { id: quote.messageId, preview: quote.preview });
+  return post(chatId, message, { kind: "message.send", target: message.id, keep: true });
 }
 
 /** Where a message is: on its way, saved, or not sent (tracked where read). */
@@ -286,53 +367,43 @@ export const deliveryOf = (messageId: string): "sending" | "sent" | "failed" =>
       ? "failed"
       : "sent";
 
-/** A chat's transcript with the messages that were not sent after it: the only place a rolled-back operation stays on screen (tracked where read). */
-export const transcriptOf = (chatId: string): Message[] => {
-  const unsent = operations().flatMap((r) =>
-    r.status === "failed" && r.payload?.op === "message.send" && r.payload.chatId === chatId ? [r.payload.message] : [],
-  );
-  return unsent.length > 0 ? [...messagesFor(chatId), ...unsent] : messagesFor(chatId);
-};
+/** Gives up on a message that was not sent: it leaves the transcript with its note. */
+export function discardUnsent(chatId: string, messageId: string): void {
+  const record = failedOp({ kind: "message.send", target: messageId });
+  if (record) dismiss(record.id);
+  removeMessage(chatId, messageId);
+}
 
-// The fake responder stands in for the server writing a bot's reply: it answers a confirmed message after a moment, through the same path.
-onConfirmed<Message>("chats/state", "message.send", (message, record) => {
-  if (record.payload?.op !== "message.send") return;
-  const { chatId } = record.payload;
+// The stand-in responder: until the server's bots reply, a bot answers a saved message on this device after a moment. The line is only
+// shown (lib/transcripts.ts `addStandIn`): it is never stored or sent, and the next load of the chat does not have it.
+onConfirmed<ThreadMessage>("chats/state", "message.send", (message) => {
   setTimeout(() => {
-    const botId = chatById(chatId)?.botIds[0];
+    const botId = chatById(message.threadId)?.botIds[0];
     if (!botId) return;
-    const reply: Message = { id: newId(), kind: "bot", botId, markdown: "on it. I'll report back here when it's done." };
-    void fixtures.commit({
-      kind: "message.reply",
-      target: message.id,
-      values: { messages: { ...messages(), [chatId]: [...(messages()[chatId] ?? []), reply] } },
-    });
+    glide();
+    addStandIn(message.threadId, botId, "on it. I'll report back here when it's done.");
   }, 600);
 });
 
-/** Answers a pending card; answered cards stay as they are. An applied instructions card changes its bot's instructions (`instructions` when the user edited them first). */
-export function answerAsk(chatId: string, messageId: string, answer: string, instructions?: string): Promise<void> {
-  const card = messagesFor(chatId).find((m) => m.id === messageId);
-  if (card?.kind !== "ask" || card.answer !== undefined) return Promise.resolve();
-  const answered = fixtures.commit({
-    kind: "ask.answer",
-    // Which answer is on its way: the card spins that button and disables the others.
-    payload: { op: "ask.answer", answer },
-    target: messageId,
-    values: { messages: { ...messages(), [chatId]: messages()[chatId].map((m) => (m.id === messageId ? { ...m, answer } : m)) } },
+/**
+ * Answers a pending card with the action `answer`; answered cards stay as they are. The card spins that answer's button until the
+ * server records it. An applied instructions card changes its bot's instructions (`instructions` when the user edited them first).
+ */
+export function answerAsk(chatId: string, card: ThreadMessage, answer: string, instructions?: string): Promise<void> {
+  const block = card.blocks.find((b) => b.kind === "ask");
+  if (block?.kind !== "ask" || block.answer) return Promise.resolve();
+  const answered = track({ kind: "ask.answer", target: card.id, payload: { op: "ask.answer", answer } }, async () => {
+    const response = await send(`${messagesPath(chatId)}/${encodeURIComponent(card.id)}/answer`, "POST", { actionId: answer });
+    if (!response.ok) throw new Error(`Answering failed (HTTP ${response.status})`);
+    addMessage(chatId, TranscriptDecoder.message(await response.text()));
   });
   // An applied instructions card changes its bot's instructions through the bot's own endpoint, once the answer is saved.
-  if (card.variant !== "instructions" || answer !== "allow") return answered;
-  return answered.then(() => updateBot(card.botId, { instructions: instructions ?? card.detail ?? "" }));
+  const update = block.instructionUpdate;
+  if (!update || answer !== "allow") return answered;
+  return answered.then(() => updateBot(update.botId, { instructions: instructions ?? update.after }));
 }
 
-/** Adds one reaction to a message. */
-export const reactToMessage = (chatId: string, messageId: string, emoji: string): Promise<void> => {
-  messages.update((all) => ({
-    ...all,
-    [chatId]: (all[chatId] ?? []).map((m) =>
-      m.id === messageId ? { ...m, reactions: { ...m.reactions, [emoji]: (m.reactions?.[emoji] ?? 0) + 1 } } : m,
-    ),
-  }));
-  return fixtures.save({ kind: "message.react", target: messageId, fields: ["messages"] });
-};
+/** Adds a reaction: a message that replies to `messageId` with the emoji alone, shown under that message at once. */
+export function reactToMessage(chatId: string, messageId: string, emoji: string): Promise<ThreadMessage | undefined> {
+  return post(chatId, written(chatId, emoji, { id: messageId }), { kind: "message.react", target: messageId, keep: false });
+}

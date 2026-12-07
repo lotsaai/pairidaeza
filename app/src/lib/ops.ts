@@ -4,7 +4,7 @@
 // A failed response can hide a write the server did apply (the request succeeded, the answer was lost). The failed record then
 // reports a change that exists on the server; the next refresh or the next 409 shows the server's truth.
 import { type Accessor, signal } from "nsh";
-import type { Message, PluginPart } from "pairidaeza/native";
+import type { PluginPart } from "pairidaeza/native";
 import { newId } from "./id";
 
 export type OpMode = "optimistic" | "pessimistic";
@@ -36,8 +36,6 @@ export type OperationErrorCode =
 
 /** What a record keeps about its operation, tagged by the operation that set it: one member per kind that sets a payload. */
 export type OpPayload =
-  /** A failed message stays on screen with its text. */
-  | { readonly op: "message.send"; readonly chatId: string; readonly message: Message }
   /** The card spins the answer that is on its way and disables the others. */
   | { readonly op: "ask.answer"; readonly answer: string }
   /** Only the button of the part that is changing spins. */
@@ -125,6 +123,8 @@ export function retry(id: string): void {
 const kindMessages: Record<OpKind, string> = {
   "session.signOut": "Couldn't log out. Try again.",
   "plugin.preview": "Could not preview plugin",
+  "messages.load": "Couldn't load messages. Try again.",
+  "messages.older": "Couldn't load earlier messages. Try again.",
 };
 
 export function failureMessage(record: OpRecord): string {
@@ -208,8 +208,11 @@ const newRecord = (ref: OpRef & { kind: OpKind }, status: OpRecord["status"], er
 });
 
 /** A non-document action in the ledger (sign out, a bot's own endpoint): pending while `work` runs, gone once it resolves (its follow-ups get the result), failed when it throws. */
-export function track<T>(ref: OpRef & { kind: OpKind; retry?: () => Promise<void> }, work: () => Promise<T>): Promise<T> {
-  const record = { ...newRecord(ref, "pending"), retryable: ref.retry !== undefined };
+export function track<T>(
+  ref: OpRef & { kind: OpKind; retry?: () => Promise<void>; payload?: OpPayload },
+  work: () => Promise<T>,
+): Promise<T> {
+  const record = { ...newRecord(ref, "pending"), retryable: ref.retry !== undefined, payload: ref.payload };
   recordPending(record);
   const run = async () => {
     try {

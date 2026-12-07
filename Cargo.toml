@@ -6,7 +6,7 @@ default-members = ["crates/app", "crates/protocol", "crates/pairidaezad", "crate
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.99"
 publish = false
 
 [workspace.dependencies]
@@ -17,28 +17,35 @@ axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "ma
 axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
 bot-runtime = { path = "crates/bot-runtime" }
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
+clap = { version = "4", features = ["derive"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
 deadpool-postgres = "0.14"
 dirs = "7"
 eyre = "0.6"
 fantoccini = { version = "0.22.1", default-features = false }
+futures-core = "0.3"
+futures-util = "0.3"
 http = "1"
 http-body-util = "0.1"
 init-tracing-opentelemetry = { version = "0.44.0", features = ["otlp", "tracer", "logs", "metrics"] }
 jiff = "0.2"
 jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto"] }
+kms-aead = { version = "0.34", features = ["aws-lc", "hashicorp-vault-transit-kms-encryption"] }
+kms-aead-keyring = { version = "0.34", features = ["aws-lc", "admin", "postgres"] }
 lazy-regex = "3.6.2"
 log = "0.4"
-nsh-base = "0.8.1"
-nsh-core = "0.8.1"
-nsh-engine = "0.8.1"
-nsh-testing = "0.8.1"
+nsh-base = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
+nsh-core = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
+nsh-engine = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
+nsh-testing = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
 opentelemetry = { version = "0.33.1", features = ["metrics"] }
 opentelemetry-appender-tracing = "0.33.1"
 opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace", "logs", "metrics"] }
+pairidaeza-cipher = { path = "crates/pairidaeza-cipher" }
+pairidaeza-secrets = { path = "crates/pairidaeza-secrets" }
 pairidaezad-engine = { path = "crates/pairidaezad-engine" }
 pairidaezad-storage = { path = "crates/pairidaezad-storage" }
 percent-encoding = "2.3"
@@ -47,6 +54,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["default-t
 rustls = { version = "0.23" }
 rustls-native-certs = "0.8"
 secrecy = { version = "0.10", features = ["serde"] }
+secret-vault = { version = "3.3", features = ["hashicorp-vault"] }
+secret-vault-value = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 telemetry = { path = "crates/telemetry" }

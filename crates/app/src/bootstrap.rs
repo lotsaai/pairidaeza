@@ -41,7 +41,7 @@ pub struct User {
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Documents {
-  /// Chats, messages, spaces, routines and the rest of the workspace.
+  /// Chats, spaces, routines and the rest of the workspace.
   pub workspace: WorkspaceDocument,
   /// Model providers, connections and roles.
   pub models: ModelsDocument,

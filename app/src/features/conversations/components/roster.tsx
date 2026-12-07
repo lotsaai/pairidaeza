@@ -10,6 +10,7 @@ import { Icon } from "../../../components/Icon";
 import { MenuRow } from "../../../components/MenuRow";
 import { Spinner } from "../../../components/Spinner";
 import { isBusy } from "../../../lib/ops";
+import { formatRosterTime } from "../../../lib/relativeTime";
 import { nameSection, openChatId } from "../navigation";
 import { sidebarDensity } from "../../preferences";
 import { sidebarRail, wide } from "../../shell";
@@ -356,7 +357,7 @@ function ChatRow(props: { chatId: string }) {
                     else={
                       <If when={!compact()}>
                         <Text class={`text-xs ${highlighted() ? "text-sidebar-accent-foreground" : "text-muted-foreground"}`}>
-                          {chat()?.time}
+                          {formatRosterTime(chat()?.time ?? "")}
                         </Text>
                       </If>
                     }

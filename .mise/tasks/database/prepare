@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+#MISE description="Start PostgreSQL, then create and migrate the development database; safe to repeat"
+#MISE daemons=["postgres"]
+#MISE dir="{{ config_root }}"
+
+set -euo pipefail
+
+export DATABASE_URL="${PAIRIDAEZA_DATABASE_URL:?PAIRIDAEZA_DATABASE_URL is required}"
+sqlx database create
+sqlx migrate run --source crates/pairidaezad-storage/postgres/migrations

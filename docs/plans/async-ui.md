@@ -27,7 +27,7 @@ This plan is the complete specification. Do not consult other projects. Never as
 - NSH rules this plan relies on (all in `tsx.md` and `coding-guides.md`): a component body runs once; a derived value is a closure or `computed`, never an effect that copies one signal into another; an effect is for leaving the graph; `resource` keeps its value while it reloads; a handler attached in the same turn counts as handling a rejection (`tooling.md`, "Dev server and logs"), so a store function can attach a no-op catch to its own promise and callers can `void` it.
 - Code exploration: codebase-memory commands through bash (`search_graph`, `get_code_snippet`, `trace_path`, `search_code`; run `<command> --help` once first). Read whole files with the `read` tool.
 - Run bash commands bare: never pipe, filter or redirect their output. Never run `mise run dev:*` and never launch the app.
-- A failing dependency (PostgreSQL refusing connections, a daemon down): investigate it (`docker compose ps`, daemon logs) and use the step `AGENTS.md` documents (`docker compose up -d --wait postgres`, `mise daemons start ...`). Never label it an environment problem and stop. Only a secret prompt or a missing host tool goes to the user.
+- A failing dependency (PostgreSQL refusing connections, a daemon down): investigate it (`mise daemons status`, `mise daemons logs <name>`) and use the step `AGENTS.md` documents (`mise daemons start ...`). Never label it an environment problem and stop. Only a secret prompt or a missing host tool goes to the user.
 - Tasks 4 to 14 form one group. The build is red inside the group because signatures change (clean cutover, no shims). Run no check inside the group. Run Checkpoint A once, after Task 14.
 - Do not commit or push unless the user asks.
 

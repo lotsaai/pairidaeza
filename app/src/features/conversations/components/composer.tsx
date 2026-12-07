@@ -44,7 +44,7 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
       <If when={replyOf(props.chatId)}>
         {(reply) => (
           <View class="mb-2 flex-row items-center gap-2 rounded-xl border border-border bg-muted px-3 py-1.5">
-            <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`${reply().author}: ${reply().text}`}</Text>
+            <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`${reply().author}: ${reply().preview.text}`}</Text>
             <IconButton small icon="x" label="Cancel reply" onPress={() => setReply(props.chatId, undefined)} />
           </View>
         )}

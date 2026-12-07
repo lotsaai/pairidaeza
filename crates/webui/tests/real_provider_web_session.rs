@@ -1,5 +1,6 @@
-//! Signs the test user in through the run's browser server and the real identity provider, and keeps the session cookie the
-//! browser UI tests start their pages with (`.mise/lib/test-api.sh`, `app/testing/test-app.ts`).
+//! Signs the test user in through the run's browser server and the real identity provider, twice, and keeps the session cookies the
+//! browser UI tests start their pages with (`.mise/lib/test-api.sh`, `app/testing/test-app.ts`): logging out destroys a session, so
+//! the one test that logs out gets a session of its own and every other test shares the other.
 
 use std::{fs, path::Path};
 
@@ -94,6 +95,30 @@ async fn journey(client: &Client, origin: &Url, user: &str, email: &str, passwor
   Ok(session)
 }
 
+/// One sign-in in a browser of its own, so nothing the identity provider remembers carries over from the other sign-in.
+async fn sign_in(chrome: &str, origin: &Url, user: &str, email: &str, password: &str) -> String {
+  let mut caps = serde_json::Map::new();
+  caps.insert(
+    "goog:chromeOptions".into(),
+    serde_json::to_value(ChromeOptions {
+      binary: chrome.to_owned(),
+      args: ["--headless=new"],
+    })
+    .expect("encode Chrome options"),
+  );
+  let client = ClientBuilder::rustls()
+    .expect("WebDriver TLS setup failed")
+    .capabilities(caps)
+    .connect("http://127.0.0.1:17812")
+    .await
+    .expect("WebDriver session could not start");
+  let result = journey(&client, origin, user, email, password).await;
+  let closed = client.close().await;
+  let session = result.expect("browser provider authentication journey failed");
+  closed.expect("WebDriver session could not close");
+  session
+}
+
 #[tokio::test]
 #[ignore = "requires the real identity provider and managed browser"]
 async fn real_provider_web_session() {
@@ -108,26 +133,10 @@ async fn real_provider_web_session() {
   rustls::crypto::aws_lc_rs::default_provider()
     .install_default()
     .expect("install rustls crypto provider");
-  let mut caps = serde_json::Map::new();
-  caps.insert(
-    "goog:chromeOptions".into(),
-    serde_json::to_value(ChromeOptions {
-      binary: chrome,
-      args: ["--headless=new"],
-    })
-    .expect("encode Chrome options"),
-  );
-  let client = ClientBuilder::rustls()
-    .expect("WebDriver TLS setup failed")
-    .capabilities(caps)
-    .connect("http://127.0.0.1:17812")
-    .await
-    .expect("WebDriver session could not start");
-  let result = journey(&client, &origin, &user, &email, &password).await;
-  let closed = client.close().await;
-  let session = result.expect("browser provider authentication journey failed");
-  closed.expect("WebDriver session could not close");
+  let shared = sign_in(&chrome, &origin, &user, &email, &password).await;
+  let signing_out = sign_in(&chrome, &origin, &user, &email, &password).await;
   let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-session");
   fs::create_dir_all(&dir).expect("create the test session directory");
-  fs::write(dir.join("web-session"), session).expect("write the browser session cookie");
+  fs::write(dir.join("web-session"), shared).expect("write the shared browser session cookie");
+  fs::write(dir.join("web-session-sign-out"), signing_out).expect("write the sign-out browser session cookie");
 }

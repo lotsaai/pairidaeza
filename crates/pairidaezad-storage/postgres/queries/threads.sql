@@ -24,7 +24,7 @@ WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject)
 ORDER BY g.thread_id, g.position;
 
 -- name: GetThread :one
-SELECT t.id, t.space_id, t.bot_id, t.name FROM threads t
+SELECT t.id, t.organization_id, t.space_id, t.bot_id, t.name, u.id AS user_id, u.name AS user_name FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND t.id = sqlc.arg(id);
@@ -78,10 +78,11 @@ WHERE t.space_id = $1 AND t.name IS NOT NULL
   AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 2
 RETURNING t.id;
 
--- Sets the caller's whole state of a thread; the section must be the caller's own in the thread's space.
+-- Sets the caller's whole state of a thread; the section must be the caller's own in the thread's space, and the unread marker a
+-- message of the thread.
 -- name: UpsertThreadState :one
 INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
-SELECT t.id, m.user_id, t.space_id, sqlc.arg(pinned), sqlc.arg(archived), sqlc.arg(unread), sqlc.narg(unread_marker),
+SELECT t.id, m.user_id, t.space_id, sqlc.arg(pinned), sqlc.arg(archived), sqlc.arg(unread), sqlc.narg(unread_marker)::uuid,
   sqlc.narg(snoozed_until), sqlc.narg(section_id)::text
 FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
@@ -89,6 +90,8 @@ JOIN users u ON u.id = m.user_id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND t.id = sqlc.arg(id)
   AND (sqlc.narg(section_id)::text IS NULL OR EXISTS (
     SELECT 1 FROM sections c WHERE c.id = sqlc.narg(section_id)::text AND c.space_id = t.space_id AND c.user_id = m.user_id))
+  AND (sqlc.narg(unread_marker)::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM messages x WHERE x.id = sqlc.narg(unread_marker)::uuid AND x.thread_id = t.id))
 ON CONFLICT (thread_id, user_id) DO UPDATE SET
   pinned = EXCLUDED.pinned, archived = EXCLUDED.archived, unread = EXCLUDED.unread, unread_marker = EXCLUDED.unread_marker,
   snoozed_until = EXCLUDED.snoozed_until, section_id = EXCLUDED.section_id

@@ -23,15 +23,21 @@ worktrunk = { version = "latest", workflow = "release.yaml" }
 "http:chrome-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-linux64.zip" }
 "http:chromedriver-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chromedriver-linux64.zip" }
 pitchfork = { version = "latest", workflow = "release.yml@refs/heads/main" }
-"github:longbridge/nsh" = { version = "latest", minimum_release_age = "5m", postinstall = '''
+# Built from the branch, which has no release for `nsh component add` to download. On Linux the install builds the branch's
+# Android runtime instead, where a distribution keeps it (`<install>/runtime/android/{dev,release}`, nsh-cli `component::distribution`).
+"cargo:https://github.com/casualjim/nsh" = { version = "branch:web-proxy-nightly", crate = "nsh-cli", bin = "nsh", postinstall = """
 {% if os() == "linux" %}
-nsh component add android android-symbols web
-{% elif os() == "macos" %}
-nsh component add web ios
-{% else %}
-exit 0
+set -eu
+src="$MISE_TOOL_INSTALL_PATH/src"
+rm -rf "$src" "$MISE_TOOL_INSTALL_PATH/runtime"
+git clone --depth 1 --branch "${MISE_TOOL_VERSION#branch:}" https://github.com/casualjim/nsh "$src"
+(cd "$src" && cargo xtask android --release --dev && cargo xtask android --release)
+mkdir -p "$MISE_TOOL_INSTALL_PATH/runtime/android"
+mv "$src/target/android/release-dev" "$MISE_TOOL_INSTALL_PATH/runtime/android/dev"
+mv "$src/target/android/release" "$MISE_TOOL_INSTALL_PATH/runtime/android/release"
+rm -rf "$src"
 {% endif %}
-''' }
+""", depends = ["rust", "java", "android-sdk", "android-sdkmanager:build-tools", "android-sdkmanager:platforms", "android-sdkmanager:ndk"] }
 "cargo:cargo-sort" = "latest"
 hk = "latest"
 node = "24"
@@ -66,11 +72,35 @@ android-sdk = { version = "latest", os = ["linux"] }
 oxfmt = "latest"
 oxlint = "latest"
 "cargo:wasm-bindgen-cli" = "latest"
+openbao = "latest"
+jq = "latest"
 
 [secrets.fnox]
 
+# TimescaleDB as a container daemon. The data lives in a named volume, which the image's postgres user can write on any host.
+[daemons.postgres]
+image = "docker.io/timescale/timescaledb-ha:pg18"
+command = ["postgres", "-c", "shared_preload_libraries=timescaledb"]
+port = 5432
+proxy = false
+env = { POSTGRES_HOST_AUTH_METHOD = "trust", POSTGRES_INITDB_ARGS = "--encoding=UTF-8 --locale=C.UTF-8" }
+volumes = ["pairidaeza_pgdata:/home/postgres/pgdata"]
+# Over TCP: the entrypoint's init-time server listens on the socket only, so the socket check passes before the real start.
+ready_cmd = "{{ runtime }} exec {{ container }} pg_isready -h 127.0.0.1 -U postgres"
+
+# Dev-mode OpenBao for the secrets provider: in memory, unsealed, KV v2 mounted at secret/.
+[daemons.openbao]
+image = "docker.io/openbao/openbao:latest"
+command = ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+port = 8200
+proxy = false
+env = { BAO_DEV_ROOT_TOKEN_ID = "pairidaeza-dev-root", BAO_ADDR = "http://127.0.0.1:8200" }
+runtime_args = ["--cap-add=IPC_LOCK"]
+ready_cmd = "{{ runtime }} exec {{ container }} bao status"
+
 [daemons.api]
 task = "dev:api"
+depends = ["postgres"]
 ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_ADDR:-127.0.0.:17810}/healthz"'
 watch = [
   "Cargo.toml",
@@ -145,3 +175,11 @@ PAIRIDAEZA_AUTH__PROJECT_ID = "399106433292993198"
 PAIRIDAEZA_AUTH__REDIRECT_URI = "http://127.0.0.1:17811/auth/zitadel/callback"
 OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
 OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf"
+LINDERA_CACHE = "{{env.HOME}}/.cache/lindera"
+# The openbao daemon's address and dev root token (in memory, development only). The daemon's own `env` repeats the token as
+# BAO_DEV_ROOT_TOKEN_ID: mise renders templates in a daemon's `run` only, so `[daemons.openbao].env` cannot refer to this value.
+BAO_ADDR = "http://127.0.0.1:8200"
+BAO_TOKEN = "pairidaeza-dev-root"
+# pairidaezad reads its master keys from that store (secret/pairidaeza/master-key, created by `secrets:prepare`); the default
+# `local` key provider wraps data keys under them. `secrets:prepare` also creates the Transit key the `transit` key provider uses.
+PAIRIDAEZA_SECRETS__PROVIDER = "vault"

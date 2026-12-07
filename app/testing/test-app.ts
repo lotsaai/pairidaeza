@@ -15,6 +15,8 @@ export const expiredTokens = required("PAIRIDAEZA_TEST_EXPIRED_TOKENS");
 export const email = required("TEST_USER_EMAIL");
 /** The test user's browser session (`webui`'s cookie), set only by the browser UI task: on `--target web` the app signs in with it. */
 const webSession = process.env.PAIRIDAEZA_TEST_WEB_SESSION;
+/** A second browser session of the same user, for the test that logs out: logout destroys its session, so the shared one must outlast it. */
+const signOutWebSession = process.env.PAIRIDAEZA_TEST_SIGN_OUT_WEB_SESSION;
 
 // A test holds an answer with a gate, never with time: an entry that imports answer-gate.ts (api-test-app.tsx, gated-app.tsx) keeps the
 // app's next answers until the test releases them. The server got and applied the request; only the app hears late.
@@ -24,21 +26,29 @@ export const hold = (app: App) => app.host.send("hold");
 /** Lets the oldest held answer through, or the oldest of `method` (`"GET"`, `"PATCH"`). */
 export const release = (app: App, method?: string) => app.host.send("release", method ?? null);
 
-/** Starts the app signed in as the test user against the real API, and waits for nothing. A manual clock: steps finish
- * animations at once and waits move app time, not wall time. */
-export const start = (entry: string, options?: OpenOptions | null) =>
-  openApp(entry, {
+function launch(entry: string, options: OpenOptions | null | undefined, session: string | undefined) {
+  return openApp(entry, {
     clock: {},
     ...options,
     storage: { "pairidaeza.tokens": tokens, ...options?.storage },
-    ...(webSession ? { cookies: { id: webSession } } : {}),
+    ...(session ? { cookies: { id: session } } : {}),
     network: "live",
   });
+}
+
+/** Starts the app signed in as the test user against the real API, and waits for nothing. A manual clock: steps finish
+ * animations at once and waits move app time, not wall time. */
+export const start = (entry: string, options?: OpenOptions | null) => launch(entry, options, webSession);
+
+/** Like `start`, on a browser session of its own: for the test that logs out, so the shared session outlasts it. */
+export const startSigningOut = (entry: string, options?: OpenOptions | null) => launch(entry, options, signOutWebSession);
 
 /** Starts the app signed in, and waits for the workspace when the entry is the app (`App.tsx` shows the seeded bots' chats). */
 export async function open(entry: string, options?: OpenOptions | null) {
   const app = await start(entry, options);
-  if (entry.endsWith("/App.tsx") || entry.endsWith("/gated-app.tsx")) await app.waitFor("role:button[Writer]");
+  if (entry.endsWith("/App.tsx") || entry.endsWith("/gated-app.tsx") || entry.endsWith("/transcript-app.tsx")) {
+    await app.waitFor("role:button[Writer]");
+  }
   return app;
 }
 

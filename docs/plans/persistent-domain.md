@@ -73,10 +73,9 @@ flowchart LR
   T1 --> T7[T7 user settings]
   T2 --> T3[T3 org + space routes]
   T2 --> T4[T4 threads, groups, sections, reads]
-  T4 --> T5[T5 messages]
-  T5 --> T6[T6 tasks, runs, routines]
+  T4 --> T5[T5 conversations and runs]
   T3 --> T8[T8 invites + shared spaces]
-  T6 --> T9[T9 delete mock documents]
+  T5 --> T9[T9 delete mock documents]
   T7 --> T9
   T8 --> T9
 ```
@@ -87,10 +86,9 @@ flowchart LR
 | T2 | T1 | T7 |
 | T3 | T2 | T4, T7 |
 | T4 | T2 | T3, T7 |
-| T5 | T4 | T3, T7, T8 |
-| T6 | T5 and the ADR-001 runtime crates | T7, T8 |
+| T5 | T4, plus `bot-runtime-rig` from ADR-001 | T3, T7, T8 |
 | T7 | T1 | everything after T1 |
-| T8 | T3 | T4 to T7 |
+| T8 | T3 | T4, T5, T7 |
 | T9 | all | none |
 
 Every PR follows the existing boundaries. `pairidaezad` owns HTTP, JWT and OpenAPI. `pairidaezad-engine` owns orchestration and authorization. `pairidaezad-storage` owns migrations (`mise run migration:add`), queries and generated code (`mise run generate:sql:pairidaezad-storage`). `protocol` owns contracts. Client state is one signal per collection, written through typed endpoints. Every PR ends with `mise verify`.
@@ -175,32 +173,154 @@ Every PR follows the existing boundaries. `pairidaezad` owns HTTP, JWT and OpenA
   - **Gate:** this PR changes interactions, so it waits for operator review before merge.
 - [ ] **Perf:** p50 and p95 latency of `GET /chats` with 200 threads, against the bootstrap baseline. Fail: p95 above 50 ms locally.
 
-## T5: messages
+## T5: conversations and runs (the former T5 and T6, one runtime-first sequence)
 
-- [ ] **Depends on:** T4.
-- [ ] **Change:**
-  - Add `messages (id UUIDv7, thread_id, author user or bot, blocks JSONB with a typed protocol shape, reply_to_message_id, run_id nullable)`.
-  - History is a paged stream (`impl Stream` in the engine, cursor by id). The message's preview and time in the `Chat` read model come from the latest row.
-  - The client's `messages` signal is per thread. Sending is a typed POST.
-  - No bot replies yet: user messages persist, and the reply path waits for T6.
+Messages, tasks, runs and routines are designed together because a run writes most of a transcript: replies, asks, tool steps and progress. Splitting them would mean a temporary story for asks, tool lines, the stand-in reply and routine reports, built in one PR and removed in the next. T5 lands as ordered units. Each unit is one reviewable change with its own unit, live and perf checks.
+
+### Shapes
+
+- **Messages.** `messages (id UUIDv7, organization_id, space_id, thread_id, role user|bot|system, blocks, bot_id, author_user_id, reply_to_message_id, run_id, created_at)`.
+  - Order is id order; there is no sequence column.
+  - `author_user_id` has no foreign key, so a transcript keeps its shape after its author leaves.
+  - The reply foreign key is composite `(reply_to_message_id, thread_id)`, so a reply can only target its own thread.
+  - `thread_states.unread_marker` becomes a foreign key into the thread's messages.
+  - The client sends a UUIDv7 id, and `POST` is idempotent on it. The server refuses an id more than 5 minutes off its clock.
+- **Blocks** (typed in `protocol`): `text`, `ask` (status, answer, the answering message, actions, detail, instruction update), `steps` (tool labels, counts, outcomes), `progress`, `meta`. Other kinds arrive with their features.
+- **Tool history.** The calls and results of a bot reply are stored beside the message for the bot's later turns. Clients never receive them.
+- **Reactions** are user messages whose only block is one of six emoji and which reply to the target. Clients fold them under their parent. There is no reaction table.
+- **Runs.**
+  - `tasks` (bot, thread, user, prompt, status) own `runs`.
+  - A run records:
+    - status: `queued`, `leased`, `running`, `waiting_input`, `waiting_takeover`, `completed`, `failed` or `cancelled`
+    - trigger: `user`, `routine`, `resume`, `reaction` or `created`
+    - the model used, an error and its kind
+    - a lease: owner, fence and expiry
+    - a checkpoint
+    - the source message, routine and retried run
+    - when it may wake, and its timestamps
+  - `attempts` keep one row per fence.
+  - `events` hold the run's event log.
+  - Steering messages hold user messages sent while a run is busy.
+- **Routines.** Bot, thread, user, name, prompt, cron schedules, timezone, active, notify, whether it runs in its chat, model, last and next run, end time, and a pause after repeated failures.
+- **Model credentials.** One `secrets` row per user and provider, holding the API key sealed under the user's key (below). Runs use the caller's credential. Tests and the live check use the `ollama-cloud` provider with `deepseek-v4-flash:1017`. The test user's key comes from the environment through mise and is added through the settings route, as a user would add it.
+
+### Crates
+
+`pairidaezad-engine` composes the crates below and implements none of their behaviour.
+
+| Crate | Owns | Depends on |
+|---|---|---|
+| `pairidaeza-secrets` | `Secrets`, a `secret-vault` source of named server secrets (`memory_secrets` for development and tests, `vault_secrets` for OpenBao KV v2), and `Keys`, the kms-aead provider that wraps and unwraps data keys (the local KMS under master key versions from `Secrets`, or OpenBao Transit) | `kms-aead`, `secret-vault`; no other workspace crate |
+| `pairidaeza-cipher` | `ContentCipher`: one kms-aead-keyring keyring per space, sealing and opening values, rotating, rewrapping and resealing, and deriving search keys | `pairidaeza-secrets`, `kms-aead`, `kms-aead-keyring` |
+| `pairidaeza-search` | `TextAnalyzer` and `SearchIndex` | `pairidaeza-cipher`, `pairidaezad-storage` |
+| `bot-runtime-rig` | `Model` implemented with Rig | `bot-runtime` |
+
+Each crate gets its row in the AGENTS.md crate table, its own `Error` and `Result`, and no dependency on `pairidaezad-engine`. The existing slices in `pairidaezad-engine` (`access`, `bots`, `conversations`) are not moved in T5. New behaviour lands in its own crate from the start.
+
+### Content encryption
+
+- Each space has one kms-aead-keyring keyring, the record `space.<space id>` in `kms_keyrings`, created the first time the space seals a value, just before the transaction that writes it. A trigger on `spaces` deletes the record in the same transaction as the space and notifies running servers, which drop its keys; anything sealed under it is unreadable from then on. User keyrings (`user.<user id>`) arrive with unit 3, deleted with the user the same way.
+- Values are sealed with AES-256-GCM-SIV under the space's active key version (CNSA 2.0: AES-256; no FIPS module). With random nonces one key seals 2^64 values of up to 128 KiB (RFC 8452, section 9), so no per-key counter is kept. The authenticated data binds the field, the row and its owner (thread or user), and the keyring binds the space, so a copied value or a moved row fails to open. The keyring's data keys are wrapped by the configured key provider: the local KMS under master key versions from the secrets source, or a Transit key that never leaves OpenBao.
+- Key maintenance runs beside a live server, as in the reference app, through `pairidaezad` subcommands: `rotate-keys` (`KeyService::rotate`) gives every space a new active key version, `reseal-messages` (`TranscriptService::reseal`) moves messages onto their space's active version, and `rewrap-keys` (`KeyService::rewrap`) wraps every data key again under the newest master key version so an old one can be retired. The server refuses to start when a stored keyring is wrapped by another master key or its active data key does not unwrap (`KeyService::check`); the check uses the keyring library's own calls.
+- A sealed block keeps its `kind` in plain text for filters.
+- Callers go through `ContentCipher` and never call the cipher primitives directly.
+- `memory_secrets` serves master keys the entrypoint read from `PAIRIDAEZA_SECRETS__…` variables, for development and tests. `vault_secrets` reads them from OpenBao's KV v2 store as `oct` JSON Web Keys. Their tests run against the dev-mode `openbao` mise daemon (a container on `127.0.0.1:8200`, root token `pairidaeza-dev-root`), which the test task declares in `daemons`. No secret is embedded in the binary or in config files.
+
+### Search
+
+Two services, in `pairidaeza-search`, each owning its own state.
+
+- **`TextAnalyzer`** turns text into terms. It holds no per-space state and loads its dictionaries once.
+  1. `charabia` detects script and language, splits text into words, normalizes it, and marks stop words, for every script except Japanese and Korean. Whatever charabia can do, it does.
+  2. Japanese and Korean spans, as charabia's script and language detection marks them, are tokenized by `lindera`. Its dictionaries load from a path at runtime: IPADIC for Japanese, ko-dic for Korean. Charabia's Japanese and Korean features stay off, because they embed lindera's dictionaries in the binary. Without them charabia cannot split those scripts into words, so lindera does that, and its filters reduce each token: `japanese_base_form`, `japanese_stop_tags`, `japanese_katakana_stem` and `korean_stop_tags`.
+  3. Each charabia token gets one term stage, chosen by its detected language:
+     - `snowball_stemmers_rs` (Snowball 3.2.0, 39 algorithms generated from the upstream compiler) for every language Snowball covers.
+     - The normalized form for Chinese, Thai, Khmer and anything without a stemmer.
+  4. Each token emits its normalized form, and its stem or base form when that differs.
+- **Dictionaries.**
+  - `lindera dictionary download ipadic` and `… ko-dic` install into `LINDERA_DICTIONARIES_DIR`, Lindera's dictionary cache, which mise sets.
+  - A mise task downloads them when they are missing, and `pairidaezad` depends on that task.
+  - `pairidaezad` reads the directory from its config, bound to `PAIRIDAEZA_SEARCH__DICTIONARIES_DIR`, which mise sets to the same directory. A missing dictionary is a startup error.
+  - The dictionary format must match the `lindera` crate's version, so the CLI version and the crate version are upgraded together.
+- **`SearchIndex`**, per space.
+  - Each term is hashed with HMAC-SHA256 under a search key derived from the space key. The first 64 bits are stored in `messages.search_tokens bigint[]`, with a GIN index.
+  - Each row records the `analyzer_version` (charabia, Snowball and lindera versions). A new version starts a re-index job, because a Snowball release can change stems.
+- **Query.**
+  - The same analyzer and the same hash.
+  - Candidates contain one variant of every query term.
+  - Candidates are decrypted and ranked with BM25. Document frequency comes from the index; term frequency and length come from the decrypted text, so ranking stores nothing extra.
+- **What a database reader learns:** which messages share a term, and how often a term occurs in a space.
+- **Not in T5:** typo tolerance, matching inside words, vector search (embeddings reveal content), reranking.
+
+### Units
+
+1. **Secrets, cipher, messages.**
+   - `pairidaeza-secrets` with `memory_secrets`, `vault_secrets` and `Keys`.
+   - `pairidaeza-cipher` with a keyring per space in `kms_keyrings`.
+   - `bot-runtime`: `MessageId`, `Role`, `Message`, and `MessageState::history` as a stream.
+   - `protocol`: blocks, the wire message with its reply preview, and the send request.
+   - Storage: the `messages` migration.
+   - Routes: paged `GET`, idempotent `POST` and `DELETE /chats/{id}/messages`.
+   - The chat preview and time come from the latest message.
+   - Client: transcripts per thread, paging, date dividers computed when drawn, folded reactions.
+   - The stand-in reply stays until unit 4.
+2. **Search.** `pairidaeza-search` with `TextAnalyzer` and `SearchIndex`, the dictionary mise task and config, the search columns, a search route, and the re-index job.
+3. **Model credentials.** The `secrets` table, sealed per user, and a settings route to add a key.
+4. **Tasks, runs and the worker.**
+   - `RunState` and `Model` in `bot-runtime`.
+   - A message queues its run in `coordination`, in the same transaction as the message.
+   - The worker claims runs with `FOR UPDATE SKIP LOCKED`, a fence and an expiry.
+   - An ask waits in `waiting_input`, and the answering message resumes the run.
+   - Steering covers messages sent while a run is busy.
+   - Events reach the client over SSE through `webui`.
+   - The stand-in reply is deleted. Tests use a test-only `Model`.
+5. **`bot-runtime-rig`.** Implements `Model` with Rig against `ollama-cloud`, using the caller's credential. Tool history is stored beside the reply.
+6. **Routines.** The scheduler computes the next run from cron and timezone; Run now, pause and resume, and paged routine history.
+7. **Activity and cleanup.**
+   - `GET /runs` feeds the Activity view.
+   - `messages`, `runs`, `routines` and the ask flows leave the fixture.
+   - Pages stay in the fixture until a later PR.
+
 - [ ] **Unit:**
-  - Pagination order and cursor stability.
-  - A reply must target a message in the same thread.
-  - Another space's thread returns 404.
+  - Messages:
+    - page order and cursor stability
+    - a reply into another thread is refused
+    - another space's thread returns 404
+    - a resent id creates no duplicate
+    - a sealed value moved to another row fails to open
+  - Search:
+    - a query in another word form matches
+    - other spaces never match
+    - results follow BM25 order
+    - re-indexing converges after an analyzer version change
+    - Japanese and Korean spans in mixed-script text reach lindera, and an inflected Japanese verb matches its dictionary form
+    - startup fails with a clear error when a dictionary directory is missing
+  - Runs:
+    - an expired lease is reclaimed under a new fence
+    - a stale fence cannot write
+    - an answered ask resumes its run
 - [ ] **Live:**
-  - Send messages and a reply, restart, reopen the chat.
-  - Pass: same order, same reply quote, and the sidebar preview updates.
-- [ ] **Perf:** first-page latency on a thread with 10,000 messages. Fail: p95 above 30 ms locally.
-
-## T6: tasks, runs, routines
-
-- [ ] **Depends on:** T5, plus `bot-runtime` and `bot-runtime-rig` from ADR-001.
-- [ ] **Change:**
-  - Add tasks, runs (leases, status, model, error) and routines (cron, timezone, active, next run).
-  - Running a routine and answering an ask become server operations.
-  - The Activity view reads runs.
-  - Removes `runs`, `routines`, `pages` and the ask flows from the fixture.
-- [ ] **Scope:** this PR is planned separately once the runtime contract exists. It is too large to verify as one unit.
+  - Send messages and a reply, restart, reopen. Pass: same order, same quote, sidebar preview updated.
+  - Search an inflected word. Pass: the message is found.
+  - Send to a bot with a real key. Pass: a model reply arrives as it streams and survives a restart.
+  - Run a routine now. Pass: its run appears in Activity and its report in the chat.
+  - **Gate:** units 1, 4 and 6 change interactions, so each waits for operator review before merge.
+- [ ] **Perf:**
+  - First page of a 10,000-message thread: p95 at most 30 ms.
+  - Search over 10,000 messages in one space: p95 recorded against that baseline.
+  - Claim latency with 1,000 queued runs.
+- [ ] **Open:**
+  - Vault means HashiCorp Vault (or OpenBao), KV v2 for master keys. Confirm, and say whether wrapping should use Transit so the master key never leaves Vault.
+  - Check that Rig's Ollama client can reach Ollama Cloud with an API key.
+  - New dependencies need Cargo.toml approval:
+    - `rig-core`
+    - `futures-*`
+    - `charabia` (Japanese and Korean features off)
+    - `lindera` (no `embed-*`)
+    - `snowball_stemmers_rs`
+    - `aes-gcm`, `hmac`, `sha2`
+    - a Vault client
+  - The four new crates need their workspace entries.
 
 ## T7: user settings
 

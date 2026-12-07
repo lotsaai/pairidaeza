@@ -1,0 +1,154 @@
+[
+  {
+    "id": "019af000-0000-7000-8000-0000000000c0",
+    "threadId": "chief",
+    "role": "bot",
+    "botId": "chief",
+    "minutesAgo": 960,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "Hi Alex—what would you like Chief of Staff to help with?",
+        "status": "answered",
+        "answer": "plan",
+        "actions": [
+          { "id": "plan", "label": "Plan and prioritize" },
+          { "id": "research", "label": "Research and explain" },
+          { "id": "draft", "label": "Draft and review" },
+          { "id": "other", "label": "Something else" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000c2",
+    "threadId": "chief",
+    "role": "user",
+    "minutesAgo": 60,
+    "blocks": [{ "kind": "text", "text": "what does this week look like?" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000c3",
+    "threadId": "chief",
+    "role": "bot",
+    "botId": "chief",
+    "minutesAgo": 59,
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "three things matter this week:\n\n1. **Board deck** is due Thursday. Finance has the October close ready; I booked you 2 hours Wednesday morning.\n2. **Helix Labs renewal.** Usage is down 30%. Sales has a call with them Tuesday at 2.\n3. **Hiring.** Two final-round candidates for the design role, Tuesday and Friday.\n\nI moved the vendor sync to next week to make room."
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000c4",
+    "threadId": "chief",
+    "role": "bot",
+    "botId": "chief",
+    "minutesAgo": 59,
+    "blocks": [{ "kind": "steps", "steps": [{ "label": "Moved “Vendor sync” to Tue, Nov 17", "count": 1 }] }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000c5",
+    "threadId": "chief",
+    "role": "bot",
+    "botId": "chief",
+    "minutesAgo": 59,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "Send email",
+        "status": "pending",
+        "detail": "To: vendor-team@example.com\n“Moving our sync to next Tuesday, same time.”",
+        "actions": [
+          { "id": "allow", "label": "Allow once" },
+          { "id": "always", "label": "Always allow this tool" },
+          { "id": "deny", "label": "Deny" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000c6",
+    "threadId": "chief",
+    "role": "bot",
+    "botId": "chief",
+    "minutesAgo": 59,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "Update instructions?",
+        "status": "pending",
+        "instructionUpdate": {
+          "botId": "chief",
+          "before": "Keep my week on track. Flag what needs a decision from me, handle the rest.",
+          "after": "Keep my week to three priorities. Ask before sending anything outside the team.",
+          "reason": ""
+        },
+        "actions": [
+          { "id": "allow", "label": "Apply" },
+          { "id": "edit", "label": "Edit" },
+          { "id": "deny", "label": "Dismiss" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000a2",
+    "threadId": "launch",
+    "role": "user",
+    "minutesAgo": 40,
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "@Researcher what did customers say about the new pricing this week? @Writer turn it into a short changelog note when it's in."
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000a3",
+    "threadId": "launch",
+    "role": "bot",
+    "botId": "researcher",
+    "minutesAgo": 39,
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "read 214 support threads, 37 sales calls and the pricing survey.\n\n1. **Annual discount lands.** 31% of new Team signups picked annual, up from 12%.\n2. **Seat math confuses people.** 18 tickets asked whether guests count as seats.\n3. **Business plan is underpriced** for teams over 40, per four sales calls.\n\nSources are in the thread notes."
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000a4",
+    "threadId": "launch",
+    "role": "bot",
+    "botId": "writer",
+    "minutesAgo": 38,
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "draft for the changelog:\n\n> **Clearer seats, same prices.** Guests never count as seats, and the billing page now shows exactly who does. Annual plans still save two months.\n\nwant it shorter, or should @Sales check it against the Business tier notes first?"
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000a5",
+    "threadId": "launch",
+    "role": "user",
+    "minutesAgo": 37,
+    "blocks": [{ "kind": "text", "text": "looks good. @Sales sanity check the business tier bit" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-0000000000a6",
+    "threadId": "launch",
+    "role": "bot",
+    "botId": "sales",
+    "minutesAgo": 36,
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "checked. nothing in the note contradicts what we quote on calls. Orbit and Northwind both asked about guests, so this answers them too."
+      }
+    ]
+  }
+]

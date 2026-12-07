@@ -45,6 +45,33 @@ pub enum Error {
     /// The stored role.
     role: String,
   },
+  /// A stored message role this version does not know.
+  #[error("unknown stored message role {role:?}")]
+  UnknownMessageRole {
+    /// The stored role.
+    role: String,
+  },
+  /// A message identifier or cursor is not a UUIDv7.
+  #[error(transparent)]
+  InvalidMessageId(#[from] bot_runtime::Error),
+  /// A new message's identifier is more than five minutes from the server's clock.
+  #[error("message identifier is too far from the server clock")]
+  MessageIdClock,
+  /// The identifier belongs to another message: another person's, or one of another thread.
+  #[error("message identifier is taken")]
+  MessageIdTaken,
+  /// The message holds no question, or the question does not offer the action.
+  #[error("no question offers that answer")]
+  NotAsked,
+  /// The question was already answered with another action.
+  #[error("the question is already answered")]
+  AlreadyAnswered,
+  /// An imported message's age reaches before the clock's earliest time.
+  #[error("an imported message is older than the clock can represent")]
+  ImportedTime,
+  /// A sealed value could not be sealed or opened.
+  #[error(transparent)]
+  Cipher(#[from] pairidaeza_cipher::Error),
   /// PostgreSQL operation or configuration failure.
   #[error(transparent)]
   Postgres(#[from] tokio_postgres::Error),

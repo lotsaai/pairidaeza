@@ -97,16 +97,17 @@ test("an answer waits for the save: the buttons are disabled, then the card show
   const app = await opened();
   await app.press("role:button[Chief of Staff]");
   // The instructions card: the approval card is the one the mobile journey answers.
-  await app.waitFor("id:message-c6 >> role:button[Apply]");
+  const card = "id:message-019af000-0000-7000-8000-0000000000c6";
+  await app.waitFor(`${card} >> role:button[Apply]`);
   await hold(app);
-  await app.press("id:message-c6 >> role:button[Apply]");
-  await app.waitUntil(() => app.accessibility("id:message-c6 >> role:button[Apply]")?.busy === true);
-  expect(app.enabled("id:message-c6 >> role:button[Apply]")).toBe(false);
-  expect(app.enabled("id:message-c6 >> role:button[Dismiss]")).toBe(false);
-  expect(app.shows("id:message-c6 >> text:Allowed once")).toBe(false);
+  await app.press(`${card} >> role:button[Apply]`);
+  await app.waitUntil(() => app.accessibility(`${card} >> role:button[Apply]`)?.busy === true);
+  expect(app.enabled(`${card} >> role:button[Apply]`)).toBe(false);
+  expect(app.enabled(`${card} >> role:button[Dismiss]`)).toBe(false);
+  expect(app.shows(`${card} >> text:Allowed once`)).toBe(false);
   await release(app);
-  await app.waitFor("id:message-c6 >> text:Allowed once");
-  await app.waitFor("id:message-c6 >> role:button[Dismiss]", { state: "gone" });
+  await app.waitFor(`${card} >> text:Allowed once`);
+  await app.waitFor(`${card} >> role:button[Dismiss]`, { state: "gone" });
 });
 
 test("a message shows Sending… until saved, and the reply arrives after the save", async () => {

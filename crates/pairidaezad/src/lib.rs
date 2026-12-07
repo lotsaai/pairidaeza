@@ -6,6 +6,7 @@ mod axumext;
 mod bots;
 mod config;
 mod error;
+mod messages;
 mod mock_api;
 mod server;
 mod tenancy;
@@ -16,6 +17,6 @@ pub use axumext::{
   AuthError, BearerTokenExtractor, Claims, CookieTokenExtractor, Decoder, ExtractorConfig, HeaderTokenExtractor, JwtDecoder, JwtError,
   LocalDecoder, RemoteJwksDecoder, RemoteJwksDecoderBuilder, RemoteJwksDecoderConfig, RemoteJwksDecoderConfigBuilder, TokenExtractor,
 };
-pub use config::{Auth, Config};
+pub use config::{Auth, Config, KeySettings, SecretsKind, SecretsSettings, UnknownSecretsKind};
 pub use error::{Error, Result};
-pub use server::application;
+pub use server::{Background, application, import_transcript, reseal_stored_messages, rewrap_data_keys, rotate_data_keys};

@@ -8,7 +8,7 @@ set -euo pipefail
 
 api_url=${PAIRIDAEZA_API_URL:-http://127.0.0.1:17810}
 if [[ $api_url =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+)(/|$) ]]; then
-	adb reverse "tcp:17810" "tcp:${BASH_REMATCH[2]}"
+	adb reverse "tcp:${BASH_REMATCH[2]}" "tcp:${BASH_REMATCH[2]}"
 fi
 
 exec nsh dev . --target android "$@"

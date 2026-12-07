@@ -9,15 +9,20 @@ license = "UNLICENSED"
 [dependencies]
 bot-runtime.workspace = true
 deadpool-postgres.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
+pairidaeza-cipher.workspace = true
 pairidaezad-storage.workspace = true
 protocol.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio-postgres.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+pairidaeza-secrets.workspace = true
+secret-vault-value.workspace = true
 test-context.workspace = true
 tokio.workspace = true
 url.workspace = true

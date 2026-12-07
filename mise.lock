@@ -339,6 +339,15 @@ version = "0.1.0"
 backend = "cargo:docsrs-mcp"
 specifiers = ["latest"]
 
+[[tools."cargo:https://github.com/casualjim/nsh"]]
+version = "branch:web-proxy-nightly"
+backend = "cargo:https://github.com/casualjim/nsh"
+specifiers = ["branch:web-proxy-nightly"]
+
+[tools."cargo:https://github.com/casualjim/nsh".options]
+bin = "nsh"
+crate = "nsh-cli"
+
 [[tools."cargo:sqlx-cli"]]
 version = "0.9.1"
 backend = "cargo:sqlx-cli"
@@ -419,76 +428,6 @@ checksum = "sha256:8b19915524c93a89923556c1420c5bda4424c0045183654deeba0df250252
 url = "https://github.com/jdx/fnox/releases/download/v1.51.0/fnox-x86_64-pc-windows-msvc.zip"
 signer = "sigstore-oidc:https://github.com/jdx/fnox/.github/workflows/release.yml"
 repository_ids = { repository = "1078762196" }
-
-[[tools."github:longbridge/nsh"]]
-version = "0.8.1"
-backend = "github:longbridge/nsh"
-specifiers = ["latest"]
-
-[tools."github:longbridge/nsh"."platforms.linux-arm64"]
-checksum = "sha256:abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309435"
-
-[tools."github:longbridge/nsh"."platforms.linux-arm64-musl"]
-checksum = "sha256:abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309435"
-
-[tools."github:longbridge/nsh"."platforms.linux-x64"]
-checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
-
-[tools."github:longbridge/nsh"."platforms.linux-x64-baseline"]
-checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
-
-[tools."github:longbridge/nsh"."platforms.linux-x64-musl"]
-checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
-
-[tools."github:longbridge/nsh"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309412"
-
-[tools."github:longbridge/nsh"."platforms.macos-arm64"]
-checksum = "sha256:9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309398"
-
-[tools."github:longbridge/nsh"."platforms.macos-x64"]
-checksum = "sha256:a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309420"
-
-[tools."github:longbridge/nsh"."platforms.macos-x64-baseline"]
-checksum = "sha256:a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309420"
-
-[tools."github:longbridge/nsh"."platforms.windows-x64"]
-checksum = "sha256:8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309382"
-
-[tools."github:longbridge/nsh"."platforms.windows-x64-baseline"]
-checksum = "sha256:8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274"
-checksum_source = "mise-versions"
-url = "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/831309382"
 
 [[tools.go]]
 version = "1.27.4"
@@ -694,6 +633,77 @@ url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0
 checksum = "sha256:dbd75c6332ad995d20b6e25624b84652ef332d6babee4e9ddac3f36ee38d57be"
 url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_alpine-linux_hotspot_25.0.5.1_2.tar.gz"
 
+[[tools.jq]]
+version = "1.8.2"
+backend = "aqua:jqlang/jq"
+specifiers = ["latest"]
+
+[tools.jq."platforms.linux-arm64"]
+checksum = "sha256:8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012756"
+provenance = "github-attestations"
+
+[tools.jq."platforms.linux-arm64-musl"]
+checksum = "sha256:8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012756"
+provenance = "github-attestations"
+
+[tools.jq."platforms.linux-x64"]
+checksum = "sha256:b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012752"
+provenance = "github-attestations"
+
+[tools.jq."platforms.linux-x64-baseline"]
+checksum = "sha256:b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012752"
+provenance = "github-attestations"
+
+[tools.jq."platforms.linux-x64-musl"]
+checksum = "sha256:b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012752"
+provenance = "github-attestations"
+
+[tools.jq."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012752"
+provenance = "github-attestations"
+
+[tools.jq."platforms.macos-arm64"]
+checksum = "sha256:2d75340ba57a4b4b4c8708a21c2dc8e958a48aaa8bba13b27f77f6e4c0eca07e"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012783"
+provenance = "github-attestations"
+
+[tools.jq."platforms.macos-x64"]
+checksum = "sha256:e94b266e3c26690550006abe63152b782280f4e14374accdf04cbde844f00bc0"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012782"
+provenance = "github-attestations"
+
+[tools.jq."platforms.macos-x64-baseline"]
+checksum = "sha256:e94b266e3c26690550006abe63152b782280f4e14374accdf04cbde844f00bc0"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-amd64"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012782"
+provenance = "github-attestations"
+
+[tools.jq."platforms.windows-x64"]
+checksum = "sha256:a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012788"
+provenance = "github-attestations"
+
+[tools.jq."platforms.windows-x64-baseline"]
+checksum = "sha256:a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627"
+url = "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe"
+url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012788"
+provenance = "github-attestations"
+
 [[tools.node]]
 version = "24.23.0"
 backend = "core:node"
@@ -742,6 +752,77 @@ url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip"
 [tools.node."platforms.windows-x64-baseline"]
 checksum = "sha256:7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772"
 url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip"
+
+[[tools.openbao]]
+version = "2.7.3"
+backend = "aqua:openbao/openbao/bao"
+specifiers = ["latest"]
+
+[tools.openbao."platforms.linux-arm64"]
+checksum = "sha256:b505b07af4206fdf0e81b747fcb7e9e63f2c2b05e26ead973cce62d0ed07d0e0"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932835"
+provenance = "cosign"
+
+[tools.openbao."platforms.linux-arm64-musl"]
+checksum = "sha256:b505b07af4206fdf0e81b747fcb7e9e63f2c2b05e26ead973cce62d0ed07d0e0"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932835"
+provenance = "cosign"
+
+[tools.openbao."platforms.linux-x64"]
+checksum = "sha256:131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932611"
+provenance = "cosign"
+
+[tools.openbao."platforms.linux-x64-baseline"]
+checksum = "sha256:131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932611"
+provenance = "cosign"
+
+[tools.openbao."platforms.linux-x64-musl"]
+checksum = "sha256:131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932611"
+provenance = "cosign"
+
+[tools.openbao."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932611"
+provenance = "cosign"
+
+[tools.openbao."platforms.macos-arm64"]
+checksum = "sha256:1189f85499b36c0134e8e6bf0bffe71dfe1b085ab5d223324a5bccc2a59d62f7"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932097"
+provenance = "cosign"
+
+[tools.openbao."platforms.macos-x64"]
+checksum = "sha256:fff61d45dd5ca7bbae8668fc07e9d6c7a6662e94e5cdf729b798a8cfcb3a8196"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932021"
+provenance = "cosign"
+
+[tools.openbao."platforms.macos-x64-baseline"]
+checksum = "sha256:fff61d45dd5ca7bbae8668fc07e9d6c7a6662e94e5cdf729b798a8cfcb3a8196"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768932021"
+provenance = "cosign"
+
+[tools.openbao."platforms.windows-x64"]
+checksum = "sha256:969e4872b21eeee7c9b4cd312e77027e624528ca7bc9dc2361311b97e34e6e90"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_windows_amd64.zip"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768934018"
+provenance = "cosign"
+
+[tools.openbao."platforms.windows-x64-baseline"]
+checksum = "sha256:969e4872b21eeee7c9b4cd312e77027e624528ca7bc9dc2361311b97e34e6e90"
+url = "https://github.com/openbao/openbao/releases/download/v2.7.3/openbao_2.7.3_windows_amd64.zip"
+url_api = "https://api.github.com/repos/openbao/openbao/releases/assets/768934018"
+provenance = "cosign"
 
 [[tools.oxfmt]]
 version = "0.81.0"

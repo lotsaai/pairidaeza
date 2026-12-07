@@ -1,5 +1,5 @@
 #MISE description="Run the Rust tests for this project"
-#MISE depends=["build:debug"]
+#MISE depends=["build:debug", "database:prepare", "secrets:prepare"]
 #MISE dir="{{config_root}}"
 
 $ErrorActionPreference = 'Stop'

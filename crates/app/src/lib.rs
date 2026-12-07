@@ -11,6 +11,7 @@ mod error;
 mod ids;
 mod kept;
 mod record;
+mod transcript;
 mod union;
 mod workspace;
 use auth::NativeAuth;
@@ -22,6 +23,7 @@ use documents::{
 pub use error::{Error, Result};
 use ids::Ids;
 use kept::Kept;
+use transcript::TranscriptDecoder;
 use workspace::Workspace;
 
 /// The crate's UI set (`nsh.json` `"rust"`).
@@ -45,5 +47,6 @@ fn native(registry: &mut Registry) {
     .module::<ComputerDecoder>()
     .module::<ApprovalsDecoder>()
     .module::<IntegrationsDecoder>()
-    .module::<TemplatesDecoder>();
+    .module::<TemplatesDecoder>()
+    .module::<TranscriptDecoder>();
 }

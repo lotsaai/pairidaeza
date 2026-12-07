@@ -1,0 +1,21 @@
+[package]
+name = "pairidaeza-cipher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "UNLICENSED"
+
+[dependencies]
+kms-aead.workspace = true
+kms-aead-keyring.workspace = true
+pairidaeza-secrets.workspace = true
+secret-vault-value.workspace = true
+thiserror.workspace = true
+tokio-postgres-rustls.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

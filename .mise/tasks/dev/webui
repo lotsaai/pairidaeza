@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #MISE description="Run the development browser server behind the NSH dev server (dev:web)"
-#MISE depends=["build:debug", "dist:web"]
+#MISE depends=["build:debug", "dist:web", "database:prepare"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail

@@ -47,7 +47,7 @@ impl Api {
     let identity = Identity::from(claims.clone());
     let mut client = self.pool.get().await?;
     let bots = BotService::new(&mut client).list(&identity).await?;
-    let threads = ConversationService::new(&mut client);
+    let threads = ConversationService::new(&mut client, &self.cipher);
     let chats = threads.chats(&identity).await?;
     let sections = threads.sections(&identity).await?;
     Ok(Durable {
@@ -251,10 +251,9 @@ mod tests {
   #[test]
   fn overlay_shows_durable_spaces_bots_chats_and_sections_over_the_fixture() {
     let mut document = MockDocuments::fixtures().unwrap().remove("workspace").unwrap();
-    for field in ["chats", "sections", "unreadMarkers"] {
+    for field in ["chats", "sections", "unreadMarkers", "messages"] {
       assert!(!document.state.contains_key(field), "the fixture no longer holds {field}");
     }
-    let messages = document.state["messages"].clone();
     let chats = vec![chat("chief", "Renamed"), chat("new-bot", "New bot")];
     let sections = vec![Section {
       id: "section-1".into(),
@@ -263,7 +262,6 @@ mod tests {
     }];
     let bots = vec![bot("chief", "Renamed"), bot("new-bot", "New bot")];
     overlay(&mut document, &durable(bots, chats, sections)).unwrap();
-    assert_eq!(document.state["messages"], messages);
     assert_eq!(document.state["bots"].as_array().unwrap().len(), 2);
     assert_eq!(document.state["account"]["name"], "Real user");
     assert_eq!(
@@ -290,6 +288,5 @@ mod tests {
     overlay(&mut document, &durable(Vec::new(), Vec::new(), Vec::new())).unwrap();
     assert!(document.state["bots"].as_array().unwrap().is_empty());
     assert!(document.state["chats"].as_array().unwrap().is_empty());
-    assert_eq!(document.state["messages"], messages);
   }
 }

@@ -1,10 +1,13 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, mock_api::MockDocuments, tenancy, threads, workspace};
+use crate::{Decoder, auth, bots, messages, mock_api::MockDocuments, tenancy, threads, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
+use pairidaeza_cipher::ContentCipher;
 use pairidaezad_engine::Identity;
 use serde::Deserialize;
 use std::sync::Arc;
+#[cfg(test)]
+pub(crate) use testing::test_cipher;
 use utoipa::{
   OpenApi as _,
   openapi::{
@@ -37,6 +40,7 @@ pub(crate) struct Api {
   pub(crate) userinfo: String,
   pub(crate) pool: deadpool_postgres::Pool,
   pub(crate) documents: MockDocuments,
+  pub(crate) cipher: ContentCipher,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -50,6 +54,7 @@ impl Api {
     let versioned = OpenApiRouter::new()
       .merge(auth::router())
       .merge(bots::router())
+      .merge(messages::router())
       .merge(tenancy::router())
       .merge(threads::router())
       .merge(workspace::router());
@@ -91,6 +96,29 @@ async fn openapi(Extension(document): Extension<Arc<OpenApi>>) -> Json<OpenApi> 
 }
 
 #[cfg(test)]
+mod testing {
+  use pairidaeza_cipher::ContentCipher;
+  use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
+  use pairidaezad_storage::keyring_store;
+  use secret_vault_value::SecretValue;
+  use std::num::NonZeroU32;
+
+  /// A cipher over the keyrings of the database `database_url`, wrapped by a fixed master key, for tests that build an `Api`
+  /// without a secrets provider.
+  pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
+    let secrets = memory_secrets([("master-key".to_owned(), SecretValue::from(format!("{}=", "A".repeat(43))))]);
+    let master = MasterKeyVersion {
+      version: NonZeroU32::MIN,
+      secret: "master-key".into(),
+    };
+    let keys = Keys::local(secrets.as_ref(), "pairidaeza", &[master], SymmetricKeyFormat::Base64)
+      .await
+      .unwrap();
+    ContentCipher::new(keyring_store(database_url).unwrap(), keys).unwrap()
+  }
+}
+
+#[cfg(test)]
 mod tests {
   use super::*;
   use axum::{
@@ -100,7 +128,7 @@ mod tests {
   use jsonwebtoken::{Algorithm, DecodingKey, Validation};
   use tower::ServiceExt;
 
-  fn router() -> Router {
+  async fn router() -> Router {
     let mut validation = Validation::new(Algorithm::HS256);
     validation.set_audience(&["api"]);
     Api {
@@ -114,13 +142,14 @@ mod tests {
       .build()
       .unwrap(),
       documents: MockDocuments::new().unwrap(),
+      cipher: test_cipher("host=127.0.0.1 dbname=unused sslmode=disable").await,
     }
     .router()
   }
 
   #[tokio::test]
   async fn documentation_is_public_and_describes_protected_typed_profile() {
-    let app = router();
+    let app = router().await;
     let response = app
       .clone()
       .oneshot(Request::builder().uri("/api/v1/openapi.json").body(Body::empty()).unwrap())

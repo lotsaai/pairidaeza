@@ -10,6 +10,17 @@ async function hoverWhereMouse(app: App, selector: string) {
   }
 }
 
+/** Creates a bot named `name` the way the phone's picker does, and waits for its chat, which opens with the bot's greeting. */
+async function createBotOnPhone(app: App, name: string) {
+  await app.press("role:button[Create]");
+  await app.type("id:bot-create-picker >> text:Search", "new bot");
+  await app.press("id:bot-create-picker >> text:New bot");
+  await app.waitFor("label:Bot name");
+  await app.type("text:Name", name);
+  await app.press("text:Create");
+  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
+}
+
 test("mobile chat sends a message and reopens it from the chat list", async () => {
   const app = await open("./App.tsx");
   await app.press("role:button[Writer]");
@@ -38,14 +49,14 @@ test("mobile message actions quote a reply and retain a reaction", async () => {
   await app.press("role:button[Chief of Staff]");
   await app.scroll("id:chat-messages", -800);
   await hoverWhereMouse(app, "text:what does this week look like?");
-  await app.press("id:message-c2 >> role:button[React]");
+  await app.press("id:message-019af000-0000-7000-8000-0000000000c2 >> role:button[React]");
   await app.waitFor("role:button[👍]");
   await app.press("role:button[👍]");
   await app.waitFor("role:button[👍]", { state: "gone" });
   await app.waitFor("👍");
   await app.scroll("id:chat-messages", -800);
   await hoverWhereMouse(app, "text:what does this week look like?");
-  await app.press("id:message-c2 >> role:button[Reply]");
+  await app.press("id:message-019af000-0000-7000-8000-0000000000c2 >> role:button[Reply]");
   await app.waitFor("role:button[Cancel reply]");
   await app.type("text:Message Chief of Staff", "move it to Friday");
   await app.press("role:button[Send]");
@@ -55,6 +66,37 @@ test("mobile message actions quote a reply and retain a reaction", async () => {
   await app.press("role:button[Back]");
   await app.press("role:button[Chief of Staff]");
   await app.waitFor("👍");
+});
+
+test("in a new bot's chat, mobile message actions quote a reply and retain a reaction", async () => {
+  const app = await open("./App.tsx");
+  const name = unique("Quoter");
+  await createBotOnPhone(app, name);
+  const words = unique("what does this week look like?");
+  // The rails above the message about to be sent: a phone and a narrow window show every message's, a wide one only the hovered message's.
+  const above = app.count("role:button[React]");
+  await app.type(`text:Message ${name}`, words);
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Sending…", { state: "gone" });
+  await hoverWhereMouse(app, `text:${words}`);
+  await app.waitFor(`role:button[React] >> nth=${above}`);
+  await app.press(`role:button[React] >> nth=${above}`);
+  await app.waitFor("role:button[👍]");
+  await app.press("role:button[👍]");
+  await app.waitFor("role:button[👍]", { state: "gone" });
+  await app.waitFor("text:👍");
+  await hoverWhereMouse(app, `text:${words}`);
+  await app.waitFor(`role:button[Reply] >> nth=${above}`);
+  await app.press(`role:button[Reply] >> nth=${above}`);
+  await app.waitFor("role:button[Cancel reply]");
+  await app.type(`text:Message ${name}`, "move it to Friday");
+  await app.press("role:button[Send]");
+  if (app.shows("role:button[Jump to latest]")) await app.press("role:button[Jump to latest]");
+  await app.waitFor(`↩ You: ${words}`);
+  await app.waitFor("role:button[Cancel reply]", { state: "gone" });
+  await app.press("role:button[Back]");
+  await app.press(`role:button[${name}]`);
+  await app.waitFor("text:👍");
 });
 
 test("mobile bot creation validates its name and survives a fresh session", async () => {

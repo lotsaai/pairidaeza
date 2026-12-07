@@ -1,11 +1,12 @@
 import { effect, signal } from "nsh";
-import { BotDecoder, type Chat, type Message, type Routine } from "pairidaeza/native";
+import { BotDecoder, type Chat, type Routine } from "pairidaeza/native";
 import { sessionUser, type User } from "../../lib/auth";
 import { bootstrapped, send } from "../../lib/api";
 import { chats as storedChats, reloadChats } from "../../lib/sidebar";
 import { fixtures } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
 import { reject, track } from "../../lib/ops";
+import { addStandIn, forgetTranscripts } from "../../lib/transcripts";
 import { currentSpaceId } from "../spaces";
 import { type Bot, type BotDefinition, definition, newDefinition } from "./definition";
 
@@ -47,7 +48,6 @@ const routines = fixtures.field("routines");
 const pages = fixtures.field("pages");
 const runs = fixtures.field("runs");
 const artifacts = fixtures.field("artifacts");
-const messages = fixtures.field("messages");
 
 /** One bot, or undefined (tracked where read). */
 export const botById = (id: string) => bots().find((b) => b.id === id);
@@ -82,17 +82,8 @@ export function createBot(spec: { name: string; color: string; instructions?: st
     const created = BotDecoder.bot(await response.text());
     if (sessionUser() !== owner) throw new Error("Session changed while creating bot. Reload the app.");
     bots.update((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
-    const greeting: Message = {
-      id: newId(),
-      kind: "bot",
-      botId: created.id,
-      markdown: `hi, I'm ${created.name}. tell me what you'd like me to take on.`,
-    };
-    await fixtures.commit({
-      kind: "bot.chat",
-      target: created.id,
-      values: { messages: { ...messages(), [created.id]: [greeting] } },
-    });
+    // No bot writes yet: the greeting is a line shown on this device, not a message the server holds.
+    addStandIn(created.id, created.id, `hi, I'm ${created.name}. tell me what you'd like me to take on.`);
     // The server made the chat with the bot. It joins the list only now: listed earlier, the wide layout would show it before
     // `bot.create` confirms, and the follow-up that opens it would close whatever the user opened in the meantime.
     const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "", time: "", spaceId };
@@ -191,11 +182,11 @@ export function deleteBot(id: string): Promise<void> {
     await reloadChats();
     const kept = new Set(storedChats().map((c) => c.id));
     const gone = new Set(before.filter((c) => !kept.has(c.id)).map((c) => c.id));
+    forgetTranscripts(gone);
     await fixtures.commit({
       kind: "bot.delete.cleanup",
       target: id,
       values: {
-        messages: Object.fromEntries(Object.entries(messages()).filter(([chatId]) => !gone.has(chatId))),
         runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
         routines: routines().filter((r) => r.botId !== id),
         pages: pages().filter((p) => p.botId !== id),
@@ -233,18 +224,11 @@ export const removeRoutine = (id: string): Promise<void> =>
 export function runRoutine(id: string): Promise<void> {
   const routine = routineById(id);
   if (!routine) return Promise.resolve();
-  const report: Message = {
-    id: newId(),
-    kind: "bot",
-    botId: routine.botId,
-    markdown: `ran **${routine.name}**. results are in the thread notes.`,
-  };
-  return fixtures.commit({
-    kind: "routine.run",
-    target: id,
-    values: {
-      routines: routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r)),
-      messages: { ...messages(), [routine.botId]: [...(messages()[routine.botId] ?? []), report] },
-    },
-  });
+  return fixtures
+    .commit({
+      kind: "routine.run",
+      target: id,
+      values: { routines: routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r)) },
+    })
+    .then(() => addStandIn(routine.botId, routine.botId, `ran **${routine.name}**. results are in the thread notes.`));
 }

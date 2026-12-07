@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use deadpool_postgres::{Manager, Pool};
+use kms_aead_keyring::store::PostgresKeyringStore;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::{ClientConfig, RootCertStore};
 use tokio_postgres::config::{SslMode, SslNegotiation};
@@ -31,6 +32,20 @@ pub fn postgres_pool(conninfo: &str) -> Result<Pool> {
   let mut config = parser::parse(conninfo)?;
   let tls = MakeRustlsConnect::new(config.tls()?);
   Ok(Pool::builder(Manager::new(config.postgres, tls)).build()?)
+}
+
+/// The kms-aead-keyring store on the `kms_keyrings` table, over the TLS the connection string selects.
+pub type KeyringRecords = PostgresKeyringStore<MakeRustlsConnect>;
+
+/// The keyring store on the database a URI or keyword/value connection string names, read as [`postgres_pool`] reads it. It does
+/// not open a connection: the store opens its own on first use, outside the pool.
+///
+/// # Errors
+/// Returns invalid settings, certificate loading, or TLS configuration errors.
+pub fn keyring_store(conninfo: &str) -> Result<KeyringRecords> {
+  let mut config = parser::parse(conninfo)?;
+  let tls = MakeRustlsConnect::new(config.tls()?);
+  Ok(PostgresKeyringStore::new(config.postgres, tls))
 }
 
 impl ConnectionConfig {

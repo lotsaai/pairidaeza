@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 #MISE description="Run UI tests on android against the real API"
-#MISE depends=["build:debug"]
-#MISE daemons=["webdriver", "android-emulator"]
+#MISE depends=["build:debug", "secrets:prepare"]
+#MISE daemons=["postgres", "webdriver", "android-emulator"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE env={ADB_SERVER_SOCKET="tcp:127.0.0.1:17813"}
 #MISE dir="{{config_root}}"
@@ -10,8 +10,8 @@
 set -euo pipefail
 source .mise/lib/test-api.sh
 
-# The app on the device does not get PAIRIDAEZA_API_URL and calls its default port: route that port to the run's API.
-adb -s emulator-5680 reverse tcp:17810 "tcp:${test_api_addr##*:}"
+# The app on the device gets PAIRIDAEZA_API_URL (nsh.json capabilities.process.env): route its port to the run's API.
+adb -s emulator-5680 reverse "tcp:${test_api_addr##*:}" "tcp:${test_api_addr##*:}"
 
 trap 'stop_test_api || exit 1' EXIT
 start_test_api

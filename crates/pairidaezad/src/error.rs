@@ -1,11 +1,13 @@
 use axum::{
   Json,
-  extract::rejection::JsonRejection,
+  extract::rejection::{JsonRejection, QueryRejection},
   http::StatusCode,
   response::{IntoResponse, Response},
 };
+use pairidaeza_cipher::Error as CipherError;
+use pairidaeza_secrets::Error as SecretsError;
 use pairidaezad_engine::Error as EngineError;
-use std::io;
+use std::{io, num::ParseIntError};
 use thiserror::Error;
 
 /// Result type for API server operations.
@@ -20,6 +22,41 @@ pub enum Error {
   /// Request JSON is malformed.
   #[error("invalid request body")]
   InvalidRequest(#[source] JsonRejection),
+  /// Request query is malformed.
+  #[error("invalid request query")]
+  InvalidQuery(#[source] QueryRejection),
+  /// The secrets or key provider needs a setting that is not set.
+  #[error("the {provider} provider needs {setting}")]
+  MissingSecretsSetting {
+    /// The selected provider.
+    provider: &'static str,
+    /// The environment variable that holds the setting.
+    setting: &'static str,
+  },
+  /// An `env` secret is not a `name:value` pair.
+  #[error("PAIRIDAEZA_SECRETS__ENV_SECRETS holds an entry that is not a name:value pair")]
+  MalformedEnvSecret,
+  /// A master key entry is not a `version:secret` pair.
+  #[error("PAIRIDAEZA_KEYS__MASTER_KEYS entry {entry:?} is not a version:secret pair")]
+  MalformedMasterKey {
+    /// The entry.
+    entry: String,
+  },
+  /// A master key entry's version is not a positive integer.
+  #[error("PAIRIDAEZA_KEYS__MASTER_KEYS entry {entry:?} has no positive version")]
+  MasterKeyVersion {
+    /// The entry.
+    entry: String,
+    /// The parse failure.
+    #[source]
+    source: ParseIntError,
+  },
+  /// The secrets or key provider could not be built.
+  #[error(transparent)]
+  Secrets(#[from] SecretsError),
+  /// The content cipher could not be built, or the stored keys do not open with the configured master key.
+  #[error(transparent)]
+  Cipher(#[from] CipherError),
   /// Config failed to load from the environment.
   #[error(transparent)]
   ConfigLoad(#[from] confique::Error),
@@ -86,9 +123,12 @@ impl IntoResponse for Error {
   fn into_response(self) -> Response {
     match self {
       Error::SubjectMismatch | Error::RejectedToken => (StatusCode::UNAUTHORIZED, "Authentication failed").into_response(),
-      Error::InvalidRequest(_) | Error::Invalid(_) | Error::Engine(EngineError::InvalidRelationship) => {
-        (StatusCode::BAD_REQUEST, "Invalid request").into_response()
-      }
+      Error::InvalidRequest(_)
+      | Error::InvalidQuery(_)
+      | Error::Invalid(_)
+      | Error::Engine(
+        EngineError::InvalidRelationship | EngineError::InvalidMessageId(_) | EngineError::MessageIdClock | EngineError::NotAsked,
+      ) => (StatusCode::BAD_REQUEST, "Invalid request").into_response(),
       Error::Engine(EngineError::NotFound) => StatusCode::NOT_FOUND.into_response(),
       Error::Engine(EngineError::Forbidden) => StatusCode::FORBIDDEN.into_response(),
       Error::Engine(EngineError::Conflict(bot)) => (StatusCode::CONFLICT, Json(*bot)).into_response(),
@@ -100,6 +140,8 @@ impl IntoResponse for Error {
         (StatusCode::CONFLICT, "A personal organization cannot be deleted").into_response()
       }
       Error::Engine(EngineError::BotThread) => (StatusCode::CONFLICT, "A bot's own chat is deleted with the bot").into_response(),
+      Error::Engine(EngineError::MessageIdTaken) => (StatusCode::CONFLICT, "The message identifier is taken").into_response(),
+      Error::Engine(EngineError::AlreadyAnswered) => (StatusCode::CONFLICT, "The question is already answered").into_response(),
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)

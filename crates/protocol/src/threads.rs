@@ -19,9 +19,9 @@ pub struct Chat {
   pub bot_ids: Vec<String>,
   /// The bot's name, or the group's.
   pub title: String,
-  /// The latest line; empty until messages are stored.
+  /// What the latest message with words says, shortened; empty while the chat has none.
   pub preview: String,
-  /// When the latest line was written; empty until messages are stored.
+  /// When that message was written, as an RFC 3339 timestamp; empty while the chat has none.
   pub time: String,
   /// The space the chat belongs to.
   pub space_id: String,

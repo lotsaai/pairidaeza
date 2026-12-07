@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { open, unique } from "./testing/test-app";
+import { createBot, open, unique } from "./testing/test-app";
 
 test("sending a message shows it and a reply arrives", async () => {
   const app = await open("./App.tsx");
@@ -37,6 +37,41 @@ test("a reaction shows under its message", async () => {
   await app.press("role:button[Chief of Staff]");
   await app.waitFor("text:Message Chief of Staff");
   await app.hover("text:what does this week look like?");
+  await app.waitFor("role:button[React]");
+  await app.press("role:button[React]");
+  await app.press("role:button[🎉]");
+  await app.waitFor("role:button[🎉]", { state: "gone" });
+  await app.waitFor("🎉");
+});
+
+// Each of these makes its own bot, so its chat starts empty and finds only the messages it sent.
+test("in a new bot's chat, a reply is quoted above the message it sends", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const name = unique("Quoter");
+  await createBot(app, name);
+  const words = unique("what does this week look like?");
+  await app.type(`text:Message ${name}`, words);
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Sending…", { state: "gone" });
+  await app.hover(`text:${words}`);
+  await app.waitFor("role:button[Reply]");
+  await app.press("role:button[Reply]");
+  await app.waitFor("role:button[Cancel reply]");
+  await app.type(`text:Message ${name}`, "move it to Friday");
+  await app.press("role:button[Send]");
+  await app.waitFor(`↩ You: ${words}`);
+  await app.waitFor("role:button[Cancel reply]", { state: "gone" });
+});
+
+test("in a new bot's chat, a reaction shows under its message", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const name = unique("Reactor");
+  await createBot(app, name);
+  const words = unique("what does this week look like?");
+  await app.type(`text:Message ${name}`, words);
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Sending…", { state: "gone" });
+  await app.hover(`text:${words}`);
   await app.waitFor("role:button[React]");
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");

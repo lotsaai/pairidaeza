@@ -1,5 +1,8 @@
 use super::*;
-use crate::{LocalDecoder, api::AccessClaims};
+use crate::{
+  LocalDecoder,
+  api::{AccessClaims, test_cipher},
+};
 use axum::{
   body::{Body, to_bytes},
   http::{Request, StatusCode},
@@ -12,7 +15,7 @@ use std::{env, process::Command};
 use test_context::{AsyncTestContext, test_context};
 use tower::ServiceExt;
 use url::Url;
-use uuid::Uuid;
+use uuid::{NoContext, Timestamp, Uuid};
 const KEY: &[u8] = b"isolated-api-test-signing-key";
 const AUDIENCE: &str = "pairidaeza-api";
 
@@ -70,6 +73,7 @@ fn rsa_signature_is_verified_with_api_algorithm_policy() {
 struct Database {
   admin: Pool,
   name: String,
+  url: String,
   pool: Pool,
 }
 
@@ -92,7 +96,12 @@ impl AsyncTestContext for Database {
     }
     drop(client);
     let pool = postgres_pool(database_url.as_str()).unwrap();
-    Self { admin, name, pool }
+    Self {
+      admin,
+      name,
+      url: database_url.into(),
+      pool,
+    }
   }
 
   async fn teardown(self) {
@@ -149,18 +158,23 @@ async fn sign_in(api: &Api, subject: &str) -> String {
   api.organizations(&claims, &profile).await.unwrap()[0].spaces[0].id.clone()
 }
 
-#[test_context(Database)]
-#[tokio::test]
-async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mut Database) {
+async fn api(database: &Database) -> Api {
   let mut validation = Validation::new(Algorithm::HS256);
   validation.set_audience(&[AUDIENCE]);
-  let api = Api {
+  Api {
     decoder: Arc::new(LocalDecoder::new(vec![DecodingKey::from_secret(KEY)], validation).unwrap()),
     http: reqwest::Client::new(),
     userinfo: "http://127.0.0.1:1/userinfo".into(),
     pool: database.pool.clone(),
     documents: MockDocuments::new().unwrap(),
-  };
+    cipher: test_cipher(&database.url).await,
+  }
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mut Database) {
+  let api = api(database).await;
   let ada_space = sign_in(&api, "ada").await;
   let bob_space = sign_in(&api, "bob").await;
   let app = api.router();
@@ -392,4 +406,172 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
   );
   let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
   assert_eq!(chats[0]["sectionId"], Value::Null);
+}
+
+/// A UUIDv7 made `seconds` from now.
+fn made_in(seconds: i64) -> String {
+  let unix = u64::try_from(jiff::Timestamp::now().as_second() + seconds).unwrap();
+  Uuid::new_v7(Timestamp::from_unix(NoContext, unix, 0)).to_string()
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn message_routes_send_once_page_stably_and_keep_other_spaces_out(database: &mut Database) {
+  let api = api(database).await;
+  let ada_space = sign_in(&api, "ada").await;
+  sign_in(&api, "bob").await;
+  let app = api.router();
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  let own = chats[0]["id"].as_str().unwrap().to_owned();
+  let (_, bobs) = call(&app, "GET", "/api/v1/chats", Some("bob"), None).await;
+  let bobs_chat = bobs[0]["id"].as_str().unwrap().to_owned();
+  let messages = format!("/api/v1/chats/{own}/messages");
+  let text = |id: &str, words: &str| json!({ "id": id, "blocks": [{ "kind": "text", "text": words }] });
+
+  for (method, path) in [
+    ("GET", messages.clone()),
+    ("POST", messages.clone()),
+    ("DELETE", format!("{messages}/x")),
+    ("DELETE", messages.clone()),
+  ] {
+    assert_eq!(
+      call(&app, method, &path, None, None).await.0,
+      StatusCode::UNAUTHORIZED,
+      "{method} {path}"
+    );
+  }
+
+  let first_id = Uuid::now_v7().to_string();
+  let (status, first) = call(&app, "POST", &messages, Some("ada"), Some(text(&first_id, "  Hello  "))).await;
+  assert_eq!(status, StatusCode::CREATED);
+  assert_eq!(
+    (
+      first["id"].as_str(),
+      first["threadId"].as_str(),
+      first["role"].as_str(),
+      first["author"]["name"].as_str()
+    ),
+    (Some(first_id.as_str()), Some(own.as_str()), Some("user"), Some("ada"))
+  );
+  assert_eq!(first["mine"], true, "the sender's own message is theirs");
+  assert_eq!(first["blocks"], json!([{ "kind": "text", "text": "Hello" }]), "the text is trimmed");
+  let (status, again) = call(&app, "POST", &messages, Some("ada"), Some(text(&first_id, "Hello again"))).await;
+  assert_eq!((status, &again), (StatusCode::OK, &first), "a resend returns the stored message");
+
+  let second_id = Uuid::now_v7().to_string();
+  let mut reply = text(&second_id, "Reply");
+  reply["replyToMessageId"] = json!(first_id);
+  let (status, second) = call(&app, "POST", &messages, Some("ada"), Some(reply)).await;
+  assert_eq!(status, StatusCode::CREATED);
+  assert_eq!(second["replyPreview"]["text"], "Hello");
+  assert_eq!(second["replyPreview"]["mine"], true);
+
+  let (status, page) = call(&app, "GET", &format!("{messages}?limit=1"), Some("ada"), None).await;
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(page["messages"].as_array().unwrap().len(), 1);
+  assert_eq!(
+    (page["messages"][0]["id"].as_str(), page["nextCursor"].as_str()),
+    (Some(second_id.as_str()), Some(second_id.as_str()))
+  );
+  let (_, older) = call(&app, "GET", &format!("{messages}?limit=1&before={second_id}"), Some("ada"), None).await;
+  assert_eq!(
+    (older["messages"][0]["id"].as_str(), &older["nextCursor"]),
+    (Some(first_id.as_str()), &Value::Null)
+  );
+
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  assert_eq!(
+    (chats[0]["preview"].as_str(), &chats[0]["time"]),
+    (Some("Reply"), &second["createdAt"])
+  );
+
+  let (status, bot) = call(
+    &app,
+    "POST",
+    "/api/v1/bots",
+    Some("ada"),
+    Some(json!({ "spaceId": ada_space, "definition": { "name": "Other", "color": "#123456" } })),
+  )
+  .await;
+  assert_eq!(status, StatusCode::CREATED);
+  let other = format!("/api/v1/chats/{}/messages", bot["id"].as_str().unwrap());
+  assert_eq!(
+    call(&app, "POST", &other, Some("ada"), Some(text(&first_id, "Hello"))).await.0,
+    StatusCode::CONFLICT,
+    "an identifier of another thread's message is taken"
+  );
+
+  let bad = |body: Value| call(&app, "POST", &messages, Some("ada"), Some(body));
+  for (why, body) in [
+    ("no blocks", json!({ "id": made_in(0), "blocks": [] })),
+    (
+      "a block a person cannot send",
+      json!({ "id": made_in(0), "blocks": [{ "kind": "meta", "text": "n" }] }),
+    ),
+    ("an empty text", text(&made_in(0), "   ")),
+    (
+      "an unknown field",
+      json!({ "id": made_in(0), "blocks": [{ "kind": "text", "text": "a" }], "extra": 1 }),
+    ),
+    ("an identifier that is no UUID", text("nope", "a")),
+    ("a UUIDv4", text("67e55044-10b1-426f-9247-bb680e5fe0c8", "a")),
+    ("an identifier an hour old", text(&made_in(-3600), "a")),
+    ("a reply to no message", {
+      let mut body = text(&made_in(0), "a");
+      body["replyToMessageId"] = json!(made_in(0));
+      body
+    }),
+  ] {
+    assert_eq!(bad(body).await.0, StatusCode::BAD_REQUEST, "{why}");
+  }
+  for query in ["limit=0", "limit=101", "limit=x", "before=nope", "extra=1"] {
+    assert_eq!(
+      call(&app, "GET", &format!("{messages}?{query}"), Some("ada"), None).await.0,
+      StatusCode::BAD_REQUEST,
+      "{query}"
+    );
+  }
+
+  let foreign = format!("/api/v1/chats/{bobs_chat}/messages");
+  for (subject, method, path, body) in [
+    ("bob", "GET", messages.clone(), None),
+    ("bob", "POST", messages.clone(), Some(text(&made_in(0), "Hi"))),
+    ("bob", "DELETE", format!("{messages}/{first_id}"), None),
+    ("bob", "DELETE", messages.clone(), None),
+    ("ada", "DELETE", format!("/api/v1/chats/{bobs_chat}/messages"), None),
+    ("ada", "GET", foreign, None),
+    ("ada", "GET", "/api/v1/chats/missing/messages".to_owned(), None),
+  ] {
+    assert_eq!(
+      call(&app, method, &path, Some(subject), body).await.0,
+      StatusCode::NOT_FOUND,
+      "{subject} {method} {path}"
+    );
+  }
+
+  assert_eq!(
+    call(&app, "DELETE", &format!("{messages}/{first_id}"), Some("ada"), None).await.0,
+    StatusCode::NO_CONTENT
+  );
+  for id in [first_id.as_str(), "nope"] {
+    assert_eq!(
+      call(&app, "DELETE", &format!("{messages}/{id}"), Some("ada"), None).await.0,
+      StatusCode::NOT_FOUND,
+      "{id}"
+    );
+  }
+  let (_, left) = call(&app, "GET", &messages, Some("ada"), None).await;
+  assert_eq!(left["messages"].as_array().unwrap().len(), 1);
+  assert_eq!(
+    left["messages"][0]["replyToMessageId"],
+    Value::Null,
+    "the reply outlives the message it answered"
+  );
+  assert_eq!(call(&app, "DELETE", &messages, Some("ada"), None).await.0, StatusCode::NO_CONTENT);
+  let (_, cleared) = call(&app, "GET", &messages, Some("ada"), None).await;
+  assert_eq!(
+    cleared["messages"].as_array().unwrap().len(),
+    0,
+    "clearing removes the caller's messages in one request"
+  );
 }

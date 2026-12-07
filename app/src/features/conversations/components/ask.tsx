@@ -7,15 +7,41 @@ import { Icon } from "../../../components/Icon";
 import { Spinner } from "../../../components/Spinner";
 import { TextButton } from "../../../components/TextButton";
 import { pendingOp } from "../../../lib/ops";
-import { answerAsk, type AskAction, type Message } from "../state";
+import { answerAsk, type AskAction, type AskBlock, type ThreadMessage } from "../state";
 
-type Ask = Extract<Message, { kind: "ask" }>;
+/** What the card is: a proposed change to a bot's instructions, an approval of what `detail` says, or a question with options. */
+type Variant = "options" | "approval" | "instructions";
+
+/** A card as it draws: the message's id, and its question. */
+interface Ask {
+  id: string;
+  variant: Variant;
+  text: string;
+  /** The action's details, or the proposed instructions. */
+  detail?: string;
+  actions: AskAction[];
+  /** The chosen action's id, once answered. */
+  answer?: string;
+}
+
+const variantOf = (block: AskBlock): Variant => (block.instructionUpdate ? "instructions" : block.detail ? "approval" : "options");
+
+const askOf = (message: ThreadMessage, block: AskBlock): Ask => ({
+  id: message.id,
+  variant: variantOf(block),
+  text: block.text,
+  detail: block.instructionUpdate?.after ?? block.detail ?? undefined,
+  actions: block.actions,
+  answer: block.answer ?? undefined,
+});
 
 const letter = (index: number) => String.fromCharCode(65 + index);
 
 /** The answer of `cardId` that is on its way to the server, if any (tracked where read). */
-const answering = (cardId: string) =>
-  (pendingOp({ kind: "ask.answer", target: cardId })?.payload as { answer: string } | undefined)?.answer;
+const answering = (cardId: string) => {
+  const payload = pendingOp({ kind: "ask.answer", target: cardId })?.payload;
+  return payload?.op === "ask.answer" ? payload.answer : undefined;
+};
 
 /** A lettered answer: it fills only on hover or once chosen, and spins while it is on its way. */
 function OptionRow(props: { letter: string; label: string; selected: boolean; disabled: boolean; busy: boolean; onPress: () => void }) {
@@ -83,7 +109,7 @@ function closeDraft(id: string) {
 }
 
 /** The new instructions, editable before they are applied. */
-function InstructionsEditor(props: { chatId: string; card: Ask }) {
+function InstructionsEditor(props: { chatId: string; message: ThreadMessage; card: Ask }) {
   return (
     <View class="mt-3 gap-2">
       <Input
@@ -98,7 +124,7 @@ function InstructionsEditor(props: { chatId: string; card: Ask }) {
         <ActionButton
           card={props.card}
           action={{ id: "allow", label: "Apply" }}
-          onPress={() => void answerAsk(props.chatId, props.card.id, "allow", drafts()[props.card.id])}
+          onPress={() => void answerAsk(props.chatId, props.message, "allow", drafts()[props.card.id])}
         />
         <ActionButton card={props.card} action={{ id: "cancel", label: "Cancel" }} onPress={() => closeDraft(props.card.id)} />
       </View>
@@ -106,8 +132,8 @@ function InstructionsEditor(props: { chatId: string; card: Ask }) {
   );
 }
 
-export function AskCard(props: { chatId: string; message: Ask }) {
-  const card = () => props.message;
+export function AskCard(props: { chatId: string; message: ThreadMessage; block: AskBlock }) {
+  const card = () => askOf(props.message, props.block);
   const editing = () => drafts()[card().id] !== undefined && !answered();
   const answered = computed(() => card().answer !== undefined);
   return (
@@ -135,7 +161,7 @@ export function AskCard(props: { chatId: string; message: Ask }) {
                           action={action()}
                           onPress={() => {
                             if (action().id === "edit") setDraft(card().id, card().detail ?? "");
-                            else void answerAsk(props.chatId, card().id, action().id);
+                            else void answerAsk(props.chatId, props.message, action().id);
                           }}
                         />
                       )}
@@ -143,7 +169,7 @@ export function AskCard(props: { chatId: string; message: Ask }) {
                   </View>
                 }
               >
-                <InstructionsEditor chatId={props.chatId} card={card()} />
+                <InstructionsEditor chatId={props.chatId} message={props.message} card={card()} />
               </If>
             }
           >
@@ -166,7 +192,7 @@ export function AskCard(props: { chatId: string; message: Ask }) {
                 selected={card().answer === action().id}
                 disabled={answered() || answering(card().id) !== undefined}
                 busy={answering(card().id) === action().id}
-                onPress={() => void answerAsk(props.chatId, card().id, action().id)}
+                onPress={() => void answerAsk(props.chatId, props.message, action().id)}
               />
             )}
           </Each>

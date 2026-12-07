@@ -1,5 +1,5 @@
 import { type App, expect, test } from "nsh/test";
-import { hold, release, start } from "../../testing/test-app";
+import { hold, release, start, startSigningOut } from "../../testing/test-app";
 
 // The tests share this file's API (.mise/lib/test-api.sh) and run in order: each starts from what the ones before it saved.
 // The seeded `voice` document starts with no `serverUrl` and `openai` connected.
@@ -20,7 +20,7 @@ test("bootstrap reaches the configured route from the app origin", async () => {
 });
 
 test("sign-out discards queued operations and rejects them", async () => {
-  const app = await start("../../testing/api-test-app.tsx");
+  const app = await startSigningOut("../../testing/api-test-app.tsx");
   await app.waitFor("ready");
   await hold(app);
   await app.press("role:button[Third]");

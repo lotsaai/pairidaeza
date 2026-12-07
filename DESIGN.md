@@ -25,6 +25,7 @@ Each fact has one owner. Everything else reads it.
 | Sidebar and panel widths | `Workspace`, kept across launches |
 | Pending and failed operations | `operations` (ledger) |
 | Workspace data | Replicas, one per namespace |
+| Transcripts | `lib/transcripts.ts`: each chat's held messages (the newest page, older pages, what this device sent) and the lines bots wrote on this device. Rows, dividers and folded reactions are computed when drawn (`conversations/transcript.ts`) |
 
 ### Sidebar
 
@@ -86,3 +87,9 @@ each namespace's signals, one per document field, and the transport.
 | Edge hover and press | The edge fills with the border color, at once | Same |
 | An operation becomes pending | The control dims, its label changes at once, and a `Spinner` turns (NSH's native `spin`, 800ms per turn, linear, 30 Hz) | The spinner holds still; dim and label stay |
 | A failure note appears under its control | None (it must be noticed, not decorated) | Same |
+| A message is sent, a reaction added, or a stand-in reply arrives | The new row, or the reaction chip, fades in, 200ms, ease-out, and the rows below make room (`LayoutAnimation`, `create` opacity, `update` easeOut) | Instant |
+| The reader is at the end when a message arrives | The list stays at the end (`maintainVisibleContentPosition`); scrolled up, the reader's place holds | Same |
+| An older page loads above the first message | None: the list keeps the reader's place and a recycled cell plays nothing | None |
+| A page is being read (a chat opens, or the reader nears the top) | A `Spinner` in the empty list or above the first message while the request is on its way | The spinner holds still |
+| A day or time divider joins the transcript | None: it arrives with its message | None |
+| A reply of tool steps expands or folds | The chevron turns, 200ms (`Disclosure`) | Instant |

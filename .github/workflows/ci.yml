@@ -65,10 +65,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: linux
-      - name: Start database
-        run: |
-          docker compose up -d --wait postgres
-          DATABASE_URL="$PAIRIDAEZA_DATABASE_URL" sqlx database create
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | \

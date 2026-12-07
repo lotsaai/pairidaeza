@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 #MISE description="Verify the browser UI against the real API"
-#MISE depends=["build:debug", "dist:web"]
-#MISE daemons=["webdriver"]
+#MISE depends=["build:debug", "dist:web", "secrets:prepare"]
+#MISE daemons=["postgres", "webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
 #MISE dir="{{config_root}}"
 
