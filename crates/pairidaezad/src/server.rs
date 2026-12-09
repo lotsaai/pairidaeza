@@ -40,8 +40,8 @@ pub async fn import_transcript(config: &Config, path: &Path) -> Result<()> {
   Ok(imported?)
 }
 
-/// Gives every space a new data key version that seals from now on; older versions keep opening until
-/// [`reseal_stored_messages`] moves the messages. Answers how many keyrings rotated.
+/// Gives every keyring a new data key version that seals from now on; older versions keep opening until
+/// [`reseal_stored_values`] moves the stored values. Answers how many keyrings rotated.
 ///
 /// # Errors
 /// Returns a configuration or database failure, or the keyring whose new data key cannot be wrapped or written.
@@ -56,7 +56,7 @@ pub async fn rotate_data_keys(config: &Config) -> Result<u64> {
   Ok(rotated?)
 }
 
-/// Wraps again, under the master key version that wraps new data keys, every space data key that an older version wraps, so that
+/// Wraps again, under the master key version that wraps new data keys, every data key that an older version wraps, so that
 /// the old version can be removed from the configuration. Answers how many keys were rewrapped.
 ///
 /// # Errors
@@ -72,20 +72,21 @@ pub async fn rewrap_data_keys(config: &Config) -> Result<u64> {
   Ok(rewrapped?)
 }
 
-/// Seals again, under its space's active data key version, every message sealed under another. Answers how many messages were
-/// sealed again.
+/// Seals again, under its keyring's active data key version, every message and model credential sealed under another. Answers how
+/// many values were sealed again.
 ///
 /// # Errors
-/// Returns a configuration or database failure, or the message that does not open or seal.
-pub async fn reseal_stored_messages(config: &Config) -> Result<u64> {
+/// Returns a configuration or database failure, or the value that does not open or seal.
+pub async fn reseal_stored_values(config: &Config) -> Result<u64> {
   let engine = engine(config).await?;
   let resealed = async {
     engine.keys.check().await?;
-    engine.transcripts.reseal().await
+    let messages = engine.transcripts.reseal().await?;
+    Ok::<_, Error>(messages.saturating_add(engine.credentials.reseal().await?))
   }
   .await;
   engine.keys.shutdown().await;
-  Ok(resealed?)
+  resealed
 }
 
 /// The background work [`application`] starts: the JWKS refresh, the re-index of messages indexed under another analyzer version,

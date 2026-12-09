@@ -2,6 +2,7 @@
 
 mod auth;
 mod bots;
+mod credentials;
 mod error;
 mod messages;
 mod search;
@@ -12,6 +13,7 @@ pub use auth::User;
 pub use bots::{
   AvatarSet, BotDefinition, ComputerMode, CreateBot, MemoryScope, ModelSelection, ReplyMode, SaveBot, StoredBot, ThinkingLevel, ToolId,
 };
+pub use credentials::{API_KEY_MAX, CredentialPath, SaveModelCredential};
 pub use error::{Error, Result};
 pub use messages::{
   AnswerAsk, AskAction, AskBlock, AskOutcome, AskStatus, InstructionUpdate, MESSAGE_BLOCKS_MAX, MESSAGE_TEXT_MAX, MESSAGES_PAGE_DEFAULT,

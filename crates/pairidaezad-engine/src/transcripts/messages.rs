@@ -6,7 +6,7 @@ use bot_runtime::{BotId, Message, MessageId, MessageState, Page, Role, ThreadId}
 use deadpool_postgres::GenericClient;
 use futures_util::{Stream, TryStreamExt, stream};
 use jiff::Timestamp;
-use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Location};
+use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Keyring, Location};
 use pairidaeza_search::ANALYZER_VERSION;
 use pairidaezad_storage::{
   ClearMessages, DeleteMessage, GetMessage, GetMessageRow, GetThreadOwner, InsertMessage, ListLatestSpoken, ListMessages, ListMessagesRow,
@@ -146,7 +146,7 @@ fn author(id: Option<String>, name: Option<String>) -> Option<MessageAuthor> {
 /// Where a message's blocks are stored, which is what they are sealed to: the message `id` of `thread_id` in `space_id`.
 fn blocks_location<'a>(space_id: &'a str, id: &'a str, thread_id: &'a str) -> Location<'a> {
   Location {
-    space_id,
+    keyring: Keyring::Space(space_id),
     field: &BLOCKS,
     row_id: id,
     owner: thread_id,

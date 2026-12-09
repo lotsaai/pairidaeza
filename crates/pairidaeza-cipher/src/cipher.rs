@@ -18,17 +18,37 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{Error, Result};
 
-/// Where a sealed value is stored. The space selects the keyring; the field, row and owner are authenticated, so a value copied to
-/// another row, field or owner fails to open.
+/// The keyring that seals a value: a space's, for content inside the space, or a user's, for values that follow the user.
+#[derive(Clone, Copy, Debug)]
+pub enum Keyring<'a> {
+  /// The keyring of the space with this identifier.
+  Space(&'a str),
+  /// The keyring of the user with this identifier.
+  User(&'a str),
+}
+
+impl Keyring<'_> {
+  /// The keyring's identifier in the store: `space.<id>` or `user.<id>`.
+  fn id(self) -> Result<KeyringId> {
+    let id = match self {
+      Self::Space(id) => format!("space.{id}"),
+      Self::User(id) => format!("user.{id}"),
+    };
+    Ok(KeyringId::try_from(id)?)
+  }
+}
+
+/// Where a sealed value is stored. The keyring seals it; the field, row and owner are authenticated, so a value copied to another
+/// row, field or owner fails to open.
 #[derive(Clone, Copy, Debug)]
 pub struct Location<'a> {
-  /// The space whose keyring seals the value.
-  pub space_id: &'a str,
+  /// The keyring that seals the value.
+  pub keyring: Keyring<'a>,
   /// The kind of row and the field that hold the value.
   pub field: &'a FieldSpec,
   /// The row's identifier.
   pub row_id: &'a str,
-  /// What the row belongs to inside the space, such as its thread.
+  /// What the row belongs to inside its keyring's scope, such as its thread or its user.
   pub owner: &'a str,
 }
 
@@ -38,11 +58,12 @@ impl Location<'_> {
   }
 }
 
-/// The keyrings of every space, read from the store `S`, and the key provider that wraps their data keys.
+/// The keyrings of every space and every user, read from the store `S`, and the key provider that wraps their data keys.
 ///
-/// Each space has one keyring, created the first time the space seals a value. A keyring's record is cached and followed through
-/// the store's change signals, and its unwrapped data keys stay in kms-aead's key cache, so sealing and opening make no store or key
-/// provider call on the hot path. Deleting a keyring's record, as deleting its space does, makes every value it sealed unreadable.
+/// Each space and each user has one keyring, created the first time it seals a value. A keyring's record is cached and followed
+/// through the store's change signals, and its unwrapped data keys stay in kms-aead's key cache, so sealing and opening make no store
+/// or key provider call on the hot path. Deleting a keyring's record, as deleting its space or user does, makes every value it sealed
+/// unreadable.
 pub struct ContentCipher<S: KeyringStore = PostgresKeyringStore<MakeRustlsConnect>> {
   registry: KeyringRegistry<S, AwsLc>,
   keys: Keys,
@@ -66,11 +87,6 @@ impl<S: KeyringStore> Debug for ContentCipher<S> {
 /// The field of the throwaway value [`ContentCipher::check_keyring`] seals.
 static PROBE: FieldSpec = FieldSpec::new(EntityKind::from_static("keyring"), FieldName::from_static("probe"));
 
-/// The keyring identifier of a space.
-fn space_keyring(space_id: &str) -> Result<KeyringId> {
-  Ok(KeyringId::try_from(format!("space.{space_id}"))?)
-}
-
 /// `future`, boxed as a `Send` future. The keyring library's administrative and beacon futures borrow through closures, and a caller
 /// that must prove its own future `Send` for every lifetime (an axum handler, a spawned task) cannot prove theirs; proving it here,
 /// at one lifetime, settles it.
@@ -90,28 +106,24 @@ impl<S: KeyringStore> ContentCipher<S> {
     })
   }
 
-  /// The administrative handle on a space's keyring, created with an AES-256-GCM-SIV version and an HMAC-SHA256 beacon version when
-  /// the store holds none.
-  async fn sealing(&self, space_id: &str) -> Result<KeyringAdmin<S, Keys, AwsLc>> {
+  /// The administrative handle on a keyring, created with an AES-256-GCM-SIV version and an HMAC-SHA256 beacon version when the
+  /// store holds none.
+  async fn sealing(&self, keyring: Keyring<'_>) -> Result<KeyringAdmin<S, Keys, AwsLc>> {
     let algorithms = KeyringAlgorithms::new()
       .with_randomized(AeadAlgorithm::Aes256GcmSiv)
       .with_beacon(BeaconAlgorithm::HmacSha256);
     // The library's futures are large; on the heap they leave the caller's stack alone.
-    let opened = Box::pin(
-      self
-        .registry
-        .open_or_create(self.keys.clone(), space_keyring(space_id)?, algorithms),
-    );
+    let opened = Box::pin(self.registry.open_or_create(self.keys.clone(), keyring.id()?, algorithms));
     Ok(opened.await?)
   }
 
-  /// `value` sealed for `location` under its space's active key version.
+  /// `value` sealed for `location` under its keyring's active key version.
   ///
   /// # Errors
   /// Returns an error when the keyring cannot be opened or created, or the value does not encode or seal.
   pub async fn seal<T: Plaintext>(&self, location: &Location<'_>, value: &T) -> Result<Vec<u8>> {
     let aad = location.aad()?;
-    let keyring = Box::pin(self.sealing(location.space_id)).await?;
+    let keyring = Box::pin(self.sealing(location.keyring)).await?;
     let encryptor = Box::pin(keyring.keyring().encryptor()).await;
     let sealed = Box::pin(encryptor.encrypt(&aad, value)).await?;
     Ok(sealed.into_value())
@@ -159,7 +171,7 @@ impl<S: KeyringStore> ContentCipher<S> {
   /// Returns an error when the keyring cannot be opened or created, it has no beacon version (see
   /// [`add_beacon_version`](Self::add_beacon_version)), or a value does not encode.
   pub async fn beacons<T: Plaintext>(&self, space_id: &str, field: &FieldSpec, values: &[T]) -> Result<Vec<Vec<u8>>> {
-    let admin = Box::pin(self.sealing(space_id)).await?;
+    let admin = Box::pin(self.sealing(Keyring::Space(space_id))).await?;
     let encryptor = Box::pin(admin.keyring().encryptor()).await;
     let mut beacons = Vec::with_capacity(values.len());
     for value in values {
@@ -174,7 +186,7 @@ impl<S: KeyringStore> ContentCipher<S> {
   /// # Errors
   /// Returns an error when the keyring cannot be opened, the value does not encode, or a version's key does not unwrap.
   pub async fn beacon_probes<T: Plaintext>(&self, space_id: &str, field: &FieldSpec, value: &T) -> Result<Vec<Vec<u8>>> {
-    let keyring = match Box::pin(self.registry.open(self.keys.clone(), space_keyring(space_id)?)).await {
+    let keyring = match Box::pin(self.registry.open(self.keys.clone(), Keyring::Space(space_id).id()?)).await {
       Ok(keyring) => keyring,
       Err(KeyringError::RecordMissing(_)) => return Ok(Vec::new()),
       Err(error) => return Err(error.into()),
@@ -191,21 +203,21 @@ impl<S: KeyringStore> ContentCipher<S> {
   pub async fn open<T: Plaintext>(&self, location: &Location<'_>, sealed: Vec<u8>) -> Result<T> {
     let aad = location.aad()?;
     let value = Encrypted::<T, Randomized>::try_from(sealed)?;
-    let keyring = Box::pin(self.registry.open(self.keys.clone(), space_keyring(location.space_id)?)).await?;
+    let keyring = Box::pin(self.registry.open(self.keys.clone(), location.keyring.id()?)).await?;
     Box::pin(keyring.decrypt(&aad, &value)).await.map_err(|source| Error::Open {
       row_id: location.row_id.to_owned(),
       source,
     })
   }
 
-  /// `sealed` sealed again for `location` under its space's active key version, or `None` when it is under that version already.
+  /// `sealed` sealed again for `location` under its keyring's active key version, or `None` when it is under that version already.
   ///
   /// # Errors
   /// Returns an error when the value does not open or seal, or the keyring cannot be opened.
   pub async fn reseal<T: Plaintext>(&self, location: &Location<'_>, sealed: Vec<u8>) -> Result<Option<Vec<u8>>> {
     let aad = location.aad()?;
     let value = Encrypted::<T, Randomized>::try_from(sealed)?;
-    let keyring = Box::pin(self.sealing(location.space_id)).await?;
+    let keyring = Box::pin(self.sealing(location.keyring)).await?;
     let encryptor = Box::pin(keyring.keyring().encryptor()).await;
     let resealed = Box::pin(encryptor.reencrypt(&aad, &value)).await?;
     Ok(resealed.map(|resealed| resealed.value.into_value()))
@@ -302,7 +314,7 @@ mod tests {
 
   fn at<'a>(space_id: &'a str, row_id: &'a str, owner: &'a str) -> Location<'a> {
     Location {
-      space_id,
+      keyring: Keyring::Space(space_id),
       field: &NOTES,
       row_id,
       owner,
@@ -394,7 +406,7 @@ mod tests {
   #[tokio::test]
   async fn a_keyring_made_before_beacons_gains_a_beacon_version() {
     let cipher = cipher().await;
-    let id = space_keyring("space-1").expect("keyring id");
+    let id = Keyring::Space("space-1").id().expect("keyring id");
     let algorithms = KeyringAlgorithms::new().with_randomized(AeadAlgorithm::Aes256GcmSiv);
     let old = cipher
       .registry
@@ -442,7 +454,7 @@ mod tests {
       .expect("beacon");
     let admin = cipher
       .registry
-      .admin(cipher.keys.clone(), space_keyring("space-1").expect("keyring id"))
+      .admin(cipher.keys.clone(), Keyring::Space("space-1").id().expect("keyring id"))
       .await
       .expect("admin");
     let staged = admin.rotate(Purpose::Beacon).await.expect("rotate");

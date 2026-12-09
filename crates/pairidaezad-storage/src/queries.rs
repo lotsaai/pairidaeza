@@ -792,6 +792,578 @@ impl<'a> DeleteBotBuilder<'a, (&'a str, &'a str, &'a str)> {
     DeleteBot { issuer, subject, id }
   }
 }
+pub struct UpsertModelCredentialRow {
+  pub user_id: String,
+}
+impl UpsertModelCredentialRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { user_id: row.try_get(0)? })
+  }
+}
+pub struct UpsertModelCredential<'a> {
+  id: &'a str,
+  provider: &'a str,
+  base_url: Option<&'a str>,
+  api_key: &'a [u8],
+  issuer: &'a str,
+  subject: &'a str,
+}
+impl<'a> UpsertModelCredential<'a> {
+  pub const QUERY: &'static str = r"
+INSERT INTO model_credentials (user_id, id, provider, base_url, api_key)
+SELECT u.id, $1, $2, $3, $4::bytea
+FROM users u
+WHERE u.issuer = $5 AND u.subject = $6
+ON CONFLICT (user_id, id) DO UPDATE
+SET provider = EXCLUDED.provider, base_url = EXCLUDED.base_url, api_key = EXCLUDED.api_key, updated_at = now()
+RETURNING user_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> UpsertModelCredential<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<UpsertModelCredentialRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    UpsertModelCredentialRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<UpsertModelCredentialRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(UpsertModelCredentialRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 6] {
+    [&self.id, &self.provider, &self.base_url, &self.api_key, &self.issuer, &self.subject]
+  }
+}
+impl<'a> UpsertModelCredential<'a> {
+  pub const fn builder() -> UpsertModelCredentialBuilder<'a, ((), (), (), (), (), ())> {
+    UpsertModelCredentialBuilder {
+      fields: ((), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct UpsertModelCredentialBuilder<'a, Fields = ((), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Provider, BaseUrl, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, ((), Provider, BaseUrl, ApiKey, Issuer, Subject)> {
+  pub fn id(self, id: &'a str) -> UpsertModelCredentialBuilder<'a, (&'a str, Provider, BaseUrl, ApiKey, Issuer, Subject)> {
+    let ((), provider, base_url, api_key, issuer, subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BaseUrl, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, (), BaseUrl, ApiKey, Issuer, Subject)> {
+  pub fn provider(self, provider: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, &'a str, BaseUrl, ApiKey, Issuer, Subject)> {
+    let (id, (), base_url, api_key, issuer, subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Provider, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, (), ApiKey, Issuer, Subject)> {
+  pub fn base_url(
+    self,
+    base_url: Option<&'a str>,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, Option<&'a str>, ApiKey, Issuer, Subject)> {
+    let (id, provider, (), api_key, issuer, subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Provider, BaseUrl, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, (), Issuer, Subject)> {
+  pub fn api_key(self, api_key: &'a [u8]) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, &'a [u8], Issuer, Subject)> {
+    let (id, provider, base_url, (), issuer, subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Provider, BaseUrl, ApiKey, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, (), Subject)> {
+  pub fn issuer(self, issuer: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, &'a str, Subject)> {
+    let (id, provider, base_url, api_key, (), subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Provider, BaseUrl, ApiKey, Issuer> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Issuer, ())> {
+  pub fn subject(self, subject: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Issuer, &'a str)> {
+    let (id, provider, base_url, api_key, issuer, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a> UpsertModelCredentialBuilder<'a, (&'a str, &'a str, Option<&'a str>, &'a [u8], &'a str, &'a str)> {
+  pub fn build(self) -> UpsertModelCredential<'a> {
+    let (id, provider, base_url, api_key, issuer, subject) = self.fields;
+    UpsertModelCredential {
+      id,
+      provider,
+      base_url,
+      api_key,
+      issuer,
+      subject,
+    }
+  }
+}
+pub struct DeleteModelCredentialRow {
+  pub id: String,
+}
+impl DeleteModelCredentialRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct DeleteModelCredential<'a> {
+  issuer: &'a str,
+  subject: &'a str,
+  id: &'a str,
+}
+impl<'a> DeleteModelCredential<'a> {
+  pub const QUERY: &'static str = r"DELETE FROM model_credentials c
+USING users u
+WHERE c.user_id = u.id AND u.issuer = $1 AND u.subject = $2 AND c.id = $3
+RETURNING c.id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> DeleteModelCredential<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteModelCredentialRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteModelCredentialRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.issuer, &self.subject, &self.id]
+  }
+}
+impl<'a> DeleteModelCredential<'a> {
+  pub const fn builder() -> DeleteModelCredentialBuilder<'a, ((), (), ())> {
+    DeleteModelCredentialBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteModelCredentialBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Subject, Id> DeleteModelCredentialBuilder<'a, ((), Subject, Id)> {
+  pub fn issuer(self, issuer: &'a str) -> DeleteModelCredentialBuilder<'a, (&'a str, Subject, Id)> {
+    let ((), subject, id) = self.fields;
+    let _phantom = self._phantom;
+    DeleteModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, Id> DeleteModelCredentialBuilder<'a, (Issuer, (), Id)> {
+  pub fn subject(self, subject: &'a str) -> DeleteModelCredentialBuilder<'a, (Issuer, &'a str, Id)> {
+    let (issuer, (), id) = self.fields;
+    let _phantom = self._phantom;
+    DeleteModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, Subject> DeleteModelCredentialBuilder<'a, (Issuer, Subject, ())> {
+  pub fn id(self, id: &'a str) -> DeleteModelCredentialBuilder<'a, (Issuer, Subject, &'a str)> {
+    let (issuer, subject, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteModelCredentialBuilder<'a, (&'a str, &'a str, &'a str)> {
+  pub fn build(self) -> DeleteModelCredential<'a> {
+    let (issuer, subject, id) = self.fields;
+    DeleteModelCredential { issuer, subject, id }
+  }
+}
+pub struct GetModelCredentialRow {
+  pub user_id: String,
+  pub api_key: Vec<u8>,
+}
+impl GetModelCredentialRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      user_id: row.try_get(0)?,
+      api_key: row.try_get(1)?,
+    })
+  }
+}
+pub struct GetModelCredential<'a> {
+  issuer: &'a str,
+  subject: &'a str,
+  id: &'a str,
+}
+impl<'a> GetModelCredential<'a> {
+  pub const QUERY: &'static str = r"SELECT c.user_id, c.api_key FROM model_credentials c
+JOIN users u ON u.id = c.user_id
+WHERE u.issuer = $1 AND u.subject = $2 AND c.id = $3";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> GetModelCredential<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetModelCredentialRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetModelCredentialRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetModelCredentialRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetModelCredentialRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.issuer, &self.subject, &self.id]
+  }
+}
+impl<'a> GetModelCredential<'a> {
+  pub const fn builder() -> GetModelCredentialBuilder<'a, ((), (), ())> {
+    GetModelCredentialBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetModelCredentialBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Subject, Id> GetModelCredentialBuilder<'a, ((), Subject, Id)> {
+  pub fn issuer(self, issuer: &'a str) -> GetModelCredentialBuilder<'a, (&'a str, Subject, Id)> {
+    let ((), subject, id) = self.fields;
+    let _phantom = self._phantom;
+    GetModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, Id> GetModelCredentialBuilder<'a, (Issuer, (), Id)> {
+  pub fn subject(self, subject: &'a str) -> GetModelCredentialBuilder<'a, (Issuer, &'a str, Id)> {
+    let (issuer, (), id) = self.fields;
+    let _phantom = self._phantom;
+    GetModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, Subject> GetModelCredentialBuilder<'a, (Issuer, Subject, ())> {
+  pub fn id(self, id: &'a str) -> GetModelCredentialBuilder<'a, (Issuer, Subject, &'a str)> {
+    let (issuer, subject, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetModelCredentialBuilder {
+      fields: (issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetModelCredentialBuilder<'a, (&'a str, &'a str, &'a str)> {
+  pub fn build(self) -> GetModelCredential<'a> {
+    let (issuer, subject, id) = self.fields;
+    GetModelCredential { issuer, subject, id }
+  }
+}
+pub struct ListSealedModelCredentialsRow {
+  pub user_id: String,
+  pub id: String,
+  pub api_key: Vec<u8>,
+}
+impl ListSealedModelCredentialsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      user_id: row.try_get(0)?,
+      id: row.try_get(1)?,
+      api_key: row.try_get(2)?,
+    })
+  }
+}
+pub struct ListSealedModelCredentials<'a> {
+  after_user_id: Option<&'a str>,
+  after_id: Option<&'a str>,
+  page_limit: i64,
+}
+impl<'a> ListSealedModelCredentials<'a> {
+  pub const QUERY: &'static str = r"SELECT user_id, id, api_key FROM model_credentials
+WHERE $1::text IS NULL OR (user_id, id) > ($1::text, $2::text)
+ORDER BY user_id, id
+LIMIT $3::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListSealedModelCredentials<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSealedModelCredentialsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSealedModelCredentialsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.after_user_id, &self.after_id, &self.page_limit]
+  }
+}
+impl<'a> ListSealedModelCredentials<'a> {
+  pub const fn builder() -> ListSealedModelCredentialsBuilder<'a, ((), (), ())> {
+    ListSealedModelCredentialsBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSealedModelCredentialsBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, AfterId, PageLimit> ListSealedModelCredentialsBuilder<'a, ((), AfterId, PageLimit)> {
+  pub fn after_user_id(
+    self,
+    after_user_id: Option<&'a str>,
+  ) -> ListSealedModelCredentialsBuilder<'a, (Option<&'a str>, AfterId, PageLimit)> {
+    let ((), after_id, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedModelCredentialsBuilder {
+      fields: (after_user_id, after_id, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, AfterUserId, PageLimit> ListSealedModelCredentialsBuilder<'a, (AfterUserId, (), PageLimit)> {
+  pub fn after_id(self, after_id: Option<&'a str>) -> ListSealedModelCredentialsBuilder<'a, (AfterUserId, Option<&'a str>, PageLimit)> {
+    let (after_user_id, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedModelCredentialsBuilder {
+      fields: (after_user_id, after_id, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, AfterUserId, AfterId> ListSealedModelCredentialsBuilder<'a, (AfterUserId, AfterId, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListSealedModelCredentialsBuilder<'a, (AfterUserId, AfterId, i64)> {
+    let (after_user_id, after_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedModelCredentialsBuilder {
+      fields: (after_user_id, after_id, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSealedModelCredentialsBuilder<'a, (Option<&'a str>, Option<&'a str>, i64)> {
+  pub fn build(self) -> ListSealedModelCredentials<'a> {
+    let (after_user_id, after_id, page_limit) = self.fields;
+    ListSealedModelCredentials {
+      after_user_id,
+      after_id,
+      page_limit,
+    }
+  }
+}
+pub struct ResealModelCredentialRow {
+  pub id: String,
+}
+impl ResealModelCredentialRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct ResealModelCredential<'a> {
+  api_key: &'a [u8],
+  user_id: &'a str,
+  id: &'a str,
+  previous: &'a [u8],
+}
+impl<'a> ResealModelCredential<'a> {
+  pub const QUERY: &'static str = r"UPDATE model_credentials SET api_key = $1::bytea
+WHERE user_id = $2 AND id = $3 AND api_key = $4::bytea
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ResealModelCredential<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ResealModelCredentialRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ResealModelCredentialRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ResealModelCredentialRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ResealModelCredentialRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.api_key, &self.user_id, &self.id, &self.previous]
+  }
+}
+impl<'a> ResealModelCredential<'a> {
+  pub const fn builder() -> ResealModelCredentialBuilder<'a, ((), (), (), ())> {
+    ResealModelCredentialBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ResealModelCredentialBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId, Id, Previous> ResealModelCredentialBuilder<'a, ((), UserId, Id, Previous)> {
+  pub fn api_key(self, api_key: &'a [u8]) -> ResealModelCredentialBuilder<'a, (&'a [u8], UserId, Id, Previous)> {
+    let ((), user_id, id, previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealModelCredentialBuilder {
+      fields: (api_key, user_id, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, ApiKey, Id, Previous> ResealModelCredentialBuilder<'a, (ApiKey, (), Id, Previous)> {
+  pub fn user_id(self, user_id: &'a str) -> ResealModelCredentialBuilder<'a, (ApiKey, &'a str, Id, Previous)> {
+    let (api_key, (), id, previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealModelCredentialBuilder {
+      fields: (api_key, user_id, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, ApiKey, UserId, Previous> ResealModelCredentialBuilder<'a, (ApiKey, UserId, (), Previous)> {
+  pub fn id(self, id: &'a str) -> ResealModelCredentialBuilder<'a, (ApiKey, UserId, &'a str, Previous)> {
+    let (api_key, user_id, (), previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealModelCredentialBuilder {
+      fields: (api_key, user_id, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, ApiKey, UserId, Id> ResealModelCredentialBuilder<'a, (ApiKey, UserId, Id, ())> {
+  pub fn previous(self, previous: &'a [u8]) -> ResealModelCredentialBuilder<'a, (ApiKey, UserId, Id, &'a [u8])> {
+    let (api_key, user_id, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ResealModelCredentialBuilder {
+      fields: (api_key, user_id, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a> ResealModelCredentialBuilder<'a, (&'a [u8], &'a str, &'a str, &'a [u8])> {
+  pub fn build(self) -> ResealModelCredential<'a> {
+    let (api_key, user_id, id, previous) = self.fields;
+    ResealModelCredential {
+      api_key,
+      user_id,
+      id,
+      previous,
+    }
+  }
+}
 pub struct ListKeyringsAfterRow {
   pub id: String,
 }

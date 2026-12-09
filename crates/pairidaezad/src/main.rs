@@ -2,7 +2,7 @@
 //! maintenance command.
 
 use clap::{Parser, Subcommand};
-use pairidaezad::{Config, application, reseal_stored_messages, rewrap_data_keys, rotate_data_keys};
+use pairidaezad::{Config, application, reseal_stored_values, rewrap_data_keys, rotate_data_keys};
 use telemetry::{Service, Telemetry};
 
 /// The Pairidaeza API server.
@@ -17,12 +17,12 @@ struct Cli {
 /// Key maintenance commands.
 #[derive(Debug, Subcommand)]
 enum Command {
-  /// Give every space a new data key version that seals from now on; run `reseal-messages` afterwards to move stored messages.
+  /// Give every keyring a new data key version that seals from now on; run `reseal` afterwards to move stored values.
   RotateKeys,
   /// Wrap every stored data key again under the newest master key version, so an older version can be removed.
   RewrapKeys,
-  /// Seal every stored message again under its space's active data key version.
-  ResealMessages,
+  /// Seal every stored message and model credential again under its keyring's active data key version.
+  Reseal,
 }
 
 fn main() -> eyre::Result<()> {
@@ -59,9 +59,9 @@ fn run(command: Option<Command>) -> eyre::Result<()> {
         tracing::info!(rewrapped, "data keys rewrapped");
         return Ok(());
       }
-      Some(Command::ResealMessages) => {
-        let resealed = reseal_stored_messages(&config).await?;
-        tracing::info!(resealed, "messages sealed again");
+      Some(Command::Reseal) => {
+        let resealed = reseal_stored_values(&config).await?;
+        tracing::info!(resealed, "messages and credentials sealed again");
         return Ok(());
       }
       None => {}

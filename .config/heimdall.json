@@ -3,7 +3,7 @@
     "enabled": true,
     "gpgAgent": true,
     "filesystem": {
-      "deny": ["fnox.*", "!~/.config/pairidaeza"],
+      "deny": ["fnox.*", "!~/.config/pairidaeza", "!~/.config/fnox"],
       "writable": [
         "/dev/kvm",
         "~/.bun",

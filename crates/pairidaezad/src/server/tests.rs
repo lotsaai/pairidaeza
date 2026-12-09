@@ -628,3 +628,74 @@ async fn search_route_refuses_bad_queries_strangers_and_finds_inflected_words(da
     }]})
   );
 }
+
+/// The router of an API where `ada` has signed in.
+async fn ada_app(database: &Database) -> Router {
+  let api = api(database).await;
+  sign_in(&api, "ada").await;
+  api.router()
+}
+
+fn credential() -> Value {
+  json!({ "provider": "openai-compatible", "baseUrl": "https://api.example.com/v1", "apiKey": "sk-test" })
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn saving_a_model_credential_answers_no_content(database: &mut Database) {
+  let app = ada_app(database).await;
+  let (status, body) = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(credential())).await;
+  assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn deleting_a_model_credential_answers_no_content(database: &mut Database) {
+  let app = ada_app(database).await;
+  let status = call(&app, "DELETE", "/api/v1/me/credentials/openai-1", Some("ada"), None).await.0;
+  assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_model_credential_with_an_unknown_field_is_a_bad_request(database: &mut Database) {
+  let app = ada_app(database).await;
+  let mut body = credential();
+  body["extra"] = json!(1);
+  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(body))
+    .await
+    .0;
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_model_credential_with_a_blank_key_is_a_bad_request(database: &mut Database) {
+  let app = ada_app(database).await;
+  let mut body = credential();
+  body["apiKey"] = json!("   ");
+  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(body))
+    .await
+    .0;
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_model_credential_with_a_malformed_id_is_a_bad_request(database: &mut Database) {
+  let app = ada_app(database).await;
+  let status = call(&app, "PUT", "/api/v1/me/credentials/bad%20id", Some("ada"), Some(credential()))
+    .await
+    .0;
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn saving_a_model_credential_without_a_bearer_token_is_unauthorized(database: &mut Database) {
+  let app = ada_app(database).await;
+  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", None, Some(credential()))
+    .await
+    .0;
+  assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

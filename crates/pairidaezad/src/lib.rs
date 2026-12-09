@@ -5,6 +5,7 @@ mod auth;
 mod axumext;
 mod bots;
 mod config;
+mod credentials;
 mod error;
 mod messages;
 mod mock_api;
@@ -20,4 +21,4 @@ pub use axumext::{
 };
 pub use config::{Auth, Config, KeySettings, SecretsKind, SecretsSettings, UnknownSecretsKind};
 pub use error::{Error, Result};
-pub use server::{Background, application, import_transcript, reseal_stored_messages, rewrap_data_keys, rotate_data_keys};
+pub use server::{Background, application, import_transcript, reseal_stored_values, rewrap_data_keys, rotate_data_keys};

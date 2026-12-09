@@ -1,4 +1,5 @@
-//! The engine: the tenancy, bots, transcripts and key management services, and the operations whose effects cross them.
+//! The engine: the tenancy, bots, transcripts, credentials and key management services, and the operations whose effects cross
+//! them.
 //!
 //! Each service owns its own rows and rules, and none calls another. Whatever one service's change must cause in another happens
 //! here, in one transaction: a default space starts with the default bot and its conversation, a new bot starts a conversation, and
@@ -9,7 +10,7 @@ use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
 use protocol::{Create, CreateBot, Organization, StoredBot, User};
 
-use crate::{Bots, Identity, KeyManagement, Result, Tenancy, Transcripts, tenancy::DefaultSpace};
+use crate::{Bots, Credentials, Identity, KeyManagement, Result, Tenancy, Transcripts, tenancy::DefaultSpace};
 
 /// The application's services over one database, cipher and search index.
 #[derive(Clone, Debug)]
@@ -20,7 +21,9 @@ pub struct Engine {
   pub bots: Bots,
   /// The conversations of each space and their messages.
   pub transcripts: Transcripts,
-  /// The keyrings that seal each space's content.
+  /// Each user's model API keys, sealed under the user's keyring.
+  pub credentials: Credentials,
+  /// The keyrings that seal each space's content and each user's credentials.
   pub keys: KeyManagement,
   pool: Pool,
 }
@@ -33,6 +36,7 @@ impl Engine {
       tenancy: Tenancy::new(pool.clone()),
       bots: Bots::new(pool.clone()),
       transcripts: Transcripts::new(pool.clone(), cipher.clone(), index),
+      credentials: Credentials::new(pool.clone(), cipher.clone()),
       keys: KeyManagement::new(pool.clone(), cipher),
       pool,
     }

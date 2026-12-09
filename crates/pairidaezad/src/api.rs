@@ -1,6 +1,6 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, messages, mock_api::MockDocuments, search, tenancy, threads, workspace};
+use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, search, tenancy, threads, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
 use pairidaezad_engine::{Engine, Identity};
 use serde::Deserialize;
@@ -52,6 +52,7 @@ impl Api {
     let versioned = OpenApiRouter::new()
       .merge(auth::router())
       .merge(bots::router())
+      .merge(credentials::router())
       .merge(messages::router())
       .merge(search::router())
       .merge(tenancy::router())

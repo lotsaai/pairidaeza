@@ -1,7 +1,7 @@
 // The account Models page's data and form state: rakazo's use-model-settings.ts / use-model-connection-form.ts, over the `models` document.
 import { computed, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { defineNamespace } from "../../lib/api";
+import { defineNamespace, send } from "../../lib/api";
 import type { HeaderRow } from "./components/ModelHeadersEditor";
 import type {
   ModelApiProtocol as ApiProtocol,
@@ -21,7 +21,7 @@ import type {
 } from "pairidaeza/native";
 import { ModelsDecoder } from "pairidaeza/native";
 import { newId } from "../../lib/id";
-import { failedOp, isPending } from "../../lib/ops";
+import { failedOp, isPending, track } from "../../lib/ops";
 
 export type ModelRole = keyof ModelRoles;
 
@@ -609,6 +609,27 @@ function savedConnection(id: string, existing: Connection | undefined, settingsO
   return next;
 }
 
+const credentialPath = (id: string) => `/api/v1/me/credentials/${encodeURIComponent(id)}`;
+
+/** Stores the typed key server-side under the user's keyring; the error names the status only, never the key. */
+const storeKey = (id: string, next: Connection, key: string) =>
+  track({ kind: "model.connect", target: id }, async () => {
+    const body = {
+      provider: next.provider,
+      ...(next.authKind === "openai_compatible" && next.baseUrl ? { baseUrl: next.baseUrl } : {}),
+      apiKey: key,
+    };
+    const response = await send(credentialPath(id), "PUT", body);
+    if (!response.ok) throw new Error(`Saving the model key failed (HTTP ${response.status})`);
+  });
+
+/** Drops the stored key; the connection stays when the server refuses. */
+const dropKey = (id: string) =>
+  track({ kind: "model.disconnect", target: id }, async () => {
+    const response = await send(credentialPath(id), "DELETE");
+    if (!response.ok) throw new Error(`Deleting the model key failed (HTTP ${response.status})`);
+  });
+
 /** Saves the form: a key, a compatible endpoint or, with `settingsOnly`, a saved connection's other settings (use-model-settings.ts:connectKey). */
 export async function connectKey({ settingsOnly = false }: { settingsOnly?: boolean } = {}) {
   const chosen = selected();
@@ -623,6 +644,8 @@ export async function connectKey({ settingsOnly = false }: { settingsOnly?: bool
   error.set(null);
   notice.set(null);
   try {
+    const key = apiKey().trim();
+    if (key !== "") await storeKey(id, next, key);
     const list = connections().some((item) => item.id === id)
       ? connections().map((item) => (item.id === id ? next : item))
       : [...connections(), next];
@@ -681,6 +704,7 @@ export async function confirmDisconnect() {
   error.set(null);
   notice.set(null);
   try {
+    await dropKey(target.id);
     const drop = (view: RoleView): RoleView => ({
       ...view,
       primary: view.primary?.credentialId === target.id ? null : view.primary,

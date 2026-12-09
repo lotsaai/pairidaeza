@@ -9,7 +9,7 @@ use crate::Result;
 /// How many keyrings one maintenance page reads.
 const PAGE: i64 = 500;
 
-/// The keyrings of every space: whether the configured master key opens them, and their data key versions.
+/// The keyrings of every space and every user: whether the configured master key opens them, and their data key versions.
 #[derive(Clone, Debug)]
 pub struct KeyManagement {
   pool: Pool,
@@ -69,8 +69,8 @@ impl KeyManagement {
     Ok(rewrapped)
   }
 
-  /// Give every space a new data key version that seals from now on; older versions keep opening until
-  /// [`Transcripts::reseal`](crate::Transcripts::reseal) moves the values. Answers how many keyrings rotated.
+  /// Give every keyring a new data key version that seals from now on; older versions keep opening until `Transcripts::reseal` and
+  /// `Credentials::reseal` move the values. Answers how many keyrings rotated.
   ///
   /// # Errors
   /// Returns a database error, or a cipher error when a new data key cannot be wrapped or a keyring cannot be written.
