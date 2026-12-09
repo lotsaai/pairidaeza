@@ -8,6 +8,7 @@ mod config;
 mod error;
 mod messages;
 mod mock_api;
+mod search;
 mod server;
 mod tenancy;
 mod threads;

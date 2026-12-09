@@ -12,6 +12,7 @@ deadpool-postgres.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
 pairidaeza-cipher.workspace = true
+pairidaeza-search.workspace = true
 pairidaezad-storage.workspace = true
 protocol.workspace = true
 serde.workspace = true

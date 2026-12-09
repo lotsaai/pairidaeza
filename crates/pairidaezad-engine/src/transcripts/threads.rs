@@ -1,10 +1,10 @@
-//! Conversations: threads, group chats, sections and each user's own state of them.
+//! Threads: a bot's own conversation and group conversations, each person's sections, and each person's own state of a thread.
 
 use std::{collections::HashMap, time::SystemTime};
 
 use bot_runtime::{BotId, ConversationState, MessageId, Thread, ThreadId, ThreadKind};
-use deadpool_postgres::{Client, Transaction};
-use pairidaeza_cipher::ContentCipher;
+use deadpool_postgres::{GenericClient, Transaction};
+use jiff::Timestamp;
 use pairidaezad_storage::{
   DeleteGroup, DeleteSection, DissolveSmallGroups, GetThread, GetThreadRow, InsertBotThread, InsertGroup, InsertGroupBot, InsertGroupBots,
   InsertSection, ListChats, ListGroupBotIds, ListGroupBots, ListSections, LockGroup, RenameSection as RenameSectionQuery,
@@ -13,79 +13,25 @@ use pairidaezad_storage::{
 use protocol::{BotDefinition, Chat, ChatOrder, ChatState, CreateGroup, CreateSection, GROUP_BOTS_MAX, JoinGroup, RenameSection, Section};
 use uuid::Uuid;
 
-use crate::{Error, Identity, Result, messages};
-
-/// Chats, group chats and sections for one caller, who reaches a thread only through membership of its space.
-#[derive(Debug)]
-pub struct ConversationService<'a> {
-  client: &'a mut Client,
-  cipher: &'a ContentCipher,
-}
-
-impl<'a> ConversationService<'a> {
-  /// Construct a conversation service without accessing the database. The cipher opens the messages that chat previews show.
-  pub fn new(client: &'a mut Client, cipher: &'a ContentCipher) -> Self {
-    Self { client, cipher }
-  }
-}
+use super::{TranscriptReader, Transcripts};
+use crate::{Error, Identity, Result};
 
 fn millis(time: SystemTime) -> Result<u64> {
-  Ok(u64::try_from(jiff::Timestamp::try_from(time)?.as_millisecond())?)
+  Ok(u64::try_from(Timestamp::try_from(time)?.as_millisecond())?)
 }
 
 fn system_time(millis: u64) -> Result<SystemTime> {
-  Ok(SystemTime::from(jiff::Timestamp::from_millisecond(i64::try_from(millis)?)?))
+  Ok(SystemTime::from(Timestamp::from_millisecond(i64::try_from(millis)?)?))
 }
 
-/// Starts a bot's own conversation, which has the bot's id.
-pub(crate) async fn insert_direct(transaction: &Transaction<'_>, organization_id: &str, space_id: &str, bot_id: &str) -> Result<()> {
-  InsertBotThread::builder()
-    .id(bot_id)
-    .organization_id(organization_id)
-    .space_id(space_id)
-    .bot_id(Some(bot_id))
-    .build()
-    .query_one(transaction)
-    .await?;
-  Ok(())
-}
-
-/// Dissolves the groups of a space that hold fewer than two bots, as a bot deletion leaves them.
-pub(crate) async fn dissolve_small_groups(transaction: &Transaction<'_>, space_id: &str) -> Result<()> {
-  DissolveSmallGroups::builder()
-    .space_id(space_id)
-    .build()
-    .query_many(transaction)
-    .await?;
-  Ok(())
-}
-
-/// The threads a caller reaches, as a bot run reads them.
-#[derive(Debug)]
-pub struct ConversationReader<'a> {
-  client: &'a Client,
-  caller: &'a Identity,
-}
-
-impl<'a> ConversationReader<'a> {
-  /// Construct a reader of the threads `caller` reaches, without accessing the database.
-  pub fn new(client: &'a Client, caller: &'a Identity) -> Self {
-    Self { client, caller }
-  }
-}
-
-impl ConversationState for ConversationReader<'_> {
+impl ConversationState for TranscriptReader<'_> {
   type Error = Error;
 
   async fn thread(&self, id: &ThreadId) -> Result<Option<Thread>> {
-    let row = GetThread::builder()
-      .issuer(&self.caller.issuer)
-      .subject(&self.caller.subject)
-      .id(id.as_str())
-      .build()
-      .query_opt(self.client)
-      .await?;
-    let Some(row) = row else { return Ok(None) };
+    let client = self.transcripts.pool.get().await?;
+    let Some(row) = self.transcripts.thread(&client, self.caller, id.as_str()).await? else {
+      return Ok(None);
+    };
     let kind = match (row.bot_id, row.name) {
       (Some(bot_id), _) => ThreadKind::Direct(BotId::from(bot_id)),
       (None, Some(name)) => ThreadKind::Group {
@@ -93,7 +39,7 @@ impl ConversationState for ConversationReader<'_> {
         bots: ListGroupBotIds::builder()
           .thread_id(&row.id)
           .build()
-          .query_many(self.client)
+          .query_many(&client)
           .await?
           .into_iter()
           .map(|member| BotId::from(member.bot_id))
@@ -108,18 +54,45 @@ impl ConversationState for ConversationReader<'_> {
   }
 }
 
-impl ConversationService<'_> {
+impl Transcripts {
+  /// Starts, in `transaction`, a bot's own conversation, which has the bot's id.
+  pub(crate) async fn open_direct(&self, transaction: &Transaction<'_>, organization_id: &str, space_id: &str, bot_id: &str) -> Result<()> {
+    InsertBotThread::builder()
+      .id(bot_id)
+      .organization_id(organization_id)
+      .space_id(space_id)
+      .bot_id(Some(bot_id))
+      .build()
+      .query_one(transaction)
+      .await?;
+    Ok(())
+  }
+
+  /// Dissolves, in `transaction`, the groups of a space that hold fewer than two bots, as a bot deletion leaves them.
+  pub(crate) async fn dissolve_small_groups(&self, transaction: &Transaction<'_>, space_id: &str) -> Result<()> {
+    DissolveSmallGroups::builder()
+      .space_id(space_id)
+      .build()
+      .query_many(transaction)
+      .await?;
+    Ok(())
+  }
+
   /// The caller's chats in their sidebar order: reordered chats by position, after the ones never reordered, newest first.
   ///
   /// # Errors
   /// Returns a database or stored-data error.
   pub async fn chats(&self, caller: &Identity) -> Result<Vec<Chat>> {
+    self.chats_with(&self.pool.get().await?, caller).await
+  }
+
+  async fn chats_with(&self, client: &impl GenericClient, caller: &Identity) -> Result<Vec<Chat>> {
     let mut groups: HashMap<String, Vec<BotId>> = HashMap::new();
     for row in ListGroupBots::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_many(&*self.client)
+      .query_many(client)
       .await?
     {
       groups.entry(row.thread_id).or_default().push(BotId::from(row.bot_id));
@@ -128,10 +101,10 @@ impl ConversationService<'_> {
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_many(&*self.client)
+      .query_many(client)
       .await?;
     let thread_ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
-    let mut previews = messages::previews(&*self.client, self.cipher, &thread_ids).await?;
+    let mut previews = self.previews(client, &thread_ids).await?;
     rows
       .into_iter()
       .map(|row| {
@@ -175,9 +148,9 @@ impl ConversationService<'_> {
       .collect()
   }
 
-  async fn chat(&self, caller: &Identity, id: &str) -> Result<Chat> {
+  async fn chat(&self, client: &impl GenericClient, caller: &Identity, id: &str) -> Result<Chat> {
     self
-      .chats(caller)
+      .chats_with(client, caller)
       .await?
       .into_iter()
       .find(|chat| chat.id == id)
@@ -188,9 +161,10 @@ impl ConversationService<'_> {
   ///
   /// # Errors
   /// Returns not found for a space the caller is not in, an invalid relationship for a bot of another space, or a database error.
-  pub async fn create_group(&mut self, caller: &Identity, request: CreateGroup) -> Result<Chat> {
+  pub async fn create_group(&self, caller: &Identity, request: CreateGroup) -> Result<Chat> {
     let id = Uuid::now_v7().to_string();
-    let transaction = self.client.transaction().await?;
+    let mut client = self.pool.get().await?;
+    let transaction = client.transaction().await?;
     InsertGroup::builder()
       .id(&id)
       .name(Some(request.name.as_str()))
@@ -211,15 +185,16 @@ impl ConversationService<'_> {
       return Err(Error::InvalidRelationship);
     }
     transaction.commit().await?;
-    self.chat(caller, &id).await
+    self.chat(&client, caller, &id).await
   }
 
   /// Add a bot of the group's space to a group chat; a bot already in it changes nothing.
   ///
   /// # Errors
   /// Returns not found, an invalid relationship for a full group or a bot of another space, or a database error.
-  pub async fn join_group(&mut self, caller: &Identity, id: &str, request: JoinGroup) -> Result<Chat> {
-    let transaction = self.client.transaction().await?;
+  pub async fn join_group(&self, caller: &Identity, id: &str, request: JoinGroup) -> Result<Chat> {
+    let mut client = self.pool.get().await?;
+    let transaction = client.transaction().await?;
     LockGroup::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
@@ -242,7 +217,7 @@ impl ConversationService<'_> {
         .ok_or(Error::InvalidRelationship)?;
     }
     transaction.commit().await?;
-    self.chat(caller, id).await
+    self.chat(&client, caller, id).await
   }
 
   /// Delete a group chat the caller reaches.
@@ -250,30 +225,32 @@ impl ConversationService<'_> {
   /// # Errors
   /// Returns not found, a bot-thread error for a bot's own chat (deleted with the bot), or a database error.
   pub async fn delete_group(&self, caller: &Identity, id: &str) -> Result<()> {
+    let client = self.pool.get().await?;
     let deleted = DeleteGroup::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?;
     if deleted.is_some() {
       return Ok(());
     }
-    match self.thread(caller, id).await? {
+    match self.thread(&client, caller, id).await? {
       Some(_) => Err(Error::BotThread),
       None => Err(Error::NotFound),
     }
   }
 
-  async fn thread(&self, caller: &Identity, id: &str) -> Result<Option<GetThreadRow>> {
+  /// The thread `id`, when the caller reaches it through membership of its space.
+  pub(crate) async fn thread(&self, client: &impl GenericClient, caller: &Identity, id: &str) -> Result<Option<GetThreadRow>> {
     Ok(
       GetThread::builder()
         .issuer(&caller.issuer)
         .subject(&caller.subject)
         .id(id)
         .build()
-        .query_opt(&*self.client)
+        .query_opt(client)
         .await?,
     )
   }
@@ -287,6 +264,7 @@ impl ConversationService<'_> {
   pub async fn set_state(&self, caller: &Identity, id: &str, state: ChatState) -> Result<()> {
     let snoozed_until = state.snoozed_until.map(system_time).transpose()?;
     let unread_marker = state.unread_marker.as_deref().map(MessageId::parse).transpose()?;
+    let client = self.pool.get().await?;
     let saved = UpsertThreadState::builder()
       .pinned(state.pinned)
       .archived(state.archived)
@@ -298,12 +276,12 @@ impl ConversationService<'_> {
       .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?;
     if saved.is_some() {
       return Ok(());
     }
-    match self.thread(caller, id).await? {
+    match self.thread(&client, caller, id).await? {
       Some(_) => Err(Error::InvalidRelationship),
       None => Err(Error::NotFound),
     }
@@ -313,8 +291,9 @@ impl ConversationService<'_> {
   ///
   /// # Errors
   /// Returns not found when a listed chat is not the caller's, or a database error.
-  pub async fn reorder(&mut self, caller: &Identity, order: ChatOrder) -> Result<()> {
-    let transaction = self.client.transaction().await?;
+  pub async fn reorder(&self, caller: &Identity, order: ChatOrder) -> Result<()> {
+    let mut client = self.pool.get().await?;
+    let transaction = client.transaction().await?;
     let placed = SetThreadPositions::builder()
       .chat_ids(&order.chat_ids)
       .issuer(&caller.issuer)
@@ -338,7 +317,7 @@ impl ConversationService<'_> {
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_many(&*self.client)
+      .query_many(&self.pool.get().await?)
       .await?;
     Ok(
       rows
@@ -364,7 +343,7 @@ impl ConversationService<'_> {
       .subject(&caller.subject)
       .space_id(&request.space_id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&self.pool.get().await?)
       .await?
       .ok_or(Error::NotFound)?;
     Ok(Section {
@@ -385,7 +364,7 @@ impl ConversationService<'_> {
       .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&self.pool.get().await?)
       .await?
       .ok_or(Error::NotFound)?;
     Ok(Section {
@@ -405,7 +384,7 @@ impl ConversationService<'_> {
       .subject(&caller.subject)
       .id(id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&self.pool.get().await?)
       .await?
       .ok_or(Error::NotFound)?;
     Ok(())
@@ -415,11 +394,7 @@ impl ConversationService<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{
-    AccessService, Coordinator,
-    test_database::{Database, Person, bot, say, share, sign_in},
-  };
-  use deadpool_postgres::Object;
+  use crate::test_database::{Database, Person, bot, say, share, sign_in};
   use protocol::Create;
   use std::slice::from_ref;
   use test_context::test_context;
@@ -443,62 +418,65 @@ mod tests {
     }
   }
 
-  async fn chats(client: &mut Object, cipher: &ContentCipher, person: &Person) -> Vec<Chat> {
-    ConversationService::new(client, cipher)
-      .chats(&person.identity)
-      .await
-      .expect("chats")
+  async fn chats(database: &Database, person: &Person) -> Vec<Chat> {
+    database.engine.transcripts.chats(&person.identity).await.expect("chats")
+  }
+
+  async fn chat(database: &Database, person: &Person, id: &str) -> Chat {
+    let client = database.pool.get().await.expect("connection");
+    database.engine.transcripts.chat(&client, &person.identity, id).await.expect("chat")
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn a_group_dissolves_when_its_second_to_last_bot_goes(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let first = bot(&mut client, &ada, &ada.space_id, "First").await;
-    let second = bot(&mut client, &ada, &ada.space_id, "Second").await;
-    let third = bot(&mut client, &ada, &ada.space_id, "Third").await;
-    let launch = ConversationService::new(&mut client, &database.cipher)
+    let ada = sign_in(database, "ada").await;
+    let first = bot(database, &ada, &ada.space_id, "First").await;
+    let second = bot(database, &ada, &ada.space_id, "Second").await;
+    let third = bot(database, &ada, &ada.space_id, "Third").await;
+    let launch = database
+      .engine
+      .transcripts
       .create_group(&ada.identity, group(&ada.space_id, "Launch", &[&first, &second, &third]))
       .await
       .expect("create group");
     assert_eq!((launch.title.as_str(), launch.bot_ids.len()), ("Launch", 3));
-    let all = chats(&mut client, &database.cipher, &ada).await;
+    let all = chats(database, &ada).await;
     assert_eq!(all.len(), 5, "the default bot, three bots and the group");
     assert_eq!(all[0].id, launch.id, "a new chat starts at the top");
     assert_eq!(all[1].bot_ids, [third.as_str()], "a bot's own chat has the bot's id");
     assert_eq!(all[1].id, third);
 
-    Coordinator::new(&mut client)
-      .delete_bot(&ada.identity, &first)
-      .await
-      .expect("delete first");
-    let all = chats(&mut client, &database.cipher, &ada).await;
+    database.engine.delete_bot(&ada.identity, &first).await.expect("delete first");
+    let all = chats(database, &ada).await;
     let launch_now = all.iter().find(|chat| chat.id == launch.id).expect("the group stays with two bots");
     assert_eq!(launch_now.bot_ids, [second.clone(), third.clone()]);
     assert!(!all.iter().any(|chat| chat.id == first), "a bot's own chat goes with it");
 
-    Coordinator::new(&mut client)
-      .delete_bot(&ada.identity, &second)
-      .await
-      .expect("delete second");
-    let all = chats(&mut client, &database.cipher, &ada).await;
+    database.engine.delete_bot(&ada.identity, &second).await.expect("delete second");
+    let all = chats(database, &ada).await;
     assert!(!all.iter().any(|chat| chat.id == launch.id), "a group under two bots dissolves");
     assert!(all.iter().any(|chat| chat.id == third), "the remaining bot keeps its own chat");
-    let members = client.query_one("SELECT count(*) FROM thread_bots", &[]).await.expect("count");
+    let members = database
+      .pool
+      .get()
+      .await
+      .expect("connection")
+      .query_one("SELECT count(*) FROM thread_bots", &[])
+      .await
+      .expect("count");
     assert_eq!(members.get::<_, i64>(0), 0);
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn members_of_one_space_keep_their_own_state(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let bob = sign_in(&mut client, "bob").await;
-    share(&client, &ada, &bob).await;
-    let shared = bot(&mut client, &ada, &ada.space_id, "Shared").await;
-    let marker = say(&client, &database.cipher, &ada, &shared, "Hello").await;
-    let threads = ConversationService::new(&mut client, &database.cipher);
+    let ada = sign_in(database, "ada").await;
+    let bob = sign_in(database, "bob").await;
+    share(database, &ada, &bob).await;
+    let shared = bot(database, &ada, &ada.space_id, "Shared").await;
+    let marker = say(database, &ada, &shared, "Hello").await;
+    let threads = &database.engine.transcripts;
 
     let ada_section = threads
       .create_section(
@@ -539,7 +517,7 @@ mod tests {
       )
       .await
       .expect("ada's state");
-    let ada_chat = threads.chat(&ada.identity, &shared).await.expect("ada's chat");
+    let ada_chat = chat(database, &ada, &shared).await;
     assert_eq!(
       (
         ada_chat.pinned,
@@ -556,7 +534,7 @@ mod tests {
         Some(marker.as_str())
       )
     );
-    let bob_chat = threads.chat(&bob.identity, &shared).await.expect("bob's chat");
+    let bob_chat = chat(database, &bob, &shared).await;
     assert_eq!(
       (
         bob_chat.pinned,
@@ -595,14 +573,14 @@ mod tests {
       .await
       .expect("bob's own section");
 
-    let mut tenancy = AccessService::new(&mut client);
-    let lab = tenancy
+    let lab = database
+      .engine
+      .tenancy
       .create_space(&ada.identity, &ada.organization_id, Create { name: "Lab".into() })
       .await
       .expect("second space");
-    let lab_bot = bot(&mut client, &ada, &lab.id, "Lab bot").await;
-    let lab_message = say(&client, &database.cipher, &ada, &lab_bot, "Over here").await;
-    let threads = ConversationService::new(&mut client, &database.cipher);
+    let lab_bot = bot(database, &ada, &lab.id, "Lab bot").await;
+    let lab_message = say(database, &ada, &lab_bot, "Over here").await;
     assert!(
       matches!(
         threads
@@ -679,7 +657,7 @@ mod tests {
       .delete_section(&ada.identity, &ada_section.id)
       .await
       .expect("delete section");
-    let ada_chat = threads.chat(&ada.identity, &shared).await.expect("ada's chat");
+    let ada_chat = chat(database, &ada, &shared).await;
     assert_eq!(ada_chat.section_id, None, "its chats return to the plain list");
     assert!(ada_chat.pinned, "and keep the rest of their state");
   }
@@ -687,19 +665,12 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn reordering_places_chats_and_new_ones_start_on_top(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let bob = sign_in(&mut client, "bob").await;
-    let one = bot(&mut client, &ada, &ada.space_id, "One").await;
-    let two = bot(&mut client, &ada, &ada.space_id, "Two").await;
-    let mut threads = ConversationService::new(&mut client, &database.cipher);
-    let ids: Vec<String> = threads
-      .chats(&ada.identity)
-      .await
-      .expect("chats")
-      .into_iter()
-      .map(|chat| chat.id)
-      .collect();
+    let ada = sign_in(database, "ada").await;
+    let bob = sign_in(database, "bob").await;
+    let one = bot(database, &ada, &ada.space_id, "One").await;
+    let two = bot(database, &ada, &ada.space_id, "Two").await;
+    let threads = &database.engine.transcripts;
+    let ids: Vec<String> = chats(database, &ada).await.into_iter().map(|chat| chat.id).collect();
     assert_eq!(ids[..2], [two.clone(), one.clone()]);
 
     let mut order = ids.clone();
@@ -708,13 +679,7 @@ mod tests {
       .reorder(&ada.identity, ChatOrder { chat_ids: order.clone() })
       .await
       .expect("reorder");
-    let placed: Vec<String> = threads
-      .chats(&ada.identity)
-      .await
-      .expect("chats")
-      .into_iter()
-      .map(|chat| chat.id)
-      .collect();
+    let placed: Vec<String> = chats(database, &ada).await.into_iter().map(|chat| chat.id).collect();
     assert_eq!(placed, order);
 
     assert!(matches!(
@@ -739,29 +704,22 @@ mod tests {
         .await,
       Err(Error::NotFound)
     ));
-    let still: Vec<String> = threads
-      .chats(&ada.identity)
-      .await
-      .expect("chats")
-      .into_iter()
-      .map(|chat| chat.id)
-      .collect();
+    let still: Vec<String> = chats(database, &ada).await.into_iter().map(|chat| chat.id).collect();
     assert_eq!(still, order, "a refused order changes nothing");
 
-    let newest = bot(&mut client, &ada, &ada.space_id, "Newest").await;
-    assert_eq!(chats(&mut client, &database.cipher, &ada).await[0].id, newest);
+    let newest = bot(database, &ada, &ada.space_id, "Newest").await;
+    assert_eq!(chats(database, &ada).await[0].id, newest);
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn groups_take_bots_of_their_space_up_to_ten(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let bob = sign_in(&mut client, "bob").await;
-    let first = bot(&mut client, &ada, &ada.space_id, "First").await;
-    let second = bot(&mut client, &ada, &ada.space_id, "Second").await;
-    let elsewhere = bot(&mut client, &bob, &bob.space_id, "Elsewhere").await;
-    let mut threads = ConversationService::new(&mut client, &database.cipher);
+    let ada = sign_in(database, "ada").await;
+    let bob = sign_in(database, "bob").await;
+    let first = bot(database, &ada, &ada.space_id, "First").await;
+    let second = bot(database, &ada, &ada.space_id, "Second").await;
+    let elsewhere = bot(database, &bob, &bob.space_id, "Elsewhere").await;
+    let threads = &database.engine.transcripts;
 
     assert!(matches!(
       threads
@@ -775,11 +733,7 @@ mod tests {
         .await,
       Err(Error::NotFound)
     ));
-    assert_eq!(
-      threads.chats(&ada.identity).await.expect("chats").len(),
-      3,
-      "a refused group leaves nothing behind"
-    );
+    assert_eq!(chats(database, &ada).await.len(), 3, "a refused group leaves nothing behind");
 
     let launch = threads
       .create_group(&ada.identity, group(&ada.space_id, "Launch", &[&first, &second]))
@@ -805,16 +759,15 @@ mod tests {
 
     let mut members = vec![first.clone(), second.clone()];
     while members.len() < GROUP_BOTS_MAX as usize {
-      let next = bot(&mut client, &ada, &ada.space_id, &format!("Member {}", members.len())).await;
-      let joined = ConversationService::new(&mut client, &database.cipher)
+      let next = bot(database, &ada, &ada.space_id, &format!("Member {}", members.len())).await;
+      let joined = threads
         .join_group(&ada.identity, &launch.id, JoinGroup { bot_id: next.clone() })
         .await
         .expect("join");
       members.push(next);
       assert_eq!(joined.bot_ids, members);
     }
-    let extra = bot(&mut client, &ada, &ada.space_id, "Extra").await;
-    let mut threads = ConversationService::new(&mut client, &database.cipher);
+    let extra = bot(database, &ada, &ada.space_id, "Extra").await;
     assert!(matches!(
       threads.join_group(&ada.identity, &launch.id, JoinGroup { bot_id: extra }).await,
       Err(Error::InvalidRelationship)
@@ -826,22 +779,15 @@ mod tests {
       Err(Error::NotFound)
     ));
     threads.delete_group(&ada.identity, &launch.id).await.expect("delete group");
-    assert!(
-      !threads
-        .chats(&ada.identity)
-        .await
-        .expect("chats")
-        .iter()
-        .any(|chat| chat.id == launch.id)
-    );
+    assert!(!chats(database, &ada).await.iter().any(|chat| chat.id == launch.id));
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn a_thread_belongs_to_one_bot_or_has_one_name(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let bot_id = bot(&mut client, &ada, &ada.space_id, "Bot").await;
+    let ada = sign_in(database, "ada").await;
+    let bot_id = bot(database, &ada, &ada.space_id, "Bot").await;
+    let client = database.pool.get().await.expect("connection");
     for (id, bot_id, name) in [("both", Some(bot_id.as_str()), Some("Name")), ("neither", None, None)] {
       let refused = client
         .execute(
@@ -856,15 +802,16 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn deleting_a_space_deletes_its_threads_sections_and_states(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let lab = AccessService::new(&mut client)
+    let ada = sign_in(database, "ada").await;
+    let lab = database
+      .engine
+      .tenancy
       .create_space(&ada.identity, &ada.organization_id, Create { name: "Lab".into() })
       .await
       .expect("space");
-    let first = bot(&mut client, &ada, &lab.id, "First").await;
-    let second = bot(&mut client, &ada, &lab.id, "Second").await;
-    let mut threads = ConversationService::new(&mut client, &database.cipher);
+    let first = bot(database, &ada, &lab.id, "First").await;
+    let second = bot(database, &ada, &lab.id, "Second").await;
+    let threads = &database.engine.transcripts;
     let section = threads
       .create_section(
         &ada.identity,
@@ -892,6 +839,7 @@ mod tests {
       .await
       .expect("state");
 
+    let client = database.pool.get().await.expect("connection");
     client
       .execute("DELETE FROM spaces WHERE id = $1", &[&lab.id])
       .await
@@ -903,24 +851,24 @@ mod tests {
         .expect("count");
       assert_eq!(row.get::<_, i64>(0), 0, "{table}");
     }
-    let remaining = chats(&mut client, &database.cipher, &ada).await;
+    let remaining = chats(database, &ada).await;
     assert_eq!(remaining.len(), 1, "only the default bot's chat is left");
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn a_run_reads_the_threads_its_caller_reaches(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let bob = sign_in(&mut client, "bob").await;
-    let first = bot(&mut client, &ada, &ada.space_id, "First").await;
-    let second = bot(&mut client, &ada, &ada.space_id, "Second").await;
-    let launch = ConversationService::new(&mut client, &database.cipher)
+    let ada = sign_in(database, "ada").await;
+    let bob = sign_in(database, "bob").await;
+    let first = bot(database, &ada, &ada.space_id, "First").await;
+    let second = bot(database, &ada, &ada.space_id, "Second").await;
+    let transcripts = &database.engine.transcripts;
+    let launch = transcripts
       .create_group(&ada.identity, group(&ada.space_id, "Launch", &[&second, &first]))
       .await
       .expect("create group");
 
-    let reader = ConversationReader::new(&client, &ada.identity);
+    let reader = transcripts.reader(&ada.identity);
     let direct = reader
       .thread(&ThreadId::from(first.clone()))
       .await
@@ -940,7 +888,7 @@ mod tests {
       }
     );
     assert!(reader.thread(&ThreadId::from("missing".to_owned())).await.expect("read").is_none());
-    let strangers = ConversationReader::new(&client, &bob.identity);
+    let strangers = transcripts.reader(&bob.identity);
     assert!(strangers.thread(&ThreadId::from(launch.id)).await.expect("read").is_none());
   }
 }

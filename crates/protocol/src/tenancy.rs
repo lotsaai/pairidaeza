@@ -1,8 +1,12 @@
 //! HTTP representations of the organizations and spaces a user belongs to.
 
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;
+
+use crate::Error;
 
 /// What a person is in an organization.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
@@ -18,6 +22,20 @@ pub enum OrganizationRole {
   Guest,
 }
 
+impl FromStr for OrganizationRole {
+  type Err = Error;
+
+  fn from_str(role: &str) -> Result<Self, Error> {
+    match role {
+      "owner" => Ok(Self::Owner),
+      "admin" => Ok(Self::Admin),
+      "member" => Ok(Self::Member),
+      "guest" => Ok(Self::Guest),
+      _ => Err(Error::OrganizationRole { role: role.to_owned() }),
+    }
+  }
+}
+
 /// What a person is in a space.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +44,18 @@ pub enum SpaceRole {
   Owner,
   /// Belongs to the space.
   Member,
+}
+
+impl FromStr for SpaceRole {
+  type Err = Error;
+
+  fn from_str(role: &str) -> Result<Self, Error> {
+    match role {
+      "owner" => Ok(Self::Owner),
+      "member" => Ok(Self::Member),
+      _ => Err(Error::SpaceRole { role: role.to_owned() }),
+    }
+  }
 }
 
 /// A person who belongs to a space, as their identity provider last described them.

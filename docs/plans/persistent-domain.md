@@ -6,7 +6,7 @@ Replace the fixture `workspace` document with a persistent domain model, then de
 
 ## Status
 
-- **Contract order for every following PR (messages, runs, tools).** Define the domain contract in `bot-runtime` first (types plus the state-access trait the run needs), then implement it in the matching `pairidaezad-engine` slice, which maps to and from the `protocol` wire types. `protocol` keeps only the HTTP contract. Operations whose effects cross slices go through the engine's `coordination` module.
+- **Contract order for every following PR (messages, runs, tools).** Define the domain contract in `bot-runtime` first (types plus the state-access trait the run needs), then implement it in the matching `pairidaezad-engine` service (`Tenancy`, `Bots`, `Transcripts` or `KeyManagement`), which maps to and from the `protocol` wire types. `protocol` keeps only the HTTP contract. No service calls another; operations whose effects cross services are `Engine` methods.
 - **T1, T2, T3, T4: implemented.**
 - **Differences from the sections below:**
   - T2 kept all existing bot ids, because every stored id was already a UUIDv7.
@@ -211,17 +211,17 @@ Messages, tasks, runs and routines are designed together because a run writes mo
 | Crate | Owns | Depends on |
 |---|---|---|
 | `pairidaeza-secrets` | `Secrets`, a `secret-vault` source of named server secrets (`memory_secrets` for development and tests, `vault_secrets` for OpenBao KV v2), and `Keys`, the kms-aead provider that wraps and unwraps data keys (the local KMS under master key versions from `Secrets`, or OpenBao Transit) | `kms-aead`, `secret-vault`; no other workspace crate |
-| `pairidaeza-cipher` | `ContentCipher`: one kms-aead-keyring keyring per space, sealing and opening values, rotating, rewrapping and resealing, and deriving search keys | `pairidaeza-secrets`, `kms-aead`, `kms-aead-keyring` |
-| `pairidaeza-search` | `TextAnalyzer` and `SearchIndex` | `pairidaeza-cipher`, `pairidaezad-storage` |
+| `pairidaeza-cipher` | `ContentCipher`: one kms-aead-keyring keyring per space, sealing and opening values, rotating, rewrapping and resealing, and computing beacons, the space's blind-index tokens | `pairidaeza-secrets`, `kms-aead`, `kms-aead-keyring` |
+| `pairidaeza-search` | `TextAnalyzer` and `SearchIndex` | `pairidaeza-cipher`, `pairidaezad-storage`, `charabia`, `lindera`, `snowball_stemmers_rs` |
 | `bot-runtime-rig` | `Model` implemented with Rig | `bot-runtime` |
 
-Each crate gets its row in the AGENTS.md crate table, its own `Error` and `Result`, and no dependency on `pairidaezad-engine`. The existing slices in `pairidaezad-engine` (`access`, `bots`, `conversations`) are not moved in T5. New behaviour lands in its own crate from the start.
+Each crate gets its row in the AGENTS.md crate table, its own `Error` and `Result`, and no dependency on `pairidaezad-engine`. The engine's own services (`Tenancy`, `Bots`, `Transcripts`, `KeyManagement`) stay in `pairidaezad-engine`. New behaviour lands in its own crate from the start.
 
 ### Content encryption
 
 - Each space has one kms-aead-keyring keyring, the record `space.<space id>` in `kms_keyrings`, created the first time the space seals a value, just before the transaction that writes it. A trigger on `spaces` deletes the record in the same transaction as the space and notifies running servers, which drop its keys; anything sealed under it is unreadable from then on. User keyrings (`user.<user id>`) arrive with unit 3, deleted with the user the same way.
 - Values are sealed with AES-256-GCM-SIV under the space's active key version (CNSA 2.0: AES-256; no FIPS module). With random nonces one key seals 2^64 values of up to 128 KiB (RFC 8452, section 9), so no per-key counter is kept. The authenticated data binds the field, the row and its owner (thread or user), and the keyring binds the space, so a copied value or a moved row fails to open. The keyring's data keys are wrapped by the configured key provider: the local KMS under master key versions from the secrets source, or a Transit key that never leaves OpenBao.
-- Key maintenance runs beside a live server, as in the reference app, through `pairidaezad` subcommands: `rotate-keys` (`KeyService::rotate`) gives every space a new active key version, `reseal-messages` (`TranscriptService::reseal`) moves messages onto their space's active version, and `rewrap-keys` (`KeyService::rewrap`) wraps every data key again under the newest master key version so an old one can be retired. The server refuses to start when a stored keyring is wrapped by another master key or its active data key does not unwrap (`KeyService::check`); the check uses the keyring library's own calls.
+- Key maintenance runs beside a live server, as in the reference app, through `pairidaezad` subcommands: `rotate-keys` (`KeyManagement::rotate`) gives every space a new active key version, `reseal-messages` (`Transcripts::reseal`) moves messages onto their space's active version, and `rewrap-keys` (`KeyManagement::rewrap`) wraps every data key again under the newest master key version so an old one can be retired. The server refuses to start when a stored keyring is wrapped by another master key or its active data key does not unwrap (`KeyManagement::check`); the check uses the keyring library's own calls.
 - A sealed block keeps its `kind` in plain text for filters.
 - Callers go through `ContentCipher` and never call the cipher primitives directly.
 - `memory_secrets` serves master keys the entrypoint read from `PAIRIDAEZA_SECRETS__…` variables, for development and tests. `vault_secrets` reads them from OpenBao's KV v2 store as `oct` JSON Web Keys. Their tests run against the dev-mode `openbao` mise daemon (a container on `127.0.0.1:8200`, root token `pairidaeza-dev-root`), which the test task declares in `daemons`. No secret is embedded in the binary or in config files.
@@ -231,22 +231,18 @@ Each crate gets its row in the AGENTS.md crate table, its own `Error` and `Resul
 Two services, in `pairidaeza-search`, each owning its own state.
 
 - **`TextAnalyzer`** turns text into terms. It holds no per-space state and loads its dictionaries once.
-  1. `charabia` detects script and language, splits text into words, normalizes it, and marks stop words, for every script except Japanese and Korean. Whatever charabia can do, it does.
-  2. Japanese and Korean spans, as charabia's script and language detection marks them, are tokenized by `lindera`. Its dictionaries load from a path at runtime: IPADIC for Japanese, ko-dic for Korean. Charabia's Japanese and Korean features stay off, because they embed lindera's dictionaries in the binary. Without them charabia cannot split those scripts into words, so lindera does that, and its filters reduce each token: `japanese_base_form`, `japanese_stop_tags`, `japanese_katakana_stem` and `korean_stop_tags`.
+  1. `charabia` detects script and language, splits text into words, and normalizes it, for every script except Japanese and Korean. Whatever charabia can do, it does. It marks stop words only from a list the caller gives it and ships none, so stop words are indexed: a query needs every word, and BM25 gives frequent words little weight.
+  2. Japanese and Korean spans, as charabia's script and language detection marks them, are tokenized by `lindera` 7 with the IPADIC (Japanese) and ko-dic (Korean) dictionaries it embeds (`embed-ipadic`, `embed-ko-dic`). Charabia's own Japanese and Korean features stay off, because they pull an older lindera. Without them charabia cannot split those scripts into words, so lindera does that, and its filters reduce each token: `japanese_base_form`, `japanese_stop_tags`, `japanese_katakana_stem` and `korean_stop_tags`.
   3. Each charabia token gets one term stage, chosen by its detected language:
      - `snowball_stemmers_rs` (Snowball 3.2.0, 39 algorithms generated from the upstream compiler) for every language Snowball covers.
      - The normalized form for Chinese, Thai, Khmer and anything without a stemmer.
   4. Each token emits its normalized form, and its stem or base form when that differs.
-- **Dictionaries.**
-  - `lindera dictionary download ipadic` and `… ko-dic` install into `LINDERA_DICTIONARIES_DIR`, Lindera's dictionary cache, which mise sets.
-  - A mise task downloads them when they are missing, and `pairidaezad` depends on that task.
-  - `pairidaezad` reads the directory from its config, bound to `PAIRIDAEZA_SEARCH__DICTIONARIES_DIR`, which mise sets to the same directory. A missing dictionary is a startup error.
-  - The dictionary format must match the `lindera` crate's version, so the CLI version and the crate version are upgraded together.
+- **Dictionaries.** Lindera embeds them at build time, so there is no download, path or setting.
 - **`SearchIndex`**, per space.
-  - Each term is hashed with HMAC-SHA256 under a search key derived from the space key. The first 64 bits are stored in `messages.search_tokens bigint[]`, with a GIN index.
+  - Each term is a kms-aead-keyring beacon: HMAC-SHA256 under the beacon key version of the space's keyring, cut to 64 bits. A beacon's bytes name its key version, and they are stored in `messages.search_tokens bytea[]`, with a GIN index. New keyrings get a beacon key; `pairidaezad` gives one at startup to keyrings created before search.
   - Each row records the `analyzer_version` (charabia, Snowball and lindera versions). A new version starts a re-index job, because a Snowball release can change stems.
 - **Query.**
-  - The same analyzer and the same hash.
+  - The same analyzer, and the beacon probes of every readable beacon version, so rows indexed before a beacon key rotation still match.
   - Candidates contain one variant of every query term.
   - Candidates are decrypted and ranked with BM25. Document frequency comes from the index; term frequency and length come from the decrypted text, so ranking stores nothing extra.
 - **What a database reader learns:** which messages share a term, and how often a term occurs in a space.
@@ -264,7 +260,7 @@ Two services, in `pairidaeza-search`, each owning its own state.
    - The chat preview and time come from the latest message.
    - Client: transcripts per thread, paging, date dividers computed when drawn, folded reactions.
    - The stand-in reply stays until unit 4.
-2. **Search.** `pairidaeza-search` with `TextAnalyzer` and `SearchIndex`, the dictionary mise task and config, the search columns, a search route, and the re-index job.
+2. **Search.** `pairidaeza-search` with `TextAnalyzer` and `SearchIndex`, the dictionary mise task and config, the search columns, `GET /spaces/{id}/search`, and the re-index job. Client: the mod+k palette lists the current space's matching messages, and choosing one opens its chat.
 3. **Model credentials.** The `secrets` table, sealed per user, and a settings route to add a key.
 4. **Tasks, runs and the worker.**
    - `RunState` and `Model` in `bot-runtime`.

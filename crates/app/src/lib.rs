@@ -11,6 +11,7 @@ mod error;
 mod ids;
 mod kept;
 mod record;
+mod search;
 mod transcript;
 mod union;
 mod workspace;
@@ -23,6 +24,7 @@ use documents::{
 pub use error::{Error, Result};
 use ids::Ids;
 use kept::Kept;
+use search::SearchDecoder;
 use transcript::TranscriptDecoder;
 use workspace::Workspace;
 
@@ -48,5 +50,6 @@ fn native(registry: &mut Registry) {
     .module::<ApprovalsDecoder>()
     .module::<IntegrationsDecoder>()
     .module::<TemplatesDecoder>()
-    .module::<TranscriptDecoder>();
+    .module::<TranscriptDecoder>()
+    .module::<SearchDecoder>();
 }

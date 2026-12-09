@@ -9,7 +9,7 @@ use axum_extra::{
   TypedHeader,
   headers::{Authorization, authorization::Bearer},
 };
-use pairidaezad_engine::{AccessService, Coordinator, Identity};
+use pairidaezad_engine::Identity;
 use protocol::{Create, Organization, Rename, Space, User};
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -32,9 +32,8 @@ impl Api {
   /// Records the verified identity (its personal organization on first sight) and returns the organizations it belongs to.
   pub(crate) async fn organizations(&self, claims: &AccessClaims, profile: &User) -> Result<Vec<Organization>> {
     let identity = Identity::from(claims.clone());
-    let mut client = self.pool.get().await?;
-    let user_id = Coordinator::new(&mut client).sign_in(&identity, profile).await?;
-    Ok(AccessService::new(&mut client).organizations(&user_id).await?)
+    let user_id = self.engine.sign_in(&identity, profile).await?;
+    Ok(self.engine.tenancy.organizations(&user_id).await?)
   }
 }
 
@@ -73,10 +72,7 @@ async fn create_organization(
   request: StdResult<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Organization>)> {
   let request = create_request(request)?;
-  let mut client = api.pool.get().await?;
-  let organization = Coordinator::new(&mut client)
-    .create_organization(&Identity::from(claims), request)
-    .await?;
+  let organization = api.engine.create_organization(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(organization)))
 }
 
@@ -90,8 +86,9 @@ async fn rename_organization(
   request: StdResult<Json<Rename>, JsonRejection>,
 ) -> Result<Json<Organization>> {
   let request = rename_request(request)?;
-  let mut client = api.pool.get().await?;
-  let organization = AccessService::new(&mut client)
+  let organization = api
+    .engine
+    .tenancy
     .rename_organization(&Identity::from(claims), &org, request)
     .await?;
   Ok(Json(organization))
@@ -105,10 +102,7 @@ async fn delete_organization(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(org): Path<String>,
 ) -> Result<StatusCode> {
-  let mut client = api.pool.get().await?;
-  AccessService::new(&mut client)
-    .delete_organization(&Identity::from(claims), &org)
-    .await?;
+  api.engine.tenancy.delete_organization(&Identity::from(claims), &org).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -122,10 +116,7 @@ async fn create_space(
   request: StdResult<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Space>)> {
   let request = create_request(request)?;
-  let mut client = api.pool.get().await?;
-  let space = AccessService::new(&mut client)
-    .create_space(&Identity::from(claims), &org, request)
-    .await?;
+  let space = api.engine.tenancy.create_space(&Identity::from(claims), &org, request).await?;
   Ok((StatusCode::CREATED, Json(space)))
 }
 
@@ -140,8 +131,9 @@ async fn rename_space(
   request: StdResult<Json<Rename>, JsonRejection>,
 ) -> Result<Json<Space>> {
   let request = rename_request(request)?;
-  let mut client = api.pool.get().await?;
-  let space = AccessService::new(&mut client)
+  let space = api
+    .engine
+    .tenancy
     .rename_space(&Identity::from(claims), &org, &space, request)
     .await?;
   Ok(Json(space))
@@ -156,9 +148,6 @@ async fn delete_space(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path((org, space)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-  let mut client = api.pool.get().await?;
-  AccessService::new(&mut client)
-    .delete_space(&Identity::from(claims), &org, &space)
-    .await?;
+  api.engine.tenancy.delete_space(&Identity::from(claims), &org, &space).await?;
   Ok(StatusCode::NO_CONTENT)
 }

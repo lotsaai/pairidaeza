@@ -1,22 +1,19 @@
-//! Application host for the bot runtime: authorization, persistence and coordination.
-//!
-//! Each slice owns its rows and implements the matching `bot-runtime` state trait. `coordination` holds the operations whose
-//! effects cross slices.
+//! Application host for the bot runtime: the tenancy, bots, transcripts and key management services, each owning its own rows and
+//! implementing the matching `bot-runtime` state trait, and the engine that holds them and runs the operations whose effects cross
+//! them.
 
-mod access;
 mod bots;
-mod conversations;
-mod coordination;
+mod engine;
 mod error;
 mod keys;
-mod messages;
+mod tenancy;
 #[cfg(test)]
 mod test_database;
+mod transcripts;
 
-pub use access::{AccessService, Identity};
-pub use bots::{BotReader, BotService};
-pub use conversations::{ConversationReader, ConversationService};
-pub use coordination::Coordinator;
+pub use bots::{BotReader, Bots};
+pub use engine::Engine;
 pub use error::{Error, Result};
-pub use keys::KeyService;
-pub use messages::{ImportedMessage, MessageService, Sent, TranscriptService};
+pub use keys::KeyManagement;
+pub use tenancy::{Identity, Tenancy};
+pub use transcripts::{ImportedMessage, Sent, TranscriptReader, Transcripts};

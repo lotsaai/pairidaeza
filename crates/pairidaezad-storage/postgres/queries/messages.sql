@@ -8,18 +8,53 @@ ORDER BY id
 LIMIT sqlc.arg(page_limit)::bigint;
 
 -- Adds a message to a thread. No row comes back when the id is already taken, or when the reply names no message of the thread.
--- `created_at` is the time of writing unless given (a transcript imported with its times).
+-- `created_at` is the time of writing unless given (a transcript imported with its times). `search_tokens` are the beacons of the
+-- message's words, computed by the analyzer `analyzer_version`.
 -- name: InsertMessage :one
 INSERT INTO messages (id, organization_id, space_id, thread_id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id,
-  created_at)
+  created_at, search_tokens, analyzer_version)
 SELECT sqlc.arg(id)::uuid, t.organization_id, t.space_id, t.id, sqlc.arg(role)::text, sqlc.arg(blocks)::bytea,
   sqlc.arg(block_kinds)::text[], sqlc.narg(bot_id)::text, sqlc.narg(author_user_id)::text, sqlc.narg(reply_to_message_id)::uuid,
-  COALESCE(sqlc.narg(created_at)::timestamptz, now())
+  COALESCE(sqlc.narg(created_at)::timestamptz, now()), sqlc.arg(search_tokens)::bytea[], sqlc.arg(analyzer_version)::text
 FROM threads t
 WHERE t.id = sqlc.arg(thread_id)
   AND (sqlc.narg(reply_to_message_id)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages r WHERE r.id = sqlc.narg(reply_to_message_id)::uuid AND r.thread_id = t.id))
 ON CONFLICT (id) DO NOTHING
+RETURNING id;
+
+-- How many messages of a space are indexed, for ranking.
+-- name: CountIndexedMessages :one
+SELECT count(*) AS indexed FROM messages
+WHERE space_id = sqlc.arg(space_id) AND analyzer_version IS NOT NULL;
+
+-- How many messages of a space hold any of the probes: the document frequency of one query term.
+-- name: CountMatchingMessages :one
+SELECT count(*) AS matching FROM messages
+WHERE space_id = sqlc.arg(space_id) AND search_tokens && sqlc.arg(probes)::bytea[];
+
+-- The newest messages of a space that hold a probe of the rarest term, which the GIN index serves, and a probe of every term:
+-- `terms` names the term of each probe, and a row matches when the distinct terms of its probes number `term_count`.
+-- name: ListSearchCandidates :many
+SELECT m.id, m.thread_id, m.blocks, m.created_at FROM messages m
+WHERE m.space_id = sqlc.arg(space_id) AND m.search_tokens && sqlc.arg(rarest)::bytea[]
+  AND (SELECT count(DISTINCT (sqlc.arg(terms)::int[])[i]) FROM generate_subscripts(sqlc.arg(probes)::bytea[], 1) AS i
+    WHERE (sqlc.arg(probes)::bytea[])[i] = ANY(m.search_tokens)) = sqlc.arg(term_count)::bigint
+ORDER BY m.id DESC
+LIMIT sqlc.arg(page_limit)::bigint;
+
+-- A page of the messages not indexed by the analyzer `analyzer_version`, in identifier order, after `after` when given.
+-- name: ListUnindexedMessages :many
+SELECT id, thread_id, space_id, blocks FROM messages
+WHERE analyzer_version IS DISTINCT FROM sqlc.arg(analyzer_version)::text
+  AND (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+ORDER BY id
+LIMIT sqlc.arg(page_limit)::bigint;
+
+-- Replaces a message's search tokens, unless its blocks changed since they were read.
+-- name: UpdateMessageSearchTokens :one
+UPDATE messages SET search_tokens = sqlc.arg(search_tokens)::bytea[], analyzer_version = sqlc.arg(analyzer_version)::text
+WHERE id = sqlc.arg(id)::uuid AND blocks = sqlc.arg(previous)::bytea
 RETURNING id;
 
 -- Replaces a message's sealed blocks, keeping their kinds, when the message is in the thread.

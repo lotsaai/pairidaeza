@@ -5,7 +5,7 @@ use axum::{
   extract::{Path, State, rejection::JsonRejection},
   http::StatusCode,
 };
-use pairidaezad_engine::{BotService, Coordinator, Identity};
+use pairidaezad_engine::{Error as EngineError, Identity};
 use protocol as wire;
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -27,8 +27,7 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
   security(("bearer" = [])),
   responses((status = 200, body = [wire::StoredBot]), (status = 401, body = String), (status = 500, body = String)))]
 async fn list_bots(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<Vec<wire::StoredBot>>> {
-  let mut client = api.pool.get().await?;
-  Ok(Json(BotService::new(&mut client).list(&Identity::from(claims)).await?))
+  Ok(Json(api.engine.bots.list(&Identity::from(claims)).await?))
 }
 
 #[utoipa::path(post, path = "/bots", operation_id = "createBot", tag = "Bots",
@@ -42,8 +41,7 @@ async fn create_bot(
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.definition.normalize();
   request.validate()?;
-  let mut client = api.pool.get().await?;
-  let bot = Coordinator::new(&mut client).create_bot(&Identity::from(claims), request).await?;
+  let bot = api.engine.create_bot(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(bot)))
 }
 
@@ -55,9 +53,8 @@ async fn get_bot(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(id): Path<String>,
 ) -> Result<Json<wire::StoredBot>> {
-  let mut client = api.pool.get().await?;
-  let bot = BotService::new(&mut client).get(&Identity::from(claims), &id).await?;
-  Ok(Json(bot.ok_or(pairidaezad_engine::Error::NotFound)?))
+  let bot = api.engine.bots.get(&Identity::from(claims), &id).await?;
+  Ok(Json(bot.ok_or(EngineError::NotFound)?))
 }
 
 #[utoipa::path(put, path = "/bots/{id}", operation_id = "saveBot", tag = "Bots",
@@ -72,17 +69,13 @@ async fn save_bot(
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.definition.normalize();
   request.validate()?;
-  let mut client = api.pool.get().await?;
-  Ok(Json(
-    BotService::new(&mut client).save(&Identity::from(claims), &id, request).await?,
-  ))
+  Ok(Json(api.engine.bots.save(&Identity::from(claims), &id, request).await?))
 }
 
 #[utoipa::path(delete, path = "/bots/{id}", operation_id = "deleteBot", tag = "Bots",
   params(("id" = String, Path, description = "Bot identifier")), security(("bearer" = [])),
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 409, body = String), (status = 500, body = String)))]
 async fn delete_bot(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  let mut client = api.pool.get().await?;
-  Coordinator::new(&mut client).delete_bot(&Identity::from(claims), &id).await?;
+  api.engine.delete_bot(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }

@@ -1,10 +1,11 @@
 use std::{
   fmt::{self, Display, Formatter},
+  str::FromStr,
   time::SystemTime,
 };
 
 use futures_core::Stream;
-use protocol::MessageBlock;
+use protocol::{MessageBlock, MessageRole};
 use uuid::{Uuid, Version};
 
 use crate::{BotId, Error, Result, ThreadId};
@@ -78,15 +79,37 @@ impl Role {
       Self::System => "system",
     }
   }
+}
 
-  /// The role stored as `text`, or `None` for text that names no role.
-  #[must_use]
-  pub fn from_stored(text: &str) -> Option<Self> {
-    match text {
-      "user" => Some(Self::User),
-      "bot" => Some(Self::Bot),
-      "system" => Some(Self::System),
-      _ => None,
+impl FromStr for Role {
+  type Err = Error;
+
+  fn from_str(role: &str) -> Result<Self> {
+    match role {
+      "user" => Ok(Self::User),
+      "bot" => Ok(Self::Bot),
+      "system" => Ok(Self::System),
+      _ => Err(Error::Role { role: role.to_owned() }),
+    }
+  }
+}
+
+impl From<Role> for MessageRole {
+  fn from(role: Role) -> Self {
+    match role {
+      Role::User => Self::User,
+      Role::Bot => Self::Bot,
+      Role::System => Self::System,
+    }
+  }
+}
+
+impl From<MessageRole> for Role {
+  fn from(role: MessageRole) -> Self {
+    match role {
+      MessageRole::User => Self::User,
+      MessageRole::Bot => Self::Bot,
+      MessageRole::System => Self::System,
     }
   }
 }
@@ -156,8 +179,9 @@ mod tests {
   #[test]
   fn roles_round_trip_through_their_stored_text() {
     for role in [Role::User, Role::Bot, Role::System] {
-      assert_eq!(Role::from_stored(role.as_str()), Some(role));
+      assert_eq!(role.as_str().parse::<Role>().expect("a stored role"), role);
+      assert_eq!(Role::from(MessageRole::from(role)), role);
     }
-    assert_eq!(Role::from_stored("admin"), None);
+    assert!(matches!("admin".parse::<Role>(), Err(Error::Role { role }) if role == "admin"));
   }
 }

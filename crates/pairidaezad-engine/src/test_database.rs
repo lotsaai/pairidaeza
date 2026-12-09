@@ -1,10 +1,11 @@
 //! A migrated PostgreSQL database per test, dropped at teardown, with a content cipher over a fixed development master key and the
-//! database's keyrings, and the people, spaces and bots tests start from.
+//! database's keyrings, a search index over Lindera's installed dictionaries, and the people, spaces and bots tests start from.
 
-use std::{env, num::NonZeroU32, process::Command};
+use std::{env, num::NonZeroU32, process::Command, sync::Arc};
 
-use deadpool_postgres::{Object, Pool};
+use deadpool_postgres::Pool;
 use pairidaeza_cipher::ContentCipher;
+use pairidaeza_search::{SearchIndex, TextAnalyzer};
 use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
 use pairidaezad_storage::{keyring_store, postgres_pool};
 use protocol::{BotDefinition, CreateBot, MessageBlock, SendMessage, TextBlock, User};
@@ -13,7 +14,7 @@ use test_context::AsyncTestContext;
 use url::Url;
 use uuid::Uuid;
 
-use crate::{AccessService, Coordinator, Identity, MessageService};
+use crate::{Engine, Identity};
 
 /// The name of the secret that holds the test master key.
 const MASTER_KEY: &str = "master-key";
@@ -32,12 +33,19 @@ pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
   ContentCipher::new(keyring_store(database_url).expect("keyring store"), keys).expect("test cipher")
 }
 
+/// A search index over `cipher`'s keyrings, with the dictionaries `search:prepare` downloads.
+pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
+  let analyzer = TextAnalyzer::new().expect("dictionaries");
+  SearchIndex::new(cipher.clone(), Arc::new(analyzer))
+}
+
 pub(crate) struct Database {
   admin: Pool,
   name: String,
   pub(crate) url: String,
   pub(crate) pool: Pool,
-  pub(crate) cipher: ContentCipher,
+  pub(crate) index: SearchIndex,
+  pub(crate) engine: Engine,
 }
 
 impl AsyncTestContext for Database {
@@ -65,18 +73,22 @@ impl AsyncTestContext for Database {
     }
     drop(client);
     let pool = postgres_pool(database_url.as_str()).expect("test database pool");
+    let cipher = test_cipher(database_url.as_str()).await;
+    let index = test_index(&cipher);
     Self {
       admin,
       name,
-      cipher: test_cipher(database_url.as_str()).await,
+      engine: Engine::new(pool.clone(), cipher, index.clone()),
+      index,
       url: database_url.into(),
       pool,
     }
   }
 
   async fn teardown(self) {
-    self.cipher.shutdown().await;
+    self.engine.keys.shutdown().await;
     self.pool.close();
+    drop(self.engine);
     drop(self.pool);
     self
       .admin
@@ -97,7 +109,7 @@ pub(crate) struct Person {
   pub(crate) space_id: String,
 }
 
-pub(crate) async fn sign_in(client: &mut Object, subject: &str) -> Person {
+pub(crate) async fn sign_in(database: &Database, subject: &str) -> Person {
   let identity = Identity {
     issuer: "issuer".into(),
     subject: subject.into(),
@@ -106,8 +118,10 @@ pub(crate) async fn sign_in(client: &mut Object, subject: &str) -> Person {
     "id": subject, "name": subject, "email": format!("{subject}@example.com"), "emailVerified": true
   }))
   .expect("profile");
-  let user_id = Coordinator::new(client).sign_in(&identity, &profile).await.expect("sign in");
-  let organization = AccessService::new(client)
+  let user_id = database.engine.sign_in(&identity, &profile).await.expect("sign in");
+  let organization = database
+    .engine
+    .tenancy
     .organizations(&user_id)
     .await
     .expect("organizations")
@@ -128,7 +142,8 @@ pub(crate) async fn sign_in(client: &mut Object, subject: &str) -> Person {
 }
 
 /// Makes `guest` a member of `host`'s default space.
-pub(crate) async fn share(client: &Object, host: &Person, guest: &Person) {
+pub(crate) async fn share(database: &Database, host: &Person, guest: &Person) {
+  let client = database.pool.get().await.expect("connection");
   client
     .execute(
       "INSERT INTO organization_members (organization_id, user_id, role) VALUES ($1, $2, 'member')",
@@ -146,9 +161,10 @@ pub(crate) async fn share(client: &Object, host: &Person, guest: &Person) {
 }
 
 /// Creates a bot in `space_id` for `person`, with its own thread; returns the bot's identifier, which is its thread's too.
-pub(crate) async fn bot(client: &mut Object, person: &Person, space_id: &str, name: &str) -> String {
+pub(crate) async fn bot(database: &Database, person: &Person, space_id: &str, name: &str) -> String {
   let definition: BotDefinition = serde_json::from_value(serde_json::json!({"name": name, "color": "#123456"})).expect("definition");
-  Coordinator::new(client)
+  database
+    .engine
     .create_bot(
       &person.identity,
       CreateBot {
@@ -163,14 +179,16 @@ pub(crate) async fn bot(client: &mut Object, person: &Person, space_id: &str, na
 }
 
 /// Sends a text message from `person` to `thread_id`; returns the message's identifier.
-pub(crate) async fn say(client: &Object, cipher: &ContentCipher, person: &Person, thread_id: &str, text: &str) -> String {
+pub(crate) async fn say(database: &Database, person: &Person, thread_id: &str, text: &str) -> String {
   let request = SendMessage {
     id: Uuid::now_v7().to_string(),
     blocks: vec![MessageBlock::Text(TextBlock { text: text.into() })],
     reply_to_message_id: None,
   };
-  MessageService::new(client, cipher, &person.identity)
-    .send(thread_id, request)
+  database
+    .engine
+    .transcripts
+    .send(&person.identity, thread_id, request)
     .await
     .expect("send")
     .message

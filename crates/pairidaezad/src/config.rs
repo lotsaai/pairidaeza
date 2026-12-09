@@ -1,12 +1,13 @@
 use crate::{Error, Result};
 use confique::{Config as _, env::parse::list_by_comma};
 use pairidaeza_cipher::ContentCipher;
+use pairidaeza_search::{SearchIndex, TextAnalyzer};
 use pairidaeza_secrets::{KeyProviderKind, Keys, MasterKeyVersion, Secrets, SymmetricKeyFormat, memory_secrets, vault_secrets};
 use pairidaezad_storage::keyring_store;
 use secrecy::{ExposeSecret, SecretString};
 use secret_vault_value::SecretValue;
 use serde::Deserialize;
-use std::{net::SocketAddr, num::NonZeroU32, result::Result as StdResult};
+use std::{net::SocketAddr, num::NonZeroU32, result::Result as StdResult, str::FromStr, sync::Arc};
 use thiserror::Error as ThisError;
 
 /// API server and JWT validation settings.
@@ -58,11 +59,15 @@ pub enum SecretsKind {
 #[error("unknown secrets provider {0:?}; expected `env` or `vault`")]
 pub struct UnknownSecretsKind(String);
 
-fn parse_secrets_kind(value: &str) -> StdResult<SecretsKind, UnknownSecretsKind> {
-  match value {
-    "env" => Ok(SecretsKind::Env),
-    "vault" => Ok(SecretsKind::Vault),
-    other => Err(UnknownSecretsKind(other.to_owned())),
+impl FromStr for SecretsKind {
+  type Err = UnknownSecretsKind;
+
+  fn from_str(value: &str) -> StdResult<Self, UnknownSecretsKind> {
+    match value {
+      "env" => Ok(Self::Env),
+      "vault" => Ok(Self::Vault),
+      other => Err(UnknownSecretsKind(other.to_owned())),
+    }
   }
 }
 
@@ -70,7 +75,7 @@ fn parse_secrets_kind(value: &str) -> StdResult<SecretsKind, UnknownSecretsKind>
 #[derive(confique::Config, Debug, Clone)]
 pub struct SecretsSettings {
   /// `vault` reads secrets from a Vault or OpenBao KV v2 store; `env` serves the secrets in `env_secrets`.
-  #[config(env = "PAIRIDAEZA_SECRETS__PROVIDER", parse_env = parse_secrets_kind)]
+  #[config(env = "PAIRIDAEZA_SECRETS__PROVIDER", parse_env = SecretsKind::from_str)]
   pub provider: SecretsKind,
   /// With `env`: the secrets as comma-separated `name:value` pairs; a master key's value is its 32 bytes in standard base64.
   #[config(env = "PAIRIDAEZA_SECRETS__ENV_SECRETS")]
@@ -219,6 +224,15 @@ impl Config {
   pub(crate) async fn cipher(&self) -> Result<ContentCipher> {
     let store = keyring_store(self.database_url.expose_secret())?;
     Ok(ContentCipher::new(store, self.key_provider().await?)?)
+  }
+
+  /// The search index over `cipher`'s keyrings.
+  ///
+  /// # Errors
+  /// Returns lindera's error when an embedded dictionary does not load.
+  pub(crate) fn search_index(&self, cipher: &ContentCipher) -> Result<SearchIndex> {
+    let analyzer = TextAnalyzer::new()?;
+    Ok(SearchIndex::new(cipher.clone(), Arc::new(analyzer)))
   }
 }
 

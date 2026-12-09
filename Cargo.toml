@@ -17,6 +17,17 @@ axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "ma
 axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
 bot-runtime = { path = "crates/bot-runtime" }
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
+charabia = { version = "0.10.0", default-features = false, features = [
+  "chinese",
+  "hebrew",
+  "thai",
+  "greek",
+  "khmer",
+  "vietnamese",
+  "swedish-recomposition",
+  "turkish",
+  "german-segmentation",
+] }
 clap = { version = "4", features = ["derive"] }
 confique = { version = "0.4.0", features = ["toml"] }
 dashmap = "6"
@@ -34,6 +45,7 @@ jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust
 kms-aead = { version = "0.34", features = ["aws-lc", "hashicorp-vault-transit-kms-encryption"] }
 kms-aead-keyring = { version = "0.34", features = ["aws-lc", "admin", "postgres"] }
 lazy-regex = "3.6.2"
+lindera = { version = "7", features = ["embed-ipadic", "embed-ko-dic"] }
 log = "0.4"
 nsh-base = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
 nsh-core = { git = "https://github.com/casualjim/nsh", branch = "web-proxy-nightly" }
@@ -45,6 +57,7 @@ opentelemetry = { version = "0.33.1", features = ["metrics"] }
 opentelemetry-appender-tracing = "0.33.1"
 opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace", "logs", "metrics"] }
 pairidaeza-cipher = { path = "crates/pairidaeza-cipher" }
+pairidaeza-search = { path = "crates/pairidaeza-search" }
 pairidaeza-secrets = { path = "crates/pairidaeza-secrets" }
 pairidaezad-engine = { path = "crates/pairidaezad-engine" }
 pairidaezad-storage = { path = "crates/pairidaezad-storage" }
@@ -58,6 +71,7 @@ secret-vault = { version = "3.3", features = ["hashicorp-vault"] }
 secret-vault-value = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+snowball_stemmers_rs = "1.1.0"
 telemetry = { path = "crates/telemetry" }
 test-context = "0.5.8"
 thiserror = "2"

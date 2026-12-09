@@ -15,7 +15,7 @@ use axum_extra::{
   TypedHeader,
   headers::{Authorization, authorization::Bearer},
 };
-use pairidaezad_engine::{BotService, ConversationService, Identity};
+use pairidaezad_engine::Identity;
 use protocol::{Chat, Organization, OrganizationRole, Section, StoredBot, User};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -45,11 +45,9 @@ impl Api {
     let user = self.user(claims, token).await?;
     let organizations = self.organizations(claims, &user).await?;
     let identity = Identity::from(claims.clone());
-    let mut client = self.pool.get().await?;
-    let bots = BotService::new(&mut client).list(&identity).await?;
-    let threads = ConversationService::new(&mut client, &self.cipher);
-    let chats = threads.chats(&identity).await?;
-    let sections = threads.sections(&identity).await?;
+    let bots = self.engine.bots.list(&identity).await?;
+    let chats = self.engine.transcripts.chats(&identity).await?;
+    let sections = self.engine.transcripts.sections(&identity).await?;
     Ok(Durable {
       user,
       organizations,

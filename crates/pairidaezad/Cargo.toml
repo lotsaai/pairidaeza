@@ -19,6 +19,7 @@ jiff.workspace = true
 jsonwebtoken.workspace = true
 openidconnect.workspace = true
 pairidaeza-cipher.workspace = true
+pairidaeza-search.workspace = true
 pairidaeza-secrets.workspace = true
 pairidaezad-engine.workspace = true
 pairidaezad-storage.workspace = true

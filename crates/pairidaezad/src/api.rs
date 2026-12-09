@@ -1,13 +1,12 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, messages, mock_api::MockDocuments, tenancy, threads, workspace};
+use crate::{Decoder, auth, bots, messages, mock_api::MockDocuments, search, tenancy, threads, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
-use pairidaeza_cipher::ContentCipher;
-use pairidaezad_engine::Identity;
+use pairidaezad_engine::{Engine, Identity};
 use serde::Deserialize;
 use std::sync::Arc;
 #[cfg(test)]
-pub(crate) use testing::test_cipher;
+pub(crate) use testing::{test_cipher, test_index};
 use utoipa::{
   OpenApi as _,
   openapi::{
@@ -38,9 +37,8 @@ pub(crate) struct Api {
   pub(crate) decoder: Decoder<AccessClaims>,
   pub(crate) http: reqwest::Client,
   pub(crate) userinfo: String,
-  pub(crate) pool: deadpool_postgres::Pool,
   pub(crate) documents: MockDocuments,
-  pub(crate) cipher: ContentCipher,
+  pub(crate) engine: Engine,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -55,6 +53,7 @@ impl Api {
       .merge(auth::router())
       .merge(bots::router())
       .merge(messages::router())
+      .merge(search::router())
       .merge(tenancy::router())
       .merge(threads::router())
       .merge(workspace::router());
@@ -98,10 +97,11 @@ async fn openapi(Extension(document): Extension<Arc<OpenApi>>) -> Json<OpenApi> 
 #[cfg(test)]
 mod testing {
   use pairidaeza_cipher::ContentCipher;
+  use pairidaeza_search::{SearchIndex, TextAnalyzer};
   use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
   use pairidaezad_storage::keyring_store;
   use secret_vault_value::SecretValue;
-  use std::num::NonZeroU32;
+  use std::{num::NonZeroU32, sync::Arc};
 
   /// A cipher over the keyrings of the database `database_url`, wrapped by a fixed master key, for tests that build an `Api`
   /// without a secrets provider.
@@ -116,6 +116,11 @@ mod testing {
       .unwrap();
     ContentCipher::new(keyring_store(database_url).unwrap(), keys).unwrap()
   }
+
+  /// A search index over `cipher`'s keyrings, with the dictionaries `search:prepare` downloads.
+  pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
+    SearchIndex::new(cipher.clone(), Arc::new(TextAnalyzer::new().unwrap()))
+  }
 }
 
 #[cfg(test)]
@@ -125,24 +130,24 @@ mod tests {
     body::{Body, to_bytes},
     http::{Request, StatusCode},
   };
+  use deadpool_postgres::{Manager, Pool};
   use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+  use tokio_postgres::NoTls;
   use tower::ServiceExt;
 
   async fn router() -> Router {
+    let cipher = test_cipher("host=127.0.0.1 dbname=unused sslmode=disable").await;
     let mut validation = Validation::new(Algorithm::HS256);
     validation.set_audience(&["api"]);
+    let pool = Pool::builder(Manager::new("host=127.0.0.1 dbname=unused".parse().unwrap(), NoTls))
+      .build()
+      .unwrap();
     Api {
       decoder: Arc::new(crate::LocalDecoder::new(vec![DecodingKey::from_secret(b"isolated-api-key")], validation).unwrap()),
       http: reqwest::Client::new(),
       userinfo: "http://127.0.0.1:1/userinfo".into(),
-      pool: deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
-        "host=127.0.0.1 dbname=unused".parse().unwrap(),
-        tokio_postgres::NoTls,
-      ))
-      .build()
-      .unwrap(),
       documents: MockDocuments::new().unwrap(),
-      cipher: test_cipher("host=127.0.0.1 dbname=unused sslmode=disable").await,
+      engine: Engine::new(pool, cipher.clone(), test_index(&cipher)),
     }
     .router()
   }

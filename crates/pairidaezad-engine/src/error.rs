@@ -40,17 +40,11 @@ pub enum Error {
   #[error("bot revision conflict")]
   Conflict(Box<StoredBot>),
   /// A stored membership role this version does not know.
-  #[error("unknown stored role {role:?}")]
-  UnknownRole {
-    /// The stored role.
-    role: String,
-  },
+  #[error(transparent)]
+  UnknownRole(#[from] protocol::Error),
   /// A stored message role this version does not know.
-  #[error("unknown stored message role {role:?}")]
-  UnknownMessageRole {
-    /// The stored role.
-    role: String,
-  },
+  #[error("unknown stored message role")]
+  UnknownMessageRole(#[source] bot_runtime::Error),
   /// A message identifier or cursor is not a UUIDv7.
   #[error(transparent)]
   InvalidMessageId(#[from] bot_runtime::Error),
@@ -72,6 +66,12 @@ pub enum Error {
   /// A sealed value could not be sealed or opened.
   #[error(transparent)]
   Cipher(#[from] pairidaeza_cipher::Error),
+  /// Text could not be analyzed, or a search beacon could not be computed.
+  #[error(transparent)]
+  Search(#[from] pairidaeza_search::Error),
+  /// No PostgreSQL connection could be checked out of the pool.
+  #[error(transparent)]
+  Pool(#[from] deadpool_postgres::PoolError),
   /// PostgreSQL operation or configuration failure.
   #[error(transparent)]
   Postgres(#[from] tokio_postgres::Error),

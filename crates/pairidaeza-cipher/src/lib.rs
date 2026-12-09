@@ -9,4 +9,4 @@ mod error;
 
 pub use cipher::{ContentCipher, Location, sealed_key_id};
 pub use error::{Error, Result};
-pub use kms_aead_keyring::{EntityKind, FieldName, FieldSpec, JsonEncoded, KeyringError};
+pub use kms_aead_keyring::{BeaconBits, EntityKind, FieldName, FieldSpec, JsonEncoded, KeyringError};

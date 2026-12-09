@@ -1,11 +1,15 @@
-use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::{
+  fmt::{Debug, Formatter, Result as FmtResult},
+  pin::Pin,
+};
 
 use kms_aead::{
-  AeadAlgorithm, DataEncryptionKey, KmsAeadDecryptionProvider, KmsAeadEncryptionProvider, Plaintext, backends::AwsLc, formats::Randomized,
+  AeadAlgorithm, BeaconAlgorithm, DataEncryptionKey, KmsAeadDecryptionProvider, KmsAeadEncryptionProvider, Plaintext, backends::AwsLc,
+  formats::Randomized,
 };
 use kms_aead_keyring::{
-  Encrypted, EntityId, EntityKind, FieldAad, FieldName, FieldSpec, KeyringAdmin, KeyringAlgorithms, KeyringId, KeyringRegistry,
-  KeyringRegistryOptions, Purpose,
+  Beacon, Encrypted, EntityId, EntityKind, FieldAad, FieldName, FieldSpec, KeyAlgorithm, KeyVersion, KeyVersionState, KeyringAdmin,
+  KeyringAlgorithms, KeyringError, KeyringId, KeyringRegistry, KeyringRegistryOptions, Purpose, Transition,
   store::{KeyringStore, PostgresKeyringStore},
 };
 use pairidaeza_secrets::Keys;
@@ -67,6 +71,13 @@ fn space_keyring(space_id: &str) -> Result<KeyringId> {
   Ok(KeyringId::try_from(format!("space.{space_id}"))?)
 }
 
+/// `future`, boxed as a `Send` future. The keyring library's administrative and beacon futures borrow through closures, and a caller
+/// that must prove its own future `Send` for every lifetime (an axum handler, a spawned task) cannot prove theirs; proving it here,
+/// at one lifetime, settles it.
+fn sendable<'a, F: Future + Send + 'a>(future: F) -> Pin<Box<dyn Future<Output = F::Output> + Send + 'a>> {
+  Box::pin(future)
+}
+
 impl<S: KeyringStore> ContentCipher<S> {
   /// The keyrings in `store`, wrapped by `keys`. It does no I/O.
   ///
@@ -79,9 +90,12 @@ impl<S: KeyringStore> ContentCipher<S> {
     })
   }
 
-  /// The administrative handle on a space's keyring, created with an AES-256-GCM-SIV version when the store holds none.
+  /// The administrative handle on a space's keyring, created with an AES-256-GCM-SIV version and an HMAC-SHA256 beacon version when
+  /// the store holds none.
   async fn sealing(&self, space_id: &str) -> Result<KeyringAdmin<S, Keys, AwsLc>> {
-    let algorithms = KeyringAlgorithms::new().with_randomized(AeadAlgorithm::Aes256GcmSiv);
+    let algorithms = KeyringAlgorithms::new()
+      .with_randomized(AeadAlgorithm::Aes256GcmSiv)
+      .with_beacon(BeaconAlgorithm::HmacSha256);
     // The library's futures are large; on the heap they leave the caller's stack alone.
     let opened = Box::pin(
       self
@@ -101,6 +115,72 @@ impl<S: KeyringStore> ContentCipher<S> {
     let encryptor = Box::pin(keyring.keyring().encryptor()).await;
     let sealed = Box::pin(encryptor.encrypt(&aad, value)).await?;
     Ok(sealed.into_value())
+  }
+
+  /// Gives the keyring `keyring_id` an active beacon version when it has none, staged and promoted at once, and answers whether it
+  /// added one. Keyrings are created with one; a keyring created before beacons has none until this runs. When another process staged
+  /// or promoted it first, its version is the one kept.
+  ///
+  /// The library's administrative futures cannot be proven `Send` for every lifetime, so this runs at startup, not from a request.
+  ///
+  /// # Errors
+  /// Returns an error when the keyring cannot be opened, the new key cannot be wrapped, or the record cannot be written.
+  pub async fn add_beacon_version(&self, keyring_id: &str) -> Result<bool> {
+    let admin = Box::pin(self.registry.admin(self.keys.clone(), KeyringId::try_from(keyring_id)?)).await?;
+    let (active, pending) = {
+      let record = admin.keyring().record();
+      (
+        record.active(Purpose::Beacon).is_some(),
+        record.pending(Purpose::Beacon).map(KeyVersion::id),
+      )
+    };
+    if active {
+      return Ok(false);
+    }
+    let staged = match pending {
+      Some(pending) => pending,
+      None => match Box::pin(admin.change_algorithm(KeyAlgorithm::Beacon(BeaconAlgorithm::HmacSha256))).await {
+        Ok(staged) => staged,
+        Err(KeyringError::InvalidTransition(pending)) if pending.transition == Transition::Rotate => pending.key_id,
+        Err(error) => return Err(error.into()),
+      },
+    };
+    match Box::pin(admin.promote_now(staged)).await {
+      Ok(_) => Ok(true),
+      Err(KeyringError::InvalidTransition(promoted)) if promoted.from == KeyVersionState::Active => Ok(false),
+      Err(error) => Err(error.into()),
+    }
+  }
+
+  /// The beacon of each of `values` in `field`, under the active beacon version of the space's keyring, as the bytes to store. The
+  /// keyring is created, with a beacon version, when the space has none.
+  ///
+  /// # Errors
+  /// Returns an error when the keyring cannot be opened or created, it has no beacon version (see
+  /// [`add_beacon_version`](Self::add_beacon_version)), or a value does not encode.
+  pub async fn beacons<T: Plaintext>(&self, space_id: &str, field: &FieldSpec, values: &[T]) -> Result<Vec<Vec<u8>>> {
+    let admin = Box::pin(self.sealing(space_id)).await?;
+    let encryptor = Box::pin(admin.keyring().encryptor()).await;
+    let mut beacons = Vec::with_capacity(values.len());
+    for value in values {
+      beacons.push(sendable(encryptor.beacon(field, value)).await?.into_value());
+    }
+    Ok(beacons)
+  }
+
+  /// The beacon of `value` in `field` under every readable beacon version of the space's keyring, newest first: the probes that
+  /// find values whose beacons were computed before a beacon rotation as well as after. A space without a keyring has none.
+  ///
+  /// # Errors
+  /// Returns an error when the keyring cannot be opened, the value does not encode, or a version's key does not unwrap.
+  pub async fn beacon_probes<T: Plaintext>(&self, space_id: &str, field: &FieldSpec, value: &T) -> Result<Vec<Vec<u8>>> {
+    let keyring = match Box::pin(self.registry.open(self.keys.clone(), space_keyring(space_id)?)).await {
+      Ok(keyring) => keyring,
+      Err(KeyringError::RecordMissing(_)) => return Ok(Vec::new()),
+      Err(error) => return Err(error.into()),
+    };
+    let probes = sendable(keyring.beacon_probes(field, value)).await?;
+    Ok(probes.into_iter().map(Beacon::into_value).collect())
   }
 
   /// The value `sealed` holds, read from `location`.
@@ -283,6 +363,98 @@ mod tests {
       .check_keyring("space.space-1")
       .await
       .expect("the keyring's active data key unwraps");
+    cipher.shutdown().await;
+  }
+
+  #[tokio::test]
+  async fn equal_values_share_a_beacon_in_one_space_only() {
+    let cipher = cipher().await;
+    let words = ["pelican".to_owned(), "pelican".to_owned(), "heron".to_owned()];
+    let first = cipher.beacons("space-1", &NOTES, &words).await.expect("beacons");
+    let again = cipher.beacons("space-1", &NOTES, &words[..1]).await.expect("beacons again");
+    let elsewhere = cipher.beacons("space-2", &NOTES, &words[..1]).await.expect("another space");
+    assert_eq!(first[0], first[1], "equal values in one space");
+    assert_ne!(first[0], first[2], "different values");
+    assert_eq!(again[0], first[0], "a later call agrees");
+    assert_ne!(elsewhere[0], first[0], "another space's key");
+    assert_eq!(
+      cipher.beacon_probes("space-1", &NOTES, &words[0]).await.expect("probes"),
+      [first[0].clone()]
+    );
+    assert!(
+      cipher
+        .beacon_probes("space-3", &NOTES, &words[0])
+        .await
+        .expect("probes of a space without a keyring")
+        .is_empty()
+    );
+    cipher.shutdown().await;
+  }
+
+  #[tokio::test]
+  async fn a_keyring_made_before_beacons_gains_a_beacon_version() {
+    let cipher = cipher().await;
+    let id = space_keyring("space-1").expect("keyring id");
+    let algorithms = KeyringAlgorithms::new().with_randomized(AeadAlgorithm::Aes256GcmSiv);
+    let old = cipher
+      .registry
+      .create(cipher.keys.clone(), id.clone(), algorithms)
+      .await
+      .expect("a keyring without beacons");
+    assert!(old.keyring().record().active(Purpose::Beacon).is_none());
+    let sealed = cipher
+      .seal(&at("space-1", "row-1", "thread-1"), &JsonEncoded::new("kept".to_owned()))
+      .await
+      .expect("seal");
+
+    assert!(
+      cipher.beacons("space-1", &NOTES, &["pelican".to_owned()]).await.is_err(),
+      "no beacon version to compute under"
+    );
+    let keyring = id.to_string();
+    assert!(cipher.add_beacon_version(&keyring).await.expect("add a beacon version"));
+    assert!(!cipher.add_beacon_version(&keyring).await.expect("add again"), "once is enough");
+    let beacon = cipher.beacons("space-1", &NOTES, &["pelican".to_owned()]).await.expect("beacon");
+    let record = cipher.registry.open(cipher.keys.clone(), id).await.expect("open").record();
+    assert!(record.active(Purpose::Beacon).is_some(), "the keyring has a beacon version now");
+    assert_eq!(
+      cipher
+        .beacon_probes("space-1", &NOTES, &"pelican".to_owned())
+        .await
+        .expect("probes"),
+      beacon
+    );
+    let opened: JsonEncoded<String> = cipher
+      .open(&at("space-1", "row-1", "thread-1"), sealed)
+      .await
+      .expect("values sealed before still open");
+    assert_eq!(opened.0, "kept");
+    cipher.shutdown().await;
+  }
+
+  #[tokio::test]
+  async fn probes_find_a_beacon_made_before_a_beacon_rotation() {
+    let cipher = cipher().await;
+    let word = "pelican".to_owned();
+    let before = cipher
+      .beacons("space-1", &NOTES, std::slice::from_ref(&word))
+      .await
+      .expect("beacon");
+    let admin = cipher
+      .registry
+      .admin(cipher.keys.clone(), space_keyring("space-1").expect("keyring id"))
+      .await
+      .expect("admin");
+    let staged = admin.rotate(Purpose::Beacon).await.expect("rotate");
+    admin.promote_now(staged).await.expect("promote");
+
+    let after = cipher
+      .beacons("space-1", &NOTES, std::slice::from_ref(&word))
+      .await
+      .expect("beacon after");
+    assert_ne!(after, before, "the new version computes another beacon");
+    let probes = cipher.beacon_probes("space-1", &NOTES, &word).await.expect("probes");
+    assert_eq!(probes, [after[0].clone(), before[0].clone()], "newest first, the old one kept");
     cipher.shutdown().await;
   }
 }

@@ -21,6 +21,12 @@ pub enum Error {
     /// The rejected text.
     id: String,
   },
+  /// Text that names no message role.
+  #[error("{role:?} is not a message role")]
+  Role {
+    /// The rejected text.
+    role: String,
+  },
 }
 
 /// Bot runtime result.

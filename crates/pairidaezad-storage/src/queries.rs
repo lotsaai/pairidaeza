@@ -896,16 +896,18 @@ pub struct InsertMessage<'a> {
   author_user_id: Option<&'a str>,
   reply_to_message_id: Option<uuid::Uuid>,
   created_at: Option<&'a std::time::SystemTime>,
+  search_tokens: &'a [Vec<u8>],
+  analyzer_version: &'a str,
   thread_id: &'a str,
 }
 impl<'a> InsertMessage<'a> {
   pub const QUERY: &'static str = r"INSERT INTO messages (id, organization_id, space_id, thread_id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id,
-  created_at)
+  created_at, search_tokens, analyzer_version)
 SELECT $1::uuid, t.organization_id, t.space_id, t.id, $2::text, $3::bytea,
   $4::text[], $5::text, $6::text, $7::uuid,
-  COALESCE($8::timestamptz, now())
+  COALESCE($8::timestamptz, now()), $9::bytea[], $10::text
 FROM threads t
-WHERE t.id = $9
+WHERE t.id = $11
   AND ($7::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages r WHERE r.id = $7::uuid AND r.thread_id = t.id))
 ON CONFLICT (id) DO NOTHING
@@ -940,7 +942,7 @@ impl<'a> InsertMessage<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 9] {
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 11] {
     [
       &self.id,
       &self.role,
@@ -950,23 +952,25 @@ impl<'a> InsertMessage<'a> {
       &self.author_user_id,
       &self.reply_to_message_id,
       &self.created_at,
+      &self.search_tokens,
+      &self.analyzer_version,
       &self.thread_id,
     ]
   }
 }
 impl<'a> InsertMessage<'a> {
-  pub const fn builder() -> InsertMessageBuilder<'a, ((), (), (), (), (), (), (), (), ())> {
+  pub const fn builder() -> InsertMessageBuilder<'a, ((), (), (), (), (), (), (), (), (), (), ())> {
     InsertMessageBuilder {
-      fields: ((), (), (), (), (), (), (), (), ()),
+      fields: ((), (), (), (), (), (), (), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct InsertMessageBuilder<'a, Fields = ((), (), (), (), (), (), (), (), ())> {
+pub struct InsertMessageBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId>
+impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
   InsertMessageBuilder<
     'a,
     (
@@ -978,6 +982,8 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   >
@@ -996,10 +1002,24 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let ((), role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (
+      (),
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1011,13 +1031,15 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId>
+impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
   InsertMessageBuilder<
     'a,
     (
@@ -1029,6 +1051,8 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   >
@@ -1047,10 +1071,13 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, (), blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (id, (), blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1062,14 +1089,31 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId>
-  InsertMessageBuilder<'a, (Id, Role, (), BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId)>
+impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      (),
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
 {
   pub fn blocks(
     self,
@@ -1085,10 +1129,13 @@ impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt,
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, (), block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (id, role, (), block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1100,14 +1147,31 @@ impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt,
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId>
-  InsertMessageBuilder<'a, (Id, Role, Blocks, (), BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId)>
+impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      (),
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
 {
   pub fn block_kinds(
     self,
@@ -1123,10 +1187,13 @@ impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, Thr
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, (), bot_id, author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (id, role, blocks, (), bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1138,13 +1205,15 @@ impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, Thr
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt, ThreadId>
+impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
   InsertMessageBuilder<
     'a,
     (
@@ -1156,6 +1225,8 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   >
@@ -1174,10 +1245,13 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, (), author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (id, role, blocks, block_kinds, (), author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1189,14 +1263,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, ThreadId>
-  InsertMessageBuilder<'a, (Id, Role, Blocks, BlockKinds, BotId, (), ReplyToMessageId, CreatedAt, ThreadId)>
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      (),
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
 {
   pub fn author_user_id(
     self,
@@ -1212,10 +1303,13 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, Threa
       Option<&'a str>,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, (), reply_to_message_id, created_at, thread_id) = self.fields;
+    let (id, role, blocks, block_kinds, bot_id, (), reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1227,14 +1321,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, Threa
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, ThreadId>
-  InsertMessageBuilder<'a, (Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, (), CreatedAt, ThreadId)>
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      (),
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
 {
   pub fn reply_to_message_id(
     self,
@@ -1250,10 +1361,12 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, ThreadId>
       AuthorUserId,
       Option<uuid::Uuid>,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, (), created_at, thread_id) = self.fields;
+    let (id, role, blocks, block_kinds, bot_id, author_user_id, (), created_at, search_tokens, analyzer_version, thread_id) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1265,14 +1378,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, ThreadId>
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, ThreadId>
-  InsertMessageBuilder<'a, (Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, (), ThreadId)>
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, SearchTokens, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      (),
+      SearchTokens,
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
 {
   pub fn created_at(
     self,
@@ -1288,10 +1418,13 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Th
       AuthorUserId,
       ReplyToMessageId,
       Option<&'a std::time::SystemTime>,
+      SearchTokens,
+      AnalyzerVersion,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, (), thread_id) = self.fields;
+    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, (), search_tokens, analyzer_version, thread_id) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1303,14 +1436,147 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Th
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt>
-  InsertMessageBuilder<'a, (Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, ())>
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, AnalyzerVersion, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      (),
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  >
+{
+  pub fn search_tokens(
+    self,
+    search_tokens: &'a [Vec<u8>],
+  ) -> InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      &'a [Vec<u8>],
+      AnalyzerVersion,
+      ThreadId,
+    ),
+  > {
+    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, (), analyzer_version, thread_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertMessageBuilder {
+      fields: (
+        id,
+        role,
+        blocks,
+        block_kinds,
+        bot_id,
+        author_user_id,
+        reply_to_message_id,
+        created_at,
+        search_tokens,
+        analyzer_version,
+        thread_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, ThreadId>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      (),
+      ThreadId,
+    ),
+  >
+{
+  pub fn analyzer_version(
+    self,
+    analyzer_version: &'a str,
+  ) -> InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      &'a str,
+      ThreadId,
+    ),
+  > {
+    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, (), thread_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertMessageBuilder {
+      fields: (
+        id,
+        role,
+        blocks,
+        block_kinds,
+        bot_id,
+        author_user_id,
+        reply_to_message_id,
+        created_at,
+        search_tokens,
+        analyzer_version,
+        thread_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      (),
+    ),
+  >
 {
   pub fn thread_id(
     self,
@@ -1326,10 +1592,13 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
       &'a str,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, ()) = self.fields;
+    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, ()) =
+      self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1341,6 +1610,8 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
         author_user_id,
         reply_to_message_id,
         created_at,
+        search_tokens,
+        analyzer_version,
         thread_id,
       ),
       _phantom,
@@ -1359,12 +1630,26 @@ impl<'a>
       Option<&'a str>,
       Option<uuid::Uuid>,
       Option<&'a std::time::SystemTime>,
+      &'a [Vec<u8>],
+      &'a str,
       &'a str,
     ),
   >
 {
   pub fn build(self) -> InsertMessage<'a> {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, thread_id) = self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      thread_id,
+    ) = self.fields;
     InsertMessage {
       id,
       role,
@@ -1374,7 +1659,562 @@ impl<'a>
       author_user_id,
       reply_to_message_id,
       created_at,
+      search_tokens,
+      analyzer_version,
       thread_id,
+    }
+  }
+}
+pub struct CountIndexedMessagesRow {
+  pub indexed: i64,
+}
+impl CountIndexedMessagesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { indexed: row.try_get(0)? })
+  }
+}
+pub struct CountIndexedMessages<'a> {
+  space_id: &'a str,
+}
+impl<'a> CountIndexedMessages<'a> {
+  pub const QUERY: &'static str = r"SELECT count(*) AS indexed FROM messages
+WHERE space_id = $1 AND analyzer_version IS NOT NULL";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> CountIndexedMessages<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<CountIndexedMessagesRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    CountIndexedMessagesRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<CountIndexedMessagesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(CountIndexedMessagesRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.space_id]
+  }
+}
+impl<'a> CountIndexedMessages<'a> {
+  pub const fn builder() -> CountIndexedMessagesBuilder<'a, ((),)> {
+    CountIndexedMessagesBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CountIndexedMessagesBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> CountIndexedMessagesBuilder<'a, ((),)> {
+  pub fn space_id(self, space_id: &'a str) -> CountIndexedMessagesBuilder<'a, (&'a str,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    CountIndexedMessagesBuilder {
+      fields: (space_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> CountIndexedMessagesBuilder<'a, (&'a str,)> {
+  pub fn build(self) -> CountIndexedMessages<'a> {
+    let (space_id,) = self.fields;
+    CountIndexedMessages { space_id }
+  }
+}
+pub struct CountMatchingMessagesRow {
+  pub matching: i64,
+}
+impl CountMatchingMessagesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { matching: row.try_get(0)? })
+  }
+}
+pub struct CountMatchingMessages<'a> {
+  space_id: &'a str,
+  probes: &'a [Vec<u8>],
+}
+impl<'a> CountMatchingMessages<'a> {
+  pub const QUERY: &'static str = r"SELECT count(*) AS matching FROM messages
+WHERE space_id = $1 AND search_tokens && $2::bytea[]";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> CountMatchingMessages<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<CountMatchingMessagesRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    CountMatchingMessagesRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<CountMatchingMessagesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(CountMatchingMessagesRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.probes]
+  }
+}
+impl<'a> CountMatchingMessages<'a> {
+  pub const fn builder() -> CountMatchingMessagesBuilder<'a, ((), ())> {
+    CountMatchingMessagesBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CountMatchingMessagesBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Probes> CountMatchingMessagesBuilder<'a, ((), Probes)> {
+  pub fn space_id(self, space_id: &'a str) -> CountMatchingMessagesBuilder<'a, (&'a str, Probes)> {
+    let ((), probes) = self.fields;
+    let _phantom = self._phantom;
+    CountMatchingMessagesBuilder {
+      fields: (space_id, probes),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> CountMatchingMessagesBuilder<'a, (SpaceId, ())> {
+  pub fn probes(self, probes: &'a [Vec<u8>]) -> CountMatchingMessagesBuilder<'a, (SpaceId, &'a [Vec<u8>])> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    CountMatchingMessagesBuilder {
+      fields: (space_id, probes),
+      _phantom,
+    }
+  }
+}
+impl<'a> CountMatchingMessagesBuilder<'a, (&'a str, &'a [Vec<u8>])> {
+  pub fn build(self) -> CountMatchingMessages<'a> {
+    let (space_id, probes) = self.fields;
+    CountMatchingMessages { space_id, probes }
+  }
+}
+pub struct ListSearchCandidatesRow {
+  pub id: uuid::Uuid,
+  pub thread_id: String,
+  pub blocks: Vec<u8>,
+  pub created_at: std::time::SystemTime,
+}
+impl ListSearchCandidatesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      thread_id: row.try_get(1)?,
+      blocks: row.try_get(2)?,
+      created_at: row.try_get(3)?,
+    })
+  }
+}
+pub struct ListSearchCandidates<'a> {
+  space_id: &'a str,
+  rarest: &'a [Vec<u8>],
+  terms: &'a [i32],
+  probes: &'a [Vec<u8>],
+  term_count: i64,
+  page_limit: i64,
+}
+impl<'a> ListSearchCandidates<'a> {
+  pub const QUERY: &'static str = r"SELECT m.id, m.thread_id, m.blocks, m.created_at FROM messages m
+WHERE m.space_id = $1 AND m.search_tokens && $2::bytea[]
+  AND (SELECT count(DISTINCT ($3::int[])[i]) FROM generate_subscripts($4::bytea[], 1) AS i
+    WHERE ($4::bytea[])[i] = ANY(m.search_tokens)) = $5::bigint
+ORDER BY m.id DESC
+LIMIT $6::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListSearchCandidates<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSearchCandidatesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSearchCandidatesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 6] {
+    [
+      &self.space_id,
+      &self.rarest,
+      &self.terms,
+      &self.probes,
+      &self.term_count,
+      &self.page_limit,
+    ]
+  }
+}
+impl<'a> ListSearchCandidates<'a> {
+  pub const fn builder() -> ListSearchCandidatesBuilder<'a, ((), (), (), (), (), ())> {
+    ListSearchCandidatesBuilder {
+      fields: ((), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSearchCandidatesBuilder<'a, Fields = ((), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Rarest, Terms, Probes, TermCount, PageLimit> ListSearchCandidatesBuilder<'a, ((), Rarest, Terms, Probes, TermCount, PageLimit)> {
+  pub fn space_id(self, space_id: &'a str) -> ListSearchCandidatesBuilder<'a, (&'a str, Rarest, Terms, Probes, TermCount, PageLimit)> {
+    let ((), rarest, terms, probes, term_count, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Terms, Probes, TermCount, PageLimit> ListSearchCandidatesBuilder<'a, (SpaceId, (), Terms, Probes, TermCount, PageLimit)> {
+  pub fn rarest(
+    self,
+    rarest: &'a [Vec<u8>],
+  ) -> ListSearchCandidatesBuilder<'a, (SpaceId, &'a [Vec<u8>], Terms, Probes, TermCount, PageLimit)> {
+    let (space_id, (), terms, probes, term_count, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Rarest, Probes, TermCount, PageLimit>
+  ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, (), Probes, TermCount, PageLimit)>
+{
+  pub fn terms(self, terms: &'a [i32]) -> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, &'a [i32], Probes, TermCount, PageLimit)> {
+    let (space_id, rarest, (), probes, term_count, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Rarest, Terms, TermCount, PageLimit> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, (), TermCount, PageLimit)> {
+  pub fn probes(
+    self,
+    probes: &'a [Vec<u8>],
+  ) -> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, &'a [Vec<u8>], TermCount, PageLimit)> {
+    let (space_id, rarest, terms, (), term_count, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Rarest, Terms, Probes, PageLimit> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, Probes, (), PageLimit)> {
+  pub fn term_count(self, term_count: i64) -> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, Probes, i64, PageLimit)> {
+    let (space_id, rarest, terms, probes, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Rarest, Terms, Probes, TermCount> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, Probes, TermCount, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListSearchCandidatesBuilder<'a, (SpaceId, Rarest, Terms, Probes, TermCount, i64)> {
+    let (space_id, rarest, terms, probes, term_count, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSearchCandidatesBuilder {
+      fields: (space_id, rarest, terms, probes, term_count, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSearchCandidatesBuilder<'a, (&'a str, &'a [Vec<u8>], &'a [i32], &'a [Vec<u8>], i64, i64)> {
+  pub fn build(self) -> ListSearchCandidates<'a> {
+    let (space_id, rarest, terms, probes, term_count, page_limit) = self.fields;
+    ListSearchCandidates {
+      space_id,
+      rarest,
+      terms,
+      probes,
+      term_count,
+      page_limit,
+    }
+  }
+}
+pub struct ListUnindexedMessagesRow {
+  pub id: uuid::Uuid,
+  pub thread_id: String,
+  pub space_id: String,
+  pub blocks: Vec<u8>,
+}
+impl ListUnindexedMessagesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      thread_id: row.try_get(1)?,
+      space_id: row.try_get(2)?,
+      blocks: row.try_get(3)?,
+    })
+  }
+}
+pub struct ListUnindexedMessages<'a> {
+  analyzer_version: &'a str,
+  after: Option<uuid::Uuid>,
+  page_limit: i64,
+}
+impl<'a> ListUnindexedMessages<'a> {
+  pub const QUERY: &'static str = r"SELECT id, thread_id, space_id, blocks FROM messages
+WHERE analyzer_version IS DISTINCT FROM $1::text
+  AND ($2::uuid IS NULL OR id > $2::uuid)
+ORDER BY id
+LIMIT $3::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListUnindexedMessages<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListUnindexedMessagesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListUnindexedMessagesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.analyzer_version, &self.after, &self.page_limit]
+  }
+}
+impl<'a> ListUnindexedMessages<'a> {
+  pub const fn builder() -> ListUnindexedMessagesBuilder<'a, ((), (), ())> {
+    ListUnindexedMessagesBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListUnindexedMessagesBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, After, PageLimit> ListUnindexedMessagesBuilder<'a, ((), After, PageLimit)> {
+  pub fn analyzer_version(self, analyzer_version: &'a str) -> ListUnindexedMessagesBuilder<'a, (&'a str, After, PageLimit)> {
+    let ((), after, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListUnindexedMessagesBuilder {
+      fields: (analyzer_version, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, AnalyzerVersion, PageLimit> ListUnindexedMessagesBuilder<'a, (AnalyzerVersion, (), PageLimit)> {
+  pub fn after(self, after: Option<uuid::Uuid>) -> ListUnindexedMessagesBuilder<'a, (AnalyzerVersion, Option<uuid::Uuid>, PageLimit)> {
+    let (analyzer_version, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListUnindexedMessagesBuilder {
+      fields: (analyzer_version, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, AnalyzerVersion, After> ListUnindexedMessagesBuilder<'a, (AnalyzerVersion, After, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListUnindexedMessagesBuilder<'a, (AnalyzerVersion, After, i64)> {
+    let (analyzer_version, after, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListUnindexedMessagesBuilder {
+      fields: (analyzer_version, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListUnindexedMessagesBuilder<'a, (&'a str, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListUnindexedMessages<'a> {
+    let (analyzer_version, after, page_limit) = self.fields;
+    ListUnindexedMessages {
+      analyzer_version,
+      after,
+      page_limit,
+    }
+  }
+}
+pub struct UpdateMessageSearchTokensRow {
+  pub id: uuid::Uuid,
+}
+impl UpdateMessageSearchTokensRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct UpdateMessageSearchTokens<'a> {
+  search_tokens: &'a [Vec<u8>],
+  analyzer_version: &'a str,
+  id: uuid::Uuid,
+  previous: &'a [u8],
+}
+impl<'a> UpdateMessageSearchTokens<'a> {
+  pub const QUERY: &'static str = r"UPDATE messages SET search_tokens = $1::bytea[], analyzer_version = $2::text
+WHERE id = $3::uuid AND blocks = $4::bytea
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> UpdateMessageSearchTokens<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<UpdateMessageSearchTokensRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    UpdateMessageSearchTokensRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<UpdateMessageSearchTokensRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(UpdateMessageSearchTokensRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.search_tokens, &self.analyzer_version, &self.id, &self.previous]
+  }
+}
+impl<'a> UpdateMessageSearchTokens<'a> {
+  pub const fn builder() -> UpdateMessageSearchTokensBuilder<'a, ((), (), (), ())> {
+    UpdateMessageSearchTokensBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct UpdateMessageSearchTokensBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, AnalyzerVersion, Id, Previous> UpdateMessageSearchTokensBuilder<'a, ((), AnalyzerVersion, Id, Previous)> {
+  pub fn search_tokens(
+    self,
+    search_tokens: &'a [Vec<u8>],
+  ) -> UpdateMessageSearchTokensBuilder<'a, (&'a [Vec<u8>], AnalyzerVersion, Id, Previous)> {
+    let ((), analyzer_version, id, previous) = self.fields;
+    let _phantom = self._phantom;
+    UpdateMessageSearchTokensBuilder {
+      fields: (search_tokens, analyzer_version, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, SearchTokens, Id, Previous> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, (), Id, Previous)> {
+  pub fn analyzer_version(self, analyzer_version: &'a str) -> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, &'a str, Id, Previous)> {
+    let (search_tokens, (), id, previous) = self.fields;
+    let _phantom = self._phantom;
+    UpdateMessageSearchTokensBuilder {
+      fields: (search_tokens, analyzer_version, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, SearchTokens, AnalyzerVersion, Previous> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, AnalyzerVersion, (), Previous)> {
+  pub fn id(self, id: uuid::Uuid) -> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, AnalyzerVersion, uuid::Uuid, Previous)> {
+    let (search_tokens, analyzer_version, (), previous) = self.fields;
+    let _phantom = self._phantom;
+    UpdateMessageSearchTokensBuilder {
+      fields: (search_tokens, analyzer_version, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, SearchTokens, AnalyzerVersion, Id> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, AnalyzerVersion, Id, ())> {
+  pub fn previous(self, previous: &'a [u8]) -> UpdateMessageSearchTokensBuilder<'a, (SearchTokens, AnalyzerVersion, Id, &'a [u8])> {
+    let (search_tokens, analyzer_version, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpdateMessageSearchTokensBuilder {
+      fields: (search_tokens, analyzer_version, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a> UpdateMessageSearchTokensBuilder<'a, (&'a [Vec<u8>], &'a str, uuid::Uuid, &'a [u8])> {
+  pub fn build(self) -> UpdateMessageSearchTokens<'a> {
+    let (search_tokens, analyzer_version, id, previous) = self.fields;
+    UpdateMessageSearchTokens {
+      search_tokens,
+      analyzer_version,
+      id,
+      previous,
     }
   }
 }

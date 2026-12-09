@@ -8,7 +8,7 @@ use axum::{
   },
   http::StatusCode,
 };
-use pairidaezad_engine::{Identity, MessageService};
+use pairidaezad_engine::Identity;
 use protocol::{AnswerAsk, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -39,9 +39,7 @@ async fn list_messages(
 ) -> Result<Json<MessagePage>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
   query.validate()?;
-  let client = api.pool.get().await?;
-  let caller = Identity::from(claims);
-  Ok(Json(MessageService::new(&client, &api.cipher, &caller).page(&id, query).await?))
+  Ok(Json(api.engine.transcripts.page(&Identity::from(claims), &id, query).await?))
 }
 
 #[utoipa::path(post, path = "/chats/{id}/messages", operation_id = "sendMessage", tag = "Chats",
@@ -56,9 +54,7 @@ async fn send_message(
   request: StdResult<Json<SendMessage>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ThreadMessage>)> {
   let request = valid(request, SendMessage::normalize)?;
-  let client = api.pool.get().await?;
-  let caller = Identity::from(claims);
-  let sent = MessageService::new(&client, &api.cipher, &caller).send(&id, request).await?;
+  let sent = api.engine.transcripts.send(&Identity::from(claims), &id, request).await?;
   let status = if sent.created { StatusCode::CREATED } else { StatusCode::OK };
   Ok((status, Json(sent.message)))
 }
@@ -72,9 +68,11 @@ async fn delete_message(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path((id, message_id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-  let client = api.pool.get().await?;
-  let caller = Identity::from(claims);
-  MessageService::new(&client, &api.cipher, &caller).delete(&id, &message_id).await?;
+  api
+    .engine
+    .transcripts
+    .delete_message(&Identity::from(claims), &id, &message_id)
+    .await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -83,9 +81,7 @@ async fn delete_message(
   description = "Deletes, in one operation, every message of the chat that the caller may delete one by one: their own, and every bot's or the application's.",
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn clear_messages(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  let client = api.pool.get().await?;
-  let caller = Identity::from(claims);
-  MessageService::new(&client, &api.cipher, &caller).clear(&id).await?;
+  api.engine.transcripts.clear(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -103,11 +99,11 @@ async fn answer_question(
 ) -> Result<Json<ThreadMessage>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;
-  let client = api.pool.get().await?;
-  let caller = Identity::from(claims);
   Ok(Json(
-    MessageService::new(&client, &api.cipher, &caller)
-      .answer(&id, &message_id, request)
+    api
+      .engine
+      .transcripts
+      .answer(&Identity::from(claims), &id, &message_id, request)
       .await?,
   ))
 }

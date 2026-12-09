@@ -109,6 +109,7 @@ watch = [
   "crates/pairidaezad-engine/**",
   "crates/bot-runtime/**",
   "crates/pairidaezad-storage/**",
+  "crates/pairidaeza-search/**",
   "crates/protocol/**",
   "crates/telemetry/**",
   ".mise/tasks/dev/api",

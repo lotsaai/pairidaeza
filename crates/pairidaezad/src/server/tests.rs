@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
   LocalDecoder,
-  api::{AccessClaims, test_cipher},
+  api::{AccessClaims, test_cipher, test_index},
 };
 use axum::{
   body::{Body, to_bytes},
@@ -161,13 +161,13 @@ async fn sign_in(api: &Api, subject: &str) -> String {
 async fn api(database: &Database) -> Api {
   let mut validation = Validation::new(Algorithm::HS256);
   validation.set_audience(&[AUDIENCE]);
+  let cipher = test_cipher(&database.url).await;
   Api {
     decoder: Arc::new(LocalDecoder::new(vec![DecodingKey::from_secret(KEY)], validation).unwrap()),
     http: reqwest::Client::new(),
     userinfo: "http://127.0.0.1:1/userinfo".into(),
-    pool: database.pool.clone(),
     documents: MockDocuments::new().unwrap(),
-    cipher: test_cipher(&database.url).await,
+    engine: Engine::new(database.pool.clone(), cipher.clone(), test_index(&cipher)),
   }
 }
 
@@ -573,5 +573,58 @@ async fn message_routes_send_once_page_stably_and_keep_other_spaces_out(database
     cleared["messages"].as_array().unwrap().len(),
     0,
     "clearing removes the caller's messages in one request"
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn search_route_refuses_bad_queries_strangers_and_finds_inflected_words(database: &mut Database) {
+  let api = api(database).await;
+  let ada_space = sign_in(&api, "ada").await;
+  sign_in(&api, "bob").await;
+  let app = api.router();
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  let chat = chats[0]["id"].as_str().unwrap().to_owned();
+  let id = Uuid::now_v7().to_string();
+  let body = json!({ "id": id, "blocks": [{ "kind": "text", "text": "Seat math confuses people" }] });
+  let (status, _) = call(&app, "POST", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), Some(body)).await;
+  assert_eq!(status, StatusCode::CREATED);
+  let search = format!("/api/v1/spaces/{ada_space}/search");
+
+  let long = format!("q={}", "a".repeat(201));
+  for query in [
+    "q=",
+    "q=%20%20",
+    long.as_str(),
+    "q=seat&limit=0",
+    "q=seat&limit=26",
+    "limit=3",
+    "q=seat&extra=1",
+  ] {
+    assert_eq!(
+      call(&app, "GET", &format!("{search}?{query}"), Some("ada"), None).await.0,
+      StatusCode::BAD_REQUEST,
+      "{query}"
+    );
+  }
+  assert_eq!(
+    call(&app, "GET", &format!("{search}?q=seat"), None, None).await.0,
+    StatusCode::UNAUTHORIZED
+  );
+  assert_eq!(
+    call(&app, "GET", &format!("{search}?q=seat"), Some("bob"), None).await.0,
+    StatusCode::NOT_FOUND
+  );
+
+  let (status, found) = call(&app, "GET", &format!("{search}?q=confused&limit=1"), Some("ada"), None).await;
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(
+    found,
+    json!({ "hits": [{
+      "threadId": chat,
+      "messageId": id,
+      "snippet": "Seat math confuses people",
+      "createdAt": found["hits"][0]["createdAt"],
+    }]})
   );
 }

@@ -1,6 +1,6 @@
-//! Key maintenance: proving the master key is available, and rotating and rewrapping the spaces' data keys.
+//! Key management: proving the master key is available, and rotating and rewrapping the data keys of every keyring.
 
-use deadpool_postgres::Client;
+use deadpool_postgres::Pool;
 use pairidaeza_cipher::ContentCipher;
 use pairidaezad_storage::ListKeyringsAfter;
 
@@ -10,20 +10,18 @@ use crate::Result;
 const PAGE: i64 = 500;
 
 /// The keyrings of every space: whether the configured master key opens them, and their data key versions.
-#[derive(Debug)]
-pub struct KeyService<'a> {
-  client: &'a Client,
-  cipher: &'a ContentCipher,
+#[derive(Clone, Debug)]
+pub struct KeyManagement {
+  pool: Pool,
+  cipher: ContentCipher,
 }
 
-impl<'a> KeyService<'a> {
-  /// Construct a key service without accessing the database.
-  pub fn new(client: &'a Client, cipher: &'a ContentCipher) -> Self {
-    Self { client, cipher }
+impl KeyManagement {
+  /// Key management for the keyrings stored behind `pool` and opened by `cipher`, without accessing either.
+  pub fn new(pool: Pool, cipher: ContentCipher) -> Self {
+    Self { pool, cipher }
   }
-}
 
-impl KeyService<'_> {
   /// Prove that the key provider wraps and unwraps, and that every stored keyring is wrapped by the configured master key and its
   /// active data key unwraps, so that the server refuses to start rather than fail on the first message it cannot open.
   ///
@@ -37,8 +35,26 @@ impl KeyService<'_> {
       .await
   }
 
-  /// Wrap again, under the master key version that wraps new data keys, every space data key that an older version wraps, so the
-  /// old master key version can be retired. Answers how many data keys moved.
+  /// Give every keyring that has no beacon version one, so its space's messages can be indexed for search: keyrings created before
+  /// search have none. Answers how many keyrings gained one; running it again changes nothing.
+  ///
+  /// # Errors
+  /// Returns a database error, or a cipher error when a new beacon key cannot be wrapped or a keyring cannot be written.
+  pub async fn add_beacon_versions(&self) -> Result<u64> {
+    let mut added = 0_u64;
+    self
+      .each_keyring(async |keyring| {
+        if self.cipher.add_beacon_version(keyring).await? {
+          added = added.saturating_add(1);
+        }
+        Ok(())
+      })
+      .await?;
+    Ok(added)
+  }
+
+  /// Wrap again, under the master key version that wraps new data keys, every data key that an older version wraps, so the old
+  /// master key version can be retired. Answers how many data keys moved.
   ///
   /// # Errors
   /// Returns a database error, or a cipher error when a data key does not unwrap or wrap.
@@ -54,7 +70,7 @@ impl KeyService<'_> {
   }
 
   /// Give every space a new data key version that seals from now on; older versions keep opening until
-  /// [`TranscriptService::reseal`](crate::TranscriptService::reseal) moves the values. Answers how many keyrings rotated.
+  /// [`Transcripts::reseal`](crate::Transcripts::reseal) moves the values. Answers how many keyrings rotated.
   ///
   /// # Errors
   /// Returns a database error, or a cipher error when a new data key cannot be wrapped or a keyring cannot be written.
@@ -70,15 +86,21 @@ impl KeyService<'_> {
     Ok(rotated)
   }
 
-  /// The identifiers of every keyring, one page after another.
+  /// Stop the keyrings' background work and wait for it to end.
+  pub async fn shutdown(&self) {
+    self.cipher.shutdown().await;
+  }
+
+  /// Visit the identifier of every keyring, one page after another.
   async fn each_keyring(&self, mut visit: impl AsyncFnMut(&str) -> Result<()>) -> Result<()> {
+    let client = self.pool.get().await?;
     let mut after: Option<String> = None;
     loop {
       let rows = ListKeyringsAfter::builder()
         .after(after.as_deref())
         .page_limit(PAGE)
         .build()
-        .query_many(self.client)
+        .query_many(&client)
         .await?;
       let Some(last) = rows.last() else {
         return Ok(());
@@ -95,9 +117,10 @@ impl KeyService<'_> {
 mod tests {
   use super::*;
   use crate::{
-    Error, Identity, MessageService, TranscriptService,
+    Error, Identity, Transcripts,
     test_database::{Database, bot, say, sign_in, test_cipher},
   };
+  use deadpool_postgres::Client;
   use pairidaeza_cipher::{Error as CipherError, KeyringError, sealed_key_id};
   use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
   use pairidaezad_storage::keyring_store;
@@ -126,9 +149,13 @@ mod tests {
     ContentCipher::new(keyring_store(database_url).expect("keyring store"), keys).expect("cipher")
   }
 
-  async fn texts(client: &Client, cipher: &ContentCipher, person: &Identity, thread: &str) -> Vec<MessageBlock> {
-    MessageService::new(client, cipher, person)
-      .page(thread, MessagesQuery::default())
+  fn keys(database: &Database, cipher: &ContentCipher) -> KeyManagement {
+    KeyManagement::new(database.pool.clone(), cipher.clone())
+  }
+
+  async fn texts(database: &Database, cipher: &ContentCipher, person: &Identity, thread: &str) -> Vec<MessageBlock> {
+    Transcripts::new(database.pool.clone(), cipher.clone(), database.index.clone())
+      .page(person, thread, MessagesQuery::default())
       .await
       .expect("page")
       .messages
@@ -157,34 +184,37 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn rewrapping_moves_every_key_to_the_new_master_key_version_so_the_old_one_can_go(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let thread = bot(&mut client, &ada, &ada.space_id, "Bot").await;
-    say(&client, &database.cipher, &ada, &thread, "kept").await;
+    let ada = sign_in(database, "ada").await;
+    let thread = bot(database, &ada, &ada.space_id, "Bot").await;
+    say(database, &ada, &thread, "kept").await;
 
     let only_new = cipher(&database.url, "pairidaeza", &[2]).await;
     assert!(matches!(
-      KeyService::new(&client, &only_new).check().await,
+      keys(database, &only_new).check().await,
       Err(Error::Cipher(CipherError::Keyring(KeyringError::KmsAead(_))))
     ));
     let elsewhere = cipher(&database.url, "elsewhere", &[1]).await;
     assert!(matches!(
-      KeyService::new(&client, &elsewhere).check().await,
+      keys(database, &elsewhere).check().await,
       Err(Error::Cipher(CipherError::Keyring(KeyringError::KekMismatch(mismatch))))
         if mismatch.keyring.as_str() == format!("space.{}", ada.space_id)
     ));
     let rotating = cipher(&database.url, "pairidaeza", &[1, 2]).await;
-    let keys = KeyService::new(&client, &rotating);
-    keys.check().await.expect("both master key versions resolve");
-    assert_eq!(keys.rewrap().await.expect("rewrap"), 1);
-    assert_eq!(keys.rewrap().await.expect("rewrap again"), 0, "nothing left to rewrap");
+    let rotating_keys = keys(database, &rotating);
+    rotating_keys.check().await.expect("both master key versions resolve");
+    assert_eq!(
+      rotating_keys.rewrap().await.expect("rewrap"),
+      2,
+      "the space's sealing key and its beacon key"
+    );
+    assert_eq!(rotating_keys.rewrap().await.expect("rewrap again"), 0, "nothing left to rewrap");
 
     let only_new = cipher(&database.url, "pairidaeza", &[2]).await;
-    KeyService::new(&client, &only_new)
+    keys(database, &only_new)
       .check()
       .await
       .expect("the old master key version is no longer needed");
-    assert_eq!(texts(&client, &only_new, &ada.identity, &thread).await, [text("kept")]);
+    assert_eq!(texts(database, &only_new, &ada.identity, &thread).await, [text("kept")]);
     for cipher in [only_new, elsewhere, rotating] {
       cipher.shutdown().await;
     }
@@ -193,24 +223,27 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn resealing_moves_every_message_to_its_spaces_active_key_version(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada").await;
-    let thread = bot(&mut client, &ada, &ada.space_id, "Bot").await;
-    say(&client, &database.cipher, &ada, &thread, "old").await;
-    assert_eq!(KeyService::new(&client, &database.cipher).rotate().await.expect("rotate"), 1);
-    say(&client, &database.cipher, &ada, &thread, "new").await;
+    let ada = sign_in(database, "ada").await;
+    let thread = bot(database, &ada, &ada.space_id, "Bot").await;
+    say(database, &ada, &thread, "old").await;
+    assert_eq!(database.engine.keys.rotate().await.expect("rotate"), 1);
+    say(database, &ada, &thread, "new").await;
+    let client = database.pool.get().await.expect("connection");
     assert_eq!(
       sealing_key_ids(&client).await,
       [1, 2],
       "the rotation seals new messages under its version"
     );
 
-    let transcripts = TranscriptService::new(&client, &database.cipher);
+    let transcripts = &database.engine.transcripts;
     assert_eq!(transcripts.reseal().await.expect("reseal"), 1);
     assert_eq!(transcripts.reseal().await.expect("reseal again"), 0);
     assert_eq!(sealing_key_ids(&client).await, [2, 2]);
     let restarted = test_cipher(&database.url).await;
-    assert_eq!(texts(&client, &restarted, &ada.identity, &thread).await, [text("new"), text("old")]);
+    assert_eq!(
+      texts(database, &restarted, &ada.identity, &thread).await,
+      [text("new"), text("old")]
+    );
     restarted.shutdown().await;
   }
 }

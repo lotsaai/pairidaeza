@@ -9,6 +9,7 @@ import { NewGroupForm, NewGroupPage } from "./pages/NewGroup";
 import { SectionDialog } from "./pages/SectionDialog";
 import { openBotDetails, openChat, openChatId } from "./navigation";
 import { allChats, chatById } from "./state";
+import { foundMessages, messageSearchStatus, retryMessageSearch } from "./search";
 
 routes.add("conversations", [
   {
@@ -58,7 +59,23 @@ searchSources.add("conversations", [
         item: { id: `page:${page.botId}/${page.id}`, label: page.title, group: "Pages" },
         choose: () => openBotDetails(page.botId, "pages", page.id),
       })),
+      // A hit in a chat this device does not hold has nowhere to open.
+      ...foundMessages().flatMap((hit) => {
+        const chat = chatById(hit.threadId);
+        return chat
+          ? [
+              {
+                item: { id: `message:${hit.messageId}`, label: chat.title, group: "Messages" },
+                detail: hit.snippet,
+                found: true,
+                choose: () => openChat(chat.id),
+              },
+            ]
+          : [];
+      }),
     ],
+    status: messageSearchStatus,
+    retry: retryMessageSearch,
   },
 ]);
 layers.add("conversations", [SectionDialog]);

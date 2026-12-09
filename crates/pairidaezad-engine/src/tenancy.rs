@@ -1,8 +1,8 @@
-//! Access: users, organizations, spaces and the membership roles that decide who reaches what.
+//! Tenancy: users, organizations, spaces and the membership roles that decide who reaches what.
 
 use std::collections::HashMap;
 
-use deadpool_postgres::{Client, Transaction};
+use deadpool_postgres::{GenericClient, Pool, Transaction};
 use pairidaezad_storage::{
   DeleteOrganization, DeleteSpace, GetOrganizationRole, GetSpaceRole, GetUserId, InsertOrganization, InsertOrganizationMember, InsertSpace,
   InsertSpaceMember, ListOrganizations, ListSpaceMembers, ListSpaces, RenameOrganization, RenameSpace, UpsertUser,
@@ -24,17 +24,10 @@ pub struct Identity {
   pub subject: String,
 }
 
-/// Users, organizations and spaces, using a caller-owned PostgreSQL connection.
-#[derive(Debug)]
-pub struct AccessService<'a> {
-  client: &'a mut Client,
-}
-
-impl<'a> AccessService<'a> {
-  /// Construct an access service without accessing the database.
-  pub fn new(client: &'a mut Client) -> Self {
-    Self { client }
-  }
+/// Users, organizations and spaces, and who belongs to which.
+#[derive(Clone, Debug)]
+pub struct Tenancy {
+  pool: Pool,
 }
 
 /// The default space of an organization just founded.
@@ -44,103 +37,123 @@ pub(crate) struct DefaultSpace {
   pub(crate) space_id: String,
 }
 
-/// Adds a space to an organization in `transaction`, owned by `user_id`.
-async fn insert_space(transaction: &Transaction<'_>, organization_id: &str, user_id: &str, name: &str, is_default: bool) -> Result<String> {
-  let space_id = InsertSpace::builder()
-    .id(&Uuid::now_v7().to_string())
-    .organization_id(organization_id)
-    .name(name)
-    .is_default(is_default)
-    .build()
-    .query_one(transaction)
-    .await?
-    .id;
-  InsertSpaceMember::builder()
-    .space_id(&space_id)
-    .organization_id(organization_id)
-    .user_id(user_id)
-    .role("owner")
-    .build()
-    .query_one(transaction)
-    .await?;
-  Ok(space_id)
-}
+impl Tenancy {
+  /// Tenancy over the database behind `pool`, without accessing it.
+  pub fn new(pool: Pool) -> Self {
+    Self { pool }
+  }
 
-/// Makes `organization_id`, just inserted, owned by `user_id` with its default space.
-async fn found_organization(transaction: &Transaction<'_>, organization_id: &str, user_id: &str) -> Result<DefaultSpace> {
-  InsertOrganizationMember::builder()
-    .organization_id(organization_id)
-    .user_id(user_id)
-    .role("owner")
-    .build()
-    .query_one(transaction)
-    .await?;
-  let space_id = insert_space(transaction, organization_id, user_id, DEFAULT_SPACE_NAME, true).await?;
-  Ok(DefaultSpace {
-    organization_id: organization_id.to_owned(),
-    space_id,
-  })
-}
+  /// Records a verified identity's profile in `transaction`, returning the user's id.
+  pub(crate) async fn upsert_user(&self, transaction: &Transaction<'_>, identity: &Identity, profile: &User) -> Result<String> {
+    Ok(
+      UpsertUser::builder()
+        .id(&Uuid::now_v7().to_string())
+        .issuer(&identity.issuer)
+        .subject(&identity.subject)
+        .name(&profile.name)
+        .email(&profile.email)
+        .email_verified(profile.email_verified)
+        .picture(profile.picture.as_deref())
+        .username(profile.username.as_deref())
+        .given_name(profile.given_name.as_deref())
+        .family_name(profile.family_name.as_deref())
+        .locale(profile.locale.as_deref())
+        .build()
+        .query_one(transaction)
+        .await?
+        .id,
+    )
+  }
 
-/// Records a verified identity's profile, returning the user's id.
-pub(crate) async fn upsert_user(transaction: &Transaction<'_>, identity: &Identity, profile: &User) -> Result<String> {
-  Ok(
-    UpsertUser::builder()
+  /// Gives a user, in `transaction`, their personal organization with its default space, unless they already have one.
+  pub(crate) async fn found_personal_organization(
+    &self,
+    transaction: &Transaction<'_>,
+    user_id: &str,
+    name: &str,
+  ) -> Result<Option<DefaultSpace>> {
+    let created = InsertOrganization::builder()
       .id(&Uuid::now_v7().to_string())
-      .issuer(&identity.issuer)
-      .subject(&identity.subject)
-      .name(&profile.name)
-      .email(&profile.email)
-      .email_verified(profile.email_verified)
-      .picture(profile.picture.as_deref())
-      .username(profile.username.as_deref())
-      .given_name(profile.given_name.as_deref())
-      .family_name(profile.family_name.as_deref())
-      .locale(profile.locale.as_deref())
+      .name(name)
+      .personal_user_id(Some(user_id))
+      .build()
+      .query_opt(transaction)
+      .await?;
+    match created {
+      Some(organization) => Ok(Some(self.found_organization(transaction, &organization.id, user_id).await?)),
+      None => Ok(None),
+    }
+  }
+
+  /// Founds, in `transaction`, an organization owned by `user_id`, with its default space.
+  pub(crate) async fn found_team_organization(&self, transaction: &Transaction<'_>, user_id: &str, name: &str) -> Result<DefaultSpace> {
+    let organization_id = Uuid::now_v7().to_string();
+    InsertOrganization::builder()
+      .id(&organization_id)
+      .name(name)
+      .personal_user_id(None)
+      .build()
+      .query_one(transaction)
+      .await?;
+    self.found_organization(transaction, &organization_id, user_id).await
+  }
+
+  /// Makes `organization_id`, just inserted, owned by `user_id` with its default space.
+  async fn found_organization(&self, transaction: &Transaction<'_>, organization_id: &str, user_id: &str) -> Result<DefaultSpace> {
+    InsertOrganizationMember::builder()
+      .organization_id(organization_id)
+      .user_id(user_id)
+      .role("owner")
+      .build()
+      .query_one(transaction)
+      .await?;
+    let space_id = self
+      .insert_space(transaction, organization_id, user_id, DEFAULT_SPACE_NAME, true)
+      .await?;
+    Ok(DefaultSpace {
+      organization_id: organization_id.to_owned(),
+      space_id,
+    })
+  }
+
+  /// Adds a space to an organization in `transaction`, owned by `user_id`.
+  async fn insert_space(
+    &self,
+    transaction: &Transaction<'_>,
+    organization_id: &str,
+    user_id: &str,
+    name: &str,
+    is_default: bool,
+  ) -> Result<String> {
+    let space_id = InsertSpace::builder()
+      .id(&Uuid::now_v7().to_string())
+      .organization_id(organization_id)
+      .name(name)
+      .is_default(is_default)
       .build()
       .query_one(transaction)
       .await?
-      .id,
-  )
-}
-
-/// Gives a user their personal organization with its default space, unless they already have one.
-pub(crate) async fn found_personal_organization(transaction: &Transaction<'_>, user_id: &str, name: &str) -> Result<Option<DefaultSpace>> {
-  let created = InsertOrganization::builder()
-    .id(&Uuid::now_v7().to_string())
-    .name(name)
-    .personal_user_id(Some(user_id))
-    .build()
-    .query_opt(transaction)
-    .await?;
-  match created {
-    Some(organization) => Ok(Some(found_organization(transaction, &organization.id, user_id).await?)),
-    None => Ok(None),
+      .id;
+    InsertSpaceMember::builder()
+      .space_id(&space_id)
+      .organization_id(organization_id)
+      .user_id(user_id)
+      .role("owner")
+      .build()
+      .query_one(transaction)
+      .await?;
+    Ok(space_id)
   }
-}
 
-/// Founds an organization owned by `user_id`, with its default space.
-pub(crate) async fn found_team_organization(transaction: &Transaction<'_>, user_id: &str, name: &str) -> Result<DefaultSpace> {
-  let organization_id = Uuid::now_v7().to_string();
-  InsertOrganization::builder()
-    .id(&organization_id)
-    .name(name)
-    .personal_user_id(None)
-    .build()
-    .query_one(transaction)
-    .await?;
-  found_organization(transaction, &organization_id, user_id).await
-}
-
-impl AccessService<'_> {
   /// Rename an organization the caller owns or administers, at the revision they saw.
   ///
   /// # Errors
   /// Returns not found, forbidden, a conflict with the current organization, or a database error.
   pub async fn rename_organization(&self, identity: &Identity, organization_id: &str, request: Rename) -> Result<Organization> {
-    let user_id = self.user_id(identity).await?;
+    let client = self.pool.get().await?;
+    let user_id = self.user_id(&client, identity).await?;
     if !matches!(
-      self.organization_role(organization_id, &user_id).await?,
+      self.organization_role(&client, organization_id, &user_id).await?,
       OrganizationRole::Owner | OrganizationRole::Admin
     ) {
       return Err(Error::Forbidden);
@@ -150,9 +163,9 @@ impl AccessService<'_> {
       .id(organization_id)
       .revision(i64::try_from(request.revision)?)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?;
-    let current = self.organization(&user_id, organization_id).await?;
+    let current = self.organization(&client, &user_id, organization_id).await?;
     match renamed {
       Some(_) => Ok(current),
       None => Err(Error::OrganizationConflict(Box::new(current))),
@@ -164,14 +177,15 @@ impl AccessService<'_> {
   /// # Errors
   /// Returns not found, forbidden, personal organization, or a database error.
   pub async fn delete_organization(&self, identity: &Identity, organization_id: &str) -> Result<()> {
-    let user_id = self.user_id(identity).await?;
-    if self.organization_role(organization_id, &user_id).await? != OrganizationRole::Owner {
+    let client = self.pool.get().await?;
+    let user_id = self.user_id(&client, identity).await?;
+    if self.organization_role(&client, organization_id, &user_id).await? != OrganizationRole::Owner {
       return Err(Error::Forbidden);
     }
     DeleteOrganization::builder()
       .id(organization_id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?
       .ok_or(Error::PersonalOrganization)?;
     Ok(())
@@ -181,15 +195,18 @@ impl AccessService<'_> {
   ///
   /// # Errors
   /// Returns not found, forbidden, or a database error.
-  pub async fn create_space(&mut self, identity: &Identity, organization_id: &str, request: Create) -> Result<Space> {
-    let user_id = self.user_id(identity).await?;
-    if self.organization_role(organization_id, &user_id).await? == OrganizationRole::Guest {
+  pub async fn create_space(&self, identity: &Identity, organization_id: &str, request: Create) -> Result<Space> {
+    let mut client = self.pool.get().await?;
+    let user_id = self.user_id(&client, identity).await?;
+    if self.organization_role(&client, organization_id, &user_id).await? == OrganizationRole::Guest {
       return Err(Error::Forbidden);
     }
-    let transaction = self.client.transaction().await?;
-    let space_id = insert_space(&transaction, organization_id, &user_id, &request.name, false).await?;
+    let transaction = client.transaction().await?;
+    let space_id = self
+      .insert_space(&transaction, organization_id, &user_id, &request.name, false)
+      .await?;
     transaction.commit().await?;
-    self.space(&user_id, organization_id, &space_id).await
+    self.space(&client, &user_id, organization_id, &space_id).await
   }
 
   /// Rename a space the caller owns, at the revision they saw.
@@ -197,8 +214,9 @@ impl AccessService<'_> {
   /// # Errors
   /// Returns not found, forbidden, a conflict with the current space, or a database error.
   pub async fn rename_space(&self, identity: &Identity, organization_id: &str, space_id: &str, request: Rename) -> Result<Space> {
-    let user_id = self.user_id(identity).await?;
-    if self.space_role(organization_id, space_id, &user_id).await? != SpaceRole::Owner {
+    let client = self.pool.get().await?;
+    let user_id = self.user_id(&client, identity).await?;
+    if self.space_role(&client, organization_id, space_id, &user_id).await? != SpaceRole::Owner {
       return Err(Error::Forbidden);
     }
     let renamed = RenameSpace::builder()
@@ -207,9 +225,9 @@ impl AccessService<'_> {
       .organization_id(organization_id)
       .revision(i64::try_from(request.revision)?)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?;
-    let current = self.space(&user_id, organization_id, space_id).await?;
+    let current = self.space(&client, &user_id, organization_id, space_id).await?;
     match renamed {
       Some(_) => Ok(current),
       None => Err(Error::SpaceConflict(Box::new(current))),
@@ -221,63 +239,66 @@ impl AccessService<'_> {
   /// # Errors
   /// Returns not found, forbidden, default space, or a database error.
   pub async fn delete_space(&self, identity: &Identity, organization_id: &str, space_id: &str) -> Result<()> {
-    let user_id = self.user_id(identity).await?;
-    if self.space_role(organization_id, space_id, &user_id).await? != SpaceRole::Owner {
+    let client = self.pool.get().await?;
+    let user_id = self.user_id(&client, identity).await?;
+    if self.space_role(&client, organization_id, space_id, &user_id).await? != SpaceRole::Owner {
       return Err(Error::Forbidden);
     }
     DeleteSpace::builder()
       .id(space_id)
       .organization_id(organization_id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(&client)
       .await?
       .ok_or(Error::DefaultSpace)?;
     Ok(())
   }
 
-  pub(crate) async fn user_id(&self, identity: &Identity) -> Result<String> {
+  /// The stored user id of a verified identity.
+  pub(crate) async fn user_id(&self, client: &impl GenericClient, identity: &Identity) -> Result<String> {
     let row = GetUserId::builder()
       .issuer(&identity.issuer)
       .subject(&identity.subject)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(client)
       .await?;
     Ok(row.ok_or(Error::NotFound)?.id)
   }
 
-  async fn organization_role(&self, organization_id: &str, user_id: &str) -> Result<OrganizationRole> {
+  async fn organization_role(&self, client: &impl GenericClient, organization_id: &str, user_id: &str) -> Result<OrganizationRole> {
     let row = GetOrganizationRole::builder()
       .organization_id(organization_id)
       .user_id(user_id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(client)
       .await?;
-    organization_role(row.ok_or(Error::NotFound)?.role)
+    Ok(row.ok_or(Error::NotFound)?.role.parse()?)
   }
 
-  async fn space_role(&self, organization_id: &str, space_id: &str, user_id: &str) -> Result<SpaceRole> {
+  async fn space_role(&self, client: &impl GenericClient, organization_id: &str, space_id: &str, user_id: &str) -> Result<SpaceRole> {
     let row = GetSpaceRole::builder()
       .id(space_id)
       .organization_id(organization_id)
       .user_id(user_id)
       .build()
-      .query_opt(&*self.client)
+      .query_opt(client)
       .await?;
-    space_role(row.ok_or(Error::NotFound)?.role)
+    Ok(row.ok_or(Error::NotFound)?.role.parse()?)
   }
 
-  pub(crate) async fn organization(&self, user_id: &str, organization_id: &str) -> Result<Organization> {
+  /// One of a user's organizations, with their spaces in it.
+  pub(crate) async fn organization(&self, client: &impl GenericClient, user_id: &str, organization_id: &str) -> Result<Organization> {
     self
-      .organizations(user_id)
+      .organizations_of(client, user_id)
       .await?
       .into_iter()
       .find(|organization| organization.id == organization_id)
       .ok_or(Error::NotFound)
   }
 
-  async fn space(&self, user_id: &str, organization_id: &str, space_id: &str) -> Result<Space> {
+  async fn space(&self, client: &impl GenericClient, user_id: &str, organization_id: &str, space_id: &str) -> Result<Space> {
     self
-      .organization(user_id, organization_id)
+      .organization(client, user_id, organization_id)
       .await?
       .spaces
       .into_iter()
@@ -290,28 +311,23 @@ impl AccessService<'_> {
   /// # Errors
   /// Returns a database error or a stored role this version does not know.
   pub async fn organizations(&self, user_id: &str) -> Result<Vec<Organization>> {
-    let organizations = ListOrganizations::builder()
-      .user_id(user_id)
-      .build()
-      .query_many(&*self.client)
-      .await?;
+    self.organizations_of(&self.pool.get().await?, user_id).await
+  }
+
+  async fn organizations_of(&self, client: &impl GenericClient, user_id: &str) -> Result<Vec<Organization>> {
+    let organizations = ListOrganizations::builder().user_id(user_id).build().query_many(client).await?;
     let mut members: HashMap<String, Vec<Member>> = HashMap::new();
-    for row in ListSpaceMembers::builder()
-      .user_id(user_id)
-      .build()
-      .query_many(&*self.client)
-      .await?
-    {
+    for row in ListSpaceMembers::builder().user_id(user_id).build().query_many(client).await? {
       members.entry(row.space_id).or_default().push(Member {
         id: row.id,
         name: row.name,
         email: row.email,
         picture: row.picture,
-        role: space_role(row.role)?,
+        role: row.role.parse()?,
       });
     }
     let mut spaces: HashMap<String, Vec<Space>> = HashMap::new();
-    for row in ListSpaces::builder().user_id(user_id).build().query_many(&*self.client).await? {
+    for row in ListSpaces::builder().user_id(user_id).build().query_many(client).await? {
       spaces.entry(row.organization_id.clone()).or_default().push(Space {
         members: members.remove(&row.id).unwrap_or_default(),
         id: row.id,
@@ -319,7 +335,7 @@ impl AccessService<'_> {
         name: row.name,
         is_default: row.is_default,
         revision: u64::try_from(row.revision)?,
-        role: space_role(row.role)?,
+        role: row.role.parse()?,
       });
     }
     organizations
@@ -330,7 +346,7 @@ impl AccessService<'_> {
           is_personal: row.personal_user_id.as_deref() == Some(user_id),
           revision: u64::try_from(row.revision)?,
           member_count: u32::try_from(row.member_count)?,
-          role: organization_role(row.role)?,
+          role: row.role.parse()?,
           id: row.id,
           name: row.name,
         })
@@ -339,28 +355,10 @@ impl AccessService<'_> {
   }
 }
 
-fn organization_role(role: String) -> Result<OrganizationRole> {
-  match role.as_str() {
-    "owner" => Ok(OrganizationRole::Owner),
-    "admin" => Ok(OrganizationRole::Admin),
-    "member" => Ok(OrganizationRole::Member),
-    "guest" => Ok(OrganizationRole::Guest),
-    _ => Err(Error::UnknownRole { role }),
-  }
-}
-
-fn space_role(role: String) -> Result<SpaceRole> {
-  match role.as_str() {
-    "owner" => Ok(SpaceRole::Owner),
-    "member" => Ok(SpaceRole::Member),
-    _ => Err(Error::UnknownRole { role }),
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{Coordinator, test_database::Database};
+  use crate::test_database::Database;
   use test_context::test_context;
 
   fn owner(subject: &str) -> Identity {
@@ -377,24 +375,20 @@ mod tests {
     .expect("profile")
   }
 
-  async fn sign_in(client: &mut Client, subject: &str, name: &str) -> String {
-    Coordinator::new(client)
-      .sign_in(&owner(subject), &profile(name))
-      .await
-      .expect("sign in")
+  async fn sign_in(database: &Database, subject: &str, name: &str) -> String {
+    database.engine.sign_in(&owner(subject), &profile(name)).await.expect("sign in")
   }
 
   #[test_context(Database)]
   #[tokio::test]
   async fn identities_get_disjoint_tenancy(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
-    let ada = sign_in(&mut client, "ada", "Ada").await;
-    let bob = sign_in(&mut client, "bob", "Bob").await;
+    let ada = sign_in(database, "ada", "Ada").await;
+    let bob = sign_in(database, "bob", "Bob").await;
     assert_ne!(ada, bob);
-    let service = AccessService::new(&mut client);
+    let tenancy = &database.engine.tenancy;
 
-    let ada_orgs = service.organizations(&ada).await.expect("ada organizations");
-    let bob_orgs = service.organizations(&bob).await.expect("bob organizations");
+    let ada_orgs = tenancy.organizations(&ada).await.expect("ada organizations");
+    let bob_orgs = tenancy.organizations(&bob).await.expect("bob organizations");
     assert_eq!(ada_orgs.len(), 1);
     assert_eq!(bob_orgs.len(), 1);
     assert_ne!(ada_orgs[0].id, bob_orgs[0].id);
@@ -415,15 +409,14 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn owners_manage_spaces_and_others_cannot(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
     let (ada, bob) = (owner("ada"), owner("bob"));
-    let ada_id = sign_in(&mut client, "ada", "Ada").await;
-    sign_in(&mut client, "bob", "Bob").await;
-    let mut service = AccessService::new(&mut client);
-    let organization = service.organizations(&ada_id).await.expect("organizations").remove(0);
+    let ada_id = sign_in(database, "ada", "Ada").await;
+    sign_in(database, "bob", "Bob").await;
+    let tenancy = &database.engine.tenancy;
+    let organization = tenancy.organizations(&ada_id).await.expect("organizations").remove(0);
     let default_space = organization.spaces[0].id.clone();
 
-    let lab = service
+    let lab = tenancy
       .create_space(&ada, &organization.id, create("Lab"))
       .await
       .expect("create space");
@@ -432,33 +425,37 @@ mod tests {
       ("Lab", false, 0, SpaceRole::Owner)
     );
     assert!(matches!(
-      service.create_space(&bob, &organization.id, create("Intruder")).await,
+      tenancy.create_space(&bob, &organization.id, create("Intruder")).await,
       Err(Error::NotFound)
     ));
 
-    let renamed = service
+    let renamed = tenancy
       .rename_space(&ada, &organization.id, &lab.id, rename(0, "Lab 2"))
       .await
       .expect("rename");
     assert_eq!((renamed.name.as_str(), renamed.revision), ("Lab 2", 1));
-    let stale = service.rename_space(&ada, &organization.id, &lab.id, rename(0, "Stale")).await;
+    let stale = tenancy.rename_space(&ada, &organization.id, &lab.id, rename(0, "Stale")).await;
     assert!(matches!(&stale, Err(Error::SpaceConflict(space)) if space.name == "Lab 2" && space.revision == 1));
     assert!(matches!(
-      service.rename_space(&bob, &organization.id, &lab.id, rename(1, "Taken")).await,
+      tenancy.rename_space(&bob, &organization.id, &lab.id, rename(1, "Taken")).await,
       Err(Error::NotFound)
     ));
 
     assert!(matches!(
-      service.delete_space(&ada, &organization.id, &default_space).await,
+      tenancy.delete_space(&ada, &organization.id, &default_space).await,
       Err(Error::DefaultSpace)
     ));
-    service.delete_space(&ada, &organization.id, &lab.id).await.expect("delete space");
-    let organizations = service.organizations(&ada_id).await.expect("organizations");
+    tenancy.delete_space(&ada, &organization.id, &lab.id).await.expect("delete space");
+    let organizations = tenancy.organizations(&ada_id).await.expect("organizations");
     assert_eq!(
       organizations[0].spaces.iter().map(|space| space.id.as_str()).collect::<Vec<_>>(),
       [default_space.as_str()]
     );
-    let bots = client
+    let bots = database
+      .pool
+      .get()
+      .await
+      .expect("connection")
       .query_one("SELECT count(*) FROM bots WHERE space_id = $1", &[&lab.id])
       .await
       .expect("count bots");
@@ -468,41 +465,41 @@ mod tests {
   #[test_context(Database)]
   #[tokio::test]
   async fn owners_manage_organizations_but_keep_their_personal_one(database: &mut Database) {
-    let mut client = database.pool.get().await.expect("connection");
     let (ada, bob) = (owner("ada"), owner("bob"));
-    let ada_id = sign_in(&mut client, "ada", "Ada").await;
-    sign_in(&mut client, "bob", "Bob").await;
-    let team = Coordinator::new(&mut client)
+    let ada_id = sign_in(database, "ada", "Ada").await;
+    sign_in(database, "bob", "Bob").await;
+    let team = database
+      .engine
       .create_organization(&ada, create("Northwind"))
       .await
       .expect("create organization");
-    let service = AccessService::new(&mut client);
-    let personal = service.organizations(&ada_id).await.expect("organizations").remove(0);
+    let tenancy = &database.engine.tenancy;
+    let personal = tenancy.organizations(&ada_id).await.expect("organizations").remove(0);
 
     assert!(!team.is_personal);
     assert_eq!((team.role, team.member_count, team.spaces.len()), (OrganizationRole::Owner, 1, 1));
     assert!(team.spaces[0].is_default);
 
-    let renamed = service
+    let renamed = tenancy
       .rename_organization(&ada, &team.id, rename(0, "Northwind Ltd"))
       .await
       .expect("rename");
     assert_eq!((renamed.name.as_str(), renamed.revision), ("Northwind Ltd", 1));
     assert!(matches!(
-      service.rename_organization(&ada, &team.id, rename(0, "Stale")).await,
+      tenancy.rename_organization(&ada, &team.id, rename(0, "Stale")).await,
       Err(Error::OrganizationConflict(_))
     ));
     assert!(matches!(
-      service.rename_organization(&bob, &team.id, rename(1, "Taken")).await,
+      tenancy.rename_organization(&bob, &team.id, rename(1, "Taken")).await,
       Err(Error::NotFound)
     ));
 
     assert!(matches!(
-      service.delete_organization(&ada, &personal.id).await,
+      tenancy.delete_organization(&ada, &personal.id).await,
       Err(Error::PersonalOrganization)
     ));
-    service.delete_organization(&ada, &team.id).await.expect("delete organization");
-    let left = service.organizations(&ada_id).await.expect("organizations");
+    tenancy.delete_organization(&ada, &team.id).await.expect("delete organization");
+    let left = tenancy.organizations(&ada_id).await.expect("organizations");
     assert_eq!(
       left.iter().map(|organization| organization.id.as_str()).collect::<Vec<_>>(),
       [personal.id.as_str()]

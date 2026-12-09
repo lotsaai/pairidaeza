@@ -1,2 +1,2 @@
 import "./feature";
-export { searchSources } from "./Search";
+export { paletteQuery, searchSources } from "./Search";

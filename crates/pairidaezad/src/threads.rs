@@ -5,7 +5,7 @@ use axum::{
   extract::{Path, State, rejection::JsonRejection},
   http::StatusCode,
 };
-use pairidaezad_engine::{ConversationService, Identity};
+use pairidaezad_engine::Identity;
 use protocol::{Chat, ChatOrder, ChatState, CreateGroup, CreateSection, JoinGroup, RenameSection, Section};
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -41,12 +41,7 @@ pub(crate) fn valid<T: Validate>(request: StdResult<Json<T>, JsonRejection>, nor
   security(("bearer" = [])),
   responses((status = 200, body = [Chat]), (status = 401, body = String), (status = 500, body = String)))]
 async fn list_chats(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<Vec<Chat>>> {
-  let mut client = api.pool.get().await?;
-  Ok(Json(
-    ConversationService::new(&mut client, &api.cipher)
-      .chats(&Identity::from(claims))
-      .await?,
-  ))
+  Ok(Json(api.engine.transcripts.chats(&Identity::from(claims)).await?))
 }
 
 #[utoipa::path(put, path = "/chats/order", operation_id = "orderChats", tag = "Chats",
@@ -58,10 +53,7 @@ async fn order_chats(
   request: StdResult<Json<ChatOrder>, JsonRejection>,
 ) -> Result<StatusCode> {
   let request = valid(request, |_| {})?;
-  let mut client = api.pool.get().await?;
-  ConversationService::new(&mut client, &api.cipher)
-    .reorder(&Identity::from(claims), request)
-    .await?;
+  api.engine.transcripts.reorder(&Identity::from(claims), request).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -69,10 +61,7 @@ async fn order_chats(
   params(("id" = String, Path, description = "Group chat identifier")), security(("bearer" = [])),
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 409, body = String), (status = 500, body = String)))]
 async fn delete_chat(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  let mut client = api.pool.get().await?;
-  ConversationService::new(&mut client, &api.cipher)
-    .delete_group(&Identity::from(claims), &id)
-    .await?;
+  api.engine.transcripts.delete_group(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -86,10 +75,7 @@ async fn set_chat_state(
   request: StdResult<Json<ChatState>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  let mut client = api.pool.get().await?;
-  ConversationService::new(&mut client, &api.cipher)
-    .set_state(&Identity::from(claims), &id, request)
-    .await?;
+  api.engine.transcripts.set_state(&Identity::from(claims), &id, request).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -102,10 +88,7 @@ async fn create_group(
   request: StdResult<Json<CreateGroup>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Chat>)> {
   let request = valid(request, CreateGroup::normalize)?;
-  let mut client = api.pool.get().await?;
-  let chat = ConversationService::new(&mut client, &api.cipher)
-    .create_group(&Identity::from(claims), request)
-    .await?;
+  let chat = api.engine.transcripts.create_group(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(chat)))
 }
 
@@ -119,11 +102,8 @@ async fn join_group(
   request: StdResult<Json<JoinGroup>, JsonRejection>,
 ) -> Result<Json<Chat>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  let mut client = api.pool.get().await?;
   Ok(Json(
-    ConversationService::new(&mut client, &api.cipher)
-      .join_group(&Identity::from(claims), &id, request)
-      .await?,
+    api.engine.transcripts.join_group(&Identity::from(claims), &id, request).await?,
   ))
 }
 
@@ -136,10 +116,7 @@ async fn create_section(
   request: StdResult<Json<CreateSection>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Section>)> {
   let request = valid(request, CreateSection::normalize)?;
-  let mut client = api.pool.get().await?;
-  let section = ConversationService::new(&mut client, &api.cipher)
-    .create_section(&Identity::from(claims), request)
-    .await?;
+  let section = api.engine.transcripts.create_section(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(section)))
 }
 
@@ -153,11 +130,8 @@ async fn rename_section(
   request: StdResult<Json<RenameSection>, JsonRejection>,
 ) -> Result<Json<Section>> {
   let request = valid(request, RenameSection::normalize)?;
-  let mut client = api.pool.get().await?;
   Ok(Json(
-    ConversationService::new(&mut client, &api.cipher)
-      .rename_section(&Identity::from(claims), &id, request)
-      .await?,
+    api.engine.transcripts.rename_section(&Identity::from(claims), &id, request).await?,
   ))
 }
 
@@ -165,9 +139,6 @@ async fn rename_section(
   params(("id" = String, Path, description = "Section identifier")), security(("bearer" = [])),
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn delete_section(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  let mut client = api.pool.get().await?;
-  ConversationService::new(&mut client, &api.cipher)
-    .delete_section(&Identity::from(claims), &id)
-    .await?;
+  api.engine.transcripts.delete_section(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }

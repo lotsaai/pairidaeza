@@ -5,6 +5,7 @@ use axum::{
   response::{IntoResponse, Response},
 };
 use pairidaeza_cipher::Error as CipherError;
+use pairidaeza_search::Error as SearchError;
 use pairidaeza_secrets::Error as SecretsError;
 use pairidaezad_engine::Error as EngineError;
 use std::{io, num::ParseIntError};
@@ -57,6 +58,9 @@ pub enum Error {
   /// The content cipher could not be built, or the stored keys do not open with the configured master key.
   #[error(transparent)]
   Cipher(#[from] CipherError),
+  /// The search analyzer's dictionaries could not be loaded.
+  #[error(transparent)]
+  Search(#[from] SearchError),
   /// Config failed to load from the environment.
   #[error(transparent)]
   ConfigLoad(#[from] confique::Error),
@@ -75,9 +79,6 @@ pub enum Error {
   /// PostgreSQL connection configuration failed.
   #[error(transparent)]
   PostgresConfig(#[from] pairidaezad_storage::Error),
-  /// PostgreSQL pool checkout failed.
-  #[error(transparent)]
-  Pool(#[from] deadpool_postgres::PoolError),
   /// Request content failed validation.
   #[error(transparent)]
   Invalid(#[from] validator::ValidationErrors),
@@ -145,10 +146,10 @@ impl IntoResponse for Error {
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)
-      | Error::Pool(_)
       | Error::InvalidRevision(_)
       | Error::MissingWorkspace
       | Error::SerdeJson(_)
+      | Error::Search(_)
       | Error::Time(_)) => {
         tracing::error!(error = ?error, "persistence failed");
         (StatusCode::INTERNAL_SERVER_ERROR, "Persistence failed").into_response()

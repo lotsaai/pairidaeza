@@ -8,8 +8,9 @@ mod queries;
 pub use connection::{KeyringRecords, keyring_store, postgres_pool};
 pub use error::{Error, Result};
 pub use queries::{
-  ClearMessages, ClearMessagesBuilder, ClearMessagesRow, DeleteBot, DeleteBotBuilder, DeleteBotRow, DeleteGroup, DeleteGroupBuilder,
-  DeleteGroupRow, DeleteMessage, DeleteMessageBuilder, DeleteMessageRow, DeleteOrganization, DeleteOrganizationBuilder,
+  ClearMessages, ClearMessagesBuilder, ClearMessagesRow, CountIndexedMessages, CountIndexedMessagesBuilder, CountIndexedMessagesRow,
+  CountMatchingMessages, CountMatchingMessagesBuilder, CountMatchingMessagesRow, DeleteBot, DeleteBotBuilder, DeleteBotRow, DeleteGroup,
+  DeleteGroupBuilder, DeleteGroupRow, DeleteMessage, DeleteMessageBuilder, DeleteMessageRow, DeleteOrganization, DeleteOrganizationBuilder,
   DeleteOrganizationRow, DeleteSection, DeleteSectionBuilder, DeleteSectionRow, DeleteSpace, DeleteSpaceBuilder, DeleteSpaceRow,
   DissolveSmallGroups, DissolveSmallGroupsBuilder, DissolveSmallGroupsRow, GetBot, GetBotBuilder, GetBotRow, GetMessage, GetMessageBuilder,
   GetMessageRow, GetOrganizationRole, GetOrganizationRoleBuilder, GetOrganizationRoleRow, GetSpaceRole, GetSpaceRoleBuilder,
@@ -23,11 +24,13 @@ pub use queries::{
   ListBotsRow, ListChats, ListChatsBuilder, ListChatsRow, ListGroupBotIds, ListGroupBotIdsBuilder, ListGroupBotIdsRow, ListGroupBots,
   ListGroupBotsBuilder, ListGroupBotsRow, ListKeyringsAfter, ListKeyringsAfterBuilder, ListKeyringsAfterRow, ListLatestSpoken,
   ListLatestSpokenBuilder, ListLatestSpokenRow, ListMessages, ListMessagesBuilder, ListMessagesRow, ListOrganizations,
-  ListOrganizationsBuilder, ListOrganizationsRow, ListSealedMessages, ListSealedMessagesBuilder, ListSealedMessagesRow, ListSections,
-  ListSectionsBuilder, ListSectionsRow, ListSpaceMembers, ListSpaceMembersBuilder, ListSpaceMembersRow, ListSpaces, ListSpacesBuilder,
-  ListSpacesRow, LockGroup, LockGroupBuilder, LockGroupRow, RenameOrganization, RenameOrganizationBuilder, RenameOrganizationRow,
-  RenameSection, RenameSectionBuilder, RenameSectionRow, RenameSpace, RenameSpaceBuilder, RenameSpaceRow, ResealMessageBlocks,
-  ResealMessageBlocksBuilder, ResealMessageBlocksRow, SetThreadPositions, SetThreadPositionsBuilder, SetThreadPositionsRow, UpdateBot,
-  UpdateBotBuilder, UpdateBotRow, UpdateMessageBlocks, UpdateMessageBlocksBuilder, UpdateMessageBlocksRow, UpsertThreadState,
+  ListOrganizationsBuilder, ListOrganizationsRow, ListSealedMessages, ListSealedMessagesBuilder, ListSealedMessagesRow,
+  ListSearchCandidates, ListSearchCandidatesBuilder, ListSearchCandidatesRow, ListSections, ListSectionsBuilder, ListSectionsRow,
+  ListSpaceMembers, ListSpaceMembersBuilder, ListSpaceMembersRow, ListSpaces, ListSpacesBuilder, ListSpacesRow, ListUnindexedMessages,
+  ListUnindexedMessagesBuilder, ListUnindexedMessagesRow, LockGroup, LockGroupBuilder, LockGroupRow, RenameOrganization,
+  RenameOrganizationBuilder, RenameOrganizationRow, RenameSection, RenameSectionBuilder, RenameSectionRow, RenameSpace, RenameSpaceBuilder,
+  RenameSpaceRow, ResealMessageBlocks, ResealMessageBlocksBuilder, ResealMessageBlocksRow, SetThreadPositions, SetThreadPositionsBuilder,
+  SetThreadPositionsRow, UpdateBot, UpdateBotBuilder, UpdateBotRow, UpdateMessageBlocks, UpdateMessageBlocksBuilder,
+  UpdateMessageBlocksRow, UpdateMessageSearchTokens, UpdateMessageSearchTokensBuilder, UpdateMessageSearchTokensRow, UpsertThreadState,
   UpsertThreadStateBuilder, UpsertThreadStateRow, UpsertUser, UpsertUserBuilder, UpsertUserRow,
 };
