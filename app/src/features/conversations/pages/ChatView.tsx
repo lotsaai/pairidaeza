@@ -7,8 +7,7 @@ import { ChatAvatar } from "../components/ChatAvatar";
 import { FailureNote } from "../../../components/FailureNote";
 import { IconButton } from "../../../components/IconButton";
 import { Spinner } from "../../../components/Spinner";
-import { isPending } from "../../../lib/ops";
-import { loadOlder, messagesOf, openTranscript } from "../../../lib/transcripts";
+import { dismissLoad, loadOf, loadOlder, messagesOf, openTranscript } from "../../../lib/transcripts";
 import { nav, wide } from "../../shell";
 import { openBotDetails } from "../navigation";
 import { botById } from "../../bots";
@@ -54,10 +53,14 @@ function ChatHeader(props: { chatId: string }) {
 function Earlier(props: { chatId: string }) {
   return (
     <View class="items-center pb-2">
-      <If when={isPending({ kind: "messages.older", target: props.chatId })}>
+      <If when={loadOf(props.chatId) === "older"}>
         <Spinner />
       </If>
-      <FailureNote kind="messages.older" target={props.chatId} />
+      <FailureNote
+        message={loadOf(props.chatId) === "olderFailed" ? "Couldn't load earlier messages. Try again." : null}
+        onDismiss={() => dismissLoad(props.chatId)}
+        onRetry={() => void loadOlder(props.chatId).catch(() => {})}
+      />
     </View>
   );
 }
@@ -66,10 +69,14 @@ function Earlier(props: { chatId: string }) {
 function Loading(props: { chatId: string }) {
   return (
     <View class="items-center py-6">
-      <If when={isPending({ kind: "messages.load", target: props.chatId })}>
+      <If when={loadOf(props.chatId) === "loading"}>
         <Spinner />
       </If>
-      <FailureNote kind="messages.load" target={props.chatId} />
+      <FailureNote
+        message={loadOf(props.chatId) === "failed" ? "Couldn't load messages. Try again." : null}
+        onDismiss={() => dismissLoad(props.chatId)}
+        onRetry={() => void openTranscript(props.chatId).catch(() => {})}
+      />
     </View>
   );
 }
@@ -88,7 +95,7 @@ export function ChatView(props: { chatId: string }) {
   // Opening a chat reads its newest page; reopening reads it again, so what came since joins the held messages.
   effect(() => {
     const id = props.chatId;
-    untracked(() => void openTranscript(id));
+    untracked(() => void openTranscript(id).catch(() => {}));
   });
   const showTools = () => currentPreferences().showToolActivity;
   const rows = computed(() => buildRows(messagesOf(props.chatId), showTools()));
@@ -104,7 +111,7 @@ export function ChatView(props: { chatId: string }) {
           initialScrollAtEnd
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
           keyboardShouldPersistTaps="handled"
-          onLoadMoreAtStart={() => void loadOlder(props.chatId)}
+          onLoadMoreAtStart={() => void loadOlder(props.chatId).catch(() => {})}
           header={<Earlier chatId={props.chatId} />}
           empty={<Loading chatId={props.chatId} />}
           onScroll={(e) => atEnd.set(e.offset.y + e.size.height >= e.contentSize.height - 40)}

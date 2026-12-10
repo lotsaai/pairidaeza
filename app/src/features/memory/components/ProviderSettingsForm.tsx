@@ -251,7 +251,7 @@ export function ProviderSettingsForm(props: {
           label={editing ? "Save" : "Connect"}
           busyLabel={editing ? "Saving…" : "Connecting…"}
           variant="secondary"
-          busy={props.busy}
+          loading={props.busy}
           disabled={!ready()}
           onPress={submit}
         />

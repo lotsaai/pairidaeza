@@ -19,17 +19,18 @@ test("bootstrap reaches the configured route from the app origin", async () => {
   expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual(["GET /api/v1/data/bootstrap"]);
 });
 
-test("sign-out discards queued operations and rejects them", async () => {
+test("a save answered after sign-out changes nothing on screen", async () => {
   const app = await startSigningOut("../../testing/api-test-app.tsx");
   await app.waitFor("ready");
   await hold(app);
   await app.press("role:button[Third]");
   await app.waitFor("Saving");
   await app.press("role:button[Sign out]");
-  await app.waitFor("Saved");
+  await app.waitFor("text:Items: openai", { state: "gone" });
   await release(app);
+  await app.waitFor("Saved");
   expect(app.shows("text:Value: third")).toBe(false);
-  expect(app.shows("Saved")).toBe(true);
+  expect(app.shows("text:Items: openai")).toBe(false);
 });
 
 test("an optimistic change shows at once while its save is held", async () => {
@@ -45,16 +46,17 @@ test("an optimistic change shows at once while its save is held", async () => {
   await fresh.waitFor("text:Value: second");
 });
 
-test("rapid changes while a save is in flight send the latest value next", async () => {
+test("rapid changes save in order and end with the latest value", async () => {
   const app = await layer();
   await hold(app);
   await app.press("role:button[First]");
   await app.press("role:button[Second]");
   await app.press("role:button[Third]");
+  await app.waitFor("text:Value: third");
   expect(patches(app)).toBe(1);
   await release(app);
+  await app.waitUntil(() => patches(app) === 3);
   await app.waitFor("Saved");
-  expect(patches(app)).toBe(2);
   const fresh = await layer();
   await fresh.waitFor("text:Value: third");
 });

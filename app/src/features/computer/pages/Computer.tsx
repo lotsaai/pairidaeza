@@ -1,6 +1,8 @@
-import { cleanup, effect, openUrl, signal, Text, View } from "nsh";
+import { effect, openUrl, signal, Text, View } from "nsh";
 import { Collapsible } from "nsh/base";
-import { defineNamespace } from "../../../lib/api";
+import { failureText } from "../../../components/FailureNote";
+import { FailureNote } from "../../../components/FailureNote";
+import { computerState, saveProvider, setAllowed, removeDevice, setSize, type Scope } from "../state";
 import { ComputerDeviceRow } from "../components/ComputerDeviceRow";
 import { IconButton } from "../../../components/IconButton";
 import { Field } from "../../../components/Field";
@@ -10,107 +12,28 @@ import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsRow } from "../../../components/SettingsRow";
 import { SwitchSetting } from "../../../components/SwitchSetting";
 import { TextButton } from "../../../components/TextButton";
-import { dismiss, failedOp, isPending, onConfirmed, type OpRef } from "../../../lib/ops";
 import { needsServer } from "../../../components/needsServer";
-import {
-  type CloudComputer,
-  ComputerDecoder,
-  type ComputerProviderConfig,
-  type ComputerProviderField,
-  type ComputerSize,
-  type ComputerState,
-} from "pairidaeza/native";
+import { type CloudComputer, type ComputerProviderField, type ComputerSize } from "pairidaeza/native";
 
 type ProviderField = ComputerProviderField;
-type ProviderSettings = ComputerProviderConfig;
-type Scope = "deployment" | "account";
 type Size = ComputerSize;
-
-const empty: ProviderSettings = { provider: "default", defaultProvider: "", values: {}, savedSecrets: {} };
-const computer = defineNamespace<ComputerState>(
-  "computer",
-  {
-    sandboxProvider: "",
-    canConfigureComputers: false,
-    computerSettingsEnabled: false,
-    providers: [],
-    deployment: empty,
-    account: empty,
-    thisComputer: false,
-    allowed: false,
-    plainHttp: false,
-    devices: [],
-    cloudComputers: [],
-    availableSizes: [],
-    canManage: false,
-  },
-  { select: (bootstrap) => bootstrap.documents.computer, decode: (text) => ComputerDecoder.decode(text) },
-);
-const sandboxProvider = computer.field("sandboxProvider");
-const canConfigureComputers = computer.field("canConfigureComputers");
-const computerSettingsEnabled = computer.field("computerSettingsEnabled");
-const providers = computer.field("providers");
-const settingsOf = { deployment: computer.field("deployment"), account: computer.field("account") };
-const thisComputer = computer.field("thisComputer");
-const allowed = computer.field("allowed");
-const plainHttp = computer.field("plainHttp");
-const devices = computer.field("devices");
-const cloudComputers = computer.field("cloudComputers");
-const availableSizes = computer.field("availableSizes");
-const canManage = computer.field("canManage");
+const sandboxProvider = () => computerState().sandboxProvider;
+const canConfigureComputers = () => computerState().canConfigureComputers;
+const computerSettingsEnabled = () => computerState().computerSettingsEnabled;
+const providers = () => computerState().providers;
+const settingsOf = { deployment: () => computerState().deployment, account: () => computerState().account };
+const thisComputer = () => computerState().thisComputer;
+const allowed = () => computerState().allowed;
+const plainHttp = () => computerState().plainHttp;
+const devices = () => computerState().devices;
+const cloudComputers = () => computerState().cloudComputers;
+const availableSizes = () => computerState().availableSizes;
+const canManage = () => computerState().canManage;
 
 // rakazo apps/web/src/lib/computers/computer-sandbox.ts
 const computersAreUnavailable = (provider: string) => provider === "none" || provider === "";
 const canChooseOwnComputer = (provider: string) =>
   !!provider && !computersAreUnavailable(provider) && provider !== "desktop" && provider !== "fake";
-
-// Saving the provider, letting bots use this computer, changing a size and removing a computer change what bots may do: each waits for the server.
-const saveProvider = (scope: Scope, provider: string, values: Record<string, string>) => {
-  const fields = providers().find((item) => item.id === provider)?.fields ?? [];
-  const secrets = fields.filter((field) => field.kind === "secret");
-  const previous = settingsOf[scope]();
-  // Secrets are never stored in the document: only that one is saved.
-  const next: ProviderSettings = {
-    ...previous,
-    provider,
-    values: Object.fromEntries(Object.entries(values).filter(([key]) => !secrets.some((field) => field.key === key))),
-    savedSecrets: Object.fromEntries(
-      secrets
-        .filter((field) => values[field.key]?.trim() || (previous.provider === provider && previous.savedSecrets[field.key]))
-        .map((field) => [field.key, true]),
-    ),
-  };
-  // An account's choice covers only its Team Computers, never what the deployment runs.
-  return computer.commit({
-    kind: "computer.saveProvider",
-    target: scope,
-    values:
-      scope === "deployment"
-        ? { deployment: next, sandboxProvider: provider === "default" ? previous.defaultProvider : provider }
-        : { account: next },
-  });
-};
-const setAllowed = (value: boolean) =>
-  allowed() === value ? Promise.resolve() : computer.commit({ kind: "computer.setAllowed", values: { allowed: value } });
-const removeDevice = (id: string) =>
-  computer.commit({ kind: "computer.removeDevice", target: id, values: { devices: devices().filter((device) => device.id !== id) } });
-const setSize = (id: string, size: Size) =>
-  computer.commit({
-    kind: "computer.setSize",
-    target: id,
-    // rakazo's applySavedCloudComputerSize: the saved size is recorded, the shown one stays within the plan.
-    values: {
-      cloudComputers: cloudComputers().map((item) =>
-        item.id === id ? { ...item, size: availableSizes().includes(size) ? size : item.size, savedSize: size } : item,
-      ),
-    },
-  });
-
-/** "Saved" shows next to Save until the next edit or until the page closes, per scope. */
-const saved = signal<Record<string, boolean>>({});
-onConfirmed("computer/Computer", "computer.saveProvider", (_result, record) =>
-  saved.update((current) => ({ ...current, [record.target]: true })),
-);
 
 // rakazo's computerSizeLabel (packages/i18n/src/computer-usage.ts:23): the size's name with how many times faster than Standard it uses computer hours (billing.ts:13-17).
 const sizeItems: { value: Size; title: string }[] = [
@@ -121,23 +44,31 @@ const sizeItems: { value: Size; title: string }[] = [
 const sizeTitle = (size: Size) => sizeItems.find((item) => item.value === size)?.title ?? "";
 const computerName = (item: CloudComputer) => (item.scope === "team" ? "Team Computer" : (item.botName ?? "Private Computer"));
 
-/** Sizes the plan lacks are chosen only to see that it needs an upgrade: nothing is saved. Per-row notes live here until the page closes. */
-const beyondPlan = signal<Record<string, Size | undefined>>({});
-const changedSizes = signal<Record<string, boolean>>({});
-const chosenSize = signal<Record<string, Size | undefined>>({});
-onConfirmed("computer/Computer", "computer.setSize", (_result, record) =>
-  changedSizes.update((current) => ({ ...current, [record.target]: true })),
-);
-
 function CloudComputerRow(props: { item: CloudComputer; first: boolean }) {
-  const op = (): OpRef => ({ kind: "computer.setSize", target: props.item.id });
+  const pending = signal(false);
+  const error = signal<string | null>(null);
+  const changed = signal(false);
+  const beyondPlan = signal<Size | undefined>(undefined);
+  const chosenSize = signal<Size | undefined>(undefined);
+  const save = async (size: Size) => {
+    pending.set(true);
+    error.set(null);
+    chosenSize.set(size);
+    try {
+      await setSize(props.item.id, size);
+      changed.set(true);
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      pending.set(false);
+    }
+  };
   const name = () => computerName(props.item);
   const over = () => {
-    const size = beyondPlan()[props.item.id];
+    const size = beyondPlan();
     return size && !availableSizes().includes(size) ? size : undefined;
   };
-  const shown = () => over() ?? (isPending(op()) ? chosenSize()[props.item.id] : undefined) ?? props.item.size;
-  const failure = () => failedOp(op());
+  const shown = () => over() ?? (pending() ? chosenSize() : undefined) ?? props.item.size;
   return (
     <SettingsRow
       first={props.first}
@@ -149,20 +80,15 @@ function CloudComputerRow(props: { item: CloudComputer; first: boolean }) {
             class="w-auto min-w-32 shrink-0"
             items={sizeItems}
             value={shown()}
-            disabled={isPending(op())}
+            disabled={pending()}
             onChange={(value) => {
               const size = sizeItems.find((item) => item.value === value)?.value;
               if (!size) return;
-              const previous = failure();
-              if (previous) dismiss(previous.id);
-              changedSizes.update((current) => ({ ...current, [props.item.id]: false }));
-              // rakazo's computerSizeChoice (packages/contracts/src/computers/computer.ts:153).
+              error.set(null);
+              changed.set(false);
               const choice = !availableSizes().includes(size) ? "upgrade" : size === props.item.savedSize ? "unchanged" : "save";
-              beyondPlan.update((current) => ({ ...current, [props.item.id]: choice === "upgrade" ? size : undefined }));
-              if (choice === "save") {
-                chosenSize.update((current) => ({ ...current, [props.item.id]: size }));
-                void setSize(props.item.id, size);
-              }
+              beyondPlan.set(choice === "upgrade" ? size : undefined);
+              if (choice === "save") void save(size);
             }}
           />
         ) : (
@@ -173,13 +99,18 @@ function CloudComputerRow(props: { item: CloudComputer; first: boolean }) {
       <If when={over()}>
         <Text class="mt-2 text-[13px] text-muted-foreground">Your plan does not include this size.</Text>
       </If>
-      <If when={changedSizes()[props.item.id]}>
+      <If when={changed()}>
         <Text class="mt-2 text-[13px] text-muted-foreground">Applies on its next start.</Text>
       </If>
-      <If when={failure()}>
-        <Text role="alert" class="mt-2 text-[13px] text-destructive">
-          Could not change computer size
-        </Text>
+      <If when={error()}>
+        <FailureNote
+          message={error() ?? ""}
+          onDismiss={() => error.set(null)}
+          onRetry={() => {
+            const size = chosenSize();
+            if (size) void save(size);
+          }}
+        />
       </If>
     </SettingsRow>
   );
@@ -205,11 +136,12 @@ function ComputerProviderSettings(props: { scope: Scope; first?: boolean }) {
   // Drafts start from the stored values each time the form opens.
   const provider = signal(settings().provider);
   const values = signal<Record<string, string>>({ ...settings().values });
-  const saveOp = (): OpRef => ({ kind: "computer.saveProvider", target: props.scope });
-  const pending = () => isPending(saveOp());
+  const pending = signal(false);
+  const error = signal<string | null>(null);
+  const saved = signal(false);
   const descriptor = () => offered().find((item) => item.id === provider());
   const set = (patch: { provider?: string; values?: Record<string, string> }) => {
-    saved.update((current) => ({ ...current, [props.scope]: false }));
+    saved.set(false);
     if (patch.provider !== undefined) provider.set(patch.provider);
     if (patch.values) values.set(patch.values);
   };
@@ -220,9 +152,18 @@ function ComputerProviderSettings(props: { scope: Scope; first?: boolean }) {
     !(descriptor()?.fields ?? []).some(
       (candidate) => candidate.kind === "url" && values()[candidate.key] !== settings().values[candidate.key],
     );
-  const save = () => {
+  const save = async () => {
     if ((descriptor()?.fields ?? []).some((field) => field.required && !savedSecret(field) && !(values()[field.key] ?? "").trim())) return;
-    void saveProvider(props.scope, provider(), values());
+    pending.set(true);
+    error.set(null);
+    try {
+      await saveProvider(props.scope, provider(), values());
+      saved.set(true);
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      pending.set(false);
+    }
   };
   return (
     <If when={offered().length > 0}>
@@ -269,14 +210,12 @@ function ComputerProviderSettings(props: { scope: Scope; first?: boolean }) {
               </Field>
             )}
           </Each>
-          <If when={failedOp(saveOp())}>
-            <Text role="alert" class="text-[13px] text-destructive">
-              Could not save computer settings
-            </Text>
+          <If when={error()}>
+            <FailureNote message={error() ?? ""} onDismiss={() => error.set(null)} onRetry={() => void save()} />
           </If>
           <View class="flex-row items-center gap-3">
-            <TextButton label="Save" variant="primary" disabled={pending()} onPress={save} />
-            <If when={saved()[props.scope]}>
+            <TextButton label="Save" variant="primary" loading={pending()} disabled={pending()} onPress={() => void save()} />
+            <If when={saved()}>
               <Text class="text-sm text-muted-foreground">Saved</Text>
             </If>
           </View>
@@ -349,8 +288,33 @@ function ComputerSettingsPanel() {
 
 /** The computers paired to this account; devices belong to the user, not to a Space (rakazo's ComputerDeviceSettings). */
 function ComputerDevices() {
-  const pending = () => isPending({ kind: ["computer.setAllowed", "computer.removeDevice"] });
-  const failure = () => failedOp({ kind: ["computer.setAllowed", "computer.removeDevice"] });
+  const pending = signal(false);
+  const error = signal<string | null>(null);
+  const retry = signal<(() => void) | null>(null);
+  const changeAllowed = async (value: boolean) => {
+    pending.set(true);
+    error.set(null);
+    retry.set(() => void changeAllowed(value));
+    try {
+      await setAllowed(value);
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      pending.set(false);
+    }
+  };
+  const remove = async (id: string) => {
+    pending.set(true);
+    error.set(null);
+    retry.set(() => void remove(id));
+    try {
+      await removeDevice(id);
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      pending.set(false);
+    }
+  };
   return (
     <If when={devices().length > 0 || thisComputer() || plainHttp()}>
       <SettingsGroup title="Your devices">
@@ -364,11 +328,7 @@ function ComputerDevices() {
                   label="Let bots use this computer"
                   checked={allowed()}
                   disabled={pending()}
-                  onChange={(value) => {
-                    const previous = failure();
-                    if (previous) dismiss(previous.id);
-                    void setAllowed(value);
-                  }}
+                  onChange={(value) => void changeAllowed(value)}
                 />
               </If>
             }
@@ -389,22 +349,14 @@ function ComputerDevices() {
                     icon="trash"
                     label={`Remove ${device().name}`}
                     disabled={pending()}
-                    onPress={() => {
-                      const previous = failure();
-                      if (previous) dismiss(previous.id);
-                      void removeDevice(device().id);
-                    }}
+                    onPress={() => void remove(device().id)}
                   />
                 }
               />
             )}
           </Each>
-          <If when={failure()}>
-            {(record) => (
-              <Text role="alert" class="px-4 py-3 text-[13px] text-destructive">
-                {record().kind === "computer.removeDevice" ? "Could not remove" : "Could not change"}
-              </Text>
-            )}
+          <If when={error()}>
+            <FailureNote message={error() ?? ""} onDismiss={() => error.set(null)} onRetry={() => retry()?.()} />
           </If>
         </View>
       </SettingsGroup>
@@ -414,12 +366,6 @@ function ComputerDevices() {
 
 /** Settings > Computer: the provider card, the cloud computers' sizes and this account's devices. */
 export function ComputerSettings() {
-  cleanup(() => {
-    saved.set({});
-    beyondPlan.set({});
-    changedSizes.set({});
-    chosenSize.set({});
-  });
   const showSetup = () =>
     computerSettingsEnabled() &&
     (canConfigureComputers() || canChooseOwnComputer(sandboxProvider()) || computersAreUnavailable(sandboxProvider()));

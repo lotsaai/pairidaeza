@@ -16,7 +16,7 @@ import {
   thinkingLabel,
 } from "../state";
 import { TextButton } from "../../../components/TextButton";
-import { isPending } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 
 type Fields = { contextWindow: string; maxTokens: string; images: boolean; maxImagesPerPrompt: string; thinkingLevel: ThinkingLevel };
 
@@ -60,8 +60,7 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
   const fields = () => edited() ?? saved();
   const error = signal<string | null>(null);
   const notice = signal<string | null>(null);
-  const op = () => ({ kind: "model.saveModelSettings", target: `${props.credential.id}:${props.modelId}` });
-  const pending = () => isPending(op());
+  const pending = signal(false);
   const runs = () => credential().modelDefaults?.[props.modelId];
   const compatible = () => credential().provider === OPENAI_COMPATIBLE;
   const defaults = () =>
@@ -79,13 +78,16 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
     if (pending()) return;
     error.set(null);
     notice.set(null);
-    void saveModelSettings(props.credential.id, props.modelId, settings).then(
-      () => {
-        edited.set(null);
-        notice.set("Saved.");
-      },
-      () => undefined, // the failed record shows above the fields
-    );
+    pending.set(true);
+    void saveModelSettings(props.credential.id, props.modelId, settings)
+      .then(
+        () => {
+          edited.set(null);
+          notice.set("Saved.");
+        },
+        (cause) => error.set(failureText(cause)),
+      )
+      .finally(() => pending.set(false));
   };
   /** core model-settings-form.ts:modelSettingsRequest */
   const save = () => {
@@ -127,7 +129,7 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
   };
   return (
     <View>
-      <ModelError class="mb-4" message={error()} op={op()} copy="Could not save model settings" />
+      <ModelError class="mb-4" message={error()} />
       <ModelNotice class="mb-4" message={notice()} />
       <ModelSettingsFields
         disabled={pending()}
@@ -154,7 +156,7 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
       <If when={dirty() || customized()}>
         <View class="mt-4 flex-row items-center gap-2">
           <If when={dirty()}>
-            <TextButton variant="secondary" label="Save" busyLabel="Saving…" busy={pending()} onPress={save} />
+            <TextButton variant="secondary" label="Save" busyLabel="Saving…" loading={pending()} onPress={save} />
           </If>
           <If when={customized()}>
             <TextButton variant="ghost" label="Reset to defaults" disabled={pending()} onPress={() => run({})} />

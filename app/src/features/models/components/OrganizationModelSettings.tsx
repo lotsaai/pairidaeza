@@ -4,7 +4,7 @@ import { AppMenu } from "../../../components/AppMenu";
 import { MenuRow } from "../../../components/MenuRow";
 import { SelectField } from "../../../components/SelectField";
 import { TextButton } from "../../../components/TextButton";
-import { isPending } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { ModelError } from "./ModelError";
 import { OrganizationFormField } from "./OrganizationFormField";
 import { allProviders, OPENAI_COMPATIBLE, organization, saveOrganization } from "../state";
@@ -21,7 +21,22 @@ export function OrganizationModelSettings() {
   const modelId = signal("");
   const label = signal("");
   const key = signal("");
-  const pending = () => isPending({ kind: "model.organization" });
+  const pending = signal(false);
+  const error = signal<string | null>(null);
+  const save = async (change: Parameters<typeof saveOrganization>[0]) => {
+    if (pending()) return false;
+    pending.set(true);
+    error.set(null);
+    try {
+      await saveOrganization(change);
+      return true;
+    } catch (cause) {
+      error.set(failureText(cause));
+      return false;
+    } finally {
+      pending.set(false);
+    }
+  };
   const options = () => {
     const list = [
       { value: "", title: "Use saved main model" },
@@ -40,7 +55,7 @@ export function OrganizationModelSettings() {
         { label: "Remove", role: "destructive", id: "yes" },
       ],
     });
-    if (result.action === "yes") void saveOrganization({ kind: "remove", id: entry.id }).catch(() => undefined); // the failed record shows below
+    if (result.action === "yes") void save({ kind: "remove", id: entry.id });
   };
   const submit = () => {
     const chosen = provider();
@@ -52,16 +67,15 @@ export function OrganizationModelSettings() {
       (chosen === OPENAI_COMPATIBLE && !baseUrl().trim())
     )
       return;
-    void saveOrganization({
+    void save({
       kind: "create",
       provider: chosen,
       modelId: modelId().trim(),
       label: label().trim(),
       ...(chosen === OPENAI_COMPATIBLE ? { baseUrl: baseUrl().trim() } : {}),
-    }).then(
-      () => adding.set(false),
-      () => undefined, // the failed record shows below
-    );
+    }).then((saved) => {
+      if (saved) adding.set(false);
+    });
   };
   return (
     <If when={view().connections.length > 0 || view().selectedId || view().canManage}>
@@ -74,7 +88,7 @@ export function OrganizationModelSettings() {
               items={options()}
               value={view().selectedId ?? ""}
               disabled={pending()}
-              onChange={(id) => void saveOrganization({ kind: "select", id: id || null }).catch(() => undefined)}
+              onChange={(id) => void save({ kind: "select", id: id || null })}
             />
           </View>
         </If>
@@ -123,7 +137,7 @@ export function OrganizationModelSettings() {
             </View>
           </View>
         </If>
-        <ModelError op={{ kind: "model.organization" }} copy="Could not save organization model" />
+        <ModelError message={error()} />
       </View>
     </If>
   );

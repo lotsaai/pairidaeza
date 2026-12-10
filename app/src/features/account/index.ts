@@ -1,4 +1,4 @@
-import "./feature";
+export { accountLayers, accountSettings, accountSettingsHeaders, SignedOut } from "./feature";
 export { accountDisplay, displayName } from "./accountDisplay";
 export { AccountAccess, accountSecurity, LinkSsoRow } from "./components/AccountAccess";
 export type { SignInProvider } from "./components/AccountAccess";
@@ -7,5 +7,5 @@ export { ApiKeysSettings } from "./components/ApiKeysSettings";
 export { PasskeySettings } from "./components/PasskeySettings";
 export { TrustedLinkSitesSettings } from "./components/TrustedLinkSitesSettings";
 export { AccountMenu } from "./pages/AccountMenu";
-export { activeOrganization } from "./organizations";
+export { activeOrganization, loadChosenOrganization, useOrganizations } from "./organizations";
 export { currentAccount } from "./state";

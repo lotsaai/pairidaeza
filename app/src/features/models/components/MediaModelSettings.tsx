@@ -1,4 +1,5 @@
-import { View } from "nsh";
+import { signal, View } from "nsh";
+import { failureText } from "../../../components/FailureNote";
 import { SectionHeading } from "../../../components/SectionHeading";
 import { ModelError } from "./ModelError";
 import { RoleModelPicker, rolePickerTrigger } from "./RoleModelPicker";
@@ -9,6 +10,7 @@ const titles = { image: "Image model", video: "Video model" } as const;
 
 /** The image and video models bots use, shown once one of the member's connections makes them (rakazo media-model-settings.tsx). */
 export function MediaModelSettings() {
+  const errors = signal<Partial<Record<"image" | "video", string>>>({});
   return (
     <Each of={["image", "video"] as const} key={(role) => role}>
       {(role) => {
@@ -48,13 +50,19 @@ export function MediaModelSettings() {
                       const option = view().options.find(
                         (entry) => entry.credentialId === picked?.credentialId && entry.modelId === picked.id,
                       );
-                      if (option) void saveMedia(role(), option);
+                      if (option) {
+                        const key = role();
+                        errors.update((current) => ({ ...current, [key]: undefined }));
+                        void saveMedia(key, option).catch((cause) =>
+                          errors.update((current) => ({ ...current, [key]: failureText(cause) })),
+                        );
+                      }
                     }}
                     onConnect={() => undefined}
                   />
                 </View>
               </View>
-              <ModelError op={{ kind: "model.setMedia", target: role() }} copy="Couldn't save. Try again." />
+              <ModelError message={errors()[role()]} />
             </View>
           </If>
         );

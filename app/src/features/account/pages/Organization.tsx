@@ -13,7 +13,7 @@ import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsLinkRow } from "../components/SettingsLinkRow";
 import { SettingsRow } from "../../../components/SettingsRow";
 import { MenuRow } from "../../../components/MenuRow";
-import { isPending } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import {
   activeOrganization,
   allOrganizations,
@@ -78,8 +78,8 @@ export function OrganizationOptionsMenu() {
                     deleting.set(false);
                     confirmingDelete.set(false);
                   },
-                  (reason: Error | string) => {
-                    deleteError.set(reason instanceof Error ? reason.message : "Could not continue");
+                  (error: Error) => {
+                    deleteError.set(failureText(error));
                     deleting.set(false);
                   },
                 );
@@ -97,13 +97,18 @@ export function OrganizationOptionsMenu() {
 }
 
 function Main(props: { organization: OrganizationRecord }) {
-  const rename = () => ({ kind: "organization.rename", target: props.organization.id });
+  const renaming = signal(false);
+  const renameError = signal<string | null>(null);
   const save = () => {
     const trimmed = draft()?.trim();
-    if (isPending(rename())) return;
+    if (renaming()) return;
     draft.set(null);
     if (!trimmed || trimmed === props.organization.name) return;
-    void renameOrganization(props.organization.id, trimmed);
+    renaming.set(true);
+    renameError.set(null);
+    renameOrganization(props.organization.id, trimmed)
+      .catch((error: Error) => renameError.set(failureText(error)))
+      .finally(() => renaming.set(false));
   };
   // Alone in it, its owner is offered to invite someone instead of a count of one.
   const inviteFirst = () => props.organization.memberCount === 1 && canManageMembers(props.organization);
@@ -116,7 +121,8 @@ function Main(props: { organization: OrganizationRecord }) {
         <>
           <SettingsRow
             first
-            op={rename()}
+            error={renameError()}
+            onDismiss={() => renameError.set(null)}
             label="Name"
             control={
               <If when={props.organization.canManage} else={<Text>{props.organization.name}</Text>}>
@@ -125,7 +131,7 @@ function Main(props: { organization: OrganizationRecord }) {
                     class="w-56"
                     maxLength={60}
                     accessibilityLabel="Name"
-                    disabled={isPending(rename())}
+                    disabled={renaming()}
                     value={draft() ?? props.organization.name}
                     onChange={({ value }) => draft.set(value)}
                     onSubmit={save}

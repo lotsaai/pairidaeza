@@ -1,10 +1,11 @@
 // Navigation and surface state: one stack records what is open on every width; the wide layout derives from it.
-// The shell knows no other feature: each declares its routes (`Routes`, by declaration merging) and how they show (`RouteDef`).
+// The shell knows no other feature: the app's entry composes each feature's routes (`Routes`, by declaration merging) and how
+// they show (`RouteDef`), and `Root` hands them here.
 import { type Accessor, computed, effect, type JSX, LayoutAnimation, reduceMotion, signal, untracked, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Kept } from "pairidaeza/native";
-import { persistedPerUser } from "../../lib/persisted";
-import { registry } from "../../lib/registry";
+import { sessionUser } from "../../lib/auth";
+import { keep, readKept, userKey } from "../../lib/persisted";
 
 /** Every route by name. The shell's own is `home`, the first page; a feature adds its routes by declaration merging:
  * `declare module "…/shell/nav" { interface Routes { chat: { name: "chat"; id: string } } }`. */
@@ -36,19 +37,17 @@ export interface HomeDef extends RouteDef<Routes["home"]> {
 
 export type RouteDefs = { home?: HomeDef } & { [K in Exclude<keyof Routes, "home">]?: RouteDef<Routes[K]> };
 
-/** Every feature's routes; a later definition of a name replaces an earlier one. */
-export const routes = registry<RouteDefs>();
+/** Every feature's routes, as the app's entry composed them. */
+const routeDefs = signal<RouteDefs>({});
 
-const defs = computed(() => {
-  const all = new Map<string, RouteDef<Route>>();
-  for (const defined of routes.items()) for (const [name, def] of Object.entries(defined)) if (def) all.set(name, def);
-  return all;
-});
-const home = computed(() => routes.items().reduce<HomeDef | undefined>((found, defined) => defined.home ?? found, undefined));
+/** Takes the app's routes: `Root` calls it once, as it is made. */
+export const useRouteDefs = (defs: RouteDefs) => routeDefs.set(defs);
 
-/** How `route` shows, once its feature has registered it. */
-export const defOf = (route: Route): RouteDef<Route> | undefined => defs().get(route.name);
-export const homeDef = () => home();
+/** How `route` shows. */
+export const defOf = (route: Route): RouteDef<Route> | undefined =>
+  (routeDefs() as Record<string, RouteDef<Route> | undefined>)[route.name];
+/** The home route's definition. */
+export const homeDef = () => routeDefs().home;
 
 export const nav = createNavStack<Route>([{ name: "home" }]);
 
@@ -77,13 +76,16 @@ export const liveRoutes = computed((): readonly Route[] => {
   return stale === -1 ? routes : routes.slice(0, stale);
 });
 
-// One rule for every deletion, from any device: the stack keeps the routes that still exist.
-effect(() => {
-  const live = liveRoutes();
-  untracked(() => {
-    if (live.length !== nav.routes().length) nav.setRoutes([...live]);
+/** Keeps the stack to the routes that still exist, for as long as the calling component lives: one rule for every deletion, from
+ * any device. */
+export function useLiveRoutes() {
+  effect(() => {
+    const live = liveRoutes();
+    untracked(() => {
+      if (live.length !== nav.routes().length) nav.setRoutes([...live]);
+    });
   });
-});
+}
 
 /** Moves the stack to `next`: no change is no write; one route more or less on top is a push or a pop, so phones animate it; anything else replaces the stack. */
 export function go(next: readonly Route[]) {
@@ -98,7 +100,7 @@ export function go(next: readonly Route[]) {
 /** What the wide layout's main column shows: the top route under the panel, or what the home route puts there. */
 export const mainRoute = computed((): Route | null => {
   const top = topOf(withoutPanel(liveRoutes()));
-  return top && top.name !== "home" ? top : (home()?.main?.() ?? null);
+  return top && top.name !== "home" ? top : (homeDef()?.main?.() ?? null);
 });
 
 /** The open panel: the top route when its feature shows it as one; else null. */
@@ -139,12 +141,24 @@ export function leave(route: Route) {
   if (at !== -1) go(routes.slice(0, at));
 }
 
-/** The sidebar folded to the 72pt rail on wide windows: the user's choice, kept per user. */
-export const sidebarCollapsed = persistedPerUser("pairidaeza.sidebarCollapsed", false, (text) => Kept.flag(text));
+const SIDEBAR_COLLAPSED = "pairidaeza.sidebarCollapsed";
+const collapsed = signal(false);
+/** The sidebar folded to the 72pt rail on wide windows: the user's choice, kept per user (tracked where read). */
+export const sidebarCollapsed = () => collapsed();
+/** Folds or unfolds the sidebar, and keeps the choice for the signed-in user. */
+export function setSidebarCollapsed(next: boolean) {
+  collapsed.set(next);
+  const user = sessionUser();
+  if (user) keep(userKey(SIDEBAR_COLLAPSED, user.id), next);
+}
+/** Reads the signed-in user's choice. */
+export async function loadSidebarCollapsed(userId: string) {
+  collapsed.set((await readKept(userKey(SIDEBAR_COLLAPSED, userId), (text) => Kept.flag(text))) ?? false);
+}
 /** While the sidebar's edge is dragged: whether it shows as the rail, as `Workspace` reports it; null otherwise. */
 export const sidebarPreview = signal<boolean | null>(null);
 /** The sidebar shows as the rail: dragged there, or folded. Phones never show the rail. */
-export const sidebarRail = computed(() => wide() && (sidebarPreview() ?? sidebarCollapsed()));
+export const sidebarRail = computed(() => wide() && (sidebarPreview() ?? collapsed()));
 
 /** A full-screen overlay a feature owns. */
 export interface Overlay {
@@ -167,6 +181,3 @@ export function createOverlay(): Overlay {
   };
   return overlay;
 }
-
-/** Dialogs and overlays every feature draws above the shell, in registration order. */
-export const layers = registry<() => JSX.Element>();

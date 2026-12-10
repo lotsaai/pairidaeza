@@ -1,2 +1,2 @@
-import "./feature";
-export { openSettings, settingsHeaders, settingsSections } from "./Settings";
+export { settingsSearch } from "./feature";
+export { openSettings, SettingsModal, type SettingsSection } from "./Settings";

@@ -13,18 +13,21 @@ import { Spinner } from "../../../components/Spinner";
 import { NavRow } from "../../../components/NavRow";
 import { SwitchRow } from "../../../components/SwitchRow";
 import { TextButton } from "../../../components/TextButton";
-import { isBusy } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { closePanel, wide } from "../../shell";
 import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../panel";
 import {
   addRoutine,
   botById,
+  botSaveFailure,
+  dismissBotSaveFailure,
   pagesOf,
   removeRoutine,
   type Routine,
   routineById,
   routinesOf,
   runRoutine,
+  saveBotAgain,
   updateBot,
   updateRoutine,
 } from "../state";
@@ -36,6 +39,24 @@ const tabs: { value: PanelTab; label: string }[] = [
   { value: "pages", label: "Pages" },
   { value: "computer", label: "Computer" },
 ];
+
+/** Why the bot's edits are not saved: a lost race keeps them on screen until a reload, any other failure sends them again on Try again. */
+function BotSaveNote(props: { botId: string }) {
+  const failure = () => botSaveFailure(props.botId);
+  return (
+    <FailureNote
+      message={
+        failure()?.code === "conflict"
+          ? "Bot changed elsewhere. Reload to resolve the conflict; your edits remain here."
+          : failure()
+            ? failureText(failure())
+            : null
+      }
+      onDismiss={() => dismissBotSaveFailure(props.botId)}
+      onRetry={failure()?.code === "conflict" ? undefined : () => void saveBotAgain(props.botId)}
+    />
+  );
+}
 
 /** Back to a tab's list from one of its items. */
 function BackTo(props: { label: string; onPress: () => void }) {
@@ -119,7 +140,7 @@ function SettingsTab(props: { bot: Bot }) {
         checked={props.bot.notifyOnFinish}
         onChange={(on) => void updateBot(props.bot.id, { notifyOnFinish: on })}
       />
-      <FailureNote kind="bot.update" target={props.bot.id} />
+      <BotSaveNote botId={props.bot.id} />
     </View>
   );
 }
@@ -133,31 +154,63 @@ async function confirmDeleteRoutine(routine: Routine) {
       { label: "Delete", role: "destructive", id: "delete" },
     ],
   });
-  if (action !== "delete") return;
-  void removeRoutine(routine.id);
+  return action === "delete";
 }
 
 function RoutineEditor(props: { routine: Routine }) {
   const r = () => props.routine;
+  const running = signal<"remove" | "run" | null>(null);
+  const error = signal<string | null>(null);
+  const change = async (patch: Partial<Omit<Routine, "id" | "botId">>) => {
+    error.set(null);
+    try {
+      await updateRoutine(r().id, patch);
+    } catch (failure) {
+      error.set(failureText(failure));
+    }
+  };
+  const remove = async () => {
+    if (!(await confirmDeleteRoutine(r()))) return;
+    running.set("remove");
+    error.set(null);
+    try {
+      await removeRoutine(r().id);
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
+  };
+  const runNow = async () => {
+    running.set("run");
+    error.set(null);
+    try {
+      await runRoutine(r().id);
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
+  };
   return (
     <View class="gap-5">
       <BackTo label="Routines" onPress={() => panelRoutineId.set(null)} />
       <Field label="Name">
-        <Input value={r().name} onChange={({ value }) => void updateRoutine(r().id, { name: value })} />
+        <Input value={r().name} onChange={({ value }) => void change({ name: value })} />
       </Field>
       <Field label="Instruction">
         <Input
           value={r().instruction}
-          onChange={({ value }) => void updateRoutine(r().id, { instruction: value })}
+          onChange={({ value }) => void change({ instruction: value })}
           multiline
           placeholder="What to do each time it runs"
           class="min-h-24"
         />
       </Field>
       <Field label="Schedule">
-        <Input value={r().schedule} onChange={({ value }) => void updateRoutine(r().id, { schedule: value })} />
+        <Input value={r().schedule} onChange={({ value }) => void change({ schedule: value })} />
       </Field>
-      <SwitchRow label="Active" checked={r().active} onChange={(active) => void updateRoutine(r().id, { active })} />
+      <SwitchRow label="Active" checked={r().active} onChange={(active) => void change({ active })} />
       <View class="gap-2">
         <SectionTitle>Recent runs</SectionTitle>
         <If when={r().runs.length > 0} else={<Text class="px-1 text-sm text-muted-foreground">Not run yet</Text>}>
@@ -171,28 +224,37 @@ function RoutineEditor(props: { routine: Routine }) {
           </Each>
         </If>
       </View>
-      <FailureNote kind={["routine.update", "routine.remove", "routine.run"]} target={r().id} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} />
       <View class="flex-row justify-between">
         <TextButton
           variant="danger"
           icon="trash"
           label="Delete…"
           accessibilityLabel="Delete routine"
-          op={{ kind: "routine.remove", target: r().id }}
-          onPress={() => void confirmDeleteRoutine(r())}
+          loading={running() === "remove"}
+          onPress={() => void remove()}
         />
-        <TextButton
-          label="Run now"
-          op={{ kind: "routine.run", target: r().id }}
-          busyLabel="Running…"
-          onPress={() => void runRoutine(r().id)}
-        />
+        <TextButton label="Run now" loading={running() === "run"} busyLabel="Running…" onPress={() => void runNow()} />
       </View>
     </View>
   );
 }
 
 function RoutineList(props: { bot: Bot }) {
+  const adding = signal(false);
+  const error = signal<string | null>(null);
+  /** A new routine opens in the editor once it is saved. */
+  const add = async () => {
+    adding.set(true);
+    error.set(null);
+    try {
+      panelRoutineId.set((await addRoutine(props.bot.id)).id);
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      adding.set(false);
+    }
+  };
   return (
     <View class="gap-2">
       <Each of={routinesOf(props.bot.id)} key={(r) => r.id}>
@@ -211,17 +273,17 @@ function RoutineList(props: { bot: Bot }) {
         <Text class="px-1 py-2 text-sm text-muted-foreground">No routines yet. A routine runs an instruction on a schedule.</Text>
       </If>
       <Button
-        onPress={() => void addRoutine(props.bot.id)}
-        disabled={isBusy({ kind: "routine.add", target: props.bot.id })}
-        busy={isBusy({ kind: "routine.add", target: props.bot.id })}
+        onPress={() => void add()}
+        disabled={adding()}
+        busy={adding()}
         class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent disabled:opacity-40"
       >
-        <If when={isBusy({ kind: "routine.add", target: props.bot.id })} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
+        <If when={adding()} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
           <Spinner />
         </If>
         <Text class="text-sm text-muted-foreground">New routine</Text>
       </Button>
-      <FailureNote kind="routine.add" target={props.bot.id} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void add()} />
     </View>
   );
 }
@@ -296,7 +358,7 @@ function ComputerTab(props: { bot: Bot }) {
         value={props.bot.computerMode}
         onChange={(computerMode) => void updateBot(props.bot.id, { computerMode })}
       />
-      <FailureNote kind="bot.update" target={props.bot.id} />
+      <BotSaveNote botId={props.bot.id} />
     </View>
   );
 }

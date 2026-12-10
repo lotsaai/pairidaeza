@@ -11,7 +11,7 @@ import { TextButton } from "../../../components/TextButton";
 import { MenuRow } from "../../../components/MenuRow";
 import { wide } from "../../shell";
 import { Browse, resetBrowse } from "./browse";
-import { appById, appCount, connectedCount, connectedMarks } from "../catalog";
+import { appById, appCount, connectedCount, connectedMarks, isConnected } from "../catalog";
 import { ConnectorDetail } from "./connector";
 import { beginSource, GithubImport, McpBrowse, openMcpBrowse, sourceChoices, SourceForm } from "../components/forms";
 import { Manage } from "./manage";
@@ -155,6 +155,10 @@ function Content(props: { route: Route }) {
 }
 
 export function IntegrationsModal() {
+  effect(() => {
+    const route = top();
+    if (route?.name === "connector" && !isConnected(route.id)) untracked(() => stack.pop());
+  });
   // Closed, it forgets where it was: the next opening starts at Browse.
   effect(() => {
     if (integrationsOverlay.shown()) return;

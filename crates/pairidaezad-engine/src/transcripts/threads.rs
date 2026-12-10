@@ -255,15 +255,19 @@ impl Transcripts {
     )
   }
 
-  /// Replace the caller's state of a chat; the section must be one of theirs in the chat's space, and the unread marker a message of
-  /// the chat.
+  /// Change the supplied fields of the caller's chat state; section and marker must belong to the caller and chat.
   ///
   /// # Errors
   /// Returns not found, an invalid-message-id error for a marker that is not a UUIDv7, an invalid relationship for a section that is
   /// not the caller's in the chat's space or a marker that is not a message of the chat, or a database error.
   pub async fn set_state(&self, caller: &Identity, id: &str, state: ChatState) -> Result<()> {
-    let snoozed_until = state.snoozed_until.map(system_time).transpose()?;
-    let unread_marker = state.unread_marker.as_deref().map(MessageId::parse).transpose()?;
+    let snoozed_until = state.snoozed_until.flatten().map(system_time).transpose()?;
+    let unread_marker = state
+      .unread_marker
+      .as_ref()
+      .and_then(Option::as_deref)
+      .map(MessageId::parse)
+      .transpose()?;
     let client = self.pool.get().await?;
     let saved = UpsertThreadState::builder()
       .pinned(state.pinned)
@@ -271,7 +275,10 @@ impl Transcripts {
       .unread(state.unread)
       .unread_marker(unread_marker.map(|marker| *marker.as_ref()))
       .snoozed_until(snoozed_until.as_ref())
-      .section_id(state.section_id.as_deref())
+      .section_id(state.section_id.as_ref().and_then(Option::as_deref))
+      .set_unread_marker(state.unread_marker.is_some())
+      .set_snoozed_until(state.snoozed_until.is_some())
+      .set_section_id(state.section_id.is_some())
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .id(id)
@@ -408,14 +415,7 @@ mod tests {
   }
 
   fn state() -> ChatState {
-    ChatState {
-      pinned: false,
-      archived: false,
-      unread: false,
-      unread_marker: None,
-      snoozed_until: None,
-      section_id: None,
-    }
+    ChatState::default()
   }
 
   async fn chats(database: &Database, person: &Person) -> Vec<Chat> {
@@ -507,11 +507,11 @@ mod tests {
         &ada.identity,
         &shared,
         ChatState {
-          pinned: true,
-          unread: true,
-          unread_marker: Some(marker.clone()),
-          snoozed_until: Some(snoozed_until),
-          section_id: Some(ada_section.id.clone()),
+          pinned: Some(true),
+          unread: Some(true),
+          unread_marker: Some(Some(marker.clone())),
+          snoozed_until: Some(Some(snoozed_until)),
+          section_id: Some(Some(ada_section.id.clone())),
           ..state()
         },
       )
@@ -554,7 +554,7 @@ mod tests {
           &bob.identity,
           &shared,
           ChatState {
-            section_id: Some(ada_section.id.clone()),
+            section_id: Some(Some(ada_section.id.clone())),
             ..state()
           }
         )
@@ -566,7 +566,7 @@ mod tests {
         &bob.identity,
         &shared,
         ChatState {
-          section_id: Some(bob_section.id.clone()),
+          section_id: Some(Some(bob_section.id.clone())),
           ..state()
         },
       )
@@ -588,7 +588,7 @@ mod tests {
             &ada.identity,
             &shared,
             ChatState {
-              unread_marker: Some(lab_message),
+              unread_marker: Some(Some(lab_message)),
               ..state()
             }
           )
@@ -603,7 +603,7 @@ mod tests {
           &ada.identity,
           &shared,
           ChatState {
-            unread_marker: Some("message-1".into()),
+            unread_marker: Some(Some("message-1".into())),
             ..state()
           }
         )
@@ -617,7 +617,7 @@ mod tests {
             &ada.identity,
             &lab_bot,
             ChatState {
-              section_id: Some(ada_section.id.clone()),
+              section_id: Some(Some(ada_section.id.clone())),
               ..state()
             }
           )
@@ -660,6 +660,36 @@ mod tests {
     let ada_chat = chat(database, &ada, &shared).await;
     assert_eq!(ada_chat.section_id, None, "its chats return to the plain list");
     assert!(ada_chat.pinned, "and keep the rest of their state");
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn partial_chat_updates_preserve_other_fields(database: &mut Database) {
+    let ada = sign_in(database, "ada").await;
+    let id = bot(database, &ada, &ada.space_id, "Bot").await;
+    let threads = &database.engine.transcripts;
+    let (pinned, unread) = tokio::join!(
+      threads.set_state(
+        &ada.identity,
+        &id,
+        ChatState {
+          pinned: Some(true),
+          ..state()
+        }
+      ),
+      threads.set_state(
+        &ada.identity,
+        &id,
+        ChatState {
+          unread: Some(true),
+          ..state()
+        }
+      ),
+    );
+    pinned.expect("pin");
+    unread.expect("mark unread");
+    let saved = chat(database, &ada, &id).await;
+    assert_eq!((saved.pinned, saved.unread), (true, true));
   }
 
   #[test_context(Database)]
@@ -831,8 +861,8 @@ mod tests {
         &ada.identity,
         &launch.id,
         ChatState {
-          pinned: true,
-          section_id: Some(section.id),
+          pinned: Some(true),
+          section_id: Some(Some(section.id)),
           ..state()
         },
       )

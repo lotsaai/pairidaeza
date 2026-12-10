@@ -10,16 +10,17 @@ import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import type { IconName } from "../../components/icons";
 import { TextButton } from "../../components/TextButton";
-import { isBusy } from "../../lib/ops";
-import { persisted } from "../../lib/persisted";
+import { failureText } from "../../components/FailureNote";
 import { leave, wide } from "../shell";
-import { allArtifacts, type Artifact, deleteArtifact } from "./state";
+import { allArtifacts, type Artifact, artifactsViewMode, deleteArtifact, setArtifactsViewMode } from "./state";
 import { botById } from "../bots";
-import { type ArtifactsViewMode, Kept } from "pairidaeza/native";
 
-const viewMode = persisted<ArtifactsViewMode>("pairidaeza.artifactsViewMode", "grid", (text) => Kept.artifactsViewMode(text));
 const query = signal<string | null>(null);
 const selectedId = signal<string | null>(null);
+/** Artifacts whose deletion is on its way, and why one failed, by artifact id. */
+const deleting = signal<ReadonlySet<string>>(new Set());
+const deleteErrors = signal<Readonly<Record<string, string>>>({});
+const withoutError = (id: string) => deleteErrors.update((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
 
 const TYPE_LABELS: Record<string, string> = {
   "text/markdown": "MD",
@@ -70,7 +71,30 @@ async function confirmDelete(artifact: Artifact) {
     ],
   });
   if (action !== "delete") return;
-  void deleteArtifact(artifact.id);
+  await remove(artifact.id);
+}
+
+async function remove(id: string) {
+  deleting.update((ids) => new Set([...ids, id]));
+  withoutError(id);
+  try {
+    await deleteArtifact(id);
+  } catch (error) {
+    deleteErrors.update((all) => ({ ...all, [id]: failureText(error) }));
+  } finally {
+    deleting.update((ids) => new Set([...ids].filter((other) => other !== id)));
+  }
+}
+
+function DeleteNote(props: { artifact: Artifact; class: string }) {
+  return (
+    <FailureNote
+      message={deleteErrors()[props.artifact.id]}
+      onDismiss={() => withoutError(props.artifact.id)}
+      onRetry={() => void remove(props.artifact.id)}
+      class={props.class}
+    />
+  );
 }
 
 function Badge(props: { children: string }) {
@@ -94,14 +118,12 @@ function Maker(props: { botId: string; size: number }) {
   );
 }
 
-const deleteOp = (artifact: Artifact) => ({ kind: "artifact.delete", target: artifact.id });
-
 function DeleteButton(props: { artifact: Artifact }) {
   return (
     <IconButton
       icon="trash"
       label={`Delete ${props.artifact.name}`}
-      op={deleteOp(props.artifact)}
+      loading={deleting().has(props.artifact.id)}
       onPress={() => void confirmDelete(props.artifact)}
     />
   );
@@ -140,14 +162,14 @@ function Card(props: { artifact: Artifact }) {
       <View class="absolute bottom-2 right-2">
         <DeleteButton artifact={props.artifact} />
       </View>
-      <FailureNote {...deleteOp(props.artifact)} class="px-1 pt-1" />
+      <DeleteNote artifact={props.artifact} class="px-1 pt-1" />
     </View>
   );
 }
 
 function ListRow(props: { artifact: Artifact }) {
   return (
-    <View class={`${selectedId() === props.artifact.id ? "bg-accent/60" : ""} ${isBusy(deleteOp(props.artifact)) ? "opacity-60" : ""}`}>
+    <View class={`${selectedId() === props.artifact.id ? "bg-accent/60" : ""} ${deleting().has(props.artifact.id) ? "opacity-60" : ""}`}>
       <View class="flex-row items-center pr-2">
         <Button
           onPress={() => selectedId.set(props.artifact.id)}
@@ -171,7 +193,7 @@ function ListRow(props: { artifact: Artifact }) {
         </Button>
         <DeleteButton artifact={props.artifact} />
       </View>
-      <FailureNote {...deleteOp(props.artifact)} class="px-4 pb-2" />
+      <DeleteNote artifact={props.artifact} class="px-4 pb-2" />
     </View>
   );
 }
@@ -199,7 +221,7 @@ function Browsing() {
   return (
     <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="p-4">
       <If
-        when={viewMode() === "grid"}
+        when={artifactsViewMode() === "grid"}
         else={
           <View class="overflow-hidden rounded-xl border border-border">
             <Each of={matching()} key={(a) => a.id}>
@@ -295,8 +317,18 @@ export function ArtifactsPage() {
         <If when={allArtifacts().length > 0}>
           <View class="flex-row items-center gap-2">
             <Search />
-            <IconButton icon="layout-grid" label="Card view" selected={viewMode() === "grid"} onPress={() => viewMode.set("grid")} />
-            <IconButton icon="list" label="List view" selected={viewMode() === "list"} onPress={() => viewMode.set("list")} />
+            <IconButton
+              icon="layout-grid"
+              label="Card view"
+              selected={artifactsViewMode() === "grid"}
+              onPress={() => setArtifactsViewMode("grid")}
+            />
+            <IconButton
+              icon="list"
+              label="List view"
+              selected={artifactsViewMode() === "list"}
+              onPress={() => setArtifactsViewMode("list")}
+            />
           </View>
         </If>
       </View>

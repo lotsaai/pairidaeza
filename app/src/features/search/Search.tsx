@@ -4,7 +4,6 @@ import type { CommandItem } from "nsh/base";
 import { CommandMenu } from "../../components/CommandMenu";
 import { Modal } from "../../components/Modal";
 import { TextButton } from "../../components/TextButton";
-import { registry } from "../../lib/registry";
 
 /** A row of the palette and what choosing it does. */
 export interface SearchEntry {
@@ -26,10 +25,6 @@ export interface SearchSource {
   retry?(): void;
 }
 
-export const searchSources = registry<SearchSource>();
-
-const sources = computed(() => [...searchSources.items()].sort((a, b) => a.order - b.order));
-
 const open = signal(false);
 const query = signal("");
 
@@ -41,16 +36,16 @@ function setOpen(next: boolean) {
   });
 }
 
-keymap.bind("mod+k", () => setOpen(!open()), { when: "always" });
-
 /** What the palette's search line says. */
 export const paletteQuery = (): string => query();
 
-const loading = computed(() => sources().some((source) => source.status?.() === "loading"));
-const failed = computed(() => sources().filter((source) => source.status?.() === "failed"));
-
-export function SearchPalette() {
-  const entries = computed(() => sources().flatMap((source) => source.entries()));
+/** The palette. `sources` are what the features list in it; the app's entry composes them once. Its mod+k binding lives with it. */
+export function SearchPalette(props: { sources: readonly SearchSource[] }) {
+  keymap.bind("mod+k", () => setOpen(!open()), { when: "always" });
+  const sources = [...props.sources].sort((a, b) => a.order - b.order);
+  const loading = computed(() => sources.some((source) => source.status?.() === "loading"));
+  const failed = computed(() => sources.filter((source) => source.status?.() === "failed"));
+  const entries = computed(() => sources.flatMap((source) => source.entries()));
   return (
     <Modal open={open()} onOpenChange={({ open: next }) => setOpen(next)} size="lg" flush>
       <CommandMenu

@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
-import { dismiss, failedOp, isPending, type OpRef } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
+import { FailureNote } from "../../../components/FailureNote";
 import { Input } from "../../../components/Input";
 import { formatRelativeTime } from "../../../lib/relativeTime";
 import { SelectField } from "../../../components/SelectField";
@@ -97,12 +98,12 @@ export function SpendingLimitSettings(props: {
   payments: SpendingPayment[];
   /** Saves the limit, or removes it with null; rejects when the server refuses. */
   onSave: (limit: SpendingLimit | null) => Promise<void>;
-  op: OpRef;
 }) {
   const editing = signal<SpendingLimit | null>(null);
   const amountText = signal("");
-  const saving = () => isPending(props.op);
-  const failure = () => failedOp(props.op);
+  const saving = signal(false);
+  const failure = signal<string | null>(null);
+  let retry: SpendingLimit | null = null;
   const amount = () => parseLimitInput(amountText());
 
   function spentText({ currency, period }: SpendingLimit) {
@@ -116,19 +117,26 @@ export function SpendingLimitSettings(props: {
     const limit = props.status.limit;
     editing.set(limit ?? { amount: 0, currency: "usd", period: "month" });
     amountText.set(limit ? String(limit.amount / 100) : "");
-    const record = failure();
-    if (record) dismiss(record.id);
+    failure.set(null);
   }
-  function run(next: SpendingLimit | null) {
-    props.onSave(next).then(
-      () => editing.set(null),
-      () => undefined,
-    );
+  async function run(next: SpendingLimit | null) {
+    if (saving()) return;
+    retry = next;
+    saving.set(true);
+    failure.set(null);
+    try {
+      await props.onSave(next);
+      editing.set(null);
+    } catch (error) {
+      failure.set(failureText(error));
+    } finally {
+      saving.set(false);
+    }
   }
   function submit() {
     const current = editing();
     const value = amount();
-    if (current && value !== null) run({ ...current, amount: value });
+    if (current && value !== null) void run({ ...current, amount: value });
   }
 
   return (
@@ -181,15 +189,13 @@ export function SpendingLimitSettings(props: {
                 <TextButton label="Save" variant="primary" disabled={saving() || amount() === null} onPress={submit} />
                 <TextButton label="Cancel" variant="ghost" disabled={saving()} onPress={() => editing.set(null)} />
                 <If when={props.status.limit}>
-                  <TextButton label="Remove" variant="danger" disabled={saving()} onPress={() => run(null)} />
+                  <TextButton label="Remove" variant="danger" disabled={saving()} onPress={() => void run(null)} />
                 </If>
               </View>
             )}
           </If>
           <If when={failure()}>
-            <Text role="alert" class="-mt-1 text-[13px] text-destructive">
-              Could not save spending limit
-            </Text>
+            <FailureNote message={failure() ?? ""} onDismiss={() => failure.set(null)} onRetry={() => void run(retry)} />
           </If>
         </SettingsRow>
         <If when={props.payments.length > 0}>

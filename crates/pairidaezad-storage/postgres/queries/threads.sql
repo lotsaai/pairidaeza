@@ -78,12 +78,11 @@ WHERE t.space_id = $1 AND t.name IS NOT NULL
   AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 2
 RETURNING t.id;
 
--- Sets the caller's whole state of a thread; the section must be the caller's own in the thread's space, and the unread marker a
--- message of the thread.
+-- Changes only the supplied fields; a section must be the caller's own in the thread's space, and a marker a message of the thread.
 -- name: UpsertThreadState :one
 INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
-SELECT t.id, m.user_id, t.space_id, sqlc.arg(pinned), sqlc.arg(archived), sqlc.arg(unread), sqlc.narg(unread_marker)::uuid,
-  sqlc.narg(snoozed_until), sqlc.narg(section_id)::text
+SELECT t.id, m.user_id, t.space_id, COALESCE(sqlc.narg(pinned), false) AS pinned, COALESCE(sqlc.narg(archived), false) AS archived,
+  COALESCE(sqlc.narg(unread), false) AS unread, sqlc.narg(unread_marker)::uuid, sqlc.narg(snoozed_until), sqlc.narg(section_id)::text
 FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
@@ -93,8 +92,12 @@ WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND t.id = s
   AND (sqlc.narg(unread_marker)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages x WHERE x.id = sqlc.narg(unread_marker)::uuid AND x.thread_id = t.id))
 ON CONFLICT (thread_id, user_id) DO UPDATE SET
-  pinned = EXCLUDED.pinned, archived = EXCLUDED.archived, unread = EXCLUDED.unread, unread_marker = EXCLUDED.unread_marker,
-  snoozed_until = EXCLUDED.snoozed_until, section_id = EXCLUDED.section_id
+  pinned = COALESCE(sqlc.narg(pinned), thread_states.pinned),
+  archived = COALESCE(sqlc.narg(archived), thread_states.archived),
+  unread = COALESCE(sqlc.narg(unread), thread_states.unread),
+  unread_marker = CASE WHEN sqlc.arg(set_unread_marker)::boolean THEN EXCLUDED.unread_marker ELSE thread_states.unread_marker END,
+  snoozed_until = CASE WHEN sqlc.arg(set_snoozed_until)::boolean THEN EXCLUDED.snoozed_until ELSE thread_states.snoozed_until END,
+  section_id = CASE WHEN sqlc.arg(set_section_id)::boolean THEN EXCLUDED.section_id ELSE thread_states.section_id END
 RETURNING thread_id;
 
 -- Gives each listed thread the caller reaches the position of its place in the list; fewer rows than ids means some id is not theirs.

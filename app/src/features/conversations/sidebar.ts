@@ -2,7 +2,7 @@
 import { signal } from "nsh";
 import { Kept } from "pairidaeza/native";
 import { openChat } from "./navigation";
-import { persisted } from "../../lib/persisted";
+import { keep, readKept } from "../../lib/persisted";
 import { chatById } from "./state";
 import { setCurrentSpace } from "../spaces";
 import { type ActivityFilters, emptyFilters } from "./sidebar-logic";
@@ -18,11 +18,19 @@ export const activityFilters = signal<ActivityFilters>(emptyFilters());
 /** The filter fields under the search field. */
 export const filtersExpanded = signal(false);
 
+const SIDEBAR_FOLDS = "pairidaeza.sidebarFolds";
 /** Group keys folded against their default (open, unless a header says otherwise); kept across launches. */
-export const folds = persisted<string[]>("pairidaeza.sidebarFolds", [], (text) => Kept.keys(text));
+const folds = signal<string[]>([]);
+/** Reads the folds kept on this device. */
+export async function loadSidebarFolds(): Promise<void> {
+  folds.set((await readKept(SIDEBAR_FOLDS, (text) => Kept.keys(text))) ?? []);
+}
 export const isOpen = (key: string, defaultOpen = true) => defaultOpen !== folds().includes(key);
 export function toggle(key: string) {
-  folds.update((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]));
+  const keys = folds();
+  const next = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+  folds.set(next);
+  keep(SIDEBAR_FOLDS, next);
 }
 
 /** The bot row being dragged, and the row or header it would land on. */

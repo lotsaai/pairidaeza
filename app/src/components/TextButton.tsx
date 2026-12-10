@@ -1,6 +1,5 @@
 import { Text } from "nsh";
 import { Button } from "nsh/base";
-import { isBusy, type OpRef } from "../lib/ops";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Spinner } from "./Spinner";
@@ -18,33 +17,30 @@ const buttonVariants = {
 /** A labeled button in one of the app's variants. */
 export function TextButton(props: {
   label: string;
-  /** An icon before the label (the spinner takes its place while busy). */
+  /** An icon before the label (the spinner takes its place while loading). */
   icon?: IconName;
   variant?: keyof typeof buttonVariants;
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
-  /** The operation the button starts: while a pessimistic one is pending, the button is disabled, busy and shows `busyLabel`. */
-  op?: OpRef;
-  /** The label while `op` is pending. */
+  /** The action the button starts is running: the button is disabled, busy and shows `busyLabel`. */
+  loading?: boolean;
+  /** The label while `loading`. */
   busyLabel?: string;
-  /** The action is running for a reason other than `op` (a load): disabled, busy and shows `busyLabel`, like a pending `op`. */
-  busy?: boolean;
 }) {
   const variant = () => buttonVariants[props.variant ?? "default"];
-  const busy = () => isBusy(props.op) || props.busy === true;
   return (
     <Button
       accessibilityLabel={props.accessibilityLabel}
-      disabled={props.disabled || busy()}
-      busy={busy()}
+      disabled={props.disabled || props.loading}
+      busy={props.loading}
       onPress={props.onPress}
       class={`min-h-8 flex-row items-center justify-center gap-1.5 rounded-full px-4 py-1.5 disabled:opacity-40 ${variant().box}`}
     >
-      <If when={busy()} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone={variant().tone} />}</If>}>
+      <If when={props.loading} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone={variant().tone} />}</If>}>
         <Spinner size={14} tone={variant().tone} />
       </If>
-      <Text class={`text-sm font-medium ${variant().label}`}>{busy() && props.busyLabel ? props.busyLabel : props.label}</Text>
+      <Text class={`text-sm font-medium ${variant().label}`}>{props.loading && props.busyLabel ? props.busyLabel : props.label}</Text>
     </Button>
   );
 }

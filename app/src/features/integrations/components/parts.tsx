@@ -1,10 +1,11 @@
 // What every Integrations view shares: logos, rows, tiles and the removal confirmation.
-import { type JSX, Text, View } from "nsh";
+import { type JSX, signal, Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
 import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { SectionTitle } from "../../../components/SectionTitle";
 import { TextButton } from "../../../components/TextButton";
+import { failureText } from "../../../components/FailureNote";
 import { wide } from "../../shell";
 import type { CatalogApp as App, CatalogPlugin as Plugin } from "pairidaeza/native";
 import { connectApp, isConnected } from "../catalog";
@@ -66,6 +67,20 @@ export function Cell(props: { children: JSX.Element }) {
 
 /** An app in the catalog with its Add or Added button; a connected app opens its page. */
 export function AppTile(props: { app: App }) {
+  const loading = signal(false);
+  const error = signal<string | null>(null);
+  const connect = async () => {
+    if (loading()) return;
+    loading.set(true);
+    error.set(null);
+    try {
+      await connectApp(props.app.id);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      loading.set(false);
+    }
+  };
   const added = () => isConnected(props.app.id);
   const open = () => go({ name: "connector", id: props.app.id });
   return (
@@ -75,12 +90,12 @@ export function AppTile(props: { app: App }) {
           variant="secondary"
           label={added() ? "Added" : "Add"}
           busyLabel="Adding…"
-          op={{ kind: "app.connect", target: props.app.id }}
+          loading={loading()}
           accessibilityLabel={`${added() ? "Added" : "Add"} ${props.app.name}`}
-          onPress={() => (added() ? open() : void connectApp(props.app.id))}
+          onPress={() => (added() ? open() : void connect())}
         />
       </Row>
-      <FailureNote kind="app.connect" target={props.app.id} class="px-2.5" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void connect()} class="px-2.5" />
     </View>
   );
 }

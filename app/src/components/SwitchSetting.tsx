@@ -1,4 +1,3 @@
-import type { OpRef } from "../lib/ops";
 import { SettingsRow } from "./SettingsRow";
 import { Switch } from "./Switch";
 
@@ -10,16 +9,23 @@ export function SwitchSetting(props: {
   onChange: (checked: boolean) => void;
   first?: boolean;
   disabled?: boolean;
-  /** The operation the switch starts: its row shows the failure after a rollback and dims while a pessimistic one is pending. */
-  op?: OpRef;
+  /** The switch's save is one the screen waits for: the row dims and the switch is disabled. */
+  loading?: boolean;
+  /** Why the last save failed: the row shows it after the switch went back. */
+  error?: string | null;
+  onDismiss?: () => void;
+  onRetry?: () => void;
 }) {
   return (
     <SettingsRow
       first={props.first}
-      op={props.op}
+      loading={props.loading}
+      error={props.error}
+      onDismiss={props.onDismiss}
+      onRetry={props.onRetry}
       label={props.label}
       detail={props.detail}
-      control={<Switch label={props.label} checked={props.checked} disabled={props.disabled} onChange={props.onChange} />}
+      control={<Switch label={props.label} checked={props.checked} disabled={props.disabled || props.loading} onChange={props.onChange} />}
     />
   );
 }

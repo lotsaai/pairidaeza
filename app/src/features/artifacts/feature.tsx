@@ -1,4 +1,4 @@
-import { routes } from "../shell";
+import type { RouteDefs } from "../shell";
 import { ArtifactsPage } from "./Artifacts";
 
 declare module "../shell/nav" {
@@ -8,4 +8,5 @@ declare module "../shell/nav" {
   }
 }
 
-routes.add("artifacts", [{ artifacts: { title: () => "Artifacts", page: () => <ArtifactsPage /> } }]);
+/** How the artifacts route shows. */
+export const artifactsRoutes: RouteDefs = { artifacts: { title: () => "Artifacts", page: () => <ArtifactsPage /> } };

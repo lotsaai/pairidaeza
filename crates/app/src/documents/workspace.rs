@@ -536,6 +536,11 @@ impl ChatDecoder {
   pub fn section(text: String) -> Result<Section, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
+
+  /// Decodes `text` as the list of sections (`/api/v1/sections`).
+  pub fn sections(text: String) -> Result<Vec<Section>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
 }
 
 /// A space member as the organization and space endpoints answer.
@@ -574,8 +579,7 @@ struct OrganizationAnswer {
   revision: u64,
   member_count: u32,
   role: OrganizationRole,
-  #[serde(rename = "spaces")]
-  _spaces: Vec<SpaceAnswer>,
+  spaces: Vec<SpaceAnswer>,
 }
 
 impl From<SpaceAnswer> for Space {
@@ -626,6 +630,26 @@ impl TenancyDecoder {
   pub fn organization(text: String) -> Result<Organization, String> {
     serde_json::from_str::<OrganizationAnswer>(&text)
       .map(Organization::from)
+      .map_err(|e| e.to_string())
+  }
+
+  /// Decodes the organizations returned by `/api/v1/orgs`.
+  pub fn organizations(text: String) -> Result<Vec<Organization>, String> {
+    serde_json::from_str::<Vec<OrganizationAnswer>>(&text)
+      .map(|organizations| organizations.into_iter().map(Organization::from).collect())
+      .map_err(|e| e.to_string())
+  }
+
+  /// Decodes the spaces nested in the organizations returned by `/api/v1/orgs`.
+  pub fn spaces(text: String) -> Result<Vec<Space>, String> {
+    serde_json::from_str::<Vec<OrganizationAnswer>>(&text)
+      .map(|organizations| {
+        organizations
+          .into_iter()
+          .flat_map(|organization| organization.spaces)
+          .map(Space::from)
+          .collect()
+      })
       .map_err(|e| e.to_string())
   }
 

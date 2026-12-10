@@ -9,8 +9,8 @@ import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { SelectField } from "../../../components/SelectField";
 import { TextButton } from "../../../components/TextButton";
-import { allRuns, botsOfChat, type Chat, chatById, isSnoozed, listedChats, type Run } from "../state";
-import { type Bot } from "../../bots";
+import { botsOfChat, type Chat, chatById, isSnoozed, listedChats, type Run } from "../state";
+import { allRuns, type Bot } from "../../bots";
 import { botById } from "../../bots";
 import {
   activityAttention,
@@ -24,8 +24,8 @@ import {
 } from "../sidebar-logic";
 import { activityFilters, filtersExpanded, isOpen, openSpaceChat, toggle } from "../sidebar";
 
-const applied = computed(() => appliedFilters(activityFilters()));
-export const appliedFilterCount = computed(() => filterCount(applied()));
+const applied = () => appliedFilters(activityFilters());
+export const appliedFilterCount = () => filterCount(applied());
 
 const STATUS_TONE: Record<Run["status"], string> = {
   queued: "text-foreground",
@@ -38,7 +38,7 @@ const STATUS_TONE: Record<Run["status"], string> = {
 };
 
 /** Each chat's newest run (a question or a stuck wait first), split into what needs the user, what is running, unread chats and the rest. */
-const activity = computed(() => {
+function readActivity() {
   const f = applied();
   const on = filterCount(f) > 0;
   const now = Date.now();
@@ -72,7 +72,7 @@ const activity = computed(() => {
     hasRuns: listed.length > 0,
     anyMatch: matching.length > 0,
   };
-});
+}
 
 function Header(props: { groupKey: string; label: string; count: number; defaultOpen: boolean }) {
   const open = () => isOpen(props.groupKey, props.defaultOpen);
@@ -233,6 +233,7 @@ function FilterChips() {
 }
 
 export function ActivityList() {
+  const activity = computed(readActivity);
   return (
     <Scroll class="flex-1" contentClass="px-2 pb-2">
       <If when={filtersExpanded()}>

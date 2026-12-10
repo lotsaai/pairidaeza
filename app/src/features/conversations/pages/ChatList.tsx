@@ -4,14 +4,15 @@ import { Input } from "../../../components/Input";
 
 import { IconButton } from "../../../components/IconButton";
 import { currentSpaceId, spaceById } from "../../spaces";
-import { glide, sidebarCollapsed, sidebarRail, wide } from "../../shell";
-import { openChatId } from "../navigation";
+import { glide, setSidebarCollapsed, sidebarCollapsed, sidebarRail, wide } from "../../shell";
+import { openChatId, useChatNavigation } from "../navigation";
 import { AccountMenu } from "../../account";
 import { ActivityList, appliedFilterCount, FilterToggle } from "../components/activity";
 import { CreateMenu } from "../components/CreateMenu";
 import { moveRow, Roster } from "../components/roster";
 import { Shelves } from "../components/shelves";
 import { activityFilters, activityMode, filtersExpanded, focusedRowId, query, searchOpen } from "../sidebar";
+import { useSnoozeClock } from "../state";
 
 /** The field shows while opened, while text or filters are in it, or while the filter fields are out (Activity). */
 const searchShown = computed(
@@ -29,7 +30,7 @@ function closeSearch() {
 /** A collapsed rail opens first: search and Activity need room. */
 const expand = () => {
   glide(200);
-  sidebarCollapsed.set(false);
+  setSidebarCollapsed(false);
 };
 
 function Header() {
@@ -66,7 +67,7 @@ function Header() {
           label={rail() ? "Show bots" : "Minimize bots"}
           onPress={() => {
             glide(200);
-            sidebarCollapsed.update((c) => !c);
+            setSidebarCollapsed(!sidebarCollapsed());
           }}
         />
       </If>
@@ -96,6 +97,8 @@ function SearchField() {
 }
 
 export function ChatList() {
+  useSnoozeClock();
+  useChatNavigation();
   // Escape closes the search field while it shows, even from inside it.
   effect(() => {
     if (searchShown()) cleanup(keymap.bind("escape", closeSearch, { when: "always" }));

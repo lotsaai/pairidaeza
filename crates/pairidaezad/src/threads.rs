@@ -25,6 +25,7 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(set_chat_state))
     .routes(routes!(create_group))
     .routes(routes!(join_group))
+    .routes(routes!(list_sections))
     .routes(routes!(create_section))
     .routes(routes!(rename_section, delete_section))
 }
@@ -42,6 +43,13 @@ pub(crate) fn valid<T: Validate>(request: StdResult<Json<T>, JsonRejection>, nor
   responses((status = 200, body = [Chat]), (status = 401, body = String), (status = 500, body = String)))]
 async fn list_chats(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<Vec<Chat>>> {
   Ok(Json(api.engine.transcripts.chats(&Identity::from(claims)).await?))
+}
+
+#[utoipa::path(get, path = "/sections", operation_id = "listSections", tag = "Chats",
+  security(("bearer" = [])),
+  responses((status = 200, body = [Section]), (status = 401, body = String), (status = 500, body = String)))]
+async fn list_sections(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<Vec<Section>>> {
+  Ok(Json(api.engine.transcripts.sections(&Identity::from(claims)).await?))
 }
 
 #[utoipa::path(put, path = "/chats/order", operation_id = "orderChats", tag = "Chats",
@@ -65,7 +73,7 @@ async fn delete_chat(State(api): State<Api>, Claims { claims, .. }: Claims<Acces
   Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(put, path = "/chats/{id}/state", operation_id = "setChatState", tag = "Chats",
+#[utoipa::path(patch, path = "/chats/{id}/state", operation_id = "setChatState", tag = "Chats",
   params(("id" = String, Path, description = "Chat identifier")), security(("bearer" = [])), request_body = ChatState,
   responses((status = 204), (status = 400, body = String), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn set_chat_state(

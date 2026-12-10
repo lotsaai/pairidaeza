@@ -16,7 +16,7 @@ export function ConnectionFooter() {
             variant="danger"
             label="Disconnect"
             busyLabel="Disconnecting…"
-            busy={pendingKind() === "disconnect"}
+            loading={pendingKind() === "disconnect"}
             disabled={busy()}
             onPress={() => void confirmDisconnect()}
           />

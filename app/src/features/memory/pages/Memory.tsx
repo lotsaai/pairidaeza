@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { defineNamespace } from "../../../lib/api";
+import { RequestError } from "../../../lib/auth";
+import { failureText, FailureNote } from "../../../components/FailureNote";
 import { Field } from "../../../components/Field";
 import { IconButton } from "../../../components/IconButton";
 import { Input } from "../../../components/Input";
@@ -9,91 +10,22 @@ import { Segmented } from "../../../components/Segmented";
 import { SelectField } from "../../../components/SelectField";
 import { TextButton } from "../../../components/TextButton";
 import { Tooltip } from "../../../components/Tooltip";
-import { dismiss, failedOp, isPending, onConfirmed } from "../../../lib/ops";
 import { needsServer } from "../../../components/needsServer";
-import { type MemoryDoc, MemoryDecoder, type MemoryScope, type MemoryState } from "pairidaeza/native";
+import { type MemoryDoc, type MemoryScope } from "pairidaeza/native";
+import { config, connect, disconnect, docs, providers, removeDoc, saveDoc, setScope, update } from "../state";
 
 type Scope = MemoryScope;
 type Doc = MemoryDoc;
-
-const memory = defineNamespace<MemoryState>(
-  "memory",
-  { providers: [], config: null, docs: [] },
-  { select: (bootstrap) => bootstrap.documents.memory, decode: (text) => MemoryDecoder.decode(text) },
-);
-const providers = memory.field("providers");
-const config = memory.field("config");
-const docs = memory.field("docs");
-
-/** One line naming a connection, written by the provider (rakazo packages/adapters/src/providers/memory/*-memory.ts `connectionLabel`). */
-function connectionLabel(provider: string, settings: Record<string, string>): string {
-  const selfHosted = `Self-hosted (${settings.baseUrl})`;
-  switch (provider) {
-    case "supermemory":
-      return settings.mode === "cloud" ? "Supermemory Cloud" : selfHosted;
-    case "serenity":
-      return `${settings.brainLabel?.trim() || (settings.endpoint ?? "Serenity")}, ${settings.allowWrites === "true" ? "read/write" : "recall only"}`;
-    case "honcho":
-      return settings.mode === "local"
-        ? [selfHosted, settings.workspaceId].filter(Boolean).join(", ")
-        : settings.workspaceId
-          ? `Honcho Cloud (${settings.workspaceId})`
-          : "Honcho Cloud";
-    case "hindsight":
-      return settings.mode === "local" ? selfHosted : "Hindsight Cloud";
-    default:
-      return "Mnemoverse";
-  }
-}
-
-// Connecting, editing, the scope and disconnecting change what bots can reach: each waits for the server. The entered keys are never part of an operation.
-const configKinds = ["memory.connect", "memory.update", "memory.scope", "memory.disconnect"];
-const connect = (provider: string, settings: Record<string, string>, scope: Scope) =>
-  memory.commit({
-    kind: "memory.connect",
-    target: provider,
-    values: { config: { provider, settings, defaultMemoryScope: scope, connectionLabel: connectionLabel(provider, settings) } },
-  });
-const update = (settings: Record<string, string>) => {
-  const current = config();
-  if (!current) return Promise.resolve();
-  return memory.commit({
-    kind: "memory.update",
-    values: { config: { ...current, settings, connectionLabel: connectionLabel(current.provider, settings) } },
-  });
-};
-const setScope = (value: Scope) => {
-  const current = config();
-  if (!current) return Promise.resolve();
-  return memory.commit({ kind: "memory.scope", values: { config: { ...current, defaultMemoryScope: value } } });
-};
-const disconnect = () => (config() === null ? Promise.resolve() : memory.commit({ kind: "memory.disconnect", values: { config: null } }));
-const saveDoc = (id: string, content: string) =>
-  memory.commit({
-    kind: "memory.saveDoc",
-    values: { docs: docs().map((doc) => (doc.id === id ? { ...doc, content, revision: doc.revision + 1 } : doc)) },
-  });
-const removeDoc = (id: string) => memory.commit({ kind: "memory.removeDoc", values: { docs: docs().filter((doc) => doc.id !== id) } });
 
 const adding = signal(false);
 const editing = signal(false);
 const openId = signal<string | null>(null);
 const draft = signal("");
 const confirmingDelete = signal(false);
-onConfirmed("memory/Memory", "memory.connect", () => adding.set(false));
-onConfirmed("memory/Memory", "memory.disconnect", () => {
-  adding.set(false);
-  editing.set(false);
-});
-onConfirmed("memory/Memory", "memory.update", () => editing.set(false));
 const closeDoc = () => {
   openId.set(null);
   confirmingDelete.set(false);
 };
-onConfirmed("memory/Memory", "memory.saveDoc", closeDoc);
-onConfirmed("memory/Memory", "memory.removeDoc", closeDoc);
-
-const busy = () => isPending({ kind: configKinds });
 const nameOf = (id: string | undefined) => providers().find((entry) => entry.id === id)?.displayName ?? id;
 
 function ScopePicker(props: { value: Scope; onChange: (scope: Scope) => void; disabled: boolean }) {
@@ -113,18 +45,43 @@ function ScopePicker(props: { value: Scope; onChange: (scope: Scope) => void; di
   );
 }
 
-/** The space's shared memory documents (rakazo's SpaceMemorySection). */
+/** The space's shared memory documents. */
 function SharedMemory() {
-  const docBusy = () => isPending({ kind: ["memory.saveDoc", "memory.removeDoc"] });
-  const conflicted = () => failedOp({ kind: "memory.saveDoc" })?.error?.code === "conflict";
-  const error = () => {
-    const failed = failedOp({ kind: ["memory.saveDoc", "memory.removeDoc"] });
-    if (!failed || conflicted()) return null;
-    return failed.kind === "memory.removeDoc" ? "Could not remove" : "Could not save";
+  const running = signal<"save" | "delete" | null>(null);
+  const failed = signal<"save" | "delete" | null>(null);
+  const error = signal<string | null>(null);
+  const conflicted = signal(false);
+  const docBusy = () => running() !== null;
+  const save = async (id: string) => {
+    running.set("save");
+    error.set(null);
+    try {
+      await saveDoc(id, draft());
+      closeDoc();
+    } catch (failure) {
+      failed.set("save");
+      conflicted.set(failure instanceof RequestError && failure.code === "conflict");
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
+  };
+  const remove = async (id: string) => {
+    running.set("delete");
+    error.set(null);
+    try {
+      await removeDoc(id);
+      closeDoc();
+    } catch (failure) {
+      failed.set("delete");
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
   };
   const open = (doc: Doc) => {
-    const failed = failedOp({ kind: "memory.saveDoc" });
-    if (failed) dismiss(failed.id);
+    error.set(null);
+    conflicted.set(false);
     openId.set(doc.id);
     draft.set(doc.content);
     confirmingDelete.set(false);
@@ -137,13 +94,18 @@ function SharedMemory() {
       </Text>
       <Text class="mt-1 text-[13px] text-muted-foreground">Every bot in this space reads these notes and keeps them up to date.</Text>
       <View class="mt-3">
-        <If when={error()}>
-          {(message) => (
-            <Text role="alert" class="pb-2 text-[13px] text-destructive">
-              {message()}
-            </Text>
-          )}
-        </If>
+        <FailureNote
+          message={error()}
+          onDismiss={() => error.set(null)}
+          onRetry={
+            !conflicted()
+              ? () => {
+                  const id = openId();
+                  if (id) void (failed() === "delete" ? remove(id) : save(id));
+                }
+              : undefined
+          }
+        />
         <If when={conflicted()}>
           <Text role="alert" class="pb-2 text-[13px] text-destructive">
             Document changed. Reopen to edit the latest version.
@@ -185,8 +147,8 @@ function SharedMemory() {
                       label="Save"
                       variant="secondary"
                       disabled={conflicted() || draft() === doc().content}
-                      busy={isPending({ kind: "memory.saveDoc" })}
-                      onPress={() => void saveDoc(doc().id, draft())}
+                      loading={running() === "save"}
+                      onPress={() => void save(doc().id)}
                     />
                     <TextButton label="Cancel" variant="ghost" disabled={docBusy()} onPress={closeDoc} />
                     <If when={doc().path !== "MEMORY.md"}>
@@ -195,7 +157,8 @@ function SharedMemory() {
                           label={confirmingDelete() ? "Confirm delete" : "Delete"}
                           variant="danger"
                           disabled={docBusy()}
-                          onPress={() => (confirmingDelete() ? void removeDoc(doc().id) : confirmingDelete.set(true))}
+                          loading={running() === "delete"}
+                          onPress={() => (confirmingDelete() ? void remove(doc().id) : confirmingDelete.set(true))}
                         />
                       </View>
                     </If>
@@ -213,6 +176,62 @@ function SharedMemory() {
 export function MemorySettings() {
   const selectedProvider = signal<string | undefined>(config()?.provider);
   const defaultScope = signal<Scope>(config()?.defaultMemoryScope ?? "isolated");
+  const running = signal<"connect" | "update" | "scope" | "disconnect" | null>(null);
+  const error = signal<string | null>(null);
+  const retry = signal<(() => void) | null>(null);
+  const busy = () => running() !== null;
+  const connectProvider = async (provider: string, settings: Record<string, string>, scope: Scope) => {
+    running.set("connect");
+    error.set(null);
+    try {
+      await connect(provider, settings, scope);
+      adding.set(false);
+    } catch (failure) {
+      error.set(failureText(failure));
+      retry.set(() => void connectProvider(provider, settings, scope));
+    } finally {
+      running.set(null);
+    }
+  };
+  const updateProvider = async (settings: Record<string, string>) => {
+    running.set("update");
+    error.set(null);
+    try {
+      await update(settings);
+      editing.set(false);
+    } catch (failure) {
+      error.set(failureText(failure));
+      retry.set(() => void updateProvider(settings));
+    } finally {
+      running.set(null);
+    }
+  };
+  const changeScope = async (scope: Scope) => {
+    running.set("scope");
+    error.set(null);
+    try {
+      await setScope(scope);
+    } catch (failure) {
+      error.set(failureText(failure));
+      retry.set(() => void changeScope(scope));
+    } finally {
+      running.set(null);
+    }
+  };
+  const disconnectProvider = async () => {
+    running.set("disconnect");
+    error.set(null);
+    try {
+      await disconnect();
+      adding.set(false);
+      editing.set(false);
+    } catch (failure) {
+      error.set(failureText(failure));
+      retry.set(() => void disconnectProvider());
+    } finally {
+      running.set(null);
+    }
+  };
   cleanup(() => {
     adding.set(false);
     editing.set(false);
@@ -226,33 +245,10 @@ export function MemorySettings() {
   });
   const descriptor = () =>
     providers().find((entry) => entry.id === (config()?.provider ?? selectedProvider())) ?? (config() ? undefined : providers()[0]);
-  const error = () => {
-    const failed = failedOp({ kind: configKinds });
-    if (!failed) return null;
-    switch (failed.kind) {
-      case "memory.connect":
-        return `Could not connect ${nameOf(failed.target)}`;
-      case "memory.update":
-        return `Could not save ${nameOf(config()?.provider)}`;
-      case "memory.scope":
-        return "Could not update the default memory scope";
-      default:
-        return "Could not disconnect memory provider";
-    }
-  };
-  const resetFailure = () => {
-    const failed = failedOp({ kind: configKinds });
-    if (failed) dismiss(failed.id);
-  };
+  const resetFailure = () => error.set(null);
   return (
     <View class="w-full max-w-2xl gap-5">
-      <If when={error()}>
-        {(message) => (
-          <Text role="alert" class="text-[13px] text-destructive">
-            {message()}
-          </Text>
-        )}
-      </If>
+      <FailureNote message={error()} onDismiss={resetFailure} onRetry={retry() ?? undefined} />
       <SharedMemory />
       <If
         when={config()}
@@ -294,7 +290,7 @@ export function MemorySettings() {
                       <ProviderSettingsForm
                         fields={d().fields}
                         busy={busy()}
-                        onSubmit={(draftValues) => void connect(d().id, draftValues.settings, defaultScope())}
+                        onSubmit={(draftValues) => void connectProvider(d().id, draftValues.settings, defaultScope())}
                         advancedSettings={
                           <View class="mt-4">
                             <ScopePicker value={defaultScope()} disabled={busy()} onChange={(scope) => defaultScope.set(scope)} />
@@ -323,7 +319,7 @@ export function MemorySettings() {
                 value={defaultScope()}
                 disabled={busy()}
                 onChange={(scope) => {
-                  if (scope !== defaultScope()) void setScope(scope);
+                  if (scope !== defaultScope()) void changeScope(scope);
                 }}
               />
             </View>
@@ -338,8 +334,8 @@ export function MemorySettings() {
                     label="Disconnect"
                     busyLabel="Disconnecting…"
                     disabled={busy()}
-                    busy={isPending({ kind: "memory.disconnect" })}
-                    onPress={() => void disconnect()}
+                    loading={running() === "disconnect"}
+                    onPress={() => void disconnectProvider()}
                   />
                 </View>
               }
@@ -351,7 +347,7 @@ export function MemorySettings() {
                       fields={d().fields}
                       saved={current().settings}
                       busy={busy()}
-                      onSubmit={(draftValues) => void update(draftValues.settings)}
+                      onSubmit={(draftValues) => void updateProvider(draftValues.settings)}
                       trailing={
                         <TextButton
                           label="Cancel"

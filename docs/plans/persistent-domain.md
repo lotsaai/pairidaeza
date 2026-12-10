@@ -319,6 +319,13 @@ Two services, in `pairidaeza-search`, each owning its own state.
     - a Vault client
   - The four new crates need their workspace entries.
 
+## T6: client state on signals
+
+**Rule**
+
+- `mockDocument` serializes PATCHes because the mock API revisions the whole document and overlapping writes from one device would conflict. Delete this queue with the mock documents in T9.
+- Concurrent chat state PATCHes preserve different fields, but updates to the same field use server arrival order; an older choice can persist if requests arrive out of order. Chat reordering has the same limit because it PUTs the whole order. Replace that endpoint later with a move-one-chat route positioning it relative to a neighbour.
+
 ## T7: user settings
 
 - [ ] **Depends on:** T1.

@@ -5,35 +5,36 @@ import { MenuRow } from "../../../components/MenuRow";
 import { SubmenuRow } from "../components/SubmenuRow";
 import { archiveChat, nameSection, snoozeAndLeave } from "../navigation";
 import {
+  chatFailure,
+  dismissChatFailure,
   allSections,
   chatById,
   clearHistory,
   deleteChat,
+  isChatBusy,
   isSnoozed,
   setChatPinned,
   setChatSection,
   setChatUnread,
   snoozeChat,
 } from "../state";
-import { botById, deleteBot } from "../../bots";
+import { botById } from "../../bots";
+import { FailureNote } from "../../../components/FailureNote";
+import { failureText } from "../../../components/FailureNote";
 
-/** The operations that remove a chat: deleting a group chat, or a bot with its own chat. */
-export const deleteOpKinds = ["chat.delete", "chat.delete.cleanup", "bot.delete", "bot.delete.cleanup"] as const;
+// A chat change, clear or delete that fails shows under the chat's row (`ChatFailureNote`); the menu moves on.
+export const shownUnderRow = () => {};
 
-/** Every operation a chat row can start: a failure of one shows under the row. */
-export const chatOpKinds = [
-  "chat.pin",
-  "chat.unread",
-  "chat.archive",
-  "chat.section",
-  "chat.snooze",
-  "chat.reorder",
-  "chat.delete",
-  "chat.delete.cleanup",
-  "bot.delete",
-  "bot.delete.cleanup",
-  "chat.clearHistory",
-] as const;
+/** Why a chat's last change failed, under its row. */
+export function ChatFailureNote(props: { chatId: string; class?: string }) {
+  return (
+    <FailureNote
+      message={chatFailure(props.chatId) ? failureText(chatFailure(props.chatId)) : null}
+      onDismiss={() => dismissChatFailure(props.chatId)}
+      class={props.class}
+    />
+  );
+}
 
 const HOUR = 60 * 60 * 1000;
 
@@ -75,7 +76,7 @@ async function confirmClear(id: string) {
       { label: "Clear history", role: "destructive", id: "clear" },
     ],
   });
-  if (action === "clear") void clearHistory(id);
+  if (action === "clear") clearHistory(id).catch(shownUnderRow);
 }
 
 /** The default bot's own chat cannot be deleted, like the bot. */
@@ -104,7 +105,7 @@ export async function confirmDelete(id: string) {
         },
   );
   if (action !== "delete") return;
-  void (bot ? deleteBot(id) : deleteChat(id));
+  deleteChat(id).catch(shownUnderRow);
 }
 
 /** The chat's menu items. */
@@ -119,12 +120,12 @@ export function ChatActions(props: { chatId: string }) {
       <MenuRow
         icon={chat()?.pinned ? "pin-off" : "pin"}
         label={chat()?.pinned ? "Unpin" : "Pin"}
-        onSelect={() => void setChatPinned(props.chatId, !chat()?.pinned)}
+        onSelect={() => setChatPinned(props.chatId, !chat()?.pinned).catch(shownUnderRow)}
       />
       <MenuRow
         icon="message-square-dot"
         label={chat()?.unread ? "Mark as read" : "Mark as unread"}
-        onSelect={() => void setChatUnread(props.chatId, !chat()?.unread)}
+        onSelect={() => setChatUnread(props.chatId, !chat()?.unread).catch(shownUnderRow)}
       />
       <SubmenuRow icon="folder-input" label="Move to">
         <Each of={allSections()} key={(s) => s.id}>
@@ -132,14 +133,14 @@ export function ChatActions(props: { chatId: string }) {
             <MenuRow
               icon={chat()?.sectionId === section().id ? "check" : "folder-input"}
               label={section().name}
-              onSelect={() => void setChatSection(props.chatId, section().id)}
+              onSelect={() => setChatSection(props.chatId, section().id).catch(shownUnderRow)}
             />
           )}
         </Each>
         <MenuRow
           icon={chat()?.sectionId ? "folder-input" : "check"}
           label="No section"
-          onSelect={() => void setChatSection(props.chatId, null)}
+          onSelect={() => setChatSection(props.chatId, null).catch(shownUnderRow)}
         />
         <MenuDivider />
         <MenuRow icon="plus" label="New section…" onSelect={() => nameSection({ id: null, chatId: props.chatId })} />
@@ -161,22 +162,17 @@ export function ChatActions(props: { chatId: string }) {
           </SubmenuRow>
         }
       >
-        <MenuRow icon="alarm-clock" label="Unsnooze" onSelect={() => void snoozeChat(props.chatId, null)} />
+        <MenuRow icon="alarm-clock" label="Unsnooze" onSelect={() => snoozeChat(props.chatId, null).catch(shownUnderRow)} />
       </If>
       <MenuRow icon="archive" label="Archive" onSelect={() => archiveChat(props.chatId)} />
       <MenuDivider />
-      <MenuRow
-        icon="eraser"
-        label="Clear history…"
-        op={{ kind: "chat.clearHistory", target: props.chatId }}
-        onSelect={() => void confirmClear(props.chatId)}
-      />
+      <MenuRow icon="eraser" label="Clear history…" loading={isChatBusy(props.chatId)} onSelect={() => void confirmClear(props.chatId)} />
       <If when={canDelete(props.chatId)}>
         <MenuRow
           icon="trash"
           label="Delete…"
           destructive
-          op={{ kind: deleteOpKinds, target: props.chatId }}
+          loading={isChatBusy(props.chatId)}
           onSelect={() => void confirmDelete(props.chatId)}
         />
       </If>

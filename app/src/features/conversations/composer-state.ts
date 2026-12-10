@@ -28,7 +28,7 @@ export function sendDraft(chatId: string) {
     setReply(chatId, undefined);
     setAttachments(chatId, []);
   });
-  void sendMessage(chatId, text, reply);
+  void sendMessage(chatId, text, reply).catch(() => {});
 }
 
 /** Starts a reply to `message` in its chat's composer. */

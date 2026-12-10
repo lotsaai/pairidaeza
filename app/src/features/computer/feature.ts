@@ -1,4 +1,5 @@
-import { settingsSections } from "../settings";
+import type { SettingsSection } from "../settings";
 import { ComputerSettings } from "./pages/Computer";
 
-settingsSections.add("computer", [{ id: "computer", order: 70, label: "Computers", icon: "monitor", page: ComputerSettings }]);
+/** The Computers page of settings. */
+export const computerSettings: SettingsSection = { id: "computer", order: 70, label: "Computers", icon: "monitor", page: ComputerSettings };

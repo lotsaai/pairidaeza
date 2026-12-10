@@ -1,2 +1,2 @@
-import "./feature";
-export { approvalMode } from "./pages/Approvals";
+export { approvalsSettings } from "./feature";
+export { approvalMode, loadApprovals } from "./state";

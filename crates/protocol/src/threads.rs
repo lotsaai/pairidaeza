@@ -73,22 +73,36 @@ pub struct JoinGroup {
   pub bot_id: String,
 }
 
-/// Everything one user keeps about one chat; it replaces the stored state.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+/// Fields to change in one user's chat state. Omitted fields retain their values.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatState {
   /// Kept at the top of the list.
-  pub pinned: bool,
+  pub pinned: Option<bool>,
   /// Out of the list, in Archived.
-  pub archived: bool,
+  pub archived: Option<bool>,
   /// Has lines the user has not read.
-  pub unread: bool,
-  /// The message the chat was marked unread from.
-  pub unread_marker: Option<String>,
-  /// Wake time in milliseconds since the epoch.
-  pub snoozed_until: Option<u64>,
-  /// One of the user's sections in the chat's space.
-  pub section_id: Option<String>,
+  pub unread: Option<bool>,
+  /// The message the chat was marked unread from; null clears it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<String>, nullable)]
+  pub unread_marker: Option<Option<String>>,
+  /// Wake time in milliseconds since the epoch; null clears it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<u64>, nullable)]
+  pub snoozed_until: Option<Option<u64>>,
+  /// One of the user's sections in the chat's space; null clears it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<String>, nullable)]
+  pub section_id: Option<Option<String>>,
+}
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+  D: serde::Deserializer<'de>,
+  T: Deserialize<'de>,
+{
+  Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// The user's order of chats: each listed chat takes the position of its place in the list.

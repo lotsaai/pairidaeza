@@ -1,85 +1,35 @@
-// Transcribed from rakazo apps/web/src/components/settings/ApprovalRulesSettings.tsx (scope="account").
-import { Text, View } from "nsh";
-import { defineNamespace } from "../../../lib/api";
+import { signal, Text, View } from "nsh";
+import { failureText } from "../../../components/FailureNote";
 import { AddRulePicker, type ApprovalRuleChoice } from "../components/AddRulePicker";
 import { IconButton } from "../../../components/IconButton";
 import { Segmented } from "../../../components/Segmented";
 import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsRow } from "../../../components/SettingsRow";
-import { type SpendingLimit, SpendingLimitSettings } from "../components/SpendingLimitSettings";
-import { type ApprovalEffect, type ApprovalMode, type ApprovalRule, type ApprovalsState, ApprovalsDecoder } from "pairidaeza/native";
-import { isPending, operations, type OpRecord } from "../../../lib/ops";
+import { SpendingLimitSettings } from "../components/SpendingLimitSettings";
+import { type ApprovalEffect, type ApprovalMode, type ApprovalRule, ApprovalsDecoder } from "pairidaeza/native";
+import {
+  approvalMode,
+  checkerAvailable,
+  explicitApproval,
+  payments,
+  putRule,
+  removeRule,
+  rules,
+  setMode,
+  setSpendingLimit,
+  spending,
+  tools,
+} from "../state";
+import { FailureNote } from "../../../components/FailureNote";
 
 type Mode = ApprovalMode;
 type Effect = ApprovalEffect;
 type Rule = ApprovalRule;
 
-const approvals = defineNamespace<ApprovalsState>(
-  "approvals",
-  {
-    mode: "ask",
-    checkerAvailable: false,
-    rules: [],
-    tools: [],
-    explicitApproval: {},
-    spending: { shown: false, limit: null, spent: 0 },
-    payments: [],
-  },
-  { select: (bootstrap) => bootstrap.documents.approvals, decode: (text) => ApprovalsDecoder.decode(text) },
-);
-/** The approval mode, owned by the `approvals` namespace; other pages read it from here. */
-export const approvalMode = approvals.field("mode");
-const checkerAvailable = approvals.field("checkerAvailable");
-const rules = approvals.field("rules");
-const tools = approvals.field("tools");
-const explicitApproval = approvals.field("explicitApproval");
-const spending = approvals.field("spending");
-const payments = approvals.field("payments");
-
-const sameMatch = (a: Rule, b: Rule) => a.matchKind === b.matchKind && a.matchValue.toLowerCase() === b.matchValue.toLowerCase();
 const ruleKey = (rule: Rule) => `${rule.matchKind}:${rule.matchValue.toLowerCase()}`;
 
-// Approvals decide when bots ask before acting, so every change waits for the server (pessimistic): the control never moves ahead of it.
-const setMode = (value: Mode) =>
-  approvalMode() === value ? Promise.resolve() : approvals.commit({ kind: "approvals.setMode", values: { mode: value } });
-// Saving replaces any other effect on the same match (rakazo `putRule`).
-const putRule = (kind: "approvals.addRule" | "approvals.setRuleEffect", rule: Rule) =>
-  approvals.commit({
-    kind,
-    target: ruleKey(rule),
-    values: { rules: [...rules().filter((other) => !sameMatch(other, rule)), rule] },
-  });
-const removeRule = (rule: Rule) =>
-  approvals.commit({
-    kind: "approvals.removeRule",
-    target: ruleKey(rule),
-    values: { rules: rules().filter((other) => !(other.matchKind === rule.matchKind && other.matchValue === rule.matchValue)) },
-  });
-const setSpendingLimit = (limit: SpendingLimit | null) =>
-  approvals.commit({
-    kind: "approvals.setSpendingLimit",
-    values: { spending: { ...spending(), limit, spent: limit ? spending().spent : 0 } },
-  });
-
-const changeKinds = ["approvals.setMode", "approvals.addRule", "approvals.setRuleEffect", "approvals.removeRule"];
-/** Any change to the mode or the rules is being saved. */
-const saving = () => isPending({ kind: changeKinds });
-const failures: Record<string, string> = {
-  "approvals.setMode": "Could not save Auto Review",
-  "approvals.addRule": "Could not save rule",
-  "approvals.setRuleEffect": "Could not save rule",
-  "approvals.removeRule": "Could not remove rule",
-};
-/** The newest failed change, as rakazo shows the last action's error. */
-const failedChange = (): OpRecord | undefined =>
-  operations()
-    .filter((record) => record.status === "failed" && changeKinds.includes(record.kind))
-    .at(-1);
-
-// rakazo packages/core/src/runs/action-approval.ts:853-991
 const EFFECTS: Effect[] = ["always_allow", "require_approval", "deny"];
 const APP_TOOL_RULE_PREFIX = "app-tool/";
-// rakazo packages/core/src/messages/events.ts:620
 const humanizeToolName = (name: string) => {
   const spaced = name.replace(/_/gu, " ").trim();
   if (!spaced) return name;
@@ -129,7 +79,7 @@ const modeDetail = () =>
         : "Asks before sending, spending or changing anything in your apps.";
 
 /** The effects a rule can take, side by side, then remove (rakazo `RuleControls`). */
-function RuleControls(props: { rule: Rule }) {
+function RuleControls(props: { rule: Rule; saving: boolean; change: (action: () => Promise<void>) => void }) {
   const label = () => ruleLabel(props.rule);
   return (
     <>
@@ -137,19 +87,42 @@ function RuleControls(props: { rule: Rule }) {
         <Segmented
           options={effectChoices(props.rule).map((effect) => ({ value: effect, label: ruleOptions[effect] }))}
           value={props.rule.effect}
-          disabled={saving()}
+          disabled={props.saving}
           onChange={(effect) => {
-            if (effect !== props.rule.effect) void putRule("approvals.setRuleEffect", { ...props.rule, effect });
+            if (effect !== props.rule.effect) props.change(() => putRule({ ...props.rule, effect }));
           }}
         />
       </If>
-      <IconButton destructive icon="trash" label={`Remove ${label()}`} disabled={saving()} onPress={() => void removeRule(props.rule)} />
+      <IconButton
+        destructive
+        icon="trash"
+        label={`Remove ${label()}`}
+        disabled={props.saving}
+        onPress={() => props.change(() => removeRule(props.rule))}
+      />
     </>
   );
 }
 
 /** Approvals for the account (rakazo `ApprovalRulesSettings`, `scope="account"`). */
 export function ApprovalsSettings() {
+  const saving = signal(false);
+  const error = signal<string | null>(null);
+  let retry: (() => Promise<void>) | undefined;
+  const change = async (action: () => Promise<void>) => {
+    if (saving()) return;
+    saving.set(true);
+    error.set(null);
+    retry = action;
+    try {
+      await action();
+      retry = undefined;
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      saving.set(false);
+    }
+  };
   return (
     <>
       <SettingsGroup>
@@ -160,14 +133,13 @@ export function ApprovalsSettings() {
             <Segmented
               options={[
                 { value: "never" as Mode, label: "Never ask" },
-                // Auto needs an approval model; it stays listed while chosen so the choice is visible.
                 ...(checkerAvailable() || approvalMode() === "auto" ? [{ value: "auto" as Mode, label: "Auto" }] : []),
                 { value: "ask" as Mode, label: "Ask" },
               ]}
               value={approvalMode()}
               disabled={saving()}
               onChange={(next) => {
-                if (next !== approvalMode()) void setMode(next);
+                if (next !== approvalMode()) void change(() => setMode(next));
               }}
             />
           }
@@ -175,30 +147,26 @@ export function ApprovalsSettings() {
           <Text class="-mt-1 text-[13px] text-muted-foreground">{modeDetail()}</Text>
         </SettingsRow>
       </SettingsGroup>
-      {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
-      <SpendingLimitSettings
-        status={spending()}
-        payments={payments()}
-        onSave={setSpendingLimit}
-        op={{ kind: "approvals.setSpendingLimit" }}
-      />
+      <SpendingLimitSettings status={spending()} payments={payments()} onSave={setSpendingLimit} />
       <View class="self-start">
         <AddRulePicker
           choices={ruleChoices()}
           disabled={saving()}
-          // An app or tool that already has a rule is not offered, so a pick always adds one.
-          onPick={({ matchKind, matchValue }) => void putRule("approvals.addRule", { effect: "require_approval", matchKind, matchValue })}
+          onPick={({ matchKind, matchValue }) => void change(() => putRule({ effect: "require_approval", matchKind, matchValue }))}
         />
       </View>
       <Each of={EFFECTS} key={(effect) => effect}>
         {(effect) => (
-          // Never ask runs everything a block does not stop, so these rules wait for another mode.
           <If when={rules().some((rule) => rule.effect === effect())}>
             <View class={ruleApplies(effect()) ? "" : "opacity-50"}>
               <SettingsGroup title={groupTitles[effect()]}>
                 <Each of={rules().filter((rule) => rule.effect === effect())} key={ruleKey}>
                   {(rule, index) => (
-                    <SettingsRow first={index() === 0} label={ruleLabel(rule())} control={<RuleControls rule={rule()} />} />
+                    <SettingsRow
+                      first={index() === 0}
+                      label={ruleLabel(rule())}
+                      control={<RuleControls rule={rule()} saving={saving()} change={(action) => void change(action)} />}
+                    />
                   )}
                 </Each>
               </SettingsGroup>
@@ -206,12 +174,14 @@ export function ApprovalsSettings() {
           </If>
         )}
       </Each>
-      <If when={failedChange()}>
-        {(record) => (
-          <Text role="alert" class="text-[13px] text-destructive">
-            {failures[record().kind] ?? ""}
-          </Text>
-        )}
+      <If when={error()}>
+        <FailureNote
+          message={error() ?? ""}
+          onDismiss={() => error.set(null)}
+          onRetry={() => {
+            if (retry) void change(retry);
+          }}
+        />
       </If>
     </>
   );

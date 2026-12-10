@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { isPending } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { Input } from "../../../components/Input";
 import { SectionHeading } from "../../../components/SectionHeading";
 import { SelectField } from "../../../components/SelectField";
@@ -19,7 +19,8 @@ export function DeploymentModelSettings() {
   // Null until edited, so what the server holds shows until then.
   const edited = signal<Draft | null>(null);
   const saved = signal(false);
-  const pending = () => isPending({ kind: "model.deployment" });
+  const pending = signal(false);
+  const error = signal<string | null>(null);
   const draft = (): Draft => edited() ?? { provider: settings().provider ?? "", modelId: settings().modelId ?? "", apiKey: "" };
   const set = (patch: Partial<Draft>) => {
     saved.set(false);
@@ -30,13 +31,18 @@ export function DeploymentModelSettings() {
   // A key whose model no longer runs shows as Default, and saving that removes the key.
   const setAside = () => settings().keySaved && !settings().provider;
   const submit = () => {
-    void saveDeployment(draft()).then(
-      () => {
-        edited.set(null);
-        saved.set(true);
-      },
-      () => undefined, // the failed record shows above Save
-    );
+    if (pending()) return;
+    pending.set(true);
+    error.set(null);
+    void saveDeployment(draft())
+      .then(
+        () => {
+          edited.set(null);
+          saved.set(true);
+        },
+        (cause) => error.set(failureText(cause)),
+      )
+      .finally(() => pending.set(false));
   };
   return (
     // A key saved before the block stopped applying stays removable.
@@ -94,12 +100,12 @@ export function DeploymentModelSettings() {
               )}
             </If>
           </View>
-          <ModelError small op={{ kind: "model.deployment" }} copy="Could not save model settings" />
+          <ModelError small message={error()} />
           <View class="flex-row items-center gap-3">
             <TextButton
               variant="primary"
               label="Save"
-              busy={pending()}
+              loading={pending()}
               busyLabel="Saving…"
               disabled={pending() || (!edited() && !setAside())}
               onPress={submit}

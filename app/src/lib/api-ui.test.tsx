@@ -17,7 +17,7 @@ test("a UI-created bot and connected app survive a fresh UI session", async () =
   await fresh.waitFor("text:5 apps connected");
 });
 
-test("a 409 adopts another device's change and fails the save with a note", async () => {
+test("a save refused because another device wrote first fails with a note and changes nothing", async () => {
   const stale = await start("../../testing/api-test-app.tsx");
   await stale.waitFor("ready");
   const other = await start("../../testing/api-test-app.tsx");
@@ -26,7 +26,8 @@ test("a 409 adopts another device's change and fails the save with a note", asyn
   // "Saved" shows before the press too: wait for the PATCH to go out, then for its answer.
   await other.waitUntil(() => other.requests().some((request) => request.method === "PATCH"));
   await other.waitFor("Saved");
+  const items = stale.shows("text:Items: openai,added") ? "text:Items: openai,added" : "text:Items: openai";
   await stale.press("role:button[Add item]");
-  await stale.waitFor("text:Value: first");
   await stale.waitFor("This changed on another device. Try again.");
+  await stale.waitFor(items);
 });

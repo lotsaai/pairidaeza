@@ -1,4 +1,12 @@
-import { settingsSections } from "../settings";
+import type { SettingsSection } from "../settings";
 import { UsageSettings } from "./pages/Usage";
 
-settingsSections.add("usage", [{ id: "usage", order: 80, label: "Usage", icon: "gauge", fullWidth: true, page: UsageSettings }]);
+/** The Usage page of settings. */
+export const usageSettings: SettingsSection = {
+  id: "usage",
+  order: 80,
+  label: "Usage",
+  icon: "gauge",
+  fullWidth: true,
+  page: UsageSettings,
+};

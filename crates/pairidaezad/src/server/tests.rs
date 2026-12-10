@@ -190,6 +190,7 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
 
   for (method, path, body) in [
     ("GET", "/api/v1/chats", None),
+    ("GET", "/api/v1/sections", None),
     (
       "POST",
       "/api/v1/groups",
@@ -296,12 +297,12 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
 
   let path = format!("/api/v1/chats/{own}/state");
   assert_eq!(
-    call(&app, "PUT", &path, Some("ada"), Some(json!({ "pinned": true }))).await.0,
-    StatusCode::BAD_REQUEST,
+    call(&app, "PATCH", &path, Some("ada"), Some(json!({ "pinned": true }))).await.0,
+    StatusCode::NO_CONTENT,
     "a partial state"
   );
   assert_eq!(
-    call(&app, "PUT", "/api/v1/chats/missing/state", Some("ada"), Some(state.clone()))
+    call(&app, "PATCH", "/api/v1/chats/missing/state", Some("ada"), Some(state.clone()))
       .await
       .0,
     StatusCode::NOT_FOUND
@@ -309,7 +310,7 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
   assert_eq!(
     call(
       &app,
-      "PUT",
+      "PATCH",
       &format!("/api/v1/chats/{bobs_chat}/state"),
       Some("ada"),
       Some(state.clone())
@@ -322,7 +323,7 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
   let mut foreign_section = state.clone();
   foreign_section["sectionId"] = json!("missing");
   assert_eq!(
-    call(&app, "PUT", &path, Some("ada"), Some(foreign_section)).await.0,
+    call(&app, "PATCH", &path, Some("ada"), Some(foreign_section)).await.0,
     StatusCode::BAD_REQUEST
   );
 
@@ -368,6 +369,11 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
 
   let (status, created) = call(&app, "POST", "/api/v1/sections", Some("ada"), Some(section(&ada_space, "  Ops  "))).await;
   assert_eq!((status, created["name"].as_str()), (StatusCode::CREATED, Some("Ops")));
+  let (status, sections) = call(&app, "GET", "/api/v1/sections", Some("ada"), None).await;
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(sections, json!([created]));
+  let (_, other_sections) = call(&app, "GET", "/api/v1/sections", Some("bob"), None).await;
+  assert_eq!(other_sections, json!([]));
   let section_id = created["id"].as_str().unwrap().to_owned();
   assert_eq!(
     call(
@@ -387,10 +393,10 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
       .0,
     StatusCode::NOT_FOUND
   );
-  let mut sectioned = state.clone();
-  sectioned["sectionId"] = json!(section_id);
   assert_eq!(
-    call(&app, "PUT", &path, Some("ada"), Some(sectioned)).await.0,
+    call(&app, "PATCH", &path, Some("ada"), Some(json!({ "sectionId": section_id })))
+      .await
+      .0,
     StatusCode::NO_CONTENT
   );
   let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;

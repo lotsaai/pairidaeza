@@ -8,7 +8,7 @@ import { Field } from "../../../components/Field";
 import { SelectField } from "../../../components/SelectField";
 import { TextButton } from "../../../components/TextButton";
 
-import { isPending, onConfirmed } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import type { CatalogPreset as Preset, SourceKind } from "pairidaeza/native";
 import { addServer, addSource, presets, previewPlugin, searchMcp, servers } from "../catalog";
 import { Row } from "./parts";
@@ -18,13 +18,21 @@ const github = signal("");
 /** The source as `previewPlugin` names it, so a failure note follows the text being typed. */
 const githubSource = () => github().trim().replace(/\/$/u, "");
 
-// Previewing succeeded: the plugin's page opens.
-onConfirmed<string>("integrations/forms", "plugin.preview", (source) => go({ name: "plugin", source }));
-
 /** Previewing a plugin from its GitHub URL; the URL stays while the overlay is open. */
 export function GithubImport() {
-  const preview = () => {
-    if (githubSource()) void previewPlugin(githubSource());
+  const loading = signal(false);
+  const error = signal<string | null>(null);
+  const preview = async () => {
+    if (!githubSource() || loading()) return;
+    loading.set(true);
+    error.set(null);
+    try {
+      go({ name: "plugin", source: await previewPlugin(githubSource()) });
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      loading.set(false);
+    }
   };
   return (
     <View class="max-w-xl gap-4">
@@ -38,15 +46,15 @@ export function GithubImport() {
           autoFocus
         />
       </Field>
-      <FailureNote kind="plugin.preview" target={githubSource()} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void preview()} />
       <View class="items-start">
         <TextButton
           variant="primary"
           label="Preview"
           busyLabel="Previewing…"
-          op={{ kind: "plugin.preview", target: githubSource() }}
+          loading={loading()}
           disabled={!github().trim()}
-          onPress={preview}
+          onPress={() => void preview()}
         />
       </View>
     </View>
@@ -66,13 +74,6 @@ const authType = signal<AuthType>("none");
 const authName = signal("x-api-key");
 const sourceError = signal(false);
 
-// Adding succeeded: the form is spent and the list of what is connected opens.
-onConfirmed("integrations/forms", "source.add", () => {
-  credential.set("");
-  showManage();
-});
-const adding = () => isPending({ kind: "source.add" });
-
 /** Opens the form for a custom MCP, OpenAPI or GraphQL source; each start fills the fields afresh. */
 export function beginSource(kind: SourceKind, preset?: Preset) {
   sourceName.set(preset?.name ?? "");
@@ -89,10 +90,26 @@ const fallbackNames = { mcp: "Custom connector", graphql: "GraphQL", api: "Custo
 
 /** The fields of a custom MCP, OpenAPI, or GraphQL connector. */
 export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
+  const adding = signal(false);
+  const error = signal<string | null>(null);
   const custom = () => !props.preset;
-  const add = () => {
-    if (!sourceUrl().trim()) return sourceError.set(true);
-    void addSource(sourceName().trim() || (props.preset?.name ?? fallbackNames[props.kind]), props.kind, sourceUrl().trim());
+  const add = async () => {
+    if (!sourceUrl().trim()) {
+      sourceError.set(true);
+      return;
+    }
+    if (adding()) return;
+    adding.set(true);
+    error.set(null);
+    try {
+      await addSource(sourceName().trim() || (props.preset?.name ?? fallbackNames[props.kind]), props.kind, sourceUrl().trim());
+      credential.set("");
+      showManage();
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      adding.set(false);
+    }
   };
   return (
     <View class="max-w-xl gap-4">
@@ -152,9 +169,9 @@ export function SourceForm(props: { kind: SourceKind; preset?: Preset }) {
           Could not install connector
         </Text>
       </If>
-      <FailureNote kind="source.add" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void add()} />
       <View class="items-start">
-        <TextButton variant="primary" label="Verify and add" busyLabel="Verifying…" op={{ kind: "source.add" }} onPress={add} />
+        <TextButton variant="primary" label="Verify and add" busyLabel="Verifying…" loading={adding()} onPress={() => void add()} />
       </View>
     </View>
   );
@@ -181,10 +198,25 @@ export function openMcpBrowse(initialQuery?: string) {
   go({ name: "mcp", query: initialQuery });
 }
 
-/** Connecting completes at once: the server's own sign-in page is not reachable here. */
-const connect = (name: string, endpoint: string) => void addServer(name, endpoint);
-
 export function McpBrowse() {
+  const pending = signal<string | null>(null);
+  const error = signal<string | null>(null);
+  let lastName = "";
+  let lastEndpoint = "";
+  const connect = async (name: string, endpoint: string) => {
+    if (pending()) return;
+    lastName = name;
+    lastEndpoint = endpoint;
+    pending.set(endpoint);
+    error.set(null);
+    try {
+      await addServer(name, endpoint);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      pending.set(null);
+    }
+  };
   return (
     <View class="gap-6">
       <Text role="header" class="text-lg font-medium text-foreground">
@@ -213,15 +245,15 @@ export function McpBrowse() {
               variant="secondary"
               label={servers().some((server) => server.endpoint === result().endpoint) ? "Connected" : "Connect"}
               busyLabel="Connecting…"
-              op={{ kind: "server.add", target: result().endpoint }}
-              disabled={servers().some((server) => server.endpoint === result().endpoint)}
+              loading={pending() === result().endpoint}
+              disabled={!!pending() || servers().some((server) => server.endpoint === result().endpoint)}
               accessibilityLabel={`Connect ${result().name}`}
-              onPress={() => connect(result().name, result().endpoint)}
+              onPress={() => void connect(result().name, result().endpoint)}
             />
           </Row>
         )}
       </Each>
-      <FailureNote kind="server.add" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void connect(lastName, lastEndpoint)} />
       <If when={mcpSearched() && mcpResults().length === 0}>
         <Text class="text-muted-foreground">No remote MCP servers found</Text>
       </If>
@@ -238,9 +270,9 @@ export function McpBrowse() {
               variant="primary"
               label="Connect"
               busyLabel="Connecting…"
-              op={{ kind: "server.add", target: mcpUrl().trim() }}
-              disabled={!mcpUrl().trim()}
-              onPress={() => connect("MCP server", mcpUrl().trim())}
+              loading={pending() === mcpUrl().trim()}
+              disabled={!!pending() || !mcpUrl().trim()}
+              onPress={() => void connect("MCP server", mcpUrl().trim())}
             />
           </View>
         </View>

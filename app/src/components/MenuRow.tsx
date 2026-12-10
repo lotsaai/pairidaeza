@@ -1,6 +1,5 @@
 import { Text } from "nsh";
 import { MenuItem } from "nsh/base";
-import { isBusy, type OpRef } from "../lib/ops";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Spinner } from "./Spinner";
@@ -17,17 +16,17 @@ export function MenuRow(props: {
   destructive?: boolean;
   class?: string;
   disabled?: boolean;
-  /** The operation the row starts: while a pessimistic one is pending, the row is disabled. */
-  op?: OpRef;
+  /** The action the row starts is running: the row is disabled and spins. */
+  loading?: boolean;
 }) {
   return (
     <MenuItem
       onSelect={props.onSelect}
-      disabled={props.disabled || isBusy(props.op)}
+      disabled={props.disabled || props.loading}
       class={`${menuRowClass} disabled:opacity-40 ${props.class ?? ""}`}
     >
       <If
-        when={isBusy(props.op)}
+        when={props.loading}
         else={
           <If when={props.icon}>
             {(icon) => <Icon name={icon()} size={16} tone={props.destructive ? "destructive" : "muted-foreground"} />}

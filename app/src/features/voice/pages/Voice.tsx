@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { defineNamespace } from "../../../lib/api";
+import { failureText } from "../../../components/FailureNote";
 import { DatalistInput } from "../components/DatalistInput";
 import { Disclosure } from "../../../components/Disclosure";
 import { FailureNote } from "../../../components/FailureNote";
@@ -7,203 +7,150 @@ import { Field } from "../../../components/Field";
 import { Input } from "../../../components/Input";
 import { SelectField } from "../../../components/SelectField";
 import { Spinner } from "../../../components/Spinner";
-import { VoiceDecoder, type VoiceState } from "pairidaeza/native";
 import { SwitchField } from "../components/SwitchField";
 import { TextButton } from "../../../components/TextButton";
 import { VoiceModelConnectionActions, type VoiceSignIn } from "./VoiceModelConnectionActions";
-import { isPending, onConfirmed } from "../../../lib/ops";
+import { connectProvider, disconnectProvider, finishSignIn, setVoiceSetting, startSignIn, voiceState } from "../state";
 
 /** The self-hosted server's connection fields: typed into the form, saved when the provider is connected. */
 type FormField = "serverUrl" | "ttsModel" | "sttModel" | "sttServerUrl" | "vocabulary";
 
-const FORM_FIELDS = ["serverUrl", "ttsModel", "sttModel", "sttServerUrl", "vocabulary"] as const;
 const SELF_HOSTED = "openai-compatible";
 
-const voiceNs = defineNamespace<VoiceState>(
-  "voice",
-  {
-    providers: [],
-    voices: {},
-    speechModels: {},
-    signIn: {},
-    oauth: null,
-    provider: "",
-    connected: [],
-    linked: {},
-    serverUrl: "",
-    speechModel: "",
-    ttsModel: "",
-    sttModel: "",
-    sttServerUrl: "",
-    vocabulary: "",
-    autoLanguage: true,
-    voice: {},
-  },
-  { select: (bootstrap) => bootstrap.documents.voice, decode: (text) => VoiceDecoder.decode(text) },
-);
-const providers = voiceNs.field("providers");
-const voices = voiceNs.field("voices");
-const speechModels = voiceNs.field("speechModels");
-const oauth = voiceNs.field("oauth");
-const provider = voiceNs.field("provider");
-const connected = voiceNs.field("connected");
-const linked = voiceNs.field("linked");
-const serverUrl = voiceNs.field("serverUrl");
-const speechModel = voiceNs.field("speechModel");
-const ttsModel = voiceNs.field("ttsModel");
-const sttModel = voiceNs.field("sttModel");
-const sttServerUrl = voiceNs.field("sttServerUrl");
-const vocabulary = voiceNs.field("vocabulary");
-const autoLanguage = voiceNs.field("autoLanguage");
-const voice = voiceNs.field("voice");
-
-// Choosing a provider, a voice and the speech model are reversible settings, saved as they change. Connecting waits for the server.
-// Credentials are validation-only in this mock and are never part of an operation.
-const signInOptions = voiceNs.field("signIn");
-const setProvider = (value: string) => {
-  if (provider() === value) return Promise.resolve();
-  provider.set(value);
-  return voiceNs.save({ kind: "voice.setProvider", fields: ["provider"] });
-};
-const setSpeechModel = (value: string) => {
-  if (speechModel() === value) return Promise.resolve();
-  speechModel.set(value);
-  return voiceNs.save({ kind: "voice.set", target: "speechModel", fields: ["speechModel"] });
-};
-const setVoice = (providerId: string, value: string) => {
-  if (voice()[providerId] === value) return Promise.resolve();
-  voice.update((current) => ({ ...current, [providerId]: value }));
-  return voiceNs.save({ kind: "voice.set", target: "voice", fields: ["voice"] });
-};
-const setAutoLanguage = (value: boolean) => {
-  if (autoLanguage() === value) return Promise.resolve();
-  autoLanguage.set(value);
-  return voiceNs.save({ kind: "voice.set", target: "autoLanguage", fields: ["autoLanguage"] });
-};
-/** Connects with a key, or through the model connection `via` when given one; `form` carries the self-hosted fields typed meanwhile. */
-const connectProvider = (id: string, via?: string, form?: Partial<Record<FormField, string>>) => {
-  const { [id]: _unlinked, ...others } = linked();
-  // The provider's first listed voice is the one a new connection starts with.
-  const first = voices()[id]?.[0]?.value;
-  const typed: Partial<Record<FormField, string>> = {};
-  for (const field of FORM_FIELDS) {
-    const text = form?.[field];
-    if (text !== undefined) typed[field] = field === "vocabulary" ? text : text.trim();
-  }
-  return voiceNs.commit({
-    kind: "voice.connect",
-    target: id,
-    values: {
-      ...typed,
-      connected: connected().includes(id) ? connected() : [...connected(), id],
-      linked: via ? { ...others, [id]: via } : others,
-      voice: voice()[id] || !first ? voice() : { ...voice(), [id]: first },
-    },
-  });
-};
-const disconnectProvider = (id: string) => {
-  const { [id]: _unlinked, ...others } = linked();
-  const { [id]: _voice, ...voiceRest } = voice();
-  return voiceNs.commit({
-    kind: "voice.disconnect",
-    target: id,
-    values: {
-      connected: connected().filter((item) => item !== id),
-      linked: others,
-      voice: voiceRest,
-      // The form shows what the provider has saved: nothing, once it is disconnected.
-      ...(id === SELF_HOSTED ? { serverUrl: "", ttsModel: "", sttModel: "", sttServerUrl: "", vocabulary: "" } : {}),
-    },
-  });
-};
-const startSignIn = (id: string) =>
-  voiceNs.commit({ kind: "voice.signIn.start", target: id, values: { oauth: signInOptions()[id]?.begin ?? null } });
-const cancelSignIn = () => {
-  if (!oauth()) return Promise.resolve();
-  oauth.set(null);
-  return voiceNs.save({ kind: "voice.signIn.cancel", fields: ["oauth"] });
-};
-/** The sign-in saved a model connection: Models lists it, and this provider's voice uses it. */
-const finishSignIn = (id: string) => {
-  const saved = signInOptions()[id]?.saved;
-  return voiceNs.commit({
-    kind: "voice.signIn.finish",
-    target: id,
-    values: saved
-      ? {
-          oauth: null,
-          providers: providers().map((item) =>
-            item.value === id ? { ...item, modelConnections: [...(item.modelConnections ?? []), saved] } : item,
-          ),
-          connected: connected().includes(id) ? connected() : [...connected(), id],
-          linked: { ...linked(), [id]: saved.value },
-        }
-      : { oauth: null },
-  });
-};
-
-/** The API key typed for each provider; choosing another provider drops them. */
-const keyDrafts = signal<Record<string, string>>({});
-const apiKey = () => keyDrafts()[provider()] ?? "";
-/** The transcription server's key, typed per provider the same way. */
-const sttKeyDrafts = signal<Record<string, string>>({});
-const sttApiKey = () => sttKeyDrafts()[provider()] ?? "";
-/** The self-hosted fields typed since the form was last filled from what is saved. */
-const form = signal<Partial<Record<FormField, string>>>({});
-const serverUrlText = () => form().serverUrl ?? serverUrl();
-const ttsModelText = () => form().ttsModel ?? ttsModel();
-const sttModelText = () => form().sttModel ?? sttModel();
-const vocabularyText = () => form().vocabulary ?? vocabulary();
-const sttServerUrlText = () => form().sttServerUrl ?? sttServerUrl();
-const typeInto = (field: FormField, value: string) => form.update((drafts) => ({ ...drafts, [field]: value }));
-/** The voice and the speech model as typed, saved when the field is left. */
-const voiceDraft = signal<string | null>(null);
-const speechModelDraft = signal<string | null>(null);
-const pasteCode = signal("");
-const playing = signal(false);
-/** The provider whose key form was asked for while a model connection is on offer. */
-const keyShownFor = signal<string | null>(null);
-const notice = signal<string | null>(null);
-
-// The key was only checked: its draft is dropped once that provider is connected or disconnected, and what was typed is saved by a connect.
-for (const kind of ["voice.connect", "voice.disconnect", "voice.signIn.finish"])
-  onConfirmed("voice/Voice", kind, (_result, record) => {
-    keyDrafts.update(({ [record.target]: _dropped, ...rest }) => rest);
-    sttKeyDrafts.update(({ [record.target]: _dropped, ...rest }) => rest);
-    form.set({});
-  });
-for (const kind of ["voice.connect", "voice.signIn.finish"])
-  onConfirmed("voice/Voice", kind, (_result, record) => {
-    const name = providers().find((item) => item.value === record.target)?.title ?? record.target;
-    notice.set(`Connected ${name}.`);
-  });
-
-// The Speech model picker's "Default" item stands for the empty model; the picker ignores an empty item value.
-const DEFAULT_MODEL = "default";
-const URL_PLACEHOLDER = "http://192.168.1.10:8880/v1";
-
-const signInStarting = () => isPending({ kind: "voice.signIn.start" });
-const signingIn = () => Boolean(oauth()) || signInStarting();
-const signIn: VoiceSignIn = {
-  get oauth() {
-    return oauth() ?? null;
-  },
-  get pending() {
-    return signInStarting();
-  },
-  get pasteCode() {
-    return pasteCode();
-  },
-  setPasteCode: (code) => pasteCode.set(code),
-  start: (id) => void startSignIn(id),
-  cancel: () => void cancelSignIn(),
-  submitCode: () => {
-    pasteCode.set("");
-    void finishSignIn(provider());
-  },
-};
+const providers = () => voiceState().providers;
+const voices = () => voiceState().voices;
+const speechModels = () => voiceState().speechModels;
+const oauth = () => voiceState().oauth;
+const provider = () => voiceState().provider;
+const connected = () => voiceState().connected;
+const linked = () => voiceState().linked;
+const serverUrl = () => voiceState().serverUrl;
+const speechModel = () => voiceState().speechModel;
+const ttsModel = () => voiceState().ttsModel;
+const sttModel = () => voiceState().sttModel;
+const sttServerUrl = () => voiceState().sttServerUrl;
+const vocabulary = () => voiceState().vocabulary;
+const autoLanguage = () => voiceState().autoLanguage;
+const voice = () => voiceState().voice;
+const setProvider = (value: string) => setVoiceSetting("provider", value);
+const setSpeechModel = (value: string) => setVoiceSetting("speechModel", value);
+const setVoice = (id: string, value: string) => setVoiceSetting("voice", { ...voice(), [id]: value });
+const setAutoLanguage = (value: boolean) => setVoiceSetting("autoLanguage", value);
+const cancelSignIn = () => setVoiceSetting("oauth", null);
 
 export function VoiceSettings() {
+  /** The API key typed for each provider; choosing another provider drops them. */
+  const keyDrafts = signal<Record<string, string>>({});
+  const apiKey = () => keyDrafts()[provider()] ?? "";
+  /** The transcription server's key, typed per provider the same way. */
+  const sttKeyDrafts = signal<Record<string, string>>({});
+  const sttApiKey = () => sttKeyDrafts()[provider()] ?? "";
+  /** The self-hosted fields typed since the form was last filled from what is saved. */
+  const form = signal<Partial<Record<FormField, string>>>({});
+  const serverUrlText = () => form().serverUrl ?? serverUrl();
+  const ttsModelText = () => form().ttsModel ?? ttsModel();
+  const sttModelText = () => form().sttModel ?? sttModel();
+  const vocabularyText = () => form().vocabulary ?? vocabulary();
+  const sttServerUrlText = () => form().sttServerUrl ?? sttServerUrl();
+  const typeInto = (field: FormField, value: string) => form.update((drafts) => ({ ...drafts, [field]: value }));
+  /** The voice and the speech model as typed, saved when the field is left. */
+  const voiceDraft = signal<string | null>(null);
+  const speechModelDraft = signal<string | null>(null);
+  const pasteCode = signal("");
+  const playing = signal(false);
+  /** The provider whose key form was asked for while a model connection is on offer. */
+  const keyShownFor = signal<string | null>(null);
+  const notice = signal<string | null>(null);
+  const pending = signal<"connect" | "disconnect" | "start" | "finish" | null>(null);
+  const error = signal<string | null>(null);
+  const retry = signal<(() => void) | null>(null);
+  const showError = <T,>(failure: T) => {
+    retry.set(null);
+    error.set(failureText(failure));
+  };
+  const clearDrafts = (id: string) => {
+    keyDrafts.update(({ [id]: _dropped, ...rest }) => rest);
+    sttKeyDrafts.update(({ [id]: _dropped, ...rest }) => rest);
+    form.set({});
+  };
+  async function connectVoice(id: string, via?: string, values?: Partial<Record<FormField, string>>) {
+    pending.set("connect");
+    error.set(null);
+    const typed =
+      values && Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === "vocabulary" ? value : value.trim()]));
+    try {
+      await connectProvider(id, via, typed);
+      clearDrafts(id);
+      notice.set(`Connected ${providers().find((item) => item.value === id)?.title ?? id}.`);
+    } catch (failure) {
+      showError(failure);
+      retry.set(() => void connectVoice(id, via, values));
+    } finally {
+      pending.set(null);
+    }
+  }
+  async function disconnectVoice(id: string) {
+    pending.set("disconnect");
+    error.set(null);
+    try {
+      await disconnectProvider(id);
+      clearDrafts(id);
+    } catch (failure) {
+      showError(failure);
+      retry.set(() => void disconnectVoice(id));
+    } finally {
+      pending.set(null);
+    }
+  }
+  async function start(id: string) {
+    pending.set("start");
+    error.set(null);
+    try {
+      await startSignIn(id);
+    } catch (failure) {
+      showError(failure);
+      retry.set(() => void start(id));
+    } finally {
+      pending.set(null);
+    }
+  }
+  async function finish(id: string) {
+    pending.set("finish");
+    error.set(null);
+    try {
+      await finishSignIn(id);
+      pasteCode.set("");
+      clearDrafts(id);
+      notice.set(`Connected ${providers().find((item) => item.value === id)?.title ?? id}.`);
+    } catch (failure) {
+      showError(failure);
+      retry.set(() => void finish(id));
+    } finally {
+      pending.set(null);
+    }
+  }
+
+  // The Speech model picker's "Default" item stands for the empty model; the picker ignores an empty item value.
+  const DEFAULT_MODEL = "default";
+  const URL_PLACEHOLDER = "http://192.168.1.10:8880/v1";
+
+  const signInStarting = () => pending() === "start";
+  const signingIn = () => Boolean(oauth()) || signInStarting();
+  const signIn: VoiceSignIn = {
+    get oauth() {
+      return oauth() ?? null;
+    },
+    get pending() {
+      return signInStarting();
+    },
+    get pasteCode() {
+      return pasteCode();
+    },
+    setPasteCode: (code) => pasteCode.set(code),
+    start: (id) => void start(id),
+    cancel: () => void cancelSignIn().catch(showError),
+    submitCode: () => void finish(provider()),
+  };
   const entry = () => providers().find((item) => item.value === provider()) ?? providers()[0];
   const isConnected = () => connected().includes(provider());
   const bound = () => linked()[provider()];
@@ -211,7 +158,7 @@ export function VoiceSettings() {
   const selfHosted = () => provider() === SELF_HOSTED;
   const keyless = () => Boolean(entry()?.keyless);
   // A connect, disconnect or sample running anywhere keeps the form still.
-  const busy = () => isPending({ kind: ["voice.connect", "voice.disconnect", "voice.signIn.finish"] }) || playing();
+  const busy = () => pending() !== null || playing();
   // A model connection already serving this voice is not offered again; a sign-in is offered only while there is none.
   const modelConnections = () => (entry()?.modelConnections ?? []).filter((item) => item.value !== bound());
   const modelSignIn = () => (entry()?.modelConnections?.length ? undefined : (entry()?.modelSignIn ?? undefined));
@@ -219,10 +166,7 @@ export function VoiceSettings() {
   const keyFolded = () => !isLinked() && !isConnected() && offersModelConnection() && keyShownFor() !== provider();
   const hiddenSelfHosted = () => !providers().some((item) => item.value === SELF_HOSTED) && connected().includes(SELF_HOSTED);
   const canConnect = () => keyless() || (selfHosted() ? serverUrlText().trim().length > 0 : apiKey().trim().length >= 8);
-  const connect = () => {
-    notice.set(null);
-    void connectProvider(provider(), undefined, selfHosted() ? form() : undefined);
-  };
+  const connect = () => void connectVoice(provider(), undefined, selfHosted() ? form() : undefined);
   const voiceList = () => voices()[provider()] ?? [];
   const voiceId = () => voice()[provider()] ?? "";
   // A provider that lists its models lists each model's voices, so typing is the way out only when a model names none.
@@ -231,7 +175,7 @@ export function VoiceSettings() {
   const commitVoice = (text: string) => {
     const next = text.trim();
     voiceDraft.set(null);
-    if (next && next !== voiceId()) void setVoice(provider(), next);
+    if (next && next !== voiceId()) void setVoice(provider(), next).catch(showError);
   };
   const modelChoices = () => (entry()?.speechModels && isConnected() ? (speechModels()[provider()] ?? []) : []);
   const speechModelOptions = () => [
@@ -246,7 +190,7 @@ export function VoiceSettings() {
     if (draft === null) return;
     speechModelDraft.set(null);
     const next = draft.trim();
-    if (next !== speechModel()) void setSpeechModel(next);
+    if (next !== speechModel()) void setSpeechModel(next).catch(showError);
   };
   return (
     <View>
@@ -255,10 +199,7 @@ export function VoiceSettings() {
           <Spinner size={20} />
         </View>
       </If>
-      <FailureNote
-        class="mb-4"
-        kind={["voice.connect", "voice.disconnect", "voice.signIn.start", "voice.signIn.finish", "voice.set", "voice.setProvider"]}
-      />
+      <FailureNote class="mb-4" message={error()} onDismiss={() => error.set(null)} onRetry={retry() ?? undefined} />
       <If when={notice()}>{(text) => <Text class="mb-4 text-sm text-success">{text()}</Text>}</If>
       <If when={providers().length > 0}>
         <Field label="Provider">
@@ -278,7 +219,7 @@ export function VoiceSettings() {
               form.set({});
               voiceDraft.set(null);
               speechModelDraft.set(null);
-              void setProvider(value);
+              void setProvider(value).catch(showError);
             }}
           />
         </Field>
@@ -290,7 +231,7 @@ export function VoiceSettings() {
               disabled={busy()}
               onPress={() => {
                 notice.set(null);
-                void disconnectProvider(SELF_HOSTED);
+                void disconnectVoice(SELF_HOSTED);
               }}
             />
           </View>
@@ -303,8 +244,7 @@ export function VoiceSettings() {
           disabled={busy() || signingIn()}
           signIn={signIn}
           onChoose={(id) => {
-            notice.set(null);
-            void connectProvider(provider(), id);
+            void connectVoice(provider(), id);
           }}
         />
         <If when={keyFolded()}>
@@ -434,7 +374,7 @@ export function VoiceSettings() {
               variant={offersModelConnection() ? "default" : "primary"}
               label={keyless() ? "Turn on" : isConnected() ? (selfHosted() ? "Reconnect" : "Replace key") : "Connect"}
               disabled={busy() || signingIn() || !canConnect()}
-              op={{ kind: "voice.connect", target: provider() }}
+              loading={pending() === "connect"}
               busyLabel="Connecting…"
               onPress={connect}
             />
@@ -445,11 +385,11 @@ export function VoiceSettings() {
             <TextButton
               label={keyless() ? "Turn off" : "Disconnect"}
               disabled={busy() || signingIn()}
-              op={{ kind: "voice.disconnect", target: provider() }}
+              loading={pending() === "disconnect"}
               busyLabel="Disconnecting…"
               onPress={() => {
                 notice.set(null);
-                void disconnectProvider(provider());
+                void disconnectVoice(provider());
               }}
             />
           </View>
@@ -464,7 +404,7 @@ export function VoiceSettings() {
                     value={voiceId()}
                     disabled={busy()}
                     items={voiceOptions()}
-                    onChange={(value) => void setVoice(provider(), value)}
+                    onChange={(value) => void setVoice(provider(), value).catch(showError)}
                   />
                 }
               >
@@ -506,7 +446,7 @@ export function VoiceSettings() {
                     value={speechModel() || DEFAULT_MODEL}
                     disabled={busy()}
                     items={speechModelOptions()}
-                    onChange={(value) => void setSpeechModel(value === DEFAULT_MODEL ? "" : value)}
+                    onChange={(value) => void setSpeechModel(value === DEFAULT_MODEL ? "" : value).catch(showError)}
                   />
                 </If>
               </Field>
@@ -533,7 +473,7 @@ export function VoiceSettings() {
         class="mt-6"
         label="Detect call language automatically"
         checked={autoLanguage()}
-        onChange={(checked) => void setAutoLanguage(checked)}
+        onChange={(checked) => void setAutoLanguage(checked).catch(showError)}
       />
     </View>
   );

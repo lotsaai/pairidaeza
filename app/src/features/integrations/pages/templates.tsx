@@ -6,11 +6,13 @@ import { Icon } from "../../../components/Icon";
 import { TextButton } from "../../../components/TextButton";
 import { ExternalLink } from "../components/ExternalLink";
 import { FilterChip } from "../../../components/FilterChip";
+import { failureText } from "../../../components/FailureNote";
+import { openChat } from "../../conversations";
 import { botColors, createBot } from "../../bots";
 import type { BotTemplate } from "pairidaeza/native";
 import { apps, isConnected, matchesWordPrefixes } from "../catalog";
 import { Cell, Grid, Logo, Row } from "../components/parts";
-import { go } from "../route";
+import { close, go } from "../route";
 import { templates } from "../templates-data";
 
 const query = signal("");
@@ -73,13 +75,25 @@ export function Templates() {
 /** The app in the catalog a template's app name stands for, when there is one. */
 const appNamed = (name: string) => apps().find((a) => a.name.toLowerCase() === name.toLowerCase());
 
-/** Makes a bot from the template; its prompt becomes the bot's instructions. The registry opens its chat once it exists. */
-function createFromTemplate(template: BotTemplate) {
-  const color = botColors[templates().indexOf(template) % botColors.length];
-  void createBot({ name: template.name, color, instructions: template.prompt });
-}
-
 export function TemplateDetail(props: { template: BotTemplate }) {
+  const creating = signal(false);
+  const error = signal<string | null>(null);
+  const create = async () => {
+    if (creating()) return;
+    creating.set(true);
+    error.set(null);
+    try {
+      const template = props.template;
+      const color = botColors[templates().indexOf(template) % botColors.length];
+      const bot = await createBot({ name: template.name, color, instructions: template.prompt });
+      close();
+      openChat(bot.id);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      creating.set(false);
+    }
+  };
   const t = () => props.template;
   return (
     <View class="gap-6">
@@ -91,15 +105,9 @@ export function TemplateDetail(props: { template: BotTemplate }) {
           </Text>
           <Text class="truncate text-muted-foreground">{t().category}</Text>
         </View>
-        <TextButton
-          label="Create bot"
-          variant="primary"
-          busyLabel="Creating…"
-          op={{ kind: "bot.create" }}
-          onPress={() => createFromTemplate(t())}
-        />
+        <TextButton label="Create bot" variant="primary" busyLabel="Creating…" loading={creating()} onPress={() => void create()} />
       </View>
-      <FailureNote kind="bot.create" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void create()} />
       <View class="gap-2">
         <Text role="header" class="px-1 text-sm font-medium text-muted-foreground">
           Adds

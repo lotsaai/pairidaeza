@@ -1,1 +1,1 @@
-import "./feature";
+export { updatesSettings } from "./feature";

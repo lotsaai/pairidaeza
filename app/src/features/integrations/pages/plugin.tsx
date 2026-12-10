@@ -6,7 +6,7 @@ import { Icon } from "../../../components/Icon";
 import { TextButton } from "../../../components/TextButton";
 import { ExternalLink } from "../components/ExternalLink";
 import { mainRoute } from "../../shell";
-import { pendingOp } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { botById } from "../../bots";
 import type { CatalogPlugin as Plugin, PluginPart } from "pairidaeza/native";
 import { assign, installOf, isAssigned, pluginBySource, setPart, signInPlugin } from "../catalog";
@@ -25,9 +25,6 @@ const sourceHref = (source: string) => {
 const recipe = signal<string | null>(null);
 const allSkills = signal(false);
 
-/** What a pending operation is about (its payload): only the button that started it spins; its siblings wait disabled. */
-const pendingPayload = <T,>(kind: string, target: string) => pendingOp({ kind, target })?.payload as T | undefined;
-
 function Heading(props: { title: string; count: number }) {
   return (
     <View class="flex-row gap-2">
@@ -43,7 +40,14 @@ function Rows(props: { children: JSX.Element }) {
   return <View class="overflow-hidden rounded-xl border border-border">{props.children}</View>;
 }
 
-function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
+function AppsSection(props: {
+  plugin: Plugin;
+  botId: string | undefined;
+  signingIn: string | null;
+  assigning: string | null;
+  onSignIn: (server: string) => void;
+  onAssign: (botId: string, server: string) => void;
+}) {
   const install = () => installOf(props.plugin.source);
   const listed = () => Boolean(install()?.parts.includes("connector"));
   return (
@@ -66,9 +70,9 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
                       variant="secondary"
                       label="Sign in"
                       busyLabel="Signing in…"
-                      disabled={pendingPayload("plugin.signIn", props.plugin.source) !== undefined}
-                      busy={pendingPayload<{ servers: string[] }>("plugin.signIn", props.plugin.source)?.servers.includes(server().name)}
-                      onPress={() => void signInPlugin(props.plugin.source, [server().name])}
+                      disabled={!!props.signingIn}
+                      loading={props.signingIn === server().name}
+                      onPress={() => props.onSignIn(server().name)}
                     />
                   }
                 >
@@ -85,12 +89,9 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
                         variant="secondary"
                         label="Use in this bot"
                         busyLabel="Adding…"
-                        disabled={pendingPayload("bot.assignServer", botId()) !== undefined}
-                        busy={
-                          pendingPayload<{ source: string; server: string }>("bot.assignServer", botId())?.server === server().name &&
-                          pendingPayload<{ source: string; server: string }>("bot.assignServer", botId())?.source === props.plugin.source
-                        }
-                        onPress={() => void assign(botId(), props.plugin.source, server().name)}
+                        disabled={!!props.assigning}
+                        loading={props.assigning === server().name}
+                        onPress={() => props.onAssign(botId(), server().name)}
                       />
                     </If>
                   )}
@@ -100,12 +101,16 @@ function AppsSection(props: { plugin: Plugin; botId: string | undefined }) {
           )}
         </Each>
       </Rows>
-      <If when={props.botId}>{(botId) => <FailureNote kind="bot.assignServer" target={botId()} />}</If>
     </View>
   );
 }
 
-function SkillsSection(props: { plugin: Plugin; skillPack: boolean }) {
+function SkillsSection(props: {
+  plugin: Plugin;
+  skillPack: boolean;
+  pendingPart: PluginPart | null;
+  onPart: (part: PluginPart, on: boolean) => void;
+}) {
   const skillsOn = () => Boolean(installOf(props.plugin.source)?.parts.includes("skills"));
   const shown = () => (allSkills() ? props.plugin.skills : props.plugin.skills.slice(0, SKILLS_SHOWN));
   const more = () => props.plugin.skills.length - shown().length;
@@ -118,9 +123,9 @@ function SkillsSection(props: { plugin: Plugin; skillPack: boolean }) {
             variant="secondary"
             label={skillsOn() ? "Remove skills" : "Add skills"}
             busyLabel={skillsOn() ? "Removing…" : "Adding…"}
-            disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
-            busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === "skills"}
-            onPress={() => void setPart(props.plugin.source, "skills", !skillsOn())}
+            disabled={!!props.pendingPart}
+            loading={props.pendingPart === "skills"}
+            onPress={() => props.onPart("skills", !skillsOn())}
           />
         </If>
       </View>
@@ -157,6 +162,50 @@ function SkillsSection(props: { plugin: Plugin; skillPack: boolean }) {
 }
 
 function Body(props: { plugin: Plugin }) {
+  const pendingPart = signal<PluginPart | null>(null);
+  const signingIn = signal<string | null>(null);
+  const assigning = signal<string | null>(null);
+  const error = signal<string | null>(null);
+  let retry: () => void = () => {};
+  const changePart = async (part: PluginPart, on: boolean) => {
+    if (pendingPart()) return;
+    pendingPart.set(part);
+    error.set(null);
+    retry = () => void changePart(part, on);
+    try {
+      await setPart(props.plugin.source, part, on);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      pendingPart.set(null);
+    }
+  };
+  const signIn = async (server: string) => {
+    if (signingIn()) return;
+    signingIn.set(server);
+    error.set(null);
+    retry = () => void signIn(server);
+    try {
+      await signInPlugin(props.plugin.source, [server]);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      signingIn.set(null);
+    }
+  };
+  const assignServer = async (bot: string, server: string) => {
+    if (assigning()) return;
+    assigning.set(server);
+    error.set(null);
+    retry = () => void assignServer(bot, server);
+    try {
+      await assign(bot, props.plugin.source, server);
+    } catch (e) {
+      error.set(failureText(e));
+    } finally {
+      assigning.set(null);
+    }
+  };
   // The bot of the chat on screen, when it is a bot's own chat.
   const botId = () => {
     const main = mainRoute();
@@ -184,9 +233,9 @@ function Body(props: { plugin: Plugin }) {
               variant="primary"
               label={skillPack ? "Add" : "Connect"}
               busyLabel={skillPack ? "Adding…" : "Connecting…"}
-              disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
-              busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === headerPart}
-              onPress={() => void setPart(props.plugin.source, headerPart, true)}
+              disabled={!!pendingPart()}
+              loading={pendingPart() === headerPart}
+              onPress={() => void changePart(headerPart, true)}
             />
           }
         >
@@ -194,21 +243,31 @@ function Body(props: { plugin: Plugin }) {
             variant="secondary"
             label="Remove"
             busyLabel="Removing…"
-            disabled={pendingPayload("plugin.setPart", props.plugin.source) !== undefined}
-            busy={pendingPayload<{ part: PluginPart }>("plugin.setPart", props.plugin.source)?.part === headerPart}
-            onPress={() =>
-              void confirmRemove(props.plugin.displayName).then((yes) => yes && void setPart(props.plugin.source, headerPart, false))
-            }
+            disabled={!!pendingPart()}
+            loading={pendingPart() === headerPart}
+            onPress={() => void confirmRemove(props.plugin.displayName).then((yes) => yes && void changePart(headerPart, false))}
           />
         </If>
       </View>
-      <FailureNote kind={["plugin.setPart", "plugin.signIn"]} target={props.plugin.source} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => retry()} />
       <If when={props.plugin.description}>{(d) => <Text class="text-muted-foreground">{d()}</Text>}</If>
       <If when={!skillPack}>
-        <AppsSection plugin={props.plugin} botId={botId()} />
+        <AppsSection
+          plugin={props.plugin}
+          botId={botId()}
+          signingIn={signingIn()}
+          assigning={assigning()}
+          onSignIn={(server) => void signIn(server)}
+          onAssign={(bot, server) => void assignServer(bot, server)}
+        />
       </If>
       <If when={props.plugin.skills.length > 0}>
-        <SkillsSection plugin={props.plugin} skillPack={skillPack} />
+        <SkillsSection
+          plugin={props.plugin}
+          skillPack={skillPack}
+          pendingPart={pendingPart()}
+          onPart={(part, on) => void changePart(part, on)}
+        />
       </If>
     </View>
   );

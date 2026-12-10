@@ -1,7 +1,7 @@
 // The current space's messages that match the search palette's query, as the server finds them.
 import { computed, resource } from "nsh";
 import { type SearchHit, SearchDecoder } from "pairidaeza/native";
-import { send } from "../../lib/api";
+import { send } from "../../lib/auth";
 import { paletteQuery } from "../search";
 import { currentSpaceId } from "../spaces";
 

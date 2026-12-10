@@ -45,7 +45,7 @@ export function ConnectionForm() {
                     variant="secondary"
                     label="Save"
                     busyLabel="Saving…"
-                    busy={pendingKind() === "settings"}
+                    loading={pendingKind() === "settings"}
                     disabled={busy()}
                     onPress={() => void connectKey({ settingsOnly: true })}
                   />
@@ -62,7 +62,7 @@ export function ConnectionForm() {
               variant="secondary"
               label="Save"
               busyLabel="Saving…"
-              busy={pendingKind() === "connect"}
+              loading={pendingKind() === "connect"}
               disabled={busy() || !openAiCompatibleReady()}
               onPress={() => void connectKey()}
             />

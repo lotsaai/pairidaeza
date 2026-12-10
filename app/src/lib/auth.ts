@@ -73,6 +73,42 @@ export async function authenticatedRequest<Body>(path: string, method = "GET", b
   if (platform.os !== "web" && response.status === 401 && (await refreshTokens())) return send();
   return response;
 }
+let request = authenticatedRequest;
+/** Replaces how requests are sent. Test entries hold answers with it (answer-gate.ts); the app keeps `authenticatedRequest`. */
+export function setTransport(next: typeof authenticatedRequest): void {
+  request = next;
+}
+
+/** Requests other than reads that have not been answered yet. */
+const writes = signal(0);
+
+/** Whether a write is on its way to the server (tracked where read): Log out waits for it. */
+export const saving = () => writes() > 0;
+
+/** Sends one request. */
+export const send: typeof authenticatedRequest = async (path, method = "GET", body, abort) => {
+  if (method === "GET") return request(path, method, body, abort);
+  writes.update((n) => n + 1);
+  try {
+    return await request(path, method, body, abort);
+  } finally {
+    writes.update((n) => n - 1);
+  }
+};
+
+/** Why a request failed: the server could not be reached, refused it, held a newer revision, or no longer knows the session. */
+export type RequestErrorCode = "network" | "http" | "conflict" | "unauthorized";
+
+/** What a refused or unanswered request rejects with. */
+export class RequestError extends Error {
+  readonly name = "RequestError";
+  constructor(
+    readonly code: RequestErrorCode,
+    readonly status?: number,
+  ) {
+    super(status === undefined ? code : `${code} (HTTP ${status})`);
+  }
+}
 
 export function cancelSignIn(): void {
   attempt++;

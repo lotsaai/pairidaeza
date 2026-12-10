@@ -224,6 +224,31 @@ For UI changes, complete the NSH check/build/test/run loop using the existing mi
 - **When adding SQL**: place application queries/migrations under `crates/pairidaezad-storage/postgres/`, regenerate using the existing `generate:sql:pairidaezad-storage` task, and retain isolated database tests.
 - **When adding a crate or entrypoint**: establish its dependency direction and error boundary first, update this table, and reuse existing mise conventions. Do not add hakari integration without instruction.
 
+## Code Review Rules
+
+Review the diff and the callers needed to establish impact. Report introduced or newly reachable problems at the changed line. Name the affected caller or user, the condition that triggers the problem, and the smallest safe repair. Do not report unrelated debt, duplicate CI findings, or claim checks passed without evidence.
+
+### Architecture
+
+- Flag changes that give one module unrelated reasons to change or scatter one invariant across several owners. Keep feature logic in its owning feature. Import other features through their `index.ts`, not their internals. Shared code must have a clear owner and a current reason to exist. Do not replace direct calls with indirection that solves no present problem.
+- Keep browser sessions and token handling in `webui`, native sign-in in `app`, and independent bearer verification in `pairidaezad`. `app` and TSX use contracts, not server implementations. Parse external data at ingress and enforce semantic rules in the owning operation. Independent authentication at each ingress is intentional.
+
+### Correctness and integration
+
+- Flag changes to registered callbacks, wire names, required fields, or response semantics when they break an existing consumer. Trace affected callers. Keep `protocol`, OpenAPI, generated native types, and affected clients in agreement. Regenerate bindings from the owning source. Do not edit `.nsh/` or generated SQL by hand.
+- Flag production panic paths, lost typed error causes, detached work that outlives its owner, and silent success or optionality that hides required work. Apply documented exceptions. Distinguish real domain absence from hidden failure.
+- Use concrete TypeScript contracts in place of duplicate wire shapes, unchecked assertions, or broad `any`, `unknown`, or generic JSON types. Use discriminated unions for distinct states and branded types where mixing validated identifiers would be a bug.
+- NSH components run once. Flag one-time captures of live values, duplicate writable state, stale results, and recycled list cells holding item state. Check APIs against installed `.nsh/types`, not React or DOM conventions. Use styled app controls over semantic NSH elements. Preserve keyboard access, focus restoration, accessible names, touch operability, and readable states in both appearances. Use theme tokens for presentation. User-selected colours remain data.
+
+### Tests and evidence
+
+- For changed behaviour, check whether a test can fail on the user-visible regression. Flag weakened assertions, mocks that replace real authentication or API behaviour, or missing evidence for consequential error paths. Follow existing `mise` tasks. For visible NSH changes, headless tests do not establish appearance or platform focus behaviour.
+
+### Data flow
+
+- Trace changed data from source through filtering, paging, and transformations to its first actual owner. Flag required filtering after pagination when it changes results, unbounded buffering before that owner, and changes that discard cancellation or backpressure.
+- Flag N+1 external I/O, repeated parsing or serialization, avoidable large copies, and contention when the workload makes the cost material. Bounded pages, intentional materialisation at the owner, and justified shared handles are valid. Do not demand streaming or a rewrite when it would not change correctness or resource use.
+
 ## Before Committing Checklist
 
 - [ ] `mise verify` passes

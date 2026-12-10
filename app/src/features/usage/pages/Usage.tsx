@@ -1,45 +1,14 @@
 import { signal, Text, View } from "nsh";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "nsh/base";
-import { defineNamespace } from "../../../lib/api";
 import { Field } from "../../../components/Field";
 import { ProgressBar } from "../components/ProgressBar";
 import { Segmented } from "../../../components/Segmented";
 import { SelectField } from "../../../components/SelectField";
 import { Tooltip } from "../../../components/Tooltip";
-import { UsageDecoder, type UsageBreakdown, type UsageState } from "pairidaeza/native";
+import type { UsageState } from "pairidaeza/native";
+import { base, catalog, creditsUsd, filtered, media, monthlyOverTime, plans } from "../state";
 
 type Range = "today" | "7d" | "30d" | "all";
-
-// Read only: usage has no operations.
-const empty: UsageBreakdown = {
-  bots: [],
-  modelOptions: [],
-  totals: { runs: 0, inputTokens: null, outputTokens: null, totalTokens: null, costUsd: null, modelCalls: 0 },
-  models: [],
-  routines: [],
-  overTimeUnit: "day",
-  overTime: [],
-};
-const usageNs = defineNamespace<UsageState>(
-  "usage",
-  {
-    plans: [],
-    creditsUsd: null,
-    media: null,
-    catalog: [],
-    breakdown: empty,
-    monthlyOverTime: [],
-    filtered: { totals: empty.totals, models: [], routines: [], overTime: [] },
-  },
-  { select: (bootstrap) => bootstrap.documents.usage, decode: (text) => UsageDecoder.decode(text) },
-);
-const plans = usageNs.field("plans");
-const creditsUsd = usageNs.field("creditsUsd");
-const media = usageNs.field("media");
-const catalog = usageNs.field("catalog");
-const base = usageNs.field("breakdown");
-const monthlyOverTime = usageNs.field("monthlyOverTime");
-const filtered = usageNs.field("filtered");
 
 const number = (value: number | null | undefined) => (value == null ? "—" : value.toLocaleString("en-US"));
 const usd = (value: number) => `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

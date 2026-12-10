@@ -18,23 +18,3 @@
 
 - [ ] Task 0: Preflight — docs/plans/shell-refactor.md
 
-## Done
-
-- [x] Task 0: Preflight — docs/plans/async-ui.md
-- [x] Task 1: Identity — docs/plans/async-ui.md
-- [x] Task 2: The pure replica — docs/plans/async-ui.md
-- [x] Task 3: The ledger — docs/plans/async-ui.md
-- [x] Task 4: The sync layer and the bootstrap resource — docs/plans/async-ui.md
-- [x] Task 5: Harness and layer tests — docs/plans/async-ui.md
-- [x] Task 6: `app/src/*/state.ts` — docs/plans/async-ui.md
-- [x] Task 7: Integrations state — docs/plans/async-ui.md
-- [x] Task 8: Settings pages — docs/plans/async-ui.md
-- [x] Task 9: Shared components — docs/plans/async-ui.md
-- [x] Task 10: Navigation commands and registrations — docs/plans/async-ui.md
-- [x] Task 11: Workspace pages — docs/plans/async-ui.md
-- [x] Task 12: Integrations pages — docs/plans/async-ui.md
-- [x] Task 13: Chat — docs/plans/async-ui.md
-- [x] Task 14: Shell — docs/plans/async-ui.md
-- [x] Task 15: Tests — docs/plans/async-ui.md
-- [x] Task 16: Documentation — docs/plans/async-ui.md
-- [x] Task 17: Verification — docs/plans/async-ui.md

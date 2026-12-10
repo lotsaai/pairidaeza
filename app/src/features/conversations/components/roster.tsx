@@ -1,5 +1,5 @@
 // The chat list: a space's Pinned, sections and Chats as foldable groups of rows, or the 72pt rail of tiles. Bot rows drag and reorder.
-import { type Bounds, computed, List, PanResponder, platform, Text, View } from "nsh";
+import { type Bounds, computed, List, PanResponder, platform, signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { Tooltip } from "../../../components/Tooltip";
 import { AppContextMenu } from "../../../components/AppContextMenu";
@@ -9,7 +9,7 @@ import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { MenuRow } from "../../../components/MenuRow";
 import { Spinner } from "../../../components/Spinner";
-import { isBusy } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { formatRosterTime } from "../../../lib/relativeTime";
 import { nameSection, openChatId } from "../navigation";
 import { sidebarDensity } from "../../preferences";
@@ -22,6 +22,7 @@ import {
   chatById,
   deleteSection,
   hasWoken,
+  isChatBusy,
   joinGroup,
   latestRun,
   listedChats,
@@ -30,7 +31,7 @@ import {
 } from "../state";
 import { allSpaces, deleteSpace, setCurrentSpace, spaceById } from "../../spaces";
 import { GROUP_MEMBER_MAX } from "../../bots";
-import { ChatActions, chatOpKinds, deleteOpKinds } from "../pages/chatActions";
+import { ChatActions, ChatFailureNote, shownUnderRow } from "../pages/chatActions";
 import {
   type DropAction,
   type DropSource,
@@ -85,7 +86,7 @@ export function moveRow(id: string, step: -1 | 1) {
   if (row?.kind !== "chat" || !isBot(row.chat)) return;
   const ids = row.group.chats.filter(isBot).map((c) => c.id);
   const target = ids[ids.indexOf(id) + step];
-  if (target) void reorderChat(id, target);
+  if (target) reorderChat(id, target).catch(shownUnderRow);
 }
 
 // Rows report their height so a drag can tell which row it ends over; unseen rows count as typical ones.
@@ -128,9 +129,47 @@ function drop(id: string, dy: number) {
   const hit = dropAt(id, dy);
   if (!hit) return;
   const { action, source } = hit;
-  if (action.action === "reorder") void reorderChat(id, action.targetId);
-  else if (action.action === "move") void setChatSection(id, action.sectionId);
-  else void joinGroup(action.groupId, source.botId);
+  if (action.action === "reorder") reorderChat(id, action.targetId).catch(shownUnderRow);
+  else if (action.action === "move") setChatSection(id, action.sectionId).catch(shownUnderRow);
+  else joinGroup(action.groupId, source.botId).catch(shownUnderRow);
+}
+
+// A header's space or section being deleted, and why a deletion failed, keyed by `space:<id>` or `section:<id>` (the list's rows are
+// recycled, so this lives outside them).
+const headerDeletes = signal<ReadonlySet<string>>(new Set());
+const headerFailures = signal<Readonly<Record<string, string>>>({});
+const dismissHeaderFailure = (key: string) =>
+  headerFailures.update((all) => Object.fromEntries(Object.entries(all).filter(([other]) => other !== key)));
+
+const markHeaderDeleting = (key: string, on: boolean) =>
+  headerDeletes.update((keys) => (on ? new Set([...keys, key]) : new Set([...keys].filter((other) => other !== key))));
+
+/** Deletes a space from its header: the header dims until the server answers, and shows why it failed. */
+async function deleteSpaceFromHeader(id: string) {
+  const key = `space:${id}`;
+  markHeaderDeleting(key, true);
+  dismissHeaderFailure(key);
+  try {
+    await deleteSpace(id);
+  } catch (error) {
+    headerFailures.update((all) => ({ ...all, [key]: failureText(error) }));
+  } finally {
+    markHeaderDeleting(key, false);
+  }
+}
+
+/** Deletes a section from its header: the header dims until the server answers, and shows why it failed. */
+async function deleteSectionFromHeader(id: string) {
+  const key = `section:${id}`;
+  markHeaderDeleting(key, true);
+  dismissHeaderFailure(key);
+  try {
+    await deleteSection(id);
+  } catch (error) {
+    headerFailures.update((all) => ({ ...all, [key]: failureText(error) }));
+  } finally {
+    markHeaderDeleting(key, false);
+  }
 }
 
 async function confirmDeleteSpace(id: string) {
@@ -142,7 +181,7 @@ async function confirmDeleteSpace(id: string) {
       { label: "Delete space", role: "destructive", id: "delete" },
     ],
   });
-  if (action === "delete") void deleteSpace(id);
+  if (action === "delete") await deleteSpaceFromHeader(id);
 }
 
 function SpaceActions(props: { spaceId: string; name: string }) {
@@ -210,8 +249,8 @@ function HeaderTitle(props: { group: SidebarGroup }) {
             icon="trash"
             label="Delete section"
             destructive
-            op={{ kind: "section.delete", target: id() }}
-            onSelect={() => void deleteSection(id())}
+            loading={headerDeletes().has(`section:${id()}`)}
+            onSelect={() => void deleteSectionFromHeader(id())}
           />
         </AppContextMenu>
       )}
@@ -225,7 +264,11 @@ const sectionOf = (g: SidebarGroup) => (g.kind === "section" ? g.sectionId : nul
 /** A delete of the header's space or section is pending: its header dims. */
 function headerDeleting(g: SidebarGroup) {
   const section = sectionOf(g);
-  return isBusy({ kind: "space.delete", target: g.spaceId }) || (section ? isBusy({ kind: "section.delete", target: section }) : false);
+  return headerDeletes().has(`space:${g.spaceId}`) || (section ? headerDeletes().has(`section:${section}`) : false);
+}
+
+function HeaderFailure(props: { failureKey: string }) {
+  return <FailureNote message={headerFailures()[props.failureKey]} onDismiss={() => dismissHeaderFailure(props.failureKey)} class="px-3" />;
 }
 
 function RosterHeader(props: { groupKey: string }) {
@@ -246,9 +289,9 @@ function RosterHeader(props: { groupKey: string }) {
             </If>
           </View>
           <If when={g().firstOfSpace}>
-            <FailureNote kind="space.delete" target={g().spaceId} class="px-3" />
+            <HeaderFailure failureKey={`space:${g().spaceId}`} />
           </If>
-          <If when={sectionOf(g())}>{(section) => <FailureNote kind="section.delete" target={section()} class="px-3" />}</If>
+          <If when={sectionOf(g())}>{(section) => <HeaderFailure failureKey={`section:${section()}`} />}</If>
         </View>
       )}
     </If>
@@ -299,7 +342,7 @@ function ChatRow(props: { chatId: string }) {
     },
   });
 
-  const deleting = () => isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chatId });
+  const deleting = () => isChatBusy(props.chatId);
   return (
     <View
       onLayout={(e) => measure(props.chatId)(e)}
@@ -393,7 +436,7 @@ function ChatRow(props: { chatId: string }) {
         <ChatActions chatId={props.chatId} />
       </AppContextMenu>
       <If when={!sidebarRail()}>
-        <FailureNote kind={chatOpKinds} target={props.chatId} class="px-3 pb-1" />
+        <ChatFailureNote chatId={props.chatId} class="px-3 pb-1" />
       </If>
     </View>
   );

@@ -1,13 +1,12 @@
 // Where the user is among chats: opening and leaving them, bot details and New group in the panel, and the panel each chat keeps.
-import { batch, computed, effect, signal, untracked } from "nsh";
+import { batch, effect, signal, untracked } from "nsh";
 import { Kept, type KeptPanel } from "pairidaeza/native";
 import { glide, go, lastRoute, leave, liveRoutes, nav, openPanel, panel, topOf, type Route, wide } from "../shell";
-import { persistedPerUser } from "../../lib/persisted";
-import { onConfirmed } from "../../lib/ops";
-import type { Bot } from "../bots";
+import { sessionUser } from "../../lib/auth";
+import { keep, readKept, userKey } from "../../lib/persisted";
 import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../bots";
 import { routineById } from "../bots";
-import { botsOfChat, type Chat, chatById, listedChats, markOpened, setChatArchived, snoozeChat } from "./state";
+import { botsOfChat, chatById, listedChats, markOpened, setChatArchived, snoozeChat } from "./state";
 
 declare module "../shell/nav" {
   interface Routes {
@@ -19,36 +18,50 @@ declare module "../shell/nav" {
 }
 
 /** The chat the wide layout shows: the last chat route that still exists, or the first listed chat when there is none. */
-export const openChatId = computed((): string | null => lastRoute(liveRoutes(), "chat")?.id ?? listedChats()[0]?.id ?? null);
+export const openChatId = (): string | null => lastRoute(liveRoutes(), "chat")?.id ?? listedChats()[0]?.id ?? null;
 
 const sameKept = (a: KeptPanel | undefined, b: KeptPanel | undefined) =>
   a?.botId === b?.botId && a?.tab === b?.tab && a?.routineId === b?.routineId;
 
+const CHAT_PANELS = "pairidaeza.chatPanels";
 /** The panel each chat was last shown with, kept per user; a chat with no panel, and New group, have no entry. */
-const chatPanels = persistedPerUser<Record<string, KeptPanel>>("pairidaeza.chatPanels", {}, (text) => Kept.chatPanels(text));
+const chatPanels = signal<Readonly<Record<string, KeptPanel>>>({});
 
-// The open chat's panel is written when it differs from the kept one, and read only when a chat opens.
-effect(() => {
-  const routes = liveRoutes();
-  const chatId = lastRoute(routes, "chat")?.id;
-  const top = topOf(routes);
-  if (!chatId || top?.name === "new-group") return;
-  const kept = top?.name === "bot" ? { botId: top.id, tab: panelTab(), routineId: panelRoutineId() } : undefined;
-  untracked(() => {
-    const { [chatId]: before, ...others } = chatPanels();
-    if (sameKept(before, kept)) return;
-    chatPanels.set(kept ? { ...others, [chatId]: kept } : others);
-  });
-});
+/** Reads the panels the user's chats were last shown with on this device. */
+export async function loadChatNavigation(userId: string): Promise<void> {
+  chatPanels.set((await readKept(userKey(CHAT_PANELS, userId), (text) => Kept.chatPanels(text))) ?? {});
+}
 
-// A kept panel of a chat that no longer exists goes, whichever device deleted it.
-effect(() => {
-  const kept = chatPanels();
-  const keptLive = Object.entries(kept).filter(([id]) => chatById(id));
-  untracked(() => {
-    if (keptLive.length !== Object.keys(kept).length) chatPanels.set(Object.fromEntries(keptLive));
+function keepPanels(next: Readonly<Record<string, KeptPanel>>) {
+  chatPanels.set(next);
+  const user = sessionUser();
+  if (user) keep(userKey(CHAT_PANELS, user.id), next);
+}
+
+/** Keeps each chat's panel for as long as the calling component (the chat list) lives: the open chat's panel is written when it
+ * differs from the kept one, and a kept panel of a chat that no longer exists goes, whichever device deleted it. */
+export function useChatNavigation() {
+  effect(() => {
+    const routes = liveRoutes();
+    const chatId = lastRoute(routes, "chat")?.id;
+    const top = topOf(routes);
+    if (!chatId || top?.name === "new-group") return;
+    const kept = top?.name === "bot" ? { botId: top.id, tab: panelTab(), routineId: panelRoutineId() } : undefined;
+    untracked(() => {
+      const all = chatPanels();
+      if (sameKept(all[chatId], kept)) return;
+      const others = Object.fromEntries(Object.entries(all).filter(([id]) => id !== chatId));
+      keepPanels(kept ? { ...others, [chatId]: kept } : others);
+    });
   });
-});
+  effect(() => {
+    const kept = chatPanels();
+    const keptLive = Object.entries(kept).filter(([id]) => chatById(id));
+    untracked(() => {
+      if (keptLive.length !== Object.keys(kept).length) keepPanels(Object.fromEntries(keptLive));
+    });
+  });
+}
 
 /** Sets up the panel a chat reopens with and returns its route: bot details on Settings, or on the routine left open while it exists. */
 function restorePanel(chatId: string): Route | null {
@@ -61,6 +74,9 @@ function restorePanel(chatId: string): Route | null {
   return { name: "bot", id: kept.botId };
 }
 
+// A chat change that fails shows under the chat's row (`chatFailure`); these callers move on.
+const shownUnderRow = () => {};
+
 /** Opens a chat on every width: the stack becomes the chat, with the panel it was last shown with, over the list. Opening it reads it. */
 export function openChat(id: string) {
   const current = lastRoute(nav.routes(), "chat")?.id;
@@ -70,18 +86,18 @@ export function openChat(id: string) {
     if (Boolean(next) !== Boolean(shown)) glide(150);
     go([{ name: "home" }, { name: "chat", id }, ...(next ? [next] : [])]);
   });
-  markOpened(id);
+  markOpened(id).catch(shownUnderRow);
 }
 
 /** Archives a chat and leaves it. The route cannot be derived from "archived or snoozed": the Archived and Snoozed shelves open such chats on purpose. */
 export function archiveChat(id: string) {
-  void setChatArchived(id, true);
+  setChatArchived(id, true).catch(shownUnderRow);
   leave({ name: "chat", id });
 }
 
 /** Snoozes a chat until `until` and leaves it. */
 export function snoozeAndLeave(id: string, until: number) {
-  void snoozeChat(id, until);
+  snoozeChat(id, until).catch(shownUnderRow);
   leave({ name: "chat", id });
 }
 
@@ -96,7 +112,7 @@ export function openBotDetails(botId: string, tab: PanelTab = "settings", pageId
     panelPageId.set(pageId);
     go([{ name: "home" }, { name: "chat", id: chatId }, { name: "bot", id: botId }]);
   });
-  if (chatId !== current) markOpened(chatId);
+  if (chatId !== current) markOpened(chatId).catch(shownUnderRow);
 }
 
 /** The New group form: in the panel on wide windows, a page on phones. It replaces bot details. */
@@ -111,9 +127,3 @@ export function nameSection(edit: { id: string | null; chatId?: string }, name =
   sectionName.set(name);
   sectionDialog.set(edit);
 }
-
-// What follows a confirmed operation is declared once per kind, never scripted in a handler.
-onConfirmed<Bot>("conversations", "bot.create", (bot) => openChat(bot.id));
-// openChat replaces the stack, so the New group panel closes with it.
-onConfirmed<Chat>("conversations", "group.create", (group) => openChat(group.id));
-for (const kind of ["section.create", "section.rename"]) onConfirmed("conversations", kind, () => sectionDialog.set(null));

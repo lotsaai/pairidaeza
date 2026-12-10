@@ -9,7 +9,7 @@ import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { MenuRow } from "../../../components/MenuRow";
 import { TextButton } from "../../../components/TextButton";
-import { failedOp, retry } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { isStandIn } from "../../../lib/transcripts";
 import { type Bot } from "../../bots";
 import { botById } from "../../bots";
@@ -17,11 +17,14 @@ import { wide } from "../../shell";
 import {
   deliveryOf,
   discardUnsent,
+  dismissMessageFailure,
   isMine,
   markMessageUnread,
+  messageFailure,
   type MessageBlock,
   reactToMessage,
   speakerName,
+  resendMessage,
   type ThreadMessage,
   unreadMarker,
 } from "../state";
@@ -107,7 +110,7 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
                     accessibilityLabel={emoji()}
                     onPress={() => {
                       setFlag(reactOpen, props.message.id, false);
-                      void reactToMessage(props.chatId, props.message.id, emoji());
+                      void reactToMessage(props.chatId, props.message.id, emoji()).catch(() => {});
                     }}
                     class="size-11 items-center justify-center rounded-xl hover:bg-accent"
                   >
@@ -138,7 +141,7 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
               <MenuRow
                 icon="message-square-dot"
                 label="Mark as unread"
-                onSelect={() => void markMessageUnread(props.chatId, props.message.id)}
+                onSelect={() => void markMessageUnread(props.chatId, props.message.id).catch(() => {})}
               />
             </If>
           </If>
@@ -269,32 +272,29 @@ function Speak(props: { message: ThreadMessage }) {
   );
 }
 
-/** Where the user's message is, from the ledger: on its way, or not sent with Retry (the same message again) and Delete. Nothing once it is saved. */
+/** Where the user's message is: on its way, or not sent with Retry and Delete. */
 function Delivery(props: { chatId: string; id: string }) {
-  const failed = () => failedOp({ kind: "message.send", target: props.id });
   return (
-    <If when={deliveryOf(props.id) !== "sent"}>
-      <View class="mt-1 flex-row items-center justify-end gap-2">
-        <If
-          when={failed()}
-          else={
-            <Text accessibilityState={{ busy: true }} class="text-xs text-muted-foreground">
-              Sending…
-            </Text>
-          }
-        >
-          {(record) => (
-            <>
-              <Text role="alert" class="text-xs text-destructive">
-                Not sent.
+    <View>
+      <If when={deliveryOf(props.id) !== "sent"}>
+        <View class="mt-1 flex-row items-center justify-end gap-2">
+          <If
+            when={deliveryOf(props.id) === "failed"}
+            else={
+              <Text accessibilityState={{ busy: true }} class="text-xs text-muted-foreground">
+                Sending…
               </Text>
-              <TextButton label="Retry" variant="ghost" onPress={() => retry(record().id)} />
-              <TextButton label="Delete" variant="ghost" onPress={() => discardUnsent(props.chatId, props.id)} />
-            </>
-          )}
-        </If>
-      </View>
-    </If>
+            }
+          >
+            <Text role="alert" class="text-xs text-destructive">
+              Not sent.
+            </Text>
+            <TextButton label="Retry" variant="ghost" onPress={() => void resendMessage(props.chatId, props.id).catch(() => {})} />
+            <TextButton label="Delete" variant="ghost" onPress={() => discardUnsent(props.chatId, props.id)} />
+          </If>
+        </View>
+      </If>
+    </View>
   );
 }
 
@@ -379,7 +379,17 @@ function Entry(props: {
         <Delivery chatId={props.chatId} id={props.message.id} />
       </If>
       <If when={props.reactions}>{(reactions) => <Reactions reactions={reactions()} mine={mine()} />}</If>
-      <FailureNote kind={["message.react", "message.markUnread"]} target={props.message.id} class="mt-1" />
+      <FailureNote
+        message={messageFailure(props.message.id) ? failureText(messageFailure(props.message.id)?.error) : null}
+        onDismiss={() => dismissMessageFailure(props.message.id)}
+        onRetry={() => {
+          const failure = messageFailure(props.message.id);
+          if (!failure) return;
+          if ("react" in failure.action) void reactToMessage(props.chatId, props.message.id, failure.action.react).catch(() => {});
+          else void markMessageUnread(props.chatId, props.message.id).catch(() => {});
+        }}
+        class="mt-1"
+      />
     </>
   );
 }

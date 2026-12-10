@@ -8,19 +8,20 @@ import { Field } from "../../../components/Field";
 import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { TextButton } from "../../../components/TextButton";
-import { isBusy } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
+import { openChat } from "../navigation";
 import { closePanel } from "../../shell";
 import { botsInSpace, createGroup, GROUP_NAME_MAX_LENGTH } from "../state";
 import { currentSpaceId } from "../../spaces";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "../../bots";
-
-const op = { kind: "group.create" } as const;
 
 export function NewGroupForm(props: { onClose: () => void }) {
   const name = signal("");
   const filter = signal("");
   const picked = signal<string[]>([]);
   const onlySelected = signal(false);
+  const creating = signal(false);
+  const error = signal<string | null>(null);
 
   const shown = () => {
     const q = filter().trim().toLowerCase();
@@ -29,9 +30,18 @@ export function NewGroupForm(props: { onClose: () => void }) {
   const ready = () => name().trim().length > 0 && picked().length >= GROUP_MEMBER_MIN && picked().length <= GROUP_MEMBER_MAX;
   const toggle = (id: string, on: boolean) =>
     picked.update((all) => (on ? (all.includes(id) || all.length >= GROUP_MEMBER_MAX ? all : [...all, id]) : all.filter((x) => x !== id)));
-  const create = () => {
-    if (!ready()) return;
-    void createGroup(name(), picked());
+  const create = async () => {
+    if (!ready() || creating()) return;
+    creating.set(true);
+    error.set(null);
+    try {
+      const group = await createGroup(name(), picked());
+      openChat(group.id);
+    } catch (cause) {
+      error.set(failureText(cause));
+    } finally {
+      creating.set(false);
+    }
   };
 
   return (
@@ -47,7 +57,7 @@ export function NewGroupForm(props: { onClose: () => void }) {
           <Input
             value={name()}
             onChange={({ value }) => name.set(value)}
-            readonly={isBusy(op)}
+            readonly={creating()}
             placeholder="Name group"
             maxLength={GROUP_NAME_MAX_LENGTH}
             accessibilityLabel="Name"
@@ -90,10 +100,10 @@ export function NewGroupForm(props: { onClose: () => void }) {
           </If>
         </View>
       </Scroll>
-      <FailureNote {...op} class="px-3 pt-2" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void create()} class="px-3 pt-2" />
       <View class="flex-row justify-end border-t border-border p-3">
         <View class={ready() ? "" : "opacity-40"}>
-          <TextButton label="Create group" variant="primary" op={op} busyLabel="Creating…" onPress={create} />
+          <TextButton label="Create group" variant="primary" loading={creating()} busyLabel="Creating…" onPress={() => void create()} />
         </View>
       </View>
     </View>

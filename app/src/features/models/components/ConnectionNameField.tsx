@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
-import { isPending } from "../../../lib/ops";
+import { failureText } from "../../../components/FailureNote";
 import { ModelError } from "./ModelError";
 import type { ModelConnection as Connection } from "pairidaeza/native";
 import { MAX_MODEL_CONNECTION_LABEL, renameConnection } from "../state";
@@ -9,14 +9,19 @@ import { MAX_MODEL_CONNECTION_LABEL, renameConnection } from "../state";
 /** Renames a connection: a button that opens its name field, saved on its own (rakazo providers-section.tsx:84). */
 export function ConnectionNameField(props: { credential: Connection; disabled?: boolean }) {
   const name = signal<string | null>(null);
-  const saving = () => isPending({ kind: "model.saveConnection", target: props.credential.id });
+  const saving = signal(false);
+  const error = signal<string | null>(null);
   const trimmed = () => (name() ?? "").trim();
   const submit = () => {
     if (!trimmed() || trimmed() === props.credential.label) return name.set(null);
-    void renameConnection(props.credential.id, trimmed()).then(
-      () => name.set(null),
-      () => undefined, // the failed record shows under the field
-    );
+    saving.set(true);
+    error.set(null);
+    void renameConnection(props.credential.id, trimmed())
+      .then(
+        () => name.set(null),
+        (cause) => error.set(failureText(cause)),
+      )
+      .finally(() => saving.set(false));
   };
   return (
     <If
@@ -43,12 +48,12 @@ export function ConnectionNameField(props: { credential: Connection; disabled?: 
             variant="secondary"
             label="Save"
             busyLabel="Saving…"
-            busy={saving()}
+            loading={saving()}
             disabled={props.disabled || !trimmed()}
             onPress={submit}
           />
         </View>
-        <ModelError class="mt-2" op={{ kind: "model.saveConnection", target: props.credential.id }} copy="Could not rename connection" />
+        <ModelError class="mt-2" message={error()} />
       </View>
     </If>
   );

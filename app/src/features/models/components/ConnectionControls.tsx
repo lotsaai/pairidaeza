@@ -139,7 +139,7 @@ export function ConnectionControls() {
                     variant="secondary"
                     label={credential()?.hasKey ? "Replace API key" : "Connect API key"}
                     busyLabel="Saving…"
-                    busy={pendingKind() === "connect"}
+                    loading={pendingKind() === "connect"}
                     disabled={busy() || !routing().routingReady || apiKey().trim().length < 8}
                     onPress={() => void connectKey()}
                   />

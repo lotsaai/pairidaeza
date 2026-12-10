@@ -1,9 +1,12 @@
 // The account Models page's data and form state: rakazo's use-model-settings.ts / use-model-connection-form.ts, over the `models` document.
 import { computed, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { defineNamespace, send } from "../../lib/api";
+import { failureText } from "../../components/FailureNote";
+import { send } from "../../lib/auth";
+import { mockDocument } from "../../lib/fixtures";
 import type { HeaderRow } from "./components/ModelHeadersEditor";
 import type {
+  Bootstrap,
   ModelApiProtocol as ApiProtocol,
   ModelChoice as Choice,
   ModelConnection as Connection,
@@ -21,43 +24,42 @@ import type {
 } from "pairidaeza/native";
 import { ModelsDecoder } from "pairidaeza/native";
 import { newId } from "../../lib/id";
-import { failedOp, isPending, track } from "../../lib/ops";
 
 export type ModelRole = keyof ModelRoles;
 
 const emptyRole: RoleView = { primary: null, backups: [] };
-const state = defineNamespace<ModelsState>(
-  "models",
-  {
-    providers: [],
-    models: [],
-    presets: [],
-    connections: [],
-    roles: { main: emptyRole, approval: emptyRole, computer: emptyRole },
-    me: { needsModel: false, isAdmin: false, hostCredentialProvider: "", hostCredentialSource: "" },
-    media: { image: { options: [], selected: null }, video: { options: [], selected: null } },
-    organization: { connections: [], selectedId: null, canManage: false },
-    deployment: { provider: null, modelId: null, keySaved: false, providers: [] },
-    botsWithOwnModel: [],
-    probeModels: [],
-    probeAnswer: [],
-    signInAnswers: {},
-  },
-  { select: (bootstrap) => bootstrap.documents.models, decode: (text) => ModelsDecoder.decode(text) },
-);
-export const providers = state.field("providers");
-const extraModels = state.field("models");
-export const connections = state.field("connections");
-export const presets = state.field("presets");
-export const roles = state.field("roles");
-export const me = state.field("me");
-export const media = state.field("media");
-export const organization = state.field("organization");
-export const deployment = state.field("deployment");
-export const botsWithOwnModel = state.field("botsWithOwnModel");
-export const probeModels = state.field("probeModels");
-const signInAnswers = state.field("signInAnswers");
-const probeAnswer = state.field("probeAnswer");
+const document = mockDocument<ModelsState>("models", (text) => ModelsDecoder.decode(text));
+const data = signal<ModelsState>({
+  providers: [],
+  models: [],
+  presets: [],
+  connections: [],
+  roles: { main: emptyRole, approval: emptyRole, computer: emptyRole },
+  me: { needsModel: false, isAdmin: false, hostCredentialProvider: "", hostCredentialSource: "" },
+  media: { image: { options: [], selected: null }, video: { options: [], selected: null } },
+  organization: { connections: [], selectedId: null, canManage: false },
+  deployment: { provider: null, modelId: null, keySaved: false, providers: [] },
+  botsWithOwnModel: [],
+  probeModels: [],
+  probeAnswer: [],
+  signInAnswers: {},
+});
+export function loadModels(bootstrap: Bootstrap): void {
+  if (document.load(bootstrap.user.id, bootstrap.documents.models)) data.set(bootstrap.documents.models.state);
+}
+export const providers = () => data().providers;
+const extraModels = () => data().models;
+export const connections = () => data().connections;
+export const presets = () => data().presets;
+export const roles = () => data().roles;
+export const me = () => data().me;
+export const media = () => data().media;
+export const organization = () => data().organization;
+export const deployment = () => data().deployment;
+export const botsWithOwnModel = () => data().botsWithOwnModel;
+export const probeModels = () => data().probeModels;
+const signInAnswers = () => data().signInAnswers;
+const probeAnswer = () => data().probeAnswer;
 
 export const OPENAI_COMPATIBLE = "openai-compatible";
 /** contracts model-connections.ts MAX_MODEL_BACKUPS */
@@ -433,18 +435,15 @@ export const catalogThinkingLevels = () => {
   const chosen = selected();
   return !isOpenAiCompatible() && chosen ? (chosen.thinkingLevels ?? []).filter((level) => level !== "off") : [];
 };
-export const oauthPending = () => isPending({ kind: "model.signIn" });
-export const pendingKind = (): "connect" | "settings" | "disconnect" | null =>
-  isPending({ kind: "model.connect", target: "settings" })
-    ? "settings"
-    : isPending({ kind: "model.connect" })
-      ? "connect"
-      : isPending({ kind: "model.disconnect" })
-        ? "disconnect"
-        : null;
-export const busy = () => pendingKind() !== null || oauthPending();
-export const probing = () => isPending({ kind: "model.probe" });
-export const probeError = () => (failedOp({ kind: "model.probe" }) ? "Could not reach this model server" : null);
+const signingIn = signal(false);
+const pending = signal<"connect" | "settings" | "disconnect" | null>(null);
+const probePending = signal(false);
+const probeFailure = signal<string | null>(null);
+export const oauthPending = () => signingIn();
+export const pendingKind = () => pending();
+export const busy = () => pending() !== null || signingIn();
+export const probing = () => probePending();
+export const probeError = () => probeFailure();
 export const savedHeaderEndpointMatches = () => savedEndpointMatches(baseUrl(), credential()?.baseUrl);
 export const compatibleRows = () => {
   const saved = credential();
@@ -564,12 +563,23 @@ export function updateApiProtocol(next: ApiProtocol) {
   if (baseUrl().trim()) void discoverModels();
 }
 
-// A refused request is recorded in the ledger; the panel shows its failed record, so nothing here handles the rejection.
-const quiet = <R>(promise: Promise<R>) => void promise.then(undefined, () => undefined);
-
-/** The server lists the endpoint's models (rakazo `probeOpenAiCompatible`); the document's `probeModels` holds the answer. */
-export function discoverModels() {
-  quiet(state.commit({ kind: "model.probe", target: baseUrl(), values: { probeModels: probeAnswer() } }));
+let probeRevision = 0;
+export async function discoverModels() {
+  const revision = ++probeRevision;
+  probePending.set(true);
+  probeFailure.set(null);
+  try {
+    let answer = probeAnswer();
+    await document.patch(() => {
+      answer = probeAnswer();
+      return { probeModels: answer };
+    });
+    if (revision === probeRevision) data.update((current) => ({ ...current, probeModels: answer }));
+  } catch {
+    if (revision === probeRevision) probeFailure.set("Could not reach this model server");
+  } finally {
+    if (revision === probeRevision) probePending.set(false);
+  }
 }
 
 /** The credential a save writes: the saved one with this form's fields over it. */
@@ -612,23 +622,21 @@ function savedConnection(id: string, existing: Connection | undefined, settingsO
 const credentialPath = (id: string) => `/api/v1/me/credentials/${encodeURIComponent(id)}`;
 
 /** Stores the typed key server-side under the user's keyring; the error names the status only, never the key. */
-const storeKey = (id: string, next: Connection, key: string) =>
-  track({ kind: "model.connect", target: id }, async () => {
-    const body = {
-      provider: next.provider,
-      ...(next.authKind === "openai_compatible" && next.baseUrl ? { baseUrl: next.baseUrl } : {}),
-      apiKey: key,
-    };
-    const response = await send(credentialPath(id), "PUT", body);
-    if (!response.ok) throw new Error(`Saving the model key failed (HTTP ${response.status})`);
-  });
+const storeKey = async (id: string, next: Connection, key: string) => {
+  const body = {
+    provider: next.provider,
+    ...(next.authKind === "openai_compatible" && next.baseUrl ? { baseUrl: next.baseUrl } : {}),
+    apiKey: key,
+  };
+  const response = await send(credentialPath(id), "PUT", body);
+  if (!response.ok) throw new Error(`Saving the model key failed (HTTP ${response.status})`);
+};
 
 /** Drops the stored key; the connection stays when the server refuses. */
-const dropKey = (id: string) =>
-  track({ kind: "model.disconnect", target: id }, async () => {
-    const response = await send(credentialPath(id), "DELETE");
-    if (!response.ok) throw new Error(`Deleting the model key failed (HTTP ${response.status})`);
-  });
+const dropKey = async (id: string) => {
+  const response = await send(credentialPath(id), "DELETE");
+  if (!response.ok) throw new Error(`Deleting the model key failed (HTTP ${response.status})`);
+};
 
 /** Saves the form: a key, a compatible endpoint or, with `settingsOnly`, a saved connection's other settings (use-model-settings.ts:connectKey). */
 export async function connectKey({ settingsOnly = false }: { settingsOnly?: boolean } = {}) {
@@ -643,22 +651,29 @@ export async function connectKey({ settingsOnly = false }: { settingsOnly?: bool
   const choice: Choice = { provider: chosen.provider, modelId: compatible ? model : chosen.id, credentialId: id };
   error.set(null);
   notice.set(null);
+  pending.set(settingsOnly ? "settings" : "connect");
   try {
     const key = apiKey().trim();
     if (key !== "") await storeKey(id, next, key);
-    const list = connections().some((item) => item.id === id)
-      ? connections().map((item) => (item.id === id ? next : item))
-      : [...connections(), next];
-    const makeDefault = wanted?.makeDefault === true && !settingsOnly;
-    const all = roles();
-    await state.commit({
-      kind: "model.connect",
-      target: settingsOnly ? "settings" : id,
-      values: { connections: list, roles: makeDefault ? { ...all, main: { ...all.main, primary: choice } } : all },
+    await document.patch(() => {
+      const list = connections().some((item) => item.id === id)
+        ? connections().map((item) => (item.id === id ? next : item))
+        : [...connections(), next];
+      const all = roles();
+      return { connections: list, roles: wanted?.makeDefault && !settingsOnly ? { ...all, main: { ...all.main, primary: choice } } : all };
     });
-  } catch {
-    // The failed record is in the ledger; the panel shows it.
+    data.update((current) => ({
+      ...current,
+      connections: current.connections.some((item) => item.id === id)
+        ? current.connections.map((item) => (item.id === id ? next : item))
+        : [...current.connections, next],
+      roles: wanted?.makeDefault && !settingsOnly ? { ...current.roles, main: { ...current.roles.main, primary: choice } } : current.roles,
+    }));
+  } catch (cause) {
+    error.set(failureText(cause));
     return;
+  } finally {
+    pending.set(null);
   }
   credentialId.set(id);
   if (!settingsOnly) apiKey.set("");
@@ -698,9 +713,7 @@ export async function confirmDisconnect() {
     ],
   });
   if (result.action !== "yes") return;
-  connectionAt.set(null);
-  page.set(null);
-  intent = null;
+  pending.set("disconnect");
   error.set(null);
   notice.set(null);
   try {
@@ -710,18 +723,27 @@ export async function confirmDisconnect() {
       primary: view.primary?.credentialId === target.id ? null : view.primary,
       backups: view.backups.filter((choice) => choice.credentialId !== target.id),
     });
-    const all = roles();
-    await state.commit({
-      kind: "model.disconnect",
-      target: target.id,
-      values: {
+    await document.patch(() => {
+      const all = roles();
+      return {
         connections: connections().filter((item) => item.id !== target.id),
         roles: { main: drop(all.main), approval: drop(all.approval), computer: drop(all.computer) },
-      },
+      };
     });
-  } catch {
+    data.update((current) => ({
+      ...current,
+      connections: current.connections.filter((item) => item.id !== target.id),
+      roles: { main: drop(current.roles.main), approval: drop(current.roles.approval), computer: drop(current.roles.computer) },
+    }));
+  } catch (cause) {
+    error.set(failureText(cause));
     return;
+  } finally {
+    pending.set(null);
   }
+  connectionAt.set(null);
+  page.set(null);
+  intent = null;
   credentialId.set(null);
   apiKey.set("");
   thinkingLevel.set(null);
@@ -729,38 +751,51 @@ export async function confirmDisconnect() {
 }
 
 /** Renames a connection (rakazo `models.rename`). */
-export const renameConnection = (id: string, label: string) =>
-  state.commit({
-    kind: "model.saveConnection",
-    target: id,
-    values: { connections: connections().map((item) => (item.id === id ? { ...item, label } : item)) },
+export async function renameConnection(id: string, label: string) {
+  await document.patch(() => ({ connections: connections().map((item) => (item.id === id ? { ...item, label } : item)) }));
+  data.update((current) => ({ ...current, connections: current.connections.map((item) => (item.id === id ? { ...item, label } : item)) }));
+}
+
+/** One role's list changes. */
+export async function saveRole(role: ModelRole, update: (current: RoleView) => Partial<RoleView>) {
+  const before = roles();
+  const next = { ...before, [role]: { ...before[role], ...update(before[role]) } };
+  data.update((current) => ({ ...current, roles: next }));
+  try {
+    await document.patch(() => ({ roles: roles() }));
+  } catch (cause) {
+    data.update((current) => (current.roles === next ? { ...current, roles: before } : current));
+    throw cause;
+  }
+}
+
+export async function saveMedia(role: "image" | "video", option: MediaOption) {
+  await document.patch(() => {
+    const all = media();
+    return { media: { ...all, [role]: { ...all[role], selected: { credentialId: option.credentialId, modelId: option.modelId } } } };
   });
-
-/** One role's list changes; `update` reads the role as it is when the change applies (ModelRoleSettings.tsx:save). */
-export const saveRole = (role: ModelRole, update: (current: RoleView) => Partial<RoleView>) => {
-  roles.update((all) => ({ ...all, [role]: { ...all[role], ...update(all[role]) } }));
-  return state.save({ kind: "model.setRole", target: role, fields: ["roles"] });
-};
-
-export const saveMedia = (role: "image" | "video", option: MediaOption) => {
-  const all = media();
-  return state.commit({
-    kind: "model.setMedia",
-    target: role,
-    values: { media: { ...all, [role]: { ...all[role], selected: { credentialId: option.credentialId, modelId: option.modelId } } } },
-  });
-};
-
-export const saveModelSettings = (credentialId: string, model: string, settings: ModelSettings) =>
-  state.commit({
-    kind: "model.saveModelSettings",
-    target: `${credentialId}:${model}`,
-    values: {
-      connections: connections().map((item) =>
-        item.id === credentialId ? { ...item, modelSettings: { ...item.modelSettings, [model]: settings } } : item,
-      ),
+  data.update((current) => ({
+    ...current,
+    media: {
+      ...current.media,
+      [role]: { ...current.media[role], selected: { credentialId: option.credentialId, modelId: option.modelId } },
     },
-  });
+  }));
+}
+
+export async function saveModelSettings(credentialId: string, model: string, settings: ModelSettings) {
+  await document.patch(() => ({
+    connections: connections().map((item) =>
+      item.id === credentialId ? { ...item, modelSettings: { ...item.modelSettings, [model]: settings } } : item,
+    ),
+  }));
+  data.update((current) => ({
+    ...current,
+    connections: current.connections.map((item) =>
+      item.id === credentialId ? { ...item, modelSettings: { ...item.modelSettings, [model]: settings } } : item,
+    ),
+  }));
+}
 
 function nextOrganization(
   org: Organization,
@@ -779,27 +814,47 @@ function nextOrganization(
   return { ...org, connections: [...org.connections, { id: newId(), label: change.label }] };
 }
 
-export const saveOrganization = (
+export async function saveOrganization(
   change:
     | { kind: "select"; id: string | null }
     | { kind: "remove"; id: string }
     | { kind: "create"; label: string; provider: string; modelId: string; baseUrl?: string },
-) => state.commit({ kind: "model.organization", target: change.kind, values: { organization: nextOrganization(organization(), change) } });
+) {
+  let next = organization();
+  await document.patch(() => {
+    next = nextOrganization(organization(), change);
+    return { organization: next };
+  });
+  data.update((current) => ({ ...current, organization: next }));
+}
 
-export const saveDeployment = (next: { provider: string; modelId: string; apiKey: string }) => {
-  const current = deployment();
-  return state.commit({
-    kind: "model.deployment",
-    values: {
+export async function saveDeployment(next: { provider: string; modelId: string; apiKey: string }) {
+  await document.patch(() => {
+    const current = deployment();
+    return {
       deployment: next.provider
         ? { ...current, provider: next.provider, modelId: next.modelId, keySaved: current.keySaved || next.apiKey.trim() !== "" }
         : { ...current, provider: null, modelId: null, keySaved: false },
-    },
+    };
   });
-};
+  data.update((state) => ({
+    ...state,
+    deployment: next.provider
+      ? {
+          ...state.deployment,
+          provider: next.provider,
+          modelId: next.modelId,
+          keySaved: state.deployment.keySaved || next.apiKey.trim() !== "",
+        }
+      : { ...state.deployment, provider: null, modelId: null, keySaved: false },
+  }));
+}
 
-/** Bots that ignore the main model follow it again (space-bots-model.tsx switchAll). */
-export const useMainModelForBots = () => state.commit({ kind: "model.useMainModel", values: { botsWithOwnModel: [] } });
+/** Bots that ignore the main model follow it again. */
+export async function useMainModelForBots() {
+  await document.patch(() => ({ botsWithOwnModel: [] }));
+  data.update((current) => ({ ...current, botsWithOwnModel: [] }));
+}
 
 // ---- Subscription sign-in: the server starts it and answers with a code or a page. ----
 
@@ -807,11 +862,14 @@ export async function beginSelectedSubscriptionSignIn() {
   const chosen = selected();
   if (!chosen) return;
   notice.set(null);
+  signingIn.set(true);
   try {
-    await state.commit({ kind: "model.signIn", target: chosen.provider, values: { connections: connections() } });
-  } catch {
-    // The failed record is in the ledger; the panel shows it.
+    await document.patch(() => ({ connections: connections() }));
+  } catch (cause) {
+    error.set(failureText(cause));
     return;
+  } finally {
+    signingIn.set(false);
   }
   oauth.set(signInAnswers()[chosen.provider] ?? null);
 }
@@ -819,8 +877,13 @@ export function cancelOAuthAttempt() {
   oauth.set(null);
   pasteCode.set("");
 }
-export const submitOAuthCode = () =>
-  quiet(state.commit({ kind: "model.signInCode", target: provider(), values: { connections: connections() } }));
+export async function submitOAuthCode() {
+  try {
+    await document.patch(() => ({ connections: connections() }));
+  } catch (cause) {
+    error.set(failureText(cause));
+  }
+}
 
 /** Opens a connection form under a role's list; after it connects, that picker reopens on the provider's models. */
 export function connectFor(role: ModelRole, slot: "primary" | number | "add", makeDefault: boolean, name: (choice: Choice) => string) {

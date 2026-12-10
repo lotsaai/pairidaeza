@@ -1,16 +1,15 @@
-import { effect, signal } from "nsh";
-import { BotDecoder, type Chat, type Routine } from "pairidaeza/native";
-import { sessionUser, type User } from "../../lib/auth";
-import { bootstrapped, send } from "../../lib/api";
-import { chats as storedChats, reloadChats } from "../../lib/sidebar";
-import { fixtures } from "../../lib/fixtures";
+import { batch, cleanup, type InitializedResource, resource, signal } from "nsh";
+import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type Run } from "pairidaeza/native";
+import { RequestError, send, sessionUser, type User } from "../../lib/auth";
+import { workspace } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
-import { reject, track } from "../../lib/ops";
+import { changeChats, chats, takeCurrentChats } from "../../lib/sidebar";
 import { addStandIn, forgetTranscripts } from "../../lib/transcripts";
+import { artifactsWithout, showArtifacts } from "../artifacts";
 import { currentSpaceId } from "../spaces";
 import { type Bot, type BotDefinition, definition, newDefinition } from "./definition";
 
-export type { Page, Routine } from "pairidaeza/native";
+export type { Page, Routine, Run } from "pairidaeza/native";
 export type { Bot, BotDefinition, ComputerMode } from "./definition";
 
 /** Group chats hold this many bots. */
@@ -32,22 +31,61 @@ interface BotWrite {
 }
 const botWrites = new Map<string, BotWrite>();
 
-// Bot identity and definition are written through /api/v1/bots and only read through bootstrap: a fixture document answer never replaces
-// the bots, so edits waiting for their PUT stay on screen.
-const bots = signal<Bot[]>([]);
-effect(() => {
-  const loaded = bootstrapped();
-  if (!loaded) return;
+// Routines, pages and runs remain in the fixture document.
+/** The bot read while someone is signed in (`useBots`); none while signed out. */
+const botsRead = signal<InitializedResource<Bot[]> | null>(null);
+const bots = (): Bot[] => botsRead()?.() ?? [];
+const updateBots = (update: (all: Bot[]) => Bot[]) => botsRead()?.mutate(update(bots()));
+const routines = signal<Routine[]>([]);
+const pages = signal<Page[]>([]);
+const runs = signal<Run[]>([]);
+/** Bots whose deletion is on its way: their rows dim until the server answers. */
+const deleting = signal<ReadonlySet<string>>(new Set());
+/** Why a bot's last save failed, by bot id; a bot saved since has no entry. */
+const saveFailures = signal<Readonly<Record<string, RequestError>>>({});
+/** Why a bot's edits are not saved (tracked where read). */
+export const botSaveFailure = (id: string): RequestError | undefined => saveFailures()[id];
+/** Hides a bot's save failure; its edits stay unsaved until the next edit or Try again. */
+export const dismissBotSaveFailure = (id: string) =>
+  saveFailures.update((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
+
+/** Starts the bot read with the bootstrap's value, for as long as the calling component lives. */
+export function useBots(bootstrap: Bootstrap): void {
   botWrites.clear();
-  bots.set(loaded.documents.workspace.state.bots);
-});
-effect(() => {
-  if (sessionUser() === null) bots.set([]);
-});
-const routines = fixtures.field("routines");
-const pages = fixtures.field("pages");
-const runs = fixtures.field("runs");
-const artifacts = fixtures.field("artifacts");
+  saveFailures.set({});
+  botsRead.set(
+    resource(
+      async ({ signal: abort }) => {
+        const response = await send("/api/v1/bots", "GET", undefined, abort);
+        if (!response.ok) throw new RequestError("http", response.status);
+        const loaded = BotDecoder.bots(await response.text());
+        const current = bots();
+        // Edits not yet saved, or saved past what this load read, stay on screen.
+        return loaded.map((bot) => {
+          const write = botWrites.get(bot.id);
+          const previous = current.find((item) => item.id === bot.id);
+          return previous && (previous.revision > bot.revision || (write && (write.pending || write.busy || write.conflict)))
+            ? previous
+            : bot;
+        });
+      },
+      { initialValue: bootstrap.documents.workspace.state.bots },
+    ),
+  );
+  cleanup(() => botsRead.set(null));
+}
+
+/** Loads the bots again from the server. */
+export const refreshBots = () => botsRead()?.refetch();
+
+/** Takes fixture-backed bot documents from the workspace. */
+export function loadBotDocuments(bootstrap: Bootstrap): void {
+  const state = bootstrap.documents.workspace.state;
+  if (!workspace.load(bootstrap.user.id, bootstrap.documents.workspace)) return;
+  routines.set(state.routines);
+  pages.set(state.pages);
+  runs.set(state.runs);
+}
 
 /** One bot, or undefined (tracked where read). */
 export const botById = (id: string) => bots().find((b) => b.id === id);
@@ -67,29 +105,30 @@ export const allBots = () => bots();
 /** Every page (tracked where read). */
 export const allPages = () => pages();
 
+/** Every run, newest first (tracked where read). */
+export const allRuns = () => runs();
+
+/** Whether a bot's deletion is on its way (tracked where read). */
+export const isDeleting = (id: string) => deleting().has(id);
+
 /** Creates a bot on its own endpoint, which gives it its own chat, then writes the first greeting; resolves with the bot once both are saved. */
-export function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
+export async function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
   const name = spec.name.trim();
   const spaceId = currentSpaceId();
   const owner = sessionUser();
-  if (!owner) return reject({ kind: "bot.create" }, "signed-out");
-  return track({ kind: "bot.create" }, async () => {
-    const response = await send("/api/v1/bots", "POST", {
-      spaceId,
-      definition: newDefinition(name, spec.color, spec.instructions ?? ""),
-    });
-    if (!response.ok) throw new Error(`Creating bot failed (HTTP ${response.status})`);
-    const created = BotDecoder.bot(await response.text());
-    if (sessionUser() !== owner) throw new Error("Session changed while creating bot. Reload the app.");
-    bots.update((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
+  const response = await send("/api/v1/bots", "POST", { spaceId, definition: newDefinition(name, spec.color, spec.instructions ?? "") });
+  if (!response.ok) throw new RequestError("http", response.status);
+  const created = BotDecoder.bot(await response.text());
+  if (sessionUser() !== owner) throw new RequestError("unauthorized");
+  // The server made the chat with the bot; both show now, with the answer, so the chat can be opened at once.
+  const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "", time: "", spaceId };
+  batch(() => {
+    updateBots((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
+    changeChats((all) => (all.some((c) => c.id === chat.id) ? all : [chat, ...all]));
     // No bot writes yet: the greeting is a line shown on this device, not a message the server holds.
     addStandIn(created.id, created.id, `hi, I'm ${created.name}. tell me what you'd like me to take on.`);
-    // The server made the chat with the bot. It joins the list only now: listed earlier, the wide layout would show it before
-    // `bot.create` confirms, and the follow-up that opens it would close whatever the user opened in the meantime.
-    const chat: Chat = { id: created.id, botIds: [created.id], title: created.name, preview: "", time: "", spaceId };
-    storedChats.update((all) => (all.some((c) => c.id === chat.id) ? all : [chat, ...all]));
-    return created;
   });
+  return created;
 }
 
 /** Writes one bot's edits to its endpoint: one PUT in flight, the edits made meanwhile ride the next one. */
@@ -97,6 +136,9 @@ async function drainBot(id: string, write: BotWrite): Promise<void> {
   const owner = sessionUser();
   try {
     await writeBot(id, write, owner);
+  } catch (error) {
+    if (error instanceof RequestError) saveFailures.update((all) => ({ ...all, [id]: error }));
+    throw error;
   } finally {
     write.busy = false;
   }
@@ -115,40 +157,36 @@ async function writeBot(id: string, write: BotWrite, owner: User | null): Promis
     const current = botById(id);
     if (!current) return;
     write.pending = false;
-    let outcome: "saved" | "conflict" | "stale";
+    let response: Response;
     try {
-      outcome = await track({ kind: "bot.update", target: id, retry: () => startBotWrite(id, write) }, async () => {
-        const response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "PUT", {
-          revision: write.revision,
-          definition: definition(current),
-        });
-        if (sessionUser() !== owner || botWrites.get(id) !== write) return "stale";
-        if (response.status === 409) return "conflict";
-        if (!response.ok) throw new Error(`Saving bot failed (HTTP ${response.status})`);
-        const saved = BotDecoder.bot(await response.text());
-        if (sessionUser() !== owner || botWrites.get(id) !== write) return "stale";
-        write.revision = saved.revision;
-        bots.update((all) =>
-          all.map((b) => (b.id === id ? (write.pending ? { ...b, revision: saved.revision, updatedAt: saved.updatedAt } : saved) : b)),
-        );
-        return "saved";
-      });
-    } catch (error) {
-      // The edits stay on screen and unsaved; the next edit sends them again.
+      response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "PUT", { revision: write.revision, definition: definition(current) });
+    } catch {
+      // The edits stay on screen and unsaved; the next edit, or Try again, sends them.
       write.pending = true;
-      throw error;
+      throw new RequestError("network");
     }
-    if (outcome === "stale") return;
-    if (outcome === "conflict") {
+    if (sessionUser() !== owner || botWrites.get(id) !== write) return;
+    if (response.status === 409) {
       // The server holds another version: the edits stay on screen until a reload shows it.
       write.pending = true;
       write.conflict = true;
-      await reject({ kind: "bot.update", target: id }, "conflict");
+      throw new RequestError("conflict", 409);
     }
+    if (!response.ok) {
+      write.pending = true;
+      throw new RequestError("http", response.status);
+    }
+    const saved = BotDecoder.bot(await response.text());
+    if (sessionUser() !== owner || botWrites.get(id) !== write) return;
+    write.revision = saved.revision;
+    saveFailures.update((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
+    updateBots((all) =>
+      all.map((b) => (b.id === id ? (write.pending ? { ...b, revision: saved.revision, updatedAt: saved.updatedAt } : saved) : b)),
+    );
   }
 }
 
-/** Changes a bot's definition: it shows at once and is saved to the bot's endpoint. */
+/** Changes a bot's definition: it shows at once and is saved to the bot's endpoint. Rejects while the edits are not saved. */
 export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<void> {
   const current = botById(id);
   if (!current) return Promise.resolve();
@@ -157,53 +195,82 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
     write = { revision: current.revision, pending: false, busy: false, flush: Promise.resolve(), conflict: false };
     botWrites.set(id, write);
   }
-  const target = write;
-  target.pending = true;
-  bots.update((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const done = startBotWrite(id, target);
+  write.pending = true;
+  updateBots((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  const done = startBotWrite(id, write);
+  // Typing calls this on every key: the panel shows a failure from `botSaveFailure`, so a caller need not await each call.
   done.catch(() => {});
   return done;
 }
 
-/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. The server takes
- * the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot cannot be deleted. */
-export function deleteBot(id: string): Promise<void> {
-  const bot = botById(id);
-  if (!bot || bot.isDefault) return reject({ kind: "bot.delete", target: id }, "rejected");
-  const owner = sessionUser();
-  if (!owner) return reject({ kind: "bot.delete", target: id }, "signed-out");
-  return track({ kind: "bot.delete", target: id }, async () => {
-    const response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "DELETE");
-    if (!response.ok && response.status !== 404) throw new Error(`Deleting bot failed (HTTP ${response.status})`);
-    if (sessionUser() !== owner) throw new Error("Session changed while deleting bot. Reload the app.");
-    botWrites.delete(id);
-    bots.update((all) => all.filter((b) => b.id !== id));
-    const before = storedChats();
-    await reloadChats();
-    const kept = new Set(storedChats().map((c) => c.id));
-    const gone = new Set(before.filter((c) => !kept.has(c.id)).map((c) => c.id));
-    forgetTranscripts(gone);
-    await fixtures.commit({
-      kind: "bot.delete.cleanup",
-      target: id,
-      values: {
-        runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
-        routines: routines().filter((r) => r.botId !== id),
-        pages: pages().filter((p) => p.botId !== id),
-        artifacts: artifacts().filter((a) => a.botId !== id),
-      },
-    });
-  });
+/** Sends a bot's unsaved edits again. */
+export function saveBotAgain(id: string): Promise<void> {
+  const write = botWrites.get(id);
+  return write ? startBotWrite(id, write) : Promise.resolve();
 }
 
-/** Changes a routine. The latest change of the same fields wins. */
-export const updateRoutine = (id: string, patch: Partial<Omit<Routine, "id" | "botId">>): Promise<void> => {
-  routines.update((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  return fixtures.save({ kind: "routine.update", target: id, fields: ["routines"] });
-};
+/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. The server takes
+ * the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot cannot be deleted. Its row
+ * dims until the server answers. */
+export async function deleteBot(id: string): Promise<void> {
+  const bot = botById(id);
+  if (!bot || bot.isDefault) return;
+  const owner = sessionUser();
+  deleting.update((ids) => new Set([...ids, id]));
+  try {
+    const response = await send(`/api/v1/bots/${encodeURIComponent(id)}`, "DELETE");
+    if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
+    if (sessionUser() !== owner) throw new RequestError("unauthorized");
+    botWrites.delete(id);
+    refreshBots();
+    const before = chats();
+    const current = await takeCurrentChats();
+    if (sessionUser() !== owner) throw new RequestError("unauthorized");
+    const kept = new Set(current.map((c) => c.id));
+    const gone = new Set(before.filter((c) => !kept.has(c.id)).map((c) => c.id));
+    forgetTranscripts(gone);
+    const next = {
+      runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
+      routines: routines().filter((r) => r.botId !== id),
+      pages: pages().filter((p) => p.botId !== id),
+      artifacts: artifactsWithout(id),
+    };
+    await workspace.patch(next);
+    batch(() => {
+      runs.set(next.runs);
+      routines.set(next.routines);
+      pages.set(next.pages);
+      showArtifacts(next.artifacts);
+    });
+  } finally {
+    deleting.update((ids) => new Set([...ids].filter((other) => other !== id)));
+  }
+}
+
+/** Takes the runs filed under a deleted group chat. */
+export async function forgetRunsOfChat(chatId: string): Promise<void> {
+  const next = runs().filter((r) => r.chatId !== chatId);
+  await workspace.patch({ runs: next });
+  runs.set(next);
+}
+
+/** Changes a routine: it shows at once and goes back when the server refuses it, unless it was changed again meanwhile. */
+export async function updateRoutine(id: string, patch: Partial<Omit<Routine, "id" | "botId">>): Promise<void> {
+  const before = routineById(id);
+  if (!before) return;
+  const shown = { ...before, ...patch };
+  const next = routines().map((r) => (r.id === id ? shown : r));
+  routines.set(next);
+  try {
+    await workspace.patch({ routines: next });
+  } catch (error) {
+    if (routineById(id) === shown) routines.update((all) => all.map((r) => (r.id === id ? before : r)));
+    throw error;
+  }
+}
 
 /** Adds a paused routine to a bot; resolves with it once saved. */
-export function addRoutine(botId: string): Promise<Routine> {
+export async function addRoutine(botId: string): Promise<Routine> {
   const routine: Routine = {
     id: newId(),
     botId,
@@ -213,22 +280,25 @@ export function addRoutine(botId: string): Promise<Routine> {
     active: false,
     runs: [],
   };
-  return fixtures.commit({ kind: "routine.add", target: botId, values: { routines: [...routines(), routine] }, result: routine });
+  const next = [...routines(), routine];
+  await workspace.patch({ routines: next });
+  routines.set(next);
+  return routine;
 }
 
-/** Removes a routine. */
-export const removeRoutine = (id: string): Promise<void> =>
-  fixtures.commit({ kind: "routine.remove", target: id, values: { routines: routines().filter((r) => r.id !== id) } });
+/** Removes a routine once the server has it. */
+export async function removeRoutine(id: string): Promise<void> {
+  const next = routines().filter((r) => r.id !== id);
+  await workspace.patch({ routines: next });
+  routines.set(next);
+}
 
 /** Runs a routine now: the run is logged and its bot reports in its chat. */
-export function runRoutine(id: string): Promise<void> {
+export async function runRoutine(id: string): Promise<void> {
   const routine = routineById(id);
-  if (!routine) return Promise.resolve();
-  return fixtures
-    .commit({
-      kind: "routine.run",
-      target: id,
-      values: { routines: routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r)) },
-    })
-    .then(() => addStandIn(routine.botId, routine.botId, `ran **${routine.name}**. results are in the thread notes.`));
+  if (!routine) return;
+  const next = routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r));
+  await workspace.patch({ routines: next });
+  routines.set(next);
+  addStandIn(routine.botId, routine.botId, `ran **${routine.name}**. results are in the thread notes.`);
 }

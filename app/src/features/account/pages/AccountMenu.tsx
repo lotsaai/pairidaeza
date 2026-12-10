@@ -1,5 +1,5 @@
 // The sidebar footer: the account's face and name, a Connect apps pill, and the account menu that opens upward.
-import { openUrl, safeAreaInsets, Text, View } from "nsh";
+import { openUrl, safeAreaInsets, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { AccountAvatar } from "../../../components/AccountAvatar";
 import { AppMenu } from "../../../components/AppMenu";
@@ -12,22 +12,28 @@ import { pushMain } from "../../shell";
 import { openSettings } from "../../settings";
 import { integrationsOverlay } from "../../integrations";
 import { skillsOverlay } from "../../skills";
-import { anyPending } from "../../../lib/ops";
+import { saving } from "../../../lib/auth";
+import { signOutSession } from "../../../lib/auth";
 import { activeOrganization, allOrganizations, switchOrganization } from "../organizations";
-import { currentAccount, docsUrl, signOut } from "../state";
+import { currentAccount, docsUrl } from "../state";
 import { connectedCount } from "../../integrations";
 
-/** The footer: a rolled-back organization switch or a failed log out shows its note above the account row, where the closed menu was. */
+/** The footer: a failed log out shows its note above the account row, where the closed menu was. */
 export function AccountMenu(props: { mini: boolean }) {
+  const signOutError = signal<string | null>(null);
+  const signOut = () => {
+    signOutError.set(null);
+    signOutSession().catch(() => signOutError.set("Couldn't log out. Try again."));
+  };
   return (
     <View>
-      <FailureNote kind={["session.signOut", "organization.switch"]} class="px-2 pt-2" />
-      <AccountRow mini={props.mini} />
+      <FailureNote message={signOutError()} onDismiss={() => signOutError.set(null)} onRetry={signOut} class="px-2 pt-2" />
+      <AccountRow mini={props.mini} onSignOut={signOut} />
     </View>
   );
 }
 
-function AccountRow(props: { mini: boolean }) {
+function AccountRow(props: { mini: boolean; onSignOut: () => void }) {
   const insets = safeAreaInsets();
   return (
     <View
@@ -73,7 +79,7 @@ function AccountRow(props: { mini: boolean }) {
               <MenuRow
                 icon={activeOrganization() === org().id ? "check" : "users"}
                 label={org().name}
-                onSelect={() => void switchOrganization(org().id)}
+                onSelect={() => switchOrganization(org().id)}
               />
             )}
           </Each>
@@ -90,13 +96,7 @@ function AccountRow(props: { mini: boolean }) {
         <MenuRow icon="user-plus" label="Invite friends" onSelect={() => inviteOpen.set(true)} />
         <MenuRow icon="book-open" label="Docs" onSelect={() => void openUrl(docsUrl)} />
         <MenuDivider />
-        <MenuRow
-          icon="log-out"
-          label="Log out"
-          disabled={anyPending()}
-          detail={anyPending() ? "Saving…" : undefined}
-          onSelect={() => void signOut()}
-        />
+        <MenuRow icon="log-out" label="Log out" disabled={saving()} detail={saving() ? "Saving…" : undefined} onSelect={props.onSignOut} />
       </AppMenu>
       <If when={!props.mini}>
         <Button

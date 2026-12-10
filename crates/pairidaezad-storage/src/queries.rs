@@ -6878,20 +6878,23 @@ impl UpsertThreadStateRow {
   }
 }
 pub struct UpsertThreadState<'a> {
-  pinned: bool,
-  archived: bool,
-  unread: bool,
+  pinned: Option<bool>,
+  archived: Option<bool>,
+  unread: Option<bool>,
   unread_marker: Option<uuid::Uuid>,
   snoozed_until: Option<&'a std::time::SystemTime>,
   section_id: Option<&'a str>,
   issuer: &'a str,
   subject: &'a str,
   id: &'a str,
+  set_unread_marker: bool,
+  set_snoozed_until: bool,
+  set_section_id: bool,
 }
 impl<'a> UpsertThreadState<'a> {
   pub const QUERY: &'static str = r"INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
-SELECT t.id, m.user_id, t.space_id, $1, $2, $3, $4::uuid,
-  $5, $6::text
+SELECT t.id, m.user_id, t.space_id, COALESCE($1, false) AS pinned, COALESCE($2, false) AS archived,
+  COALESCE($3, false) AS unread, $4::uuid, $5, $6::text
 FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
@@ -6901,8 +6904,12 @@ WHERE u.issuer = $7 AND u.subject = $8 AND t.id = $9
   AND ($4::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages x WHERE x.id = $4::uuid AND x.thread_id = t.id))
 ON CONFLICT (thread_id, user_id) DO UPDATE SET
-  pinned = EXCLUDED.pinned, archived = EXCLUDED.archived, unread = EXCLUDED.unread, unread_marker = EXCLUDED.unread_marker,
-  snoozed_until = EXCLUDED.snoozed_until, section_id = EXCLUDED.section_id
+  pinned = COALESCE($1, thread_states.pinned),
+  archived = COALESCE($2, thread_states.archived),
+  unread = COALESCE($3, thread_states.unread),
+  unread_marker = CASE WHEN $10::boolean THEN EXCLUDED.unread_marker ELSE thread_states.unread_marker END,
+  snoozed_until = CASE WHEN $11::boolean THEN EXCLUDED.snoozed_until ELSE thread_states.snoozed_until END,
+  section_id = CASE WHEN $12::boolean THEN EXCLUDED.section_id ELSE thread_states.section_id END
 RETURNING thread_id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -6934,7 +6941,7 @@ impl<'a> UpsertThreadState<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 9] {
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 12] {
     [
       &self.pinned,
       &self.archived,
@@ -6945,29 +6952,77 @@ impl<'a> UpsertThreadState<'a> {
       &self.issuer,
       &self.subject,
       &self.id,
+      &self.set_unread_marker,
+      &self.set_snoozed_until,
+      &self.set_section_id,
     ]
   }
 }
 impl<'a> UpsertThreadState<'a> {
-  pub const fn builder() -> UpsertThreadStateBuilder<'a, ((), (), (), (), (), (), (), (), ())> {
+  pub const fn builder() -> UpsertThreadStateBuilder<'a, ((), (), (), (), (), (), (), (), (), (), (), ())> {
     UpsertThreadStateBuilder {
-      fields: ((), (), (), (), (), (), (), (), ()),
+      fields: ((), (), (), (), (), (), (), (), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct UpsertThreadStateBuilder<'a, Fields = ((), (), (), (), (), (), (), (), ())> {
+pub struct UpsertThreadStateBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, ((), Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)>
+impl<'a, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      (),
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn pinned(
     self,
-    pinned: bool,
-  ) -> UpsertThreadStateBuilder<'a, (bool, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)> {
-    let ((), archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, id) = self.fields;
+    pinned: Option<bool>,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Option<bool>,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  > {
+    let (
+      (),
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -6980,19 +7035,67 @@ impl<'a, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subjec
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, (), Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)>
+impl<'a, Pinned, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      (),
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn archived(
     self,
-    archived: bool,
-  ) -> UpsertThreadStateBuilder<'a, (Pinned, bool, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)> {
-    let (pinned, (), unread, unread_marker, snoozed_until, section_id, issuer, subject, id) = self.fields;
+    archived: Option<bool>,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Option<bool>,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  > {
+    let (
+      pinned,
+      (),
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7005,19 +7108,67 @@ impl<'a, Pinned, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject,
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, (), UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)>
+impl<'a, Pinned, Archived, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      (),
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn unread(
     self,
-    unread: bool,
-  ) -> UpsertThreadStateBuilder<'a, (Pinned, Archived, bool, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id)> {
-    let (pinned, archived, (), unread_marker, snoozed_until, section_id, issuer, subject, id) = self.fields;
+    unread: Option<bool>,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Option<bool>,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  > {
+    let (
+      pinned,
+      archived,
+      (),
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7030,13 +7181,32 @@ impl<'a, Pinned, Archived, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subjec
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, SnoozedUntil, SectionId, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, (), SnoozedUntil, SectionId, Issuer, Subject, Id)>
+impl<'a, Pinned, Archived, Unread, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      (),
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn unread_marker(
     self,
@@ -7053,9 +7223,25 @@ impl<'a, Pinned, Archived, Unread, SnoozedUntil, SectionId, Issuer, Subject, Id>
       Issuer,
       Subject,
       Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
     ),
   > {
-    let (pinned, archived, unread, (), snoozed_until, section_id, issuer, subject, id) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      (),
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7068,13 +7254,32 @@ impl<'a, Pinned, Archived, Unread, SnoozedUntil, SectionId, Issuer, Subject, Id>
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, (), SectionId, Issuer, Subject, Id)>
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      (),
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn snoozed_until(
     self,
@@ -7091,9 +7296,25 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id>
       Issuer,
       Subject,
       Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
     ),
   > {
-    let (pinned, archived, unread, unread_marker, (), section_id, issuer, subject, id) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      (),
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7106,13 +7327,32 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id>
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, (), Issuer, Subject, Id)>
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      (),
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn section_id(
     self,
@@ -7129,9 +7369,25 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, 
       Issuer,
       Subject,
       Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
     ),
   > {
-    let (pinned, archived, unread, unread_marker, snoozed_until, (), issuer, subject, id) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      (),
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7144,13 +7400,32 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, 
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Subject, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, (), Subject, Id)>
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Subject, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      (),
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn issuer(
     self,
@@ -7167,9 +7442,25 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Subjec
       &'a str,
       Subject,
       Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
     ),
   > {
-    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, (), subject, id) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      (),
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7182,19 +7473,67 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Subjec
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Id>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, (), Id)>
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Id, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      (),
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn subject(
     self,
     subject: &'a str,
-  ) -> UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, &'a str, Id)> {
-    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, (), id) = self.fields;
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      &'a str,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  > {
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      (),
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7207,13 +7546,32 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject>
-  UpsertThreadStateBuilder<'a, (Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, ())>
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, SetUnreadMarker, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      (),
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
 {
   pub fn id(
     self,
@@ -7230,9 +7588,25 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer
       Issuer,
       Subject,
       &'a str,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      SetSectionId,
     ),
   > {
-    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, ()) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      (),
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     UpsertThreadStateBuilder {
       fields: (
@@ -7245,6 +7619,192 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer
         issuer,
         subject,
         id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetSnoozedUntil, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      (),
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  >
+{
+  pub fn set_unread_marker(
+    self,
+    set_unread_marker: bool,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      bool,
+      SetSnoozedUntil,
+      SetSectionId,
+    ),
+  > {
+    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, id, (), set_snoozed_until, set_section_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    UpsertThreadStateBuilder {
+      fields: (
+        pinned,
+        archived,
+        unread,
+        unread_marker,
+        snoozed_until,
+        section_id,
+        issuer,
+        subject,
+        id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSectionId>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      (),
+      SetSectionId,
+    ),
+  >
+{
+  pub fn set_snoozed_until(
+    self,
+    set_snoozed_until: bool,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      bool,
+      SetSectionId,
+    ),
+  > {
+    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, id, set_unread_marker, (), set_section_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    UpsertThreadStateBuilder {
+      fields: (
+        pinned,
+        archived,
+        unread,
+        unread_marker,
+        snoozed_until,
+        section_id,
+        issuer,
+        subject,
+        id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer, Subject, Id, SetUnreadMarker, SetSnoozedUntil>
+  UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      (),
+    ),
+  >
+{
+  pub fn set_section_id(
+    self,
+    set_section_id: bool,
+  ) -> UpsertThreadStateBuilder<
+    'a,
+    (
+      Pinned,
+      Archived,
+      Unread,
+      UnreadMarker,
+      SnoozedUntil,
+      SectionId,
+      Issuer,
+      Subject,
+      Id,
+      SetUnreadMarker,
+      SetSnoozedUntil,
+      bool,
+    ),
+  > {
+    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, id, set_unread_marker, set_snoozed_until, ()) =
+      self.fields;
+    let _phantom = self._phantom;
+    UpsertThreadStateBuilder {
+      fields: (
+        pinned,
+        archived,
+        unread,
+        unread_marker,
+        snoozed_until,
+        section_id,
+        issuer,
+        subject,
+        id,
+        set_unread_marker,
+        set_snoozed_until,
+        set_section_id,
       ),
       _phantom,
     }
@@ -7254,20 +7814,36 @@ impl<'a>
   UpsertThreadStateBuilder<
     'a,
     (
-      bool,
-      bool,
-      bool,
+      Option<bool>,
+      Option<bool>,
+      Option<bool>,
       Option<uuid::Uuid>,
       Option<&'a std::time::SystemTime>,
       Option<&'a str>,
       &'a str,
       &'a str,
       &'a str,
+      bool,
+      bool,
+      bool,
     ),
   >
 {
   pub fn build(self) -> UpsertThreadState<'a> {
-    let (pinned, archived, unread, unread_marker, snoozed_until, section_id, issuer, subject, id) = self.fields;
+    let (
+      pinned,
+      archived,
+      unread,
+      unread_marker,
+      snoozed_until,
+      section_id,
+      issuer,
+      subject,
+      id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
+    ) = self.fields;
     UpsertThreadState {
       pinned,
       archived,
@@ -7278,6 +7854,9 @@ impl<'a>
       issuer,
       subject,
       id,
+      set_unread_marker,
+      set_snoozed_until,
+      set_section_id,
     }
   }
 }

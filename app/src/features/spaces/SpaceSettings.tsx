@@ -8,7 +8,7 @@ import { Field } from "../../components/Field";
 import { IconButton } from "../../components/IconButton";
 import { SectionTitle } from "../../components/SectionTitle";
 import { TextButton } from "../../components/TextButton";
-import { isBusy, onConfirmed } from "../../lib/ops";
+import { failureText } from "../../components/FailureNote";
 import { spaceSettingsId } from "./dialogs";
 import { cancelInvites, createInvite, deleteSpace, leaveSpace, removeMember, renameSpace, SPACE_NAME_MAX_LENGTH, spaceById } from "./state";
 
@@ -18,9 +18,6 @@ const close = () => spaceSettingsId.set(null);
 const draft = signal<string | null>(null);
 /** Set by Escape so the blur that follows it doesn't save. */
 let reverting = false;
-
-// The link reaches the clipboard once the server has confirmed the invite.
-onConfirmed<string>("spaces/SpaceSettings", "space.invite", (link) => void Clipboard.writeText(link));
 
 async function confirm(title: string, description: string, verb: string) {
   const { action } = await AlertDialog.show({
@@ -34,16 +31,96 @@ async function confirm(title: string, description: string, verb: string) {
   return action === "yes";
 }
 
+/** What one of the space's own actions is doing: which runs, and why the last one failed. */
+type SpaceAction = "rename" | "invite" | "cancelInvites" | "leave" | "delete";
+
 function Body(props: { id: string }) {
   const space = () => spaceById(props.id);
+  const running = signal<SpaceAction | null>(null);
+  const failed = signal<{ action: SpaceAction; message: string } | null>(null);
+  /** Members being removed, and why a removal failed, by member id. */
+  const removing = signal<ReadonlySet<string>>(new Set());
+  const removeErrors = signal<Readonly<Record<string, string>>>({});
+  const errorOf = (...actions: SpaceAction[]) => {
+    const failure = failed();
+    return failure && actions.includes(failure.action) ? failure.message : null;
+  };
+  const rename = async (name: string) => {
+    running.set("rename");
+    failed.set(null);
+    try {
+      await renameSpace(props.id, name);
+    } catch (error) {
+      failed.set({ action: "rename", message: failureText(error) });
+    } finally {
+      running.set(null);
+    }
+  };
   const save = () => {
     const value = draft()?.trim();
     draft.set(null);
-    if (!reverting && value) void renameSpace(props.id, value);
+    if (!reverting && value) void rename(value);
     reverting = false;
   };
-  const inviteOps = () => ({ kind: ["space.invite", "space.cancelInvites"], target: props.id });
-  const leaveOps = () => ({ kind: ["space.leave", "space.delete"], target: props.id });
+  const inviteSomeone = async () => {
+    running.set("invite");
+    failed.set(null);
+    try {
+      void Clipboard.writeText(await createInvite(props.id));
+    } catch (error) {
+      failed.set({ action: "invite", message: failureText(error) });
+    } finally {
+      running.set(null);
+    }
+  };
+  const cancelAll = async () => {
+    running.set("cancelInvites");
+    failed.set(null);
+    try {
+      await cancelInvites(props.id);
+    } catch (error) {
+      failed.set({ action: "cancelInvites", message: failureText(error) });
+    } finally {
+      running.set(null);
+    }
+  };
+  const leave = async (name: string) => {
+    if (!(await confirm(`Leave "${name}"?`, "It leaves your sidebar.", "Leave"))) return;
+    running.set("leave");
+    failed.set(null);
+    try {
+      await leaveSpace(props.id);
+      close();
+    } catch (error) {
+      failed.set({ action: "leave", message: failureText(error) });
+    } finally {
+      running.set(null);
+    }
+  };
+  const remove = async (name: string) => {
+    if (!(await confirm(`Delete "${name}"?`, "Its bots, groups and chats are deleted too.", "Delete"))) return;
+    running.set("delete");
+    failed.set(null);
+    try {
+      await deleteSpace(props.id);
+      close();
+    } catch (error) {
+      failed.set({ action: "delete", message: failureText(error) });
+    } finally {
+      running.set(null);
+    }
+  };
+  const removeSomeone = async (memberId: string) => {
+    removing.update((ids) => new Set([...ids, memberId]));
+    removeErrors.update((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== memberId)));
+    try {
+      await removeMember(props.id, memberId);
+    } catch (error) {
+      removeErrors.update((all) => ({ ...all, [memberId]: failureText(error) }));
+    } finally {
+      removing.update((ids) => new Set([...ids].filter((id) => id !== memberId)));
+    }
+  };
   return (
     <If when={space()}>
       {(s) => (
@@ -61,7 +138,7 @@ function Body(props: { id: string }) {
                 maxLength={SPACE_NAME_MAX_LENGTH}
                 accessibilityLabel="Name"
               />
-              <FailureNote kind="space.rename" target={s().id} />
+              <FailureNote message={errorOf("rename")} onDismiss={() => failed.set(null)} />
             </>
           </Field>
           <View class="gap-2">
@@ -74,22 +151,17 @@ function Body(props: { id: string }) {
                 <TextButton
                   label="Cancel invites"
                   variant="ghost"
-                  op={{ kind: "space.cancelInvites", target: s().id }}
+                  loading={running() === "cancelInvites"}
                   busyLabel="Cancelling…"
-                  onPress={() => void cancelInvites(s().id)}
+                  onPress={() => void cancelAll()}
                 />
               </If>
-              <TextButton
-                label="Invite"
-                op={{ kind: "space.invite", target: s().id }}
-                busyLabel="Inviting…"
-                onPress={() => void createInvite(s().id)}
-              />
+              <TextButton label="Invite" loading={running() === "invite"} busyLabel="Inviting…" onPress={() => void inviteSomeone()} />
             </View>
-            <FailureNote {...inviteOps()} class="px-1" />
+            <FailureNote message={errorOf("invite", "cancelInvites")} onDismiss={() => failed.set(null)} class="px-1" />
             <Each of={s().members} key={(m) => m.id}>
               {(m) => (
-                <View class={isBusy({ kind: "space.removeMember", target: `${s().id}:${m().id}` }) ? "opacity-60" : ""}>
+                <View class={removing().has(m().id) ? "opacity-60" : ""}>
                   <View class="min-h-11 flex-row items-center gap-3 px-1">
                     <View class="flex-1">
                       <Text class="text-foreground">{m().name}</Text>
@@ -100,36 +172,31 @@ function Body(props: { id: string }) {
                       <IconButton
                         icon="x"
                         label={`Remove ${m().name}`}
-                        op={{ kind: "space.removeMember", target: `${s().id}:${m().id}` }}
-                        onPress={() => void removeMember(s().id, m().id)}
+                        loading={removing().has(m().id)}
+                        onPress={() => void removeSomeone(m().id)}
                       />
                     </If>
                   </View>
-                  <FailureNote kind="space.removeMember" target={`${s().id}:${m().id}`} class="px-1" />
+                  <FailureNote
+                    message={removeErrors()[m().id]}
+                    onDismiss={() => removeErrors.update((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== m().id)))}
+                    onRetry={() => void removeSomeone(m().id)}
+                    class="px-1"
+                  />
                 </View>
               )}
             </Each>
           </View>
           <If when={!s().isDefault}>
             <View class="gap-2">
-              <FailureNote {...leaveOps()} />
+              <FailureNote message={errorOf("leave", "delete")} onDismiss={() => failed.set(null)} />
               <View class="flex-row justify-end gap-2">
-                <TextButton
-                  label="Leave space"
-                  op={{ kind: "space.leave", target: s().id }}
-                  busyLabel="Leaving…"
-                  onPress={async () => {
-                    if (await confirm(`Leave "${s().name}"?`, "It leaves your sidebar.", "Leave")) void leaveSpace(s().id);
-                  }}
-                />
+                <TextButton label="Leave space" loading={running() === "leave"} busyLabel="Leaving…" onPress={() => void leave(s().name)} />
                 <TextButton
                   label="Delete space"
-                  op={{ kind: "space.delete", target: s().id }}
+                  loading={running() === "delete"}
                   busyLabel="Deleting…"
-                  onPress={async () => {
-                    const ok = await confirm(`Delete "${s().name}"?`, "Its bots, groups and chats are deleted too.", "Delete");
-                    if (ok) void deleteSpace(s().id);
-                  }}
+                  onPress={() => void remove(s().name)}
                 />
               </View>
             </View>

@@ -1,7 +1,8 @@
-import { type JSX, Text, View } from "nsh";
+import { type JSX, signal, Text, View } from "nsh";
 import { Button, MenuItem, MenuSeparator, Submenu } from "nsh/base";
 import { AppMenu } from "../../../components/AppMenu";
 import { FailureNote } from "../../../components/FailureNote";
+import { failureText } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { MenuRow, menuRowClass } from "../../../components/MenuRow";
@@ -52,6 +53,18 @@ export function ModelRoleSettings(props: {
   primaryMenuItems?: JSX.Element;
 }) {
   const role = () => props.modelRole;
+  const error = signal<string | null>(null);
+  let retry: (() => void) | null = null;
+  const save = (update: Parameters<typeof saveRole>[1]) => {
+    retry = () => save(update);
+    error.set(null);
+    void saveRole(role(), update).then(
+      () => {
+        retry = null;
+      },
+      (cause) => error.set(failureText(cause)),
+    );
+  };
   const view = () => roles()[role()];
   const primary = () => view().primary;
   const backups = () => view().backups;
@@ -87,7 +100,7 @@ export function ModelRoleSettings(props: {
     modelId: option.id,
     ...(option.credentialId ? { credentialId: option.credentialId } : {}),
   });
-  const commit = (next: Choice[]) => void saveRole(role(), (current) => listPatch(current, next));
+  const commit = (next: Choice[]) => save((current) => listPatch(current, next));
   const canMove = (index: number, target: number) => target >= 0 && target < rows().length && target !== index;
   const move = (index: number, target: number) => {
     if (!canMove(index, target)) return;
@@ -97,7 +110,7 @@ export function ModelRoleSettings(props: {
     commit(next);
   };
   const place = (slot: Choice | "add", choice: Choice) =>
-    void saveRole(role(), (current) => {
+    save((current) => {
       const list = current.primary ? [current.primary, ...current.backups] : current.backups;
       // A pick made from rows that were still catching up may already be in the loaded list; it keeps its place.
       if (list.some((item) => sameChoice(item, choice))) return {};
@@ -105,12 +118,12 @@ export function ModelRoleSettings(props: {
       return listPatch(current, at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)));
     });
   const setPrimary = (choice: Choice | null) =>
-    void saveRole(role(), (current) => ({
+    save((current) => ({
       primary: choice,
       backups: choice ? current.backups.filter((item) => !sameChoice(item, choice)) : current.backups,
     }));
   const setThinking = (level: ThinkingLevel | null) =>
-    void saveRole(role(), (current) => ({ primary: current.primary && { ...current.primary, thinkingLevel: level } }));
+    save((current) => ({ primary: current.primary && { ...current.primary, thinkingLevel: level } }));
   const connect = (slot: "primary" | number | "add") =>
     connectFor(role(), slot, role() === "main" && slot === "primary" && !primary(), providerName);
   const reopenFor = (slot: "primary" | number | "add") => {
@@ -295,7 +308,7 @@ export function ModelRoleSettings(props: {
         </If>
       </View>
       {props.panel}
-      <FailureNote kind="model.setRole" target={role()} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => retry?.()} />
     </View>
   );
 }

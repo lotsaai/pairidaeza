@@ -4,7 +4,6 @@ import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { TextButton } from "../../../components/TextButton";
 import { dismissToast, toast } from "../../../components/Toast";
-import { isPending } from "../../../lib/ops";
 import { botsWithOwnModel, useMainModelForBots } from "../state";
 
 const TOAST_ID = "space-bots-model";
@@ -16,15 +15,19 @@ const TOAST_ID = "space-bots-model";
 export function SpaceBotsModelButton(props: { mainModelKey: string }) {
   const open = signal(false);
   const pinned = () => botsWithOwnModel();
-  const pending = () => isPending({ kind: "model.useMainModel" });
+  const pending = signal(false);
   const switchAll = () => {
+    if (pending()) return;
+    pending.set(true);
     const names = pinned()
       .map((bot) => bot.name)
       .join(", ");
-    void useMainModelForBots().then(
-      () => open.set(false),
-      () => toast(`Could not switch ${names}. Try again.`),
-    );
+    void useMainModelForBots()
+      .then(
+        () => open.set(false),
+        () => toast(`Could not switch ${names}. Try again.`),
+      )
+      .finally(() => pending.set(false));
   };
   // The first read is what was already there; later ones follow a main model change.
   let shownKey: string | null = null;
@@ -69,7 +72,7 @@ export function SpaceBotsModelButton(props: { mainModelKey: string }) {
             {(bot) => <Text class="truncate px-1 py-1 text-[13px] text-foreground">{bot().name}</Text>}
           </Each>
           <View class="flex-row">
-            <TextButton label="Use main model" busyLabel="Switching…" busy={pending()} onPress={switchAll} />
+            <TextButton label="Use main model" busyLabel="Switching…" loading={pending()} onPress={switchAll} />
           </View>
         </View>
       </Popover>

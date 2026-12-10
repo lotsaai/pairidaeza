@@ -1,6 +1,5 @@
 import { signal } from "nsh";
-import { sessionUser, signOutSession } from "../../lib/auth";
-import { track } from "../../lib/ops";
+import { sessionUser } from "../../lib/auth";
 
 export const currentAccount = () => {
   const user = sessionUser();
@@ -14,9 +13,6 @@ export const mobileAppUrls = {
   android: "https://play.google.com/store/apps/details?id=com.example.pairidaeza",
 };
 export const docsUrl = "https://pairidaeza.example/docs";
-
-/** Ends the session; it is in the ledger as `session.signOut` while it runs, and fails there when it cannot. */
-export const signOut = (): Promise<void> => track({ kind: "session.signOut" }, signOutSession);
 
 export const inviteOpen = signal(false);
 export const mobileAppOpen = signal(false);

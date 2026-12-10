@@ -17,13 +17,39 @@ import { SuccessPop } from "../../components/SuccessPop";
 import { SwitchSetting } from "../../components/SwitchSetting";
 import { TextButton } from "../../components/TextButton";
 import { TrustedLinkSitesSettings } from "../account";
-import { failedOp, isPending, type OpRef } from "../../lib/ops";
-import { sidebarDensity } from "./state";
-import { type Appearance, currentAppearance, currentPreferences, setAppearance, setPreference } from "./state";
+import { failureText } from "../../components/FailureNote";
+import { setSidebarDensity, sidebarDensity } from "./state";
+import { type Appearance, currentAppearance, currentPreferences, type Preferences, setAppearance, setPreference } from "./state";
 import { currentAccount } from "../account";
 
-/** The operation that sets one preference: failures show where the row's own message is, and a pending one disables the control. */
-const pref = (key: string): OpRef => ({ kind: "preference.set", target: key });
+/** Preferences whose save is on its way, and those whose last save failed: a pending one disables its control, a failed one shows
+ * its row's message. */
+const savingPrefs = signal<ReadonlySet<keyof Preferences>>(new Set());
+const failedPrefs = signal<ReadonlySet<keyof Preferences>>(new Set());
+const without = <T,>(set: ReadonlySet<T>, item: T) => new Set([...set].filter((other) => other !== item));
+
+/** Changes one preference from its row. */
+async function changePreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
+  savingPrefs.update((keys) => new Set([...keys, key]));
+  failedPrefs.update((keys) => without(keys, key));
+  try {
+    await setPreference(key, value);
+  } catch {
+    failedPrefs.update((keys) => new Set([...keys, key]));
+  } finally {
+    savingPrefs.update((keys) => without(keys, key));
+  }
+}
+
+const appearanceError = signal<string | null>(null);
+async function changeAppearance(value: Appearance) {
+  appearanceError.set(null);
+  try {
+    await setAppearance(value);
+  } catch (error) {
+    appearanceError.set(failureText(error));
+  }
+}
 
 // Account.
 
@@ -161,11 +187,11 @@ function timezoneOptions(current: string): string[] {
 }
 
 const selectedTimezone = () => currentPreferences().timezone || deviceTimezone();
-const timezonePending = () => isPending(pref("timezone"));
+const timezonePending = () => savingPrefs().has("timezone");
 
 function chooseTimezone(next: string) {
   if (timezonePending() || next === currentPreferences().timezone) return;
-  void setPreference("timezone", next);
+  void changePreference("timezone", next);
 }
 
 function PreferencesGroup() {
@@ -175,7 +201,9 @@ function PreferencesGroup() {
         <SettingsRow
           first
           label="Appearance"
-          control={<Segmented options={appearances} value={currentAppearance()} onChange={(v) => void setAppearance(v)} />}
+          error={appearanceError()}
+          onDismiss={() => appearanceError.set(null)}
+          control={<Segmented options={appearances} value={currentAppearance()} onChange={(v) => void changeAppearance(v)} />}
         />
         <SettingsRow
           label="Bot style"
@@ -187,9 +215,9 @@ function PreferencesGroup() {
                   { value: "pairidaeza", label: "Pairidaeza" },
                 ]}
                 value={currentPreferences().botStyle}
-                onChange={(v) => void setPreference("botStyle", v)}
+                onChange={(v) => void changePreference("botStyle", v)}
               />
-              <If when={failedOp(pref("botStyle"))}>
+              <If when={failedPrefs().has("botStyle")}>
                 <Text role="alert" class="text-[13px] text-destructive">
                   Couldn't update bot style
                 </Text>
@@ -206,7 +234,7 @@ function PreferencesGroup() {
                 { value: "compact", label: "Compact" },
               ]}
               value={sidebarDensity()}
-              onChange={(v) => sidebarDensity.set(v)}
+              onChange={(v) => setSidebarDensity(v)}
             />
           }
         />
@@ -217,7 +245,7 @@ function PreferencesGroup() {
               label="Language"
               items={languages}
               value={currentPreferences().language}
-              onChange={(v) => void setPreference("language", v)}
+              onChange={(v) => void changePreference("language", v)}
             />
           }
         />
@@ -243,7 +271,7 @@ function PreferencesGroup() {
                 />
               </View>
             </If>
-            <If when={failedOp(pref("timezone"))}>
+            <If when={failedPrefs().has("timezone")}>
               <Text role="alert" class="mt-2 text-right text-[13px] text-destructive">
                 Couldn't update your timezone
               </Text>
@@ -258,11 +286,11 @@ function PreferencesGroup() {
 // Chat and notifications.
 
 /** The preferences rakazo saves through its `chatSave`: one save at a time. */
-const savedPrefs = ["composerModelPicker", "streamReplies", "notificationSounds"];
-const chatSaveDisabled = () => savedPrefs.some((key) => isPending(pref(key)));
+const savedPrefs: (keyof Preferences)[] = ["composerModelPicker", "streamReplies", "notificationSounds"];
+const chatSaveDisabled = () => savedPrefs.some((key) => savingPrefs().has(key));
 // Rakazo keeps these three on the device; here the server saves them too, so their failures need the same line.
-const failablePrefs = [...savedPrefs, "sendWithEnter", "showToolActivity", "loadWebImages"];
-const chatSaveFailed = () => failablePrefs.some((key) => failedOp(pref(key)) !== undefined);
+const failablePrefs: (keyof Preferences)[] = [...savedPrefs, "sendWithEnter", "showToolActivity", "loadWebImages"];
+const chatSaveFailed = () => failablePrefs.some((key) => failedPrefs().has(key));
 
 function ChatGroup() {
   const p = currentPreferences;
@@ -273,29 +301,29 @@ function ChatGroup() {
           first
           label="Send with Enter"
           checked={p().sendWithEnter}
-          onChange={(on) => void setPreference("sendWithEnter", on)}
+          onChange={(on) => void changePreference("sendWithEnter", on)}
         />
         <SwitchSetting
           label="Model picker in chat"
           disabled={chatSaveDisabled()}
           checked={p().composerModelPicker}
-          onChange={(on) => void setPreference("composerModelPicker", on)}
+          onChange={(on) => void changePreference("composerModelPicker", on)}
         />
         <SwitchSetting
           label="Stream replies"
           disabled={chatSaveDisabled()}
           checked={p().streamReplies}
-          onChange={(on) => void setPreference("streamReplies", on)}
+          onChange={(on) => void changePreference("streamReplies", on)}
         />
         <SwitchSetting
           label="Show tool activity"
           checked={p().showToolActivity}
-          onChange={(on) => void setPreference("showToolActivity", on)}
+          onChange={(on) => void changePreference("showToolActivity", on)}
         />
         <SwitchSetting
           label="Load web images automatically"
           checked={p().loadWebImages}
-          onChange={(on) => void setPreference("loadWebImages", on)}
+          onChange={(on) => void changePreference("loadWebImages", on)}
         />
       </>
     </SettingsGroup>
@@ -311,7 +339,7 @@ function NotificationsGroup() {
           label="Sound for alerts that need attention"
           disabled={chatSaveDisabled()}
           checked={currentPreferences().notificationSounds}
-          onChange={(on) => void setPreference("notificationSounds", on)}
+          onChange={(on) => void changePreference("notificationSounds", on)}
         />
       </SettingsGroup>
     </If>

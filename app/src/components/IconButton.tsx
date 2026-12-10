@@ -1,5 +1,4 @@
 import { Button } from "nsh/base";
-import { isBusy, type OpRef } from "../lib/ops";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Spinner } from "./Spinner";
@@ -18,21 +17,21 @@ export function IconButton(props: {
   destructive?: boolean;
   /** Finds the button in tests. */
   testID?: string;
-  /** The operation the button starts: while a pessimistic one is pending, the button is disabled and busy. */
-  op?: OpRef;
+  /** The action the button starts is running: the button is disabled, busy and spins. */
+  loading?: boolean;
 }) {
   return (
     <Button
       accessibilityLabel={props.label}
       testID={props.testID}
-      disabled={props.disabled || isBusy(props.op)}
-      busy={isBusy(props.op)}
+      disabled={props.disabled || props.loading}
+      busy={props.loading}
       selected={props.selected}
       onPress={props.onPress}
       class={`${props.floating ? "size-10" : props.small ? "size-6" : "size-9"} items-center justify-center rounded-full disabled:opacity-40 ${props.filled ? "bg-primary active:bg-primary/80" : `${props.floating ? "border border-border bg-card shadow-md shadow-shadow-color " : ""}hover:bg-accent active:bg-accent selected:bg-accent`}`}
     >
       <If
-        when={isBusy(props.op)}
+        when={props.loading}
         else={
           <Icon
             name={props.icon}

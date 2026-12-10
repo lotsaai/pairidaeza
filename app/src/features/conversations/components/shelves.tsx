@@ -4,14 +4,12 @@ import { Button } from "nsh/base";
 import { Disclosure } from "../../../components/Disclosure";
 import { AppContextMenu } from "../../../components/AppContextMenu";
 import { ChatAvatar } from "./ChatAvatar";
-import { FailureNote } from "../../../components/FailureNote";
 
 import { MenuRow } from "../../../components/MenuRow";
 import { Spinner } from "../../../components/Spinner";
 import { TextButton } from "../../../components/TextButton";
-import { isBusy } from "../../../lib/ops";
-import { archivedChats, botsOfChat, type Chat, setChatArchived, snoozeChat, snoozedChats } from "../state";
-import { canDelete, chatOpKinds, confirmDelete, deleteOpKinds, wakeLabel } from "../pages/chatActions";
+import { archivedChats, botsOfChat, type Chat, isChatBusy, setChatArchived, snoozeChat, snoozedChats } from "../state";
+import { canDelete, ChatFailureNote, confirmDelete, shownUnderRow, wakeLabel } from "../pages/chatActions";
 import { openSpaceChat } from "../sidebar";
 
 function Shelf(props: { label: string; count: number; children: JSX.Element }) {
@@ -26,7 +24,7 @@ function Shelf(props: { label: string; count: number; children: JSX.Element }) {
 /** A chat on a shelf: opens on press, with its one action always visible. */
 function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: () => void }) {
   return (
-    <View class={isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chat.id }) ? "opacity-60" : ""}>
+    <View class={isChatBusy(props.chat.id) ? "opacity-60" : ""}>
       <View class="flex-row items-center gap-1 rounded-(--radius) pe-1 hover:bg-sidebar-accent/60">
         <Button
           accessibilityLabel={props.chat.title}
@@ -36,7 +34,7 @@ function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: 
           <ChatAvatar bots={botsOfChat(props.chat.id)} size={28} />
           <Text class="flex-1 truncate text-sm text-sidebar-foreground">{props.chat.title}</Text>
           <If when={props.meta}>{(meta) => <Text class="text-xs text-muted-foreground tabular-nums">{meta()}</Text>}</If>
-          <If when={isBusy({ kind: [...deleteOpKinds, "chat.clearHistory"], target: props.chat.id })}>
+          <If when={isChatBusy(props.chat.id)}>
             <Spinner size={14} />
           </If>
         </Button>
@@ -47,7 +45,7 @@ function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: 
           onPress={props.onAction}
         />
       </View>
-      <FailureNote kind={chatOpKinds} target={props.chat.id} class="px-3" />
+      <ChatFailureNote chatId={props.chat.id} class="px-3" />
     </View>
   );
 }
@@ -63,7 +61,7 @@ export function Shelves() {
                 chat={chat()}
                 meta={wakeLabel(new Date(chat().snoozedUntil ?? 0))}
                 action="Unsnooze"
-                onAction={() => void snoozeChat(chat().id, null)}
+                onAction={() => snoozeChat(chat().id, null).catch(shownUnderRow)}
               />
             )}
           </Each>
@@ -73,8 +71,12 @@ export function Shelves() {
         <Shelf label="Archived" count={archivedChats().length}>
           <Each of={archivedChats()} key={(c) => c.id}>
             {(chat) => (
-              <AppContextMenu trigger={<ShelfRow chat={chat()} action="Restore" onAction={() => void setChatArchived(chat().id, false)} />}>
-                <MenuRow icon="archive-restore" label="Restore" onSelect={() => void setChatArchived(chat().id, false)} />
+              <AppContextMenu
+                trigger={
+                  <ShelfRow chat={chat()} action="Restore" onAction={() => setChatArchived(chat().id, false).catch(shownUnderRow)} />
+                }
+              >
+                <MenuRow icon="archive-restore" label="Restore" onSelect={() => setChatArchived(chat().id, false).catch(shownUnderRow)} />
                 <If when={canDelete(chat().id)}>
                   <MenuRow icon="trash" label="Delete…" destructive onSelect={() => void confirmDelete(chat().id)} />
                 </If>

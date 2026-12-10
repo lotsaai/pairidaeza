@@ -1,6 +1,6 @@
 // Settings take over the window. Wide windows: the sections in a sidebar beside the one shown.
 // Phones: the sections as a list, each pushed as a page of the settings stack.
-import { computed, type JSX, platform, Scroll, Text, View } from "nsh";
+import { type JSX, platform, Scroll, Text, View } from "nsh";
 import { Button, createNavStack, NavPage, NavStack } from "nsh/base";
 import { Modal } from "../../components/Modal";
 
@@ -9,7 +9,6 @@ import { IconButton } from "../../components/IconButton";
 import type { IconName } from "../../components/icons";
 import { NavRow } from "../../components/NavRow";
 
-import { registry } from "../../lib/registry";
 import { createOverlay, wide } from "../shell";
 
 /** A page of settings a feature adds. */
@@ -28,13 +27,6 @@ export interface SettingsSection {
   page: () => JSX.Element;
 }
 
-/** Every feature's sections; the list shows them by `order`. */
-export const settingsSections = registry<SettingsSection>();
-/** What features show above the list's sections on phones. */
-export const settingsHeaders = registry<() => JSX.Element>();
-
-const sections = computed(() => [...settingsSections.items()].sort((a, b) => a.order - b.order));
-
 export const settingsOverlay = createOverlay();
 
 type SettingsRoute = { name: "root" } | { name: "section"; id: string };
@@ -49,12 +41,6 @@ export function openSettings(id?: string) {
   settingsOverlay.open();
 }
 
-/** The section shown: the stack's top, the first section while at its root (wide windows show a page there). */
-const shown = (): SettingsSection | undefined => {
-  const top = settingsNav.routes().at(-1);
-  return !top || top.name === "root" ? sections()[0] : sections().find((s) => s.id === top.id);
-};
-const closeLabel = () => shown()?.closeLabel ?? "Close user settings";
 const show = (id: string) => settingsNav.setRoutes([{ name: "root" }, { name: "section", id }]);
 const close = () => settingsOverlay.close();
 
@@ -67,12 +53,21 @@ function Body(props: { section: SettingsSection }) {
   );
 }
 
-/** Wide windows: the sections down the side, the shown one's title, its line and the close button above it. */
-function Wide() {
-  return (
+/** Settings over the window. `sections` and `headers` are what the features add; the app's entry composes them once. */
+export function SettingsModal(props: { sections: readonly SettingsSection[]; headers: readonly (() => JSX.Element)[] }) {
+  const sections = [...props.sections].sort((a, b) => a.order - b.order);
+  /** The section shown: the stack's top, the first section while at its root (wide windows show a page there). */
+  const shown = (): SettingsSection | undefined => {
+    const top = settingsNav.routes().at(-1);
+    return !top || top.name === "root" ? sections[0] : sections.find((s) => s.id === top.id);
+  };
+  const closeLabel = () => shown()?.closeLabel ?? "Close user settings";
+
+  /** Wide windows: the sections down the side, the shown one's title, its line and the close button above it. */
+  const Wide = () => (
     <View class="min-h-0 flex-1 flex-row">
       <View class="w-[200px] gap-1 border-e border-border bg-sidebar px-3 py-4" role="navigation" accessibilityLabel="Settings">
-        <Each of={sections()} key={(s) => s.id}>
+        <Each of={sections} key={(s) => s.id}>
           {(s) => (
             <Button
               accessibilityLabel={s().label}
@@ -112,11 +107,9 @@ function Wide() {
       </View>
     </View>
   );
-}
 
-/** The header desktops and the web draw on phone-sized windows; iOS and Android show the system's from `title`. */
-function Header(props: { title: string }) {
-  return (
+  /** The header desktops and the web draw on phone-sized windows; iOS and Android show the system's from `title`. */
+  const Header = (header: { title: string }) => (
     <View class="h-14 flex-row items-center gap-2 border-b border-border px-3">
       <View class="w-9">
         <If when={settingsNav.routes().length > 1} else={<IconButton icon="chevron-left" label="Back to workspace" onPress={close} />}>
@@ -124,18 +117,16 @@ function Header(props: { title: string }) {
         </If>
       </View>
       <Text role="header" class="flex-1 text-center font-semibold text-foreground">
-        {props.title}
+        {header.title}
       </Text>
       <IconButton icon="x" label={closeLabel()} onPress={close} />
     </View>
   );
-}
 
-function Page(props: { title: string; children: JSX.Element }) {
-  return (
+  const Page = (page: { title: string; children: JSX.Element }) => (
     <NavPage
-      title={props.title}
-      header={platform.desktop ? <Header title={props.title} /> : undefined}
+      title={page.title}
+      header={platform.desktop ? <Header title={page.title} /> : undefined}
       headerLeft={
         !platform.desktop && settingsNav.routes().length === 1 ? (
           <IconButton icon="chevron-left" label="Back to workspace" onPress={close} />
@@ -146,32 +137,28 @@ function Page(props: { title: string; children: JSX.Element }) {
       class="bg-background"
     >
       <Scroll class="flex-1" contentClass="gap-6 p-4 pb-[env(safe-area-inset-bottom)]">
-        {props.children}
+        {page.children}
       </Scroll>
     </NavPage>
   );
-}
 
-function Root() {
-  return (
+  const List = () => (
     <Page title="Settings">
-      <Each of={settingsHeaders.items()}>{(draw) => draw()()}</Each>
+      <Each of={[...props.headers]}>{(draw) => draw()()}</Each>
       <View class="gap-1">
-        <Each of={sections()} key={(s) => s.id}>
+        <Each of={sections} key={(s) => s.id}>
           {(s) => <NavRow icon={s().icon} label={s().label} onPress={() => settingsNav.push({ name: "section", id: s().id })} />}
         </Each>
       </View>
     </Page>
   );
-}
 
-/** Phones: the list, each section pushed as a page with a way back. */
-function Narrow() {
-  return (
+  /** Phones: the list, each section pushed as a page with a way back. */
+  const Narrow = () => (
     <NavStack state={settingsNav} class="flex-1">
       {(route) => {
-        if (route.name === "root") return <Root />;
-        const section = sections().find((s) => s.id === route.id);
+        if (route.name === "root") return <List />;
+        const section = sections.find((s) => s.id === route.id);
         return (
           <Page title={section?.label ?? ""}>
             <If when={section}>
@@ -187,9 +174,7 @@ function Narrow() {
       }}
     </NavStack>
   );
-}
 
-export function SettingsModal() {
   return (
     <Modal
       open={settingsOverlay.shown()}

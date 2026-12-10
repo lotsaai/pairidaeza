@@ -544,7 +544,7 @@ export function VaultItemEditorPage(props: {
       </If>
       <View class="mt-1 flex-row items-center gap-2">
         <View class="flex-1" />
-        <TextButton label="Save" variant="primary" busy={busy()} busyLabel="Saving…" disabled={!ready()} onPress={() => void submit()} />
+        <TextButton label="Save" variant="primary" loading={busy()} busyLabel="Saving…" disabled={!ready()} onPress={() => void submit()} />
       </View>
     </View>
   );

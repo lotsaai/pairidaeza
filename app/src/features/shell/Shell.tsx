@@ -1,10 +1,26 @@
 // The shell: the Workspace row on wide windows, a navigation stack on phones; both render one navigation record (nav.ts)
 // through the routes features define.
-import { View } from "nsh";
+import { type JSX, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
-import { Workspace } from "pairidaeza/native";
+import { type Bootstrap, Workspace } from "pairidaeza/native";
 import { Toaster } from "../../components/Toast";
-import { defOf, homeDef, layers, mainRoute, nav, panel, type Route, sidebarCollapsed, sidebarPreview, wide } from "./nav";
+import { useSidebar } from "../../lib/sidebar";
+import { useOrganizations } from "../account";
+import { useBots } from "../bots";
+import { useSpaces } from "../spaces";
+import {
+  defOf,
+  homeDef,
+  mainRoute,
+  nav,
+  panel,
+  type Route,
+  setSidebarCollapsed,
+  sidebarCollapsed,
+  sidebarPreview,
+  useLiveRoutes,
+  wide,
+} from "./nav";
 
 /** A route as wide windows show it: in the main column or the panel. */
 function WideView(props: { route: Route }) {
@@ -21,7 +37,13 @@ function Slot(props: { route: Route | null }) {
   );
 }
 
-export function Shell(props: { userId: string }) {
+/** The signed-in window. `layers` are the dialogs and overlays the features draw above it, bottom first. */
+export function Shell(props: { bootstrap: Bootstrap; layers: readonly (() => JSX.Element)[] }) {
+  useOrganizations(props.bootstrap);
+  useSpaces(props.bootstrap);
+  useSidebar(props.bootstrap);
+  useBots(props.bootstrap);
+  useLiveRoutes();
   return (
     <View class="flex-1 bg-background">
       <If
@@ -40,10 +62,10 @@ export function Shell(props: { userId: string }) {
       >
         <Workspace
           class="flex-1 pt-[env(safe-area-inset-top)]"
-          userId={props.userId}
+          userId={props.bootstrap.user.id}
           collapsed={sidebarCollapsed()}
           panelOpen={panel() !== null}
-          onCollapsedChange={({ collapsed }) => sidebarCollapsed.set(collapsed)}
+          onCollapsedChange={({ collapsed }) => setSidebarCollapsed(collapsed)}
           onPreviewChange={({ collapsed }) => sidebarPreview.set(collapsed)}
           onPreviewEnd={() => sidebarPreview.set(null)}
           onPanelEscape={() => {
@@ -56,7 +78,7 @@ export function Shell(props: { userId: string }) {
           <Slot route={mainRoute()} />
         </Workspace>
       </If>
-      <Each of={layers.items()}>{(draw) => draw()()}</Each>
+      <Each of={[...props.layers]}>{(draw) => draw()()}</Each>
       <Toaster />
     </View>
   );

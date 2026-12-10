@@ -12,7 +12,7 @@ import { SectionTitle } from "../../components/SectionTitle";
 import { Spinner } from "../../components/Spinner";
 import { TextButton } from "../../components/TextButton";
 import { createOverlay } from "../shell";
-import { isBusy, onConfirmed } from "../../lib/ops";
+import { failureText } from "../../components/FailureNote";
 import { allSkills, createSkill, deleteSkill, saveSkill, type Skill } from "./state";
 
 /** The skill in the editor, or null for the list. */
@@ -20,8 +20,6 @@ const openId = signal<string | null>(null);
 const draft = signal("");
 /** The first Delete press arms it; the second deletes. */
 const confirmingDelete = signal(false);
-/** The operation the New skill button starts. */
-const newSkill = { kind: "skill.create" } as const;
 
 const current = () => allSkills().find((k) => k.id === openId());
 
@@ -43,20 +41,6 @@ function close() {
   skillsOverlay.close();
 }
 
-function save(skill: Skill) {
-  if (!draft().trim()) return;
-  void saveSkill(skill.id, draft());
-}
-
-function remove(skill: Skill) {
-  if (!confirmingDelete()) return confirmingDelete.set(true);
-  void deleteSkill(skill.id);
-}
-
-// What follows a confirmed operation is declared once per kind: a new skill opens in the editor, a saved or deleted one closes it.
-onConfirmed<Skill>("skills/Skills", "skill.create", (skill) => edit(skill));
-for (const kind of ["skill.save", "skill.delete"]) onConfirmed("skills/Skills", kind, closeEditor);
-
 function PluginBadge() {
   return (
     <View class="rounded-full bg-secondary px-2 py-0.5">
@@ -67,7 +51,36 @@ function PluginBadge() {
 
 function Editor(props: { skill: Skill }) {
   const readOnly = () => props.skill.source === "plugin";
-  const pending = () => isBusy({ kind: ["skill.save", "skill.delete"], target: props.skill.id });
+  /** Which of the editor's saves runs, and why the last one failed. */
+  const running = signal<"save" | "delete" | null>(null);
+  const error = signal<string | null>(null);
+  const pending = () => running() !== null;
+  const save = async () => {
+    if (!draft().trim()) return;
+    running.set("save");
+    error.set(null);
+    try {
+      await saveSkill(props.skill.id, draft());
+      closeEditor();
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
+  };
+  const remove = async () => {
+    if (!confirmingDelete()) return confirmingDelete.set(true);
+    running.set("delete");
+    error.set(null);
+    try {
+      await deleteSkill(props.skill.id);
+      closeEditor();
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      running.set(null);
+    }
+  };
   return (
     <View class="gap-3">
       <View class="min-h-7 flex-row items-center gap-2">
@@ -85,16 +98,10 @@ function Editor(props: { skill: Skill }) {
         variant="code"
         class="min-h-48"
       />
-      <FailureNote kind={["skill.save", "skill.delete"]} target={props.skill.id} />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} />
       <View class="flex-row items-center gap-2">
         <If when={!readOnly()}>
-          <TextButton
-            label="Save"
-            variant="primary"
-            op={{ kind: "skill.save", target: props.skill.id }}
-            busyLabel="Saving…"
-            onPress={() => save(props.skill)}
-          />
+          <TextButton label="Save" variant="primary" loading={running() === "save"} busyLabel="Saving…" onPress={() => void save()} />
         </If>
         <TextButton label={readOnly() ? "Close" : "Cancel"} disabled={pending()} onPress={closeEditor} />
         <View class="flex-1" />
@@ -102,9 +109,9 @@ function Editor(props: { skill: Skill }) {
           <TextButton
             label={confirmingDelete() ? "Confirm delete" : "Delete"}
             variant="ghost"
-            op={{ kind: "skill.delete", target: props.skill.id }}
+            loading={running() === "delete"}
             busyLabel="Deleting…"
-            onPress={() => remove(props.skill)}
+            onPress={() => void remove()}
           />
         </If>
       </View>
@@ -113,6 +120,20 @@ function Editor(props: { skill: Skill }) {
 }
 
 function SkillList() {
+  const creating = signal(false);
+  const error = signal<string | null>(null);
+  /** A new skill opens in the editor once it is saved. */
+  const create = async () => {
+    creating.set(true);
+    error.set(null);
+    try {
+      edit(await createSkill());
+    } catch (failure) {
+      error.set(failureText(failure));
+    } finally {
+      creating.set(false);
+    }
+  };
   return (
     <View class="gap-2">
       <SectionTitle>Your skills</SectionTitle>
@@ -133,17 +154,17 @@ function SkillList() {
         )}
       </Each>
       <Button
-        onPress={() => void createSkill()}
-        disabled={isBusy(newSkill)}
-        busy={isBusy(newSkill)}
+        onPress={() => void create()}
+        disabled={creating()}
+        busy={creating()}
         class="min-h-11 flex-row items-center justify-between rounded-(--radius) px-2.5 py-2 hover:bg-accent active:bg-accent disabled:opacity-40"
       >
         <Text class="text-popover-foreground">New skill</Text>
-        <If when={isBusy(newSkill)} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
+        <If when={creating()} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
           <Spinner />
         </If>
       </Button>
-      <FailureNote {...newSkill} class="px-1" />
+      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void create()} class="px-1" />
     </View>
   );
 }

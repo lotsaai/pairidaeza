@@ -1,12 +1,9 @@
-import { searchSources } from "../search";
-import { layers } from "../shell";
-import { NewBotDialog } from "./pages/NewBot";
+import type { SearchSource } from "../search";
 import { newBotOpen } from "./panel";
 
-searchSources.add("bots", [
-  {
-    order: 30,
-    entries: () => [{ item: { id: "action:new-bot", label: "New bot", group: "Actions" }, choose: () => newBotOpen.set(true) }],
-  },
-]);
-layers.add("bots", [NewBotDialog]);
+/** The palette's New bot action. */
+export const botsSearch: SearchSource = {
+  order: 30,
+  entries: () => [{ item: { id: "action:new-bot", label: "New bot", group: "Actions" }, choose: () => newBotOpen.set(true) }],
+};
+export { NewBotDialog } from "./pages/NewBot";

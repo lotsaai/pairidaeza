@@ -1,7 +1,7 @@
 // Test entries only. Holds the app's next answers until the test releases them (test-app.ts `hold`, `release`). The request reaches
 // the server and finishes at once; only its answer waits, in the app, so no request stays open and a step still returns.
 import { host } from "nsh";
-import { setTransport } from "../src/lib/api";
+import { setTransport } from "../src/lib/auth";
 import { authenticatedRequest } from "../src/lib/auth";
 
 let holds = 0;

@@ -6,8 +6,11 @@ import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { Spinner } from "../../../components/Spinner";
 import { TextButton } from "../../../components/TextButton";
-import { pendingOp } from "../../../lib/ops";
-import { answerAsk, type AskAction, type AskBlock, type ThreadMessage } from "../state";
+import { failureText } from "../../../components/FailureNote";
+import { answerAsk, answerFailure, answeringOf, type AskAction, type AskBlock, dismissAnswerFailure, type ThreadMessage } from "../state";
+
+// A failed answer shows under its card (`answerFailure`); the buttons move on.
+const shownUnderCard = () => {};
 
 /** What the card is: a proposed change to a bot's instructions, an approval of what `detail` says, or a question with options. */
 type Variant = "options" | "approval" | "instructions";
@@ -36,12 +39,6 @@ const askOf = (message: ThreadMessage, block: AskBlock): Ask => ({
 });
 
 const letter = (index: number) => String.fromCharCode(65 + index);
-
-/** The answer of `cardId` that is on its way to the server, if any (tracked where read). */
-const answering = (cardId: string) => {
-  const payload = pendingOp({ kind: "ask.answer", target: cardId })?.payload;
-  return payload?.op === "ask.answer" ? payload.answer : undefined;
-};
 
 /** A lettered answer: it fills only on hover or once chosen, and spins while it is on its way. */
 function OptionRow(props: { letter: string; label: string; selected: boolean; disabled: boolean; busy: boolean; onPress: () => void }) {
@@ -84,8 +81,8 @@ function ActionButton(props: { card: Ask; action: AskAction; onPress: () => void
       label={props.action.label}
       accessibilityLabel={props.action.label}
       variant={props.action.id === "allow" ? "primary" : "default"}
-      disabled={answering(props.card.id) !== undefined}
-      busy={answering(props.card.id) === props.action.id}
+      disabled={answeringOf(props.card.id) !== undefined}
+      loading={answeringOf(props.card.id) === props.action.id}
       onPress={props.onPress}
     />
   );
@@ -117,14 +114,14 @@ function InstructionsEditor(props: { chatId: string; message: ThreadMessage; car
         value={drafts()[props.card.id] ?? ""}
         onChange={({ value }) => setDraft(props.card.id, value)}
         multiline
-        readonly={answering(props.card.id) !== undefined}
+        readonly={answeringOf(props.card.id) !== undefined}
         class="min-h-24"
       />
       <View class="flex-row gap-2">
         <ActionButton
           card={props.card}
           action={{ id: "allow", label: "Apply" }}
-          onPress={() => void answerAsk(props.chatId, props.message, "allow", drafts()[props.card.id])}
+          onPress={() => answerAsk(props.chatId, props.message, "allow", drafts()[props.card.id]).catch(shownUnderCard)}
         />
         <ActionButton card={props.card} action={{ id: "cancel", label: "Cancel" }} onPress={() => closeDraft(props.card.id)} />
       </View>
@@ -161,7 +158,7 @@ export function AskCard(props: { chatId: string; message: ThreadMessage; block: 
                           action={action()}
                           onPress={() => {
                             if (action().id === "edit") setDraft(card().id, card().detail ?? "");
-                            else void answerAsk(props.chatId, props.message, action().id);
+                            else answerAsk(props.chatId, props.message, action().id).catch(shownUnderCard);
                           }}
                         />
                       )}
@@ -190,15 +187,19 @@ export function AskCard(props: { chatId: string; message: ThreadMessage; block: 
                 letter={letter(card().actions.indexOf(action()))}
                 label={action().label}
                 selected={card().answer === action().id}
-                disabled={answered() || answering(card().id) !== undefined}
-                busy={answering(card().id) === action().id}
-                onPress={() => void answerAsk(props.chatId, props.message, action().id)}
+                disabled={answered() || answeringOf(card().id) !== undefined}
+                busy={answeringOf(card().id) === action().id}
+                onPress={() => answerAsk(props.chatId, props.message, action().id).catch(shownUnderCard)}
               />
             )}
           </Each>
         </View>
       </If>
-      <FailureNote kind="ask.answer" target={card().id} class="mt-2" />
+      <FailureNote
+        message={answerFailure(card().id) ? failureText(answerFailure(card().id)) : null}
+        onDismiss={() => dismissAnswerFailure(card().id)}
+        class="mt-2"
+      />
     </View>
   );
 }

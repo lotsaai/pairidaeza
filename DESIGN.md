@@ -23,8 +23,8 @@ Each fact has one owner. Everything else reads it.
 | Sidebar folded | `sidebarCollapsed`, per user |
 | Sidebar rail during a drag | `sidebarPreview`, reported by `Workspace` |
 | Sidebar and panel widths | `Workspace`, kept across launches |
-| Pending and failed operations | `operations` (ledger) |
-| Workspace data | Replicas, one per namespace |
+| Pending and failed actions | The control that starts the action, or state keyed by item id for reused list rows |
+| Workspace data | Feature stores, each owning private signals |
 | Transcripts | `lib/transcripts.ts`: each chat's held messages (the newest page, older pages, what this device sent) and the lines bots wrote on this device. Rows, dividers and folded reactions are computed when drawn (`conversations/transcript.ts`) |
 
 ### Sidebar
@@ -53,27 +53,14 @@ Each fact has one owner. Everything else reads it.
 
 ### Operations
 
-Every write to a server document is an operation. `app/src/lib/ops.ts` holds what the UI reads about them (the ledger), `app/src/lib/api.ts`
-each namespace's signals, one per document field, and the transport.
+Feature stores own domain state in private signals and expose reads and async commands. View-local state, including drafts and a control's pending and error state, belongs to the component showing it. State for a reused list row is keyed by item id outside the row.
 
-- **Classes.** An optimistic operation is a reversible, predictable setting or a flag on one entity: it shows at once and a
-  failure rolls it back. A pessimistic operation is a create, a delete, an install, a permission, a credential, or anything
-  whose result the client cannot predict: it shows its pending state, and its result appears only after the server confirmed it.
-- **One owner of pending and failed state.** The ledger, the `operations` signal, holds one record per pending or failed
-  operation (kind, target, status, error). Controls derive their busy state, disabled state and error line from it; no control
-  keeps a flag of its own. What follows an operation (open the new chat, close a dialog) is declared once per kind with
-  `onConfirmed`, or derived from state.
-- **One PATCH per namespace.** A namespace keeps the server's values and revision beside its signals. An optimistic save sets
-  the signals first, then sends the fields' current values; a pessimistic commit sends its values and sets the signals once the
-  server confirmed them. One PATCH is in flight per namespace, and it names each field whose value differs from the server's, whole.
-- **Conflicts and failures.** A 409 adopts the server's document, so another device's change survives, and the operation fails
-  with a note. A response or bootstrap older than the revision already adopted is ignored. A failed save puts its fields back to
-  the server's values unless the user changed them since, so later changes stay.
-- **Pending and failed states.** Each pending control dims and keeps its size, is disabled, shows a `Spinner` (in place of its
-  icon, or before its label), changes its label (`busyLabel`) and sets `busy` for screen readers. When several controls share one
-  operation slot, the operation's `payload` names the one that started it: only that one spins, the others wait disabled.
-  A failure shows a `FailureNote` next to the control, with Dismiss and, for a retryable operation, Try again. A message shows
-  "Sending…" until saved and "Not sent." with Retry and Delete when it failed.
+- **Reads.** The shell loads the workspace with a `resource` and gives each feature its bootstrap data. A resource retains its previous value while refreshing and exposes loading and error states for the UI.
+- **Reversible settings.** A command updates its signal immediately and sends the request. On failure it rolls back its own change only if a newer choice has not replaced it, then rejects so the caller can show an error.
+- **Consequential actions.** Creates, deletes, installs, permissions and credentials show pending state; their results appear only after the server confirms them. Follow-up actions, such as closing a dialog or opening a new chat, run after the command succeeds.
+- **Mock documents.** Until those features have their own endpoints, `mockDocument` serializes PATCH requests for each document because the server assigns revisions to the whole document. A conflict retries against the newer revision. This queue goes away with the mock documents.
+- **Chat state.** Partial updates change only the fields named by the request. Different fields can be saved concurrently; same-field writes and reorder requests are last-arrival-wins at the server.
+- **Pending and failed states.** A pending control dims and keeps its size, is disabled, shows a `Spinner` in place of its icon or before its label, changes its label and sets `busy` for screen readers. A failure shows a `FailureNote` next to the control, with Dismiss and, when retryable, Try again. A message shows "Sending…" until saved and "Not sent." with Retry and Delete when it failed.
 
 ### Motion inventory
 

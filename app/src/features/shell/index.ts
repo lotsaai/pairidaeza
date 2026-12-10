@@ -4,7 +4,6 @@ export {
   glide,
   go,
   lastRoute,
-  layers,
   leave,
   liveRoutes,
   mainRoute,
@@ -12,11 +11,11 @@ export {
   openPanel,
   panel,
   pushMain,
-  routes,
+  setSidebarCollapsed,
   sidebarCollapsed,
   sidebarRail,
   topOf,
   wide,
 } from "./nav";
-export type { Route } from "./nav";
-export { Root, signedOutPages } from "./Root";
+export type { Route, RouteDefs } from "./nav";
+export { Root } from "./Root";

@@ -1,11 +1,10 @@
 // The messages of each chat. The server keeps them (/api/v1/chats/{id}/messages): the app reads the newest page when a chat opens
 // and older pages as the reader scrolls up, and writes by sending messages, never through the fixture document.
-import { effect, signal, untracked } from "nsh";
+import { signal, untracked } from "nsh";
 import { type ThreadMessage, TranscriptDecoder } from "pairidaeza/native";
-import { send } from "./api";
+import { send } from "./auth";
 import { sessionUser } from "./auth";
 import { newId } from "./id";
-import { isPending, track } from "./ops";
 
 /** How many messages one request reads. */
 const PAGE_SIZE = 50;
@@ -26,12 +25,32 @@ const transcripts = signal<Readonly<Record<string, Transcript>>>({});
 /** What bots "wrote" on this device while they have no server behind them (a greeting, a stand-in reply): never sent, lost on reload. */
 const standIns = signal<Readonly<Record<string, readonly ThreadMessage[]>>>({});
 
-effect(() => {
-  if (sessionUser() === null) {
-    transcripts.set({});
-    standIns.set({});
-  }
-});
+/** Where a chat's reads stand, by chat id: the newest page or an older one on its way, or the last one failed. A chat with no entry
+ * has nothing on its way. */
+export type TranscriptLoad = "loading" | "older" | "failed" | "olderFailed";
+const loads = signal<Readonly<Record<string, TranscriptLoad>>>({});
+
+/** What a chat's reads are doing (tracked where read). */
+export const loadOf = (chatId: string): TranscriptLoad | undefined => loads()[chatId];
+
+function setLoad(chatId: string, load: TranscriptLoad | null): void {
+  loads.update((all) => {
+    const rest = Object.fromEntries(Object.entries(all).filter(([id]) => id !== chatId));
+    return load === null ? rest : { ...rest, [chatId]: load };
+  });
+}
+/** Dismisses a failed read without changing an in-flight request. */
+export function dismissLoad(chatId: string): void {
+  const load = loads()[chatId];
+  if (load === "failed" || load === "olderFailed") setLoad(chatId, null);
+}
+
+/** Lets go of every chat's messages: a new workspace load starts from the server's. */
+export function clearTranscripts(): void {
+  transcripts.set({});
+  standIns.set({});
+  loads.set({});
+}
 
 export const messagesPath = (chatId: string) => `/api/v1/chats/${encodeURIComponent(chatId)}/messages`;
 
@@ -70,8 +89,14 @@ export function forgetTranscripts(chatIds: ReadonlySet<string>): void {
   standIns.update(kept);
 }
 
-/** One page of a chat, oldest first, and where the page before it starts (null on the oldest page). `before` is the message the page precedes. */
-export async function readPage(chatId: string, before: string | null): Promise<{ messages: ThreadMessage[]; older: string | null }> {
+/** One page of a chat, oldest first, and where the page before it starts (null on the oldest page). */
+export interface TranscriptPage {
+  messages: ThreadMessage[];
+  older: string | null;
+}
+
+/** Reads one page; `before` is the message the page precedes. */
+export async function readPage(chatId: string, before: string | null): Promise<TranscriptPage> {
   const query = `limit=${PAGE_SIZE}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`;
   const response = await send(`${messagesPath(chatId)}?${query}`, "GET");
   if (!response.ok) throw new Error(`Loading messages failed (HTTP ${response.status})`);
@@ -84,31 +109,43 @@ export async function readPage(chatId: string, before: string | null): Promise<{
  * only sent to before takes the page's cursor. shortcut: more than a page of messages arriving while the chat is held leaves a gap
  * the reader's scroll never fills; upgrade when other writers (several people, running bots) exist.
  */
-export function openTranscript(chatId: string): Promise<void> {
-  return track({ kind: "messages.load", target: chatId, retry: () => openTranscript(chatId) }, async () => {
-    const owner = sessionUser();
-    const page = await readPage(chatId, null);
-    // Signed out meanwhile: there is nobody to show it to.
-    if (sessionUser() !== owner) return;
-    hold(chatId, (held) => ({
-      messages: merged(held.messages, page.messages),
-      older: held.loaded ? held.older : page.older,
-      loaded: true,
-    }));
-  });
+export async function openTranscript(chatId: string): Promise<void> {
+  const owner = sessionUser();
+  setLoad(chatId, "loading");
+  let page: TranscriptPage;
+  try {
+    page = await readPage(chatId, null);
+  } catch (error) {
+    setLoad(chatId, "failed");
+    throw error;
+  }
+  setLoad(chatId, null);
+  // Signed out meanwhile: there is nobody to show it to.
+  if (sessionUser() !== owner) return;
+  hold(chatId, (held) => ({
+    messages: merged(held.messages, page.messages),
+    older: held.loaded ? held.older : page.older,
+    loaded: true,
+  }));
 }
 
 /** Reads the page before the oldest held message and puts it above; nothing while one is on its way or the oldest message is held. */
-export function loadOlder(chatId: string): Promise<void> {
+export async function loadOlder(chatId: string): Promise<void> {
   const held = untracked(transcripts)[chatId];
   const before = held?.older ?? null;
-  if (!held?.loaded || before === null || isPending({ kind: "messages.older", target: chatId })) return Promise.resolve();
-  return track({ kind: "messages.older", target: chatId, retry: () => loadOlder(chatId) }, async () => {
-    const owner = sessionUser();
-    const page = await readPage(chatId, before);
-    if (sessionUser() !== owner) return;
-    hold(chatId, (current) => ({ ...current, messages: merged(current.messages, page.messages), older: page.older }));
-  });
+  if (!held?.loaded || before === null || untracked(loads)[chatId] === "older") return;
+  const owner = sessionUser();
+  setLoad(chatId, "older");
+  let page: TranscriptPage;
+  try {
+    page = await readPage(chatId, before);
+  } catch (error) {
+    setLoad(chatId, "olderFailed");
+    throw error;
+  }
+  setLoad(chatId, null);
+  if (sessionUser() !== owner) return;
+  hold(chatId, (current) => ({ ...current, messages: merged(current.messages, page.messages), older: page.older }));
 }
 
 /** Shows a line a bot "wrote" in `chatId` (see `standIns`). */

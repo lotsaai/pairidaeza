@@ -1,11 +1,10 @@
-import type { BotTemplate } from "pairidaeza/native";
-import { TemplatesDecoder } from "pairidaeza/native";
-import { defineNamespace } from "../../lib/api";
+import { signal } from "nsh";
+import type { Bootstrap, BotTemplate } from "pairidaeza/native";
 
-const templatesNs = defineNamespace(
-  "templates",
-  { templates: [] as BotTemplate[] },
-  { select: (b) => b.documents.templates, decode: (text) => TemplatesDecoder.decode(text) },
-);
+const items = signal<BotTemplate[]>([]);
 
-export const templates = templatesNs.field("templates");
+export function loadTemplates(bootstrap: Bootstrap): void {
+  items.set(bootstrap.documents.templates.state.templates);
+}
+
+export const templates = () => items();

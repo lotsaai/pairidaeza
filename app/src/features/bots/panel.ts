@@ -1,8 +1,6 @@
-// What the bot details panel and the New bot dialog show, and what follows their confirmed operations.
+// What the bot details panel and the New bot dialog show.
 import { signal } from "nsh";
 import type { PanelTab } from "pairidaeza/native";
-import { onConfirmed } from "../../lib/ops";
-import type { Routine } from "./state";
 
 export type { PanelTab };
 
@@ -14,6 +12,3 @@ export const panelRoutineId = signal<string | null>(null);
 export const panelPageId = signal<string | null>(null);
 
 export const newBotOpen = signal(false);
-
-onConfirmed("bots", "bot.create", () => newBotOpen.set(false));
-onConfirmed<Routine>("bots", "routine.add", (routine) => panelRoutineId.set(routine.id));

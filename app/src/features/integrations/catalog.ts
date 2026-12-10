@@ -1,3 +1,5 @@
+import { signal } from "nsh";
+import type { Bootstrap } from "pairidaeza/native";
 import type {
   CatalogApp,
   CatalogPlugin,
@@ -9,9 +11,9 @@ import type {
   ToolSource,
 } from "pairidaeza/native";
 import { IntegrationsDecoder } from "pairidaeza/native";
-import { defineNamespace } from "../../lib/api";
+import { mockDocument } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
-import { reject } from "../../lib/ops";
+import { loadTemplates } from "./templates-data";
 
 export const PLUGIN_CATEGORIES = [
   "productivity",
@@ -40,26 +42,28 @@ const categoryLabels: Record<PluginCategory, string> = {
 };
 export const categoryLabel = (name: string) => categoryLabels[name as PluginCategory] ?? name;
 
-const integrations = defineNamespace<IntegrationsState>(
-  "integrations",
-  {
-    apps: [],
-    plugins: [],
-    presets: [],
-    servers: [],
-    sources: [],
-    previewFixture: null,
-    mcpDirectory: [],
-    previews: [],
-    connectedIds: [],
-    accounts: {},
-    installs: {},
-    assigned: [],
-  },
-  { select: (b) => b.documents.integrations, decode: (text) => IntegrationsDecoder.decode(text) },
-);
+const document = mockDocument<IntegrationsState>("integrations", (text) => IntegrationsDecoder.decode(text));
+const state = signal<IntegrationsState>({
+  apps: [],
+  plugins: [],
+  presets: [],
+  servers: [],
+  sources: [],
+  previewFixture: null,
+  mcpDirectory: [],
+  previews: [],
+  connectedIds: [],
+  accounts: {},
+  installs: {},
+  assigned: [],
+});
 
-export const apps = integrations.field("apps");
+export function loadIntegrations(bootstrap: Bootstrap): void {
+  if (document.load(bootstrap.user.id, bootstrap.documents.integrations)) state.set(bootstrap.documents.integrations.state);
+  loadTemplates(bootstrap);
+}
+
+export const apps = () => state().apps;
 
 /** The apps shown first, as a grid with no heading. */
 export const featuredIds = ["gmail", "google-calendar", "google-drive", "slack", "notion"];
@@ -74,9 +78,9 @@ export function toolLabel(name: string, app: CatalogApp) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-const previewFixture = integrations.field("previewFixture");
+const previewFixture = () => state().previewFixture;
 
-export const plugins = integrations.field("plugins");
+export const plugins = () => state().plugins;
 
 /** Brands people look for first, in order. */
 const RECOMMENDED = [
@@ -103,9 +107,9 @@ export const recommendedPlugins = () =>
     .sort((a, b) => RECOMMENDED.indexOf(a.name) - RECOMMENDED.indexOf(b.name))
     .slice(0, 6);
 
-export const presets = integrations.field("presets");
+export const presets = () => state().presets;
 
-const mcpDirectory = integrations.field("mcpDirectory");
+const mcpDirectory = () => state().mcpDirectory;
 export const searchMcp = (query: string) => {
   const needle = query.trim().toLowerCase();
   return mcpDirectory().filter((r) => r.name.toLowerCase().includes(needle));
@@ -130,100 +134,106 @@ export const matchesPlugin = (p: CatalogPlugin, query: string) =>
     query,
   );
 
-const previews = integrations.field("previews");
+const previews = () => state().previews;
 export const pluginBySource = (source: string) => plugins().find((p) => p.source === source) ?? previews().find((p) => p.source === source);
 
 /** Previews the plugin at a repo and resolves with its source once saved: the marketplace's own plugins and its fixture repo resolve (a known plugin changes nothing and confirms at once); any other repo cannot be reached and is refused. */
-export function previewPlugin(url: string): Promise<string> {
+export async function previewPlugin(url: string): Promise<string> {
   const source = url.trim().replace(/\/$/u, "");
   const fixture = previewFixture();
   const fixtureMatches = !!fixture && source === fixture.source;
-  if (!pluginBySource(source) && !fixtureMatches) return reject({ kind: "plugin.preview", target: source }, "rejected");
-  if (!fixture || !fixtureMatches || [...plugins(), ...previews()].some((p) => p.source === source)) return Promise.resolve(source);
-  return integrations.commit({ kind: "plugin.preview", target: source, values: { previews: [...previews(), fixture] }, result: source });
+  if (!pluginBySource(source) && !fixtureMatches) throw new Error("rejected");
+  if (fixture && fixtureMatches && !pluginBySource(source)) {
+    let next: IntegrationsState["previews"] = [];
+    await document.patch(() => ({ previews: (next = [...previews(), fixture]) }));
+    state.update((s) => ({ ...s, previews: next }));
+  }
+  return source;
 }
 
 // Connected apps and their accounts.
-const connectedIds = integrations.field("connectedIds");
-const accounts = integrations.field("accounts");
+const connectedIds = () => state().connectedIds;
+const accounts = () => state().accounts;
 export const isConnected = (id: string) => connectedIds().includes(id);
 export const accountsOf = (id: string) => accounts()[id] ?? [];
 
-export function connectApp(id: string): Promise<void> {
+export async function connectApp(id: string): Promise<void> {
   const app = appById(id);
-  if (!app || isConnected(id)) return Promise.resolve();
-  return integrations.commit({
-    kind: "app.connect",
-    target: id,
-    values: { connectedIds: [...connectedIds(), id], accounts: { ...accounts(), [id]: [app.name] } },
-  });
+  if (!app || isConnected(id)) return;
+  let changes: Pick<IntegrationsState, "connectedIds" | "accounts">;
+  await document.patch(() => (changes = { connectedIds: [...connectedIds(), id], accounts: { ...accounts(), [id]: [app.name] } }));
+  state.update((s) => ({ ...s, ...changes }));
 }
 
-export const uninstallApp = (id: string): Promise<void> =>
-  integrations.commit({
-    kind: "app.uninstall",
-    target: id,
-    values: { connectedIds: connectedIds().filter((x) => x !== id), accounts: { ...accounts(), [id]: [] } },
-  });
-
-export function addAccount(id: string): Promise<void> {
-  const app = appById(id);
-  if (!app) return Promise.resolve();
-  return integrations.commit({
-    kind: "account.add",
-    target: id,
-    values: { accounts: { ...accounts(), [id]: [...accountsOf(id), app.name] } },
-  });
+export async function uninstallApp(id: string): Promise<void> {
+  let changes: Pick<IntegrationsState, "connectedIds" | "accounts">;
+  await document.patch(() => (changes = { connectedIds: connectedIds().filter((x) => x !== id), accounts: { ...accounts(), [id]: [] } }));
+  state.update((s) => ({ ...s, ...changes }));
 }
 
-export const renameAccount = (id: string, index: number, label: string): Promise<void> => {
-  accounts.set({ ...accounts(), [id]: accountsOf(id).map((l, i) => (i === index ? label : l)) });
-  return integrations.save({ kind: "account.rename", target: `${id}:${index}`, fields: ["accounts"] });
-};
+export async function addAccount(id: string): Promise<void> {
+  const app = appById(id);
+  if (!app) return;
+  let next: IntegrationsState["accounts"];
+  await document.patch(() => ({ accounts: (next = { ...accounts(), [id]: [...accountsOf(id), app.name] }) }));
+  state.update((s) => ({ ...s, accounts: next }));
+}
+
+let renameRevision = 0;
+export async function renameAccount(id: string, index: number, label: string): Promise<void> {
+  const previous = accounts();
+  const next = { ...previous, [id]: accountsOf(id).map((l, i) => (i === index ? label : l)) };
+  const revision = ++renameRevision;
+  state.update((s) => ({ ...s, accounts: next }));
+  try {
+    await document.patch(() => ({ accounts: accounts() }));
+  } catch (error) {
+    if (revision === renameRevision) state.update((s) => ({ ...s, accounts: previous }));
+    throw error;
+  }
+}
 
 /** Removing the last account uninstalls the app, in the same operation. */
-export const removeAccount = (id: string, index: number): Promise<void> => {
-  const left = accountsOf(id).filter((_, i) => i !== index);
-  return integrations.commit({
-    kind: "account.remove",
-    target: `${id}:${index}`,
-    values:
+export async function removeAccount(id: string, index: number): Promise<void> {
+  let changes: Partial<IntegrationsState>;
+  await document.patch(() => {
+    const left = accountsOf(id).filter((_, i) => i !== index);
+    changes =
       left.length === 0
         ? { connectedIds: connectedIds().filter((x) => x !== id), accounts: { ...accounts(), [id]: [] } }
-        : { accounts: { ...accounts(), [id]: left } },
+        : { accounts: { ...accounts(), [id]: left } };
+    return changes;
   });
-};
+  state.update((s) => ({ ...s, ...changes }));
+}
 
-const installs = integrations.field("installs");
+const installs = () => state().installs;
 export const installOf = (source: string) => installs()[source];
 
-export const setPart = (source: string, part: PluginPart, on: boolean): Promise<void> => {
-  const now = installOf(source) ?? { parts: [], signedIn: [] };
-  const parts = on ? [...now.parts.filter((p) => p !== part), part] : now.parts.filter((p) => p !== part);
-  const { [source]: _gone, ...rest } = installs();
-  return integrations.commit({
-    kind: "plugin.setPart",
-    target: source,
-    payload: { op: "plugin.setPart", part },
-    values: {
-      installs:
-        parts.length === 0 ? rest : { ...installs(), [source]: { parts, signedIn: parts.includes("connector") ? now.signedIn : [] } },
-    },
+export async function setPart(source: string, part: PluginPart, on: boolean): Promise<void> {
+  let next: IntegrationsState["installs"];
+  await document.patch(() => {
+    const now = installOf(source) ?? { parts: [], signedIn: [] };
+    const parts = on ? [...now.parts.filter((p) => p !== part), part] : now.parts.filter((p) => p !== part);
+    const { [source]: _gone, ...rest } = installs();
+    next = parts.length === 0 ? rest : { ...installs(), [source]: { parts, signedIn: parts.includes("connector") ? now.signedIn : [] } };
+    return { installs: next };
   });
-};
+  state.update((s) => ({ ...s, installs: next }));
+}
 
 /** Signs in to servers of a plugin in one operation: the sign-in page is the server's, so it completes with the save. */
-export const signInPlugin = (source: string, servers: string[]): Promise<void> => {
-  const now = installOf(source);
-  if (!now) return Promise.resolve();
-  const signedIn = [...now.signedIn.filter((x) => !servers.includes(x)), ...servers];
-  return integrations.commit({
-    kind: "plugin.signIn",
-    target: source,
-    payload: { op: "plugin.signIn", servers },
-    values: { installs: { ...installs(), [source]: { ...now, signedIn } } },
+export async function signInPlugin(source: string, servers: string[]): Promise<void> {
+  let next: IntegrationsState["installs"];
+  await document.patch(() => {
+    const now = installOf(source);
+    if (!now) return { installs: (next = installs()) };
+    const signedIn = [...now.signedIn.filter((x) => !servers.includes(x)), ...servers];
+    next = { ...installs(), [source]: { ...now, signedIn } };
+    return { installs: next };
   });
-};
+  state.update((s) => ({ ...s, installs: next }));
+}
 
 const connectorInstalls = () =>
   Object.entries(installs()).flatMap(([source, install]) => {
@@ -238,35 +248,38 @@ export const needsSignIn = (plugin: CatalogPlugin) => {
 const readyInstalls = () => connectorInstalls().filter(({ plugin }) => plugin.servers.length > 0 && !needsSignIn(plugin));
 
 // Servers a bot can use in a chat.
-const assigned = integrations.field("assigned");
+const assigned = () => state().assigned;
 export const isAssigned = (botId: string, source: string, server: string) => assigned().includes(`${botId}|${source}|${server}`);
-export const assign = (botId: string, source: string, server: string): Promise<void> => {
-  if (isAssigned(botId, source, server)) return Promise.resolve();
-  const key = `${botId}|${source}|${server}`;
-  return integrations.commit({
-    kind: "bot.assignServer",
-    target: botId,
-    payload: { op: "bot.assignServer", source, server },
-    values: { assigned: [...assigned(), key] },
-  });
-};
+export async function assign(botId: string, source: string, server: string): Promise<void> {
+  if (isAssigned(botId, source, server)) return;
+  let next: IntegrationsState["assigned"];
+  await document.patch(() => ({ assigned: (next = [...assigned(), `${botId}|${source}|${server}`]) }));
+  state.update((s) => ({ ...s, assigned: next }));
+}
 
-export const servers = integrations.field("servers");
-export const sources = integrations.field("sources");
+export const servers = () => state().servers;
+export const sources = () => state().sources;
 
-export function addServer(name: string, endpoint: string): Promise<void> {
-  if (servers().some((s) => s.endpoint === endpoint)) return Promise.resolve();
+export async function addServer(name: string, endpoint: string): Promise<void> {
+  if (servers().some((s) => s.endpoint === endpoint)) return;
   const server: McpServer = { id: newId(), name, endpoint };
-  return integrations.commit({ kind: "server.add", target: endpoint, values: { servers: [...servers(), server] } });
+  let next: IntegrationsState["servers"];
+  await document.patch(() => ({ servers: (next = [...servers(), server]) }));
+  state.update((s) => ({ ...s, servers: next }));
 }
 
-export function addSource(name: string, kind: SourceKind, url: string): Promise<void> {
+export async function addSource(name: string, kind: SourceKind, url: string): Promise<void> {
   const source: ToolSource = { id: newId(), name, kind, url };
-  return integrations.commit({ kind: "source.add", values: { sources: [...sources(), source] } });
+  let next: IntegrationsState["sources"];
+  await document.patch(() => ({ sources: (next = [...sources(), source]) }));
+  state.update((s) => ({ ...s, sources: next }));
 }
 
-export const removeSource = (id: string): Promise<void> =>
-  integrations.commit({ kind: "source.remove", target: id, values: { sources: sources().filter((x) => x.id !== id) } });
+export async function removeSource(id: string): Promise<void> {
+  let next: IntegrationsState["sources"];
+  await document.patch(() => ({ sources: (next = sources().filter((x) => x.id !== id)) }));
+  state.update((s) => ({ ...s, sources: next }));
+}
 
 /** Everything listed under "Your apps". */
 export const appCount = () => connectedIds().length + servers().length + sources().length + connectorInstalls().length;
