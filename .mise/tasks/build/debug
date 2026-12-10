@@ -2,7 +2,7 @@
 
 #MISE description="Build the application (Debug)"
 #MISE sources=["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/pairidaezad/fixtures/**", "crates/pairidaezad-storage/postgres/**", ".mise/tasks/build/debug"]
-#MISE outputs=["target/debug/pairidaezad", "target/debug/webui"]
+#MISE outputs=["target/debug/pairidaezad", "target/debug/webui", "target/debug/api-acceptance"]
 #MISE dir="{{ config_root }}"
 
 set -euo pipefail

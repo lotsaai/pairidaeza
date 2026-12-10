@@ -16,6 +16,7 @@ snowball_stemmers_rs.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

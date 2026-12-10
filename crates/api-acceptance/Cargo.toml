@@ -1,0 +1,24 @@
+[package]
+name = "api-acceptance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "UNLICENSED"
+description = "Sends the requests the app's journeys send to a real API, checks them, and records the exchanges for the browser UI tests."
+
+[dependencies]
+clap = { workspace = true, features = ["env"] }
+eyre.workspace = true
+protocol.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+url.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

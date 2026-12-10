@@ -2,12 +2,10 @@
 
 use pairidaezad_storage::{GetUserId, ListSpaces};
 use protocol::{SEARCH_HITS_MAX, SearchHit, SearchQuery, SearchResults};
+use uuid::Uuid;
 
-use super::{
-  Transcripts,
-  messages::{spoken, timestamp},
-};
-use crate::{Error, Identity, Result};
+use super::Transcripts;
+use crate::{Error, Identity, Result, host::Spoken, ids::Named};
 
 impl Transcripts {
   /// The messages of `space_id`, a space the caller is a member of, that hold every word of the query, in any form, best match
@@ -16,6 +14,7 @@ impl Transcripts {
   /// # Errors
   /// Returns not found for a space the caller is not a member of, or a database, decryption or analysis error.
   pub async fn search(&self, caller: &Identity, space_id: &str, query: SearchQuery) -> Result<SearchResults> {
+    let space_id: Uuid = space_id.named()?;
     let client = self.pool.get().await?;
     let user = GetUserId::builder()
       .issuer(&caller.issuer)
@@ -24,15 +23,18 @@ impl Transcripts {
       .query_opt(&client)
       .await?
       .ok_or(Error::NotFound)?;
-    let spaces = ListSpaces::builder().user_id(&user.id).build().query_many(&client).await?;
+    let spaces = ListSpaces::builder().user_id(user.id).build().query_many(&client).await?;
     if !spaces.iter().any(|space| space.id == space_id) {
       return Err(Error::NotFound);
     }
     let candidates = self.index.search(&client, space_id, &query.q).await?;
     let mut docs = Vec::with_capacity(candidates.rows.len());
     for row in candidates.rows {
-      let blocks = self.open_blocks(space_id, &row.id, &row.thread_id, row.blocks).await?;
-      docs.push(((row.id, row.thread_id, row.created_at), spoken(&blocks).join("\n")));
+      let blocks = self.open_blocks(space_id, row.id, row.thread_id, row.blocks).await?;
+      docs.push((
+        (row.id, row.thread_id, row.created_at),
+        Spoken::from(blocks.as_slice()).0.join("\n"),
+      ));
     }
     let limit = usize::try_from(query.limit.unwrap_or(SEARCH_HITS_MAX))?;
     let hits = candidates
@@ -44,10 +46,10 @@ impl Transcripts {
       .map(|ranked| {
         let (id, thread_id, created_at) = ranked.doc;
         Ok(SearchHit {
-          thread_id,
+          thread_id: thread_id.to_string(),
           message_id: id.to_string(),
           snippet: ranked.snippet,
-          created_at: timestamp(created_at)?,
+          created_at: created_at.to_string(),
         })
       })
       .collect::<Result<_>>()?;
@@ -58,7 +60,7 @@ impl Transcripts {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::test_database::{Database, Person, bot, say, sign_in};
+  use crate::test_database::{Database, Person, bot, say, sign_in_with_model as sign_in};
   use pairidaeza_search::ANALYZER_VERSION;
   use test_context::test_context;
 

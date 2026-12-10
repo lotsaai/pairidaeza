@@ -1,0 +1,20 @@
+[package]
+name = "bot-runtime-testsupport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "UNLICENSED"
+
+[dependencies]
+bot-runtime.workspace = true
+bot-runtime-rig.workspace = true
+futures-util.workspace = true
+protocol.workspace = true
+rig-cassette.workspace = true
+secrecy.workspace = true
+tokio = { workspace = true, features = ["time"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

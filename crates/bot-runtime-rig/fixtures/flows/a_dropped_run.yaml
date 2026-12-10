@@ -1,0 +1,18 @@
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Offer no second option. When the tool reports an error, do not call it again: reply with the words Monday then.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: 75399e28-4d36-4280-97a7-77b5874281f7
+  body: '{"created_at":"1970-01-01T00:00:00Z","done":false,"message":{"content":"","role":"assistant","thinking":"The user wants me to call"},"model":"beam"}'

@@ -1,14 +1,13 @@
 use std::{
   fmt::{self, Display, Formatter},
   str::FromStr,
-  time::SystemTime,
 };
 
-use futures_core::Stream;
+use jiff::Timestamp;
 use protocol::{MessageBlock, MessageRole};
 use uuid::{Uuid, Version};
 
-use crate::{BotId, Error, Result, ThreadId};
+use crate::{BotId, Error, PersonId, Result, ThreadId, ToolExchange};
 
 /// A message's identifier: a UUIDv7, so identifiers sort in the order the messages were written and carry the time they were made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -69,10 +68,9 @@ pub enum Role {
   System,
 }
 
-impl Role {
+impl AsRef<str> for Role {
   /// The role as stored.
-  #[must_use]
-  pub fn as_str(self) -> &'static str {
+  fn as_ref(&self) -> &str {
     match self {
       Self::User => "user",
       Self::Bot => "bot",
@@ -128,11 +126,15 @@ pub struct Message {
   /// The bot that wrote it, while the bot exists.
   pub bot_id: Option<BotId>,
   /// The person that wrote it; they may since have left, so this names no row.
-  pub author_user_id: Option<String>,
+  pub author: Option<PersonId>,
   /// The message of the same conversation that it answers, while that message exists.
   pub reply_to: Option<MessageId>,
   /// When it was written.
-  pub created_at: SystemTime,
+  pub created_at: Timestamp,
+  /// For a bot's message, the tools it called and what they answered; replayed to the model, never shown.
+  pub tool_history: Vec<ToolExchange>,
+  /// Whether the run writing it failed before the reply was whole.
+  pub partial: bool,
 }
 
 /// Which messages of a conversation to read: those older than `before`, or the newest when absent, at most `limit` of them.
@@ -142,17 +144,6 @@ pub struct Page {
   pub before: Option<MessageId>,
   /// Read at most this many.
   pub limit: u32,
-}
-
-/// What a bot run reads of messages, implemented by the host; the implementation decides which conversations are visible.
-pub trait MessageState {
-  /// The host's failure type.
-  type Error;
-
-  /// The messages of a conversation, newest first, from `page`. The stream ends early when the reader stops polling it.
-  ///
-  /// It yields the host's not-found failure when the conversation does not exist or is not visible.
-  fn history(&self, thread: &ThreadId, page: Page) -> impl Stream<Item = Result<Message, Self::Error>> + Send;
 }
 
 #[cfg(test)]
@@ -179,7 +170,7 @@ mod tests {
   #[test]
   fn roles_round_trip_through_their_stored_text() {
     for role in [Role::User, Role::Bot, Role::System] {
-      assert_eq!(role.as_str().parse::<Role>().expect("a stored role"), role);
+      assert_eq!(role.as_ref().parse::<Role>().expect("a stored role"), role);
       assert_eq!(Role::from(MessageRole::from(role)), role);
     }
     assert!(matches!("admin".parse::<Role>(), Err(Error::Role { role }) if role == "admin"));

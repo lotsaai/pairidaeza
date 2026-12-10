@@ -1,8 +1,12 @@
 import { expect, test } from "nsh/test";
+import artifacts from "../../../testing/recordings/account-artifacts.recording.json";
+import invite from "../../../testing/recordings/account-invite.recording.json";
+import pluginSkill from "../../../testing/recordings/account-plugin-skill.recording.json";
+import skillEdit from "../../../testing/recordings/account-skill-edit.recording.json";
 import { open } from "../../../testing/test-app";
 
 test("a skill is edited, saved and deleted in two steps", async () => {
-  const app = await open("../../../App.tsx");
+  const app = await open("../../../App.tsx", { recording: skillEdit });
   await app.press("role:button[Account]");
   await app.press("text:Skills");
   await app.waitFor("Your skills");
@@ -23,7 +27,7 @@ test("a skill is edited, saved and deleted in two steps", async () => {
 });
 
 test("a plugin skill is read-only and only closes", async () => {
-  const app = await open("../../../App.tsx");
+  const app = await open("../../../App.tsx", { recording: pluginSkill });
   await app.press("role:button[Account]");
   await app.press("text:Skills");
   await app.waitFor("Your skills");
@@ -37,7 +41,7 @@ test("a plugin skill is read-only and only closes", async () => {
 });
 
 test("artifacts open from the account menu, search, preview and delete", async () => {
-  const app = await open("../../../App.tsx");
+  const app = await open("../../../App.tsx", { recording: artifacts });
   app.onDialog((dialog) => {
     expect(dialog.title).toBe('Delete "Weekly growth review"?');
     return "Delete";
@@ -60,7 +64,7 @@ test("artifacts open from the account menu, search, preview and delete", async (
 });
 
 test("invite friends copies the link", async () => {
-  const app = await open("../../../App.tsx");
+  const app = await open("../../../App.tsx", { recording: invite });
   await app.press("role:button[Account]");
   await app.press("text:Invite friends");
   await app.waitFor("Give a friend 2 weeks free");

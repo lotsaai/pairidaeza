@@ -4,7 +4,10 @@ use deadpool_postgres::{Manager, Pool};
 use kms_aead_keyring::store::PostgresKeyringStore;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::{ClientConfig, RootCertStore};
-use tokio_postgres::config::{SslMode, SslNegotiation};
+use tokio_postgres::{
+  Config,
+  config::{SslMode, SslNegotiation},
+};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{Error, Result};
@@ -29,9 +32,8 @@ struct ConnectionConfig {
 /// # Errors
 /// Returns invalid settings, certificate loading, TLS configuration, or pool build errors.
 pub fn postgres_pool(conninfo: &str) -> Result<Pool> {
-  let mut config = parser::parse(conninfo)?;
-  let tls = MakeRustlsConnect::new(config.tls()?);
-  Ok(Pool::builder(Manager::new(config.postgres, tls)).build()?)
+  let (config, tls) = parse(conninfo)?;
+  Ok(Pool::builder(Manager::new(config, tls)).build()?)
 }
 
 /// The kms-aead-keyring store on the `kms_keyrings` table, over the TLS the connection string selects.
@@ -43,9 +45,15 @@ pub type KeyringRecords = PostgresKeyringStore<MakeRustlsConnect>;
 /// # Errors
 /// Returns invalid settings, certificate loading, or TLS configuration errors.
 pub fn keyring_store(conninfo: &str) -> Result<KeyringRecords> {
+  let (config, tls) = parse(conninfo)?;
+  Ok(PostgresKeyringStore::new(config, tls))
+}
+
+/// The driver settings and TLS a connection string selects.
+pub(crate) fn parse(conninfo: &str) -> Result<(Config, MakeRustlsConnect)> {
   let mut config = parser::parse(conninfo)?;
   let tls = MakeRustlsConnect::new(config.tls()?);
-  Ok(PostgresKeyringStore::new(config.postgres, tls))
+  Ok((config.postgres, tls))
 }
 
 impl ConnectionConfig {

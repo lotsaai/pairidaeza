@@ -69,7 +69,7 @@ async fn order_chats(
   params(("id" = String, Path, description = "Group chat identifier")), security(("bearer" = [])),
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 409, body = String), (status = 500, body = String)))]
 async fn delete_chat(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  api.engine.transcripts.delete_group(&Identity::from(claims), &id).await?;
+  api.engine.delete_group(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -96,7 +96,7 @@ async fn create_group(
   request: StdResult<Json<CreateGroup>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Chat>)> {
   let request = valid(request, CreateGroup::normalize)?;
-  let chat = api.engine.transcripts.create_group(&Identity::from(claims), request).await?;
+  let chat = api.engine.create_group(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(chat)))
 }
 
@@ -110,9 +110,7 @@ async fn join_group(
   request: StdResult<Json<JoinGroup>, JsonRejection>,
 ) -> Result<Json<Chat>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  Ok(Json(
-    api.engine.transcripts.join_group(&Identity::from(claims), &id, request).await?,
-  ))
+  Ok(Json(api.engine.join_group(&Identity::from(claims), &id, request).await?))
 }
 
 #[utoipa::path(post, path = "/sections", operation_id = "createSection", tag = "Chats",

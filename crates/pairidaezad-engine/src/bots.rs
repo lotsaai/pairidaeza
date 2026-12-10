@@ -1,13 +1,11 @@
-//! Bots: the actors of a space, their durable definitions, and the bot state a run reads.
+//! Bots: the actors of a space and their durable definitions.
 
-use bot_runtime::{Bot, BotId, BotState, default_bot};
 use deadpool_postgres::{GenericClient, Pool, Transaction};
-use jiff::Timestamp;
 use pairidaezad_storage::{DeleteBot, GetBot, InsertBot, InsertDefaultBot, ListBots, UpdateBot};
-use protocol::{CreateBot, SaveBot, StoredBot};
+use protocol::{BotDefinition, CreateBot, SaveBot, StoredBot};
 use uuid::Uuid;
 
-use crate::{Error, Identity, Result};
+use crate::{Error, Identity, Result, ids::Named};
 
 /// The bots of the spaces a caller belongs to; a caller reaches a bot only through membership of its space.
 #[derive(Clone, Debug)]
@@ -19,34 +17,22 @@ macro_rules! stored_bot {
   ($row:expr) => {{
     let row = $row;
     StoredBot {
-      id: row.id,
-      space_id: row.space_id,
-      parent_bot_id: row.parent_bot_id,
+      id: row.id.to_string(),
+      space_id: row.space_id.to_string(),
+      parent_bot_id: row.parent_bot_id.map(|id| id.to_string()),
       is_default: row.is_default,
       revision: u64::try_from(row.revision)?,
-      created_at: Timestamp::try_from(row.created_at)?.to_string(),
-      updated_at: Timestamp::try_from(row.updated_at)?.to_string(),
+      created_at: row.created_at.to_string(),
+      updated_at: row.updated_at.to_string(),
       definition: serde_json::from_value(row.definition)?,
     }
   }};
-}
-
-/// A bot just inserted, and the organization it belongs to.
-#[derive(Debug)]
-pub(crate) struct NewBot {
-  pub(crate) bot: StoredBot,
-  pub(crate) organization_id: String,
 }
 
 impl Bots {
   /// Bots over the database behind `pool`, without accessing it.
   pub fn new(pool: Pool) -> Self {
     Self { pool }
-  }
-
-  /// The bots `caller` reaches, as a bot run reads them.
-  pub fn reader<'a>(&'a self, caller: &'a Identity) -> BotReader<'a> {
-    BotReader { bots: self, caller }
   }
 
   /// List the bots of every space the caller belongs to.
@@ -68,10 +54,13 @@ impl Bots {
   /// # Errors
   /// Returns a database or stored-data error.
   pub async fn get(&self, caller: &Identity, id: &str) -> Result<Option<StoredBot>> {
+    let Ok(id) = id.named::<Uuid>() else {
+      return Ok(None);
+    };
     self.get_with(&self.pool.get().await?, caller, id).await
   }
 
-  async fn get_with(&self, client: &impl GenericClient, caller: &Identity, id: &str) -> Result<Option<StoredBot>> {
+  async fn get_with(&self, client: &impl GenericClient, caller: &Identity, id: Uuid) -> Result<Option<StoredBot>> {
     let row = GetBot::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
@@ -87,6 +76,7 @@ impl Bots {
   /// # Errors
   /// Returns a conflict, missing bot, database, or stored-data error.
   pub async fn save(&self, caller: &Identity, id: &str, request: SaveBot) -> Result<StoredBot> {
+    let id: Uuid = id.named()?;
     let revision = i64::try_from(request.revision)?;
     let definition = serde_json::to_value(request.definition)?;
     let client = self.pool.get().await?;
@@ -113,8 +103,10 @@ impl Bots {
   /// # Errors
   /// Returns an invalid relationship for a space the caller is not in or a parent of another space, or a database or serialization
   /// error.
-  pub(crate) async fn insert(&self, transaction: &Transaction<'_>, caller: &Identity, request: CreateBot) -> Result<NewBot> {
-    if let Some(parent_id) = &request.parent_bot_id {
+  pub(crate) async fn insert(&self, transaction: &Transaction<'_>, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
+    let space_id: Uuid = request.space_id.related()?;
+    let parent_id: Option<Uuid> = request.parent_bot_id.as_deref().map(Named::related).transpose()?;
+    if let Some(parent_id) = parent_id {
       let parent = self
         .get_with(transaction, caller, parent_id)
         .await?
@@ -125,28 +117,24 @@ impl Bots {
     }
     let definition = serde_json::to_value(request.definition)?;
     let row = InsertBot::builder()
-      .id(&Uuid::now_v7().to_string())
-      .parent_bot_id(request.parent_bot_id.as_deref())
+      .id(Uuid::now_v7())
+      .parent_bot_id(parent_id)
       .definition(&definition)
       .issuer(&caller.issuer)
       .subject(&caller.subject)
-      .space_id(&request.space_id)
+      .space_id(space_id)
       .build()
       .query_opt(transaction)
       .await?
       .ok_or(Error::InvalidRelationship)?;
-    let organization_id = row.organization_id.clone();
-    Ok(NewBot {
-      bot: stored_bot!(row),
-      organization_id,
-    })
+    Ok(stored_bot!(row))
   }
 
-  /// Deletes, in `transaction`, a bot of the caller's that is not a default bot, returning its space.
+  /// Deletes, in `transaction`, a bot of the caller's that is not a default bot.
   ///
   /// # Errors
   /// Returns a default-bot error for a space's default bot, not found for a bot the caller does not reach, or a database error.
-  pub(crate) async fn delete(&self, transaction: &Transaction<'_>, caller: &Identity, id: &str) -> Result<String> {
+  pub(crate) async fn delete(&self, transaction: &Transaction<'_>, caller: &Identity, id: Uuid) -> Result<()> {
     let deleted = DeleteBot::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
@@ -154,8 +142,8 @@ impl Bots {
       .build()
       .query_opt(transaction)
       .await?;
-    if let Some(bot) = deleted {
-      return Ok(bot.space_id);
+    if deleted.is_some() {
+      return Ok(());
     }
     match self.get_with(transaction, caller, id).await? {
       Some(_) => Err(Error::DefaultBot),
@@ -167,17 +155,17 @@ impl Bots {
   pub(crate) async fn insert_default(
     &self,
     transaction: &Transaction<'_>,
-    organization_id: &str,
-    space_id: &str,
-    user_id: &str,
-  ) -> Result<String> {
+    organization_id: Uuid,
+    space_id: Uuid,
+    user_id: Uuid,
+  ) -> Result<Uuid> {
     Ok(
       InsertDefaultBot::builder()
-        .id(&Uuid::now_v7().to_string())
+        .id(Uuid::now_v7())
         .organization_id(organization_id)
         .space_id(space_id)
         .created_by(user_id)
-        .definition(&serde_json::to_value(default_bot())?)
+        .definition(&serde_json::to_value(BotDefinition::default())?)
         .build()
         .query_one(transaction)
         .await?
@@ -186,41 +174,11 @@ impl Bots {
   }
 }
 
-/// The bots a caller reaches, as a bot run reads them.
-#[derive(Debug)]
-pub struct BotReader<'a> {
-  bots: &'a Bots,
-  caller: &'a Identity,
-}
-
-impl BotState for BotReader<'_> {
-  type Error = Error;
-
-  async fn bot(&self, id: &BotId) -> Result<Option<Bot>> {
-    let row = GetBot::builder()
-      .issuer(&self.caller.issuer)
-      .subject(&self.caller.subject)
-      .id(id.as_ref())
-      .build()
-      .query_opt(&self.bots.pool.get().await?)
-      .await?;
-    row
-      .map(|row| {
-        Ok(Bot {
-          id: BotId::from(row.id),
-          parent_bot_id: row.parent_bot_id.map(BotId::from),
-          definition: serde_json::from_value(row.definition)?,
-        })
-      })
-      .transpose()
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::test_database::Database;
-  use protocol::{BotDefinition, User};
+  use crate::test_database::{Database, uuid};
+  use protocol::User;
   use test_context::test_context;
 
   fn definition(name: &str) -> BotDefinition {
@@ -261,7 +219,7 @@ mod tests {
     }))
     .expect("profile");
     let user_id = database.engine.sign_in(&identity, &profile).await.expect("sign in");
-    let organizations = database.engine.tenancy.organizations(&user_id).await.expect("organizations");
+    let organizations = database.engine.tenancy.organizations(user_id).await.expect("organizations");
     let space = organizations[0]
       .spaces
       .iter()
@@ -330,36 +288,11 @@ mod tests {
       .expect("create");
     let client = database.pool.get().await.expect("connection");
     client
-      .execute("DELETE FROM spaces WHERE id = $1", &[&space])
+      .execute("DELETE FROM spaces WHERE id = $1", &[&uuid(&space)])
       .await
       .expect("delete space");
     assert!(database.engine.bots.list(&ada).await.expect("list").is_empty());
     let row = client.query_one("SELECT count(*) FROM bots", &[]).await.expect("count bots");
     assert_eq!(row.get::<_, i64>(0), 0);
-  }
-
-  #[test_context(Database)]
-  #[tokio::test]
-  async fn a_run_reads_the_bots_its_caller_reaches(database: &mut Database) {
-    let (ada, space) = sign_in(database, "ada").await;
-    let (bob, _) = sign_in(database, "bob").await;
-    let parent = create(database, &ada, create_request(&space, None, "Parent"))
-      .await
-      .expect("create parent");
-    let child = create(database, &ada, create_request(&space, Some(&parent.id), "Child"))
-      .await
-      .expect("create child");
-
-    let bots = &database.engine.bots;
-    let read = bots
-      .reader(&ada)
-      .bot(&BotId::from(child.id.clone()))
-      .await
-      .expect("read")
-      .expect("ada reaches her bot");
-    assert_eq!(read.id.as_ref(), child.id);
-    assert_eq!(read.parent_bot_id.as_ref().map(AsRef::<str>::as_ref), Some(parent.id.as_str()));
-    assert_eq!(read.definition.name, "Child");
-    assert!(bots.reader(&bob).bot(&BotId::from(child.id)).await.expect("read").is_none());
   }
 }

@@ -1,0 +1,87 @@
+//! The scenarios: each sends the requests one browser UI test's app sends, in the app's order, and checks what the API answers. A
+//! scenario's name is its recording's (`app/testing/recordings/<name>.recording.json`), which that test imports.
+
+mod account;
+mod api;
+mod app;
+mod async_ui;
+mod bots;
+mod create;
+mod mobile;
+mod models;
+mod search;
+mod shell;
+mod sidebar;
+mod transcript;
+
+use std::pin::Pin;
+
+use serde_json::{Value, json};
+
+use crate::{Result, journeys::Session, recorder::Api};
+
+/// A scenario's run over the API.
+type Run = for<'a> fn(&'a mut Api) -> Pin<Box<dyn Future<Output = Result<()>> + 'a>>;
+
+/// One journey of the app, as the API sees it.
+#[derive(Debug)]
+pub(crate) struct Scenario {
+  /// The name its recording is saved under.
+  pub(crate) name: &'static str,
+  /// It needs the test seed's data, so it runs against the test stack only.
+  pub(crate) seeded: bool,
+  pub(crate) run: Run,
+}
+
+/// Every scenario, in the order they run: later ones see what earlier ones saved, as the tests of a run do.
+pub(crate) fn all() -> impl Iterator<Item = &'static Scenario> {
+  [
+    app::SCENARIOS,
+    create::SCENARIOS,
+    mobile::SCENARIOS,
+    shell::SCENARIOS,
+    account::SCENARIOS,
+    bots::SCENARIOS,
+    sidebar::SCENARIOS,
+    transcript::SCENARIOS,
+    models::SCENARIOS,
+    search::SCENARIOS,
+    api::SCENARIOS,
+    async_ui::SCENARIOS,
+  ]
+  .into_iter()
+  .flatten()
+}
+
+/// The app opens and the test acts on what it shows.
+async fn open_only(api: &mut Api) -> Result<()> {
+  Session::open(api).await.map(drop)
+}
+
+/// The app opens and the test opens the chat `title`.
+async fn open_chat(api: &mut Api, title: &str) -> Result<()> {
+  Session::open(api).await?.open_chat(api, title).await.map(drop)
+}
+
+/// Installs Notion, then uninstalls it when `remove` (app/src/features/integrations/catalog.ts).
+async fn notion(session: &mut Session, api: &mut Api, remove: bool) -> Result<()> {
+  let mut steps = vec![true];
+  if remove {
+    steps.push(false);
+  }
+  for install in steps {
+    let mut connected = session.list("integrations", "connectedIds")?;
+    let mut accounts = session.field("integrations", "accounts")?;
+    if install {
+      connected.push(json!("notion"));
+      accounts["notion"] = json!(["Notion"]);
+    } else {
+      connected.retain(|id| id != &Value::from("notion"));
+      accounts["notion"] = json!([]);
+    }
+    session
+      .save_document(api, "integrations", json!({ "connectedIds": connected, "accounts": accounts }))
+      .await?;
+  }
+  Ok(())
+}

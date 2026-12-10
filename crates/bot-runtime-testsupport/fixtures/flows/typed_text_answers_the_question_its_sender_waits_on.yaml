@@ -1,0 +1,58 @@
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else. Once I answer, confirm the day in one short sentence and ask nothing more.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: 6df53015-22a1-4cf0-98d4-7cf7036b120f
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to ask"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" them which day suits them,"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Monday or Friday, using the ask_user"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" tool. I"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should write nothing"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" else. Let me use"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the tool"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_00o6l3we","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday","Friday"],"question":"Which day suits you, Monday or Friday?"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1029829900,"prompt_eval_count":177,"prompt_eval_cached_count":128,"eval_count":75}
+---
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else. Once I answer, confirm the day in one short sentence and ask nothing more.","role":"user"},{"content":"Which day suits you, Monday or Friday?","role":"assistant","tool_calls":[{"function":{"arguments":{"options":["Monday","Friday"],"question":"Which day suits you, Monday or Friday?"},"name":"ask_user"},"id":"call_00o6l3we"}]},{"content":"The person answered: Friday","role":"tool","tool_call_id":"call_00o6l3we","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: b1f2b1c0-3fd4-4cc7-b014-8da3113ac6f6
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user answered"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Friday."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" I need to confirm the day"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" in one short sentence and ask nothing more"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"You","thinking":"."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" chose"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" Friday."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":855735956,"prompt_eval_count":235,"prompt_eval_cached_count":0,"eval_count":34}

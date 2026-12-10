@@ -1,0 +1,459 @@
+//! What the app does as a person uses it, as requests in the app's order: opening the workspace and chats, sending, creating and
+//! editing bots and chats, and saving the fixture documents. Each body is built the way the app builds it.
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use protocol::{
+  BotDefinition, Chat, ChatEventKind, CreateBot, CreateGroup, CreateSection, MessageBlock, MessagePage, MessageRole, Organization, SaveBot,
+  Section, SendMessage, StoredBot, TextBlock,
+};
+use reqwest::Method;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{
+  Error, Result,
+  recorder::{Api, Stream},
+};
+
+/// How long a bot's reply from the test model may take.
+const REPLY_WITHIN: Duration = Duration::from_secs(60);
+
+/// The bot colors in the app's order (`botColors`, app/src/features/bots/state.ts): the New bot form starts with the first, a template
+/// takes the one of its place in the catalog.
+const BOT_COLORS: [&str; 7] = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
+const NEW_BOT_COLOR: &str = "#3EC5A8";
+
+/// A fixture document as the API answers a save of it.
+#[derive(Debug, Deserialize)]
+struct Document {
+  revision: u64,
+  state: Value,
+}
+
+/// A chat the app has open: the page it read and its events.
+#[derive(Debug)]
+pub(crate) struct Opened {
+  pub(crate) page: MessagePage,
+  pub(crate) events: Stream,
+}
+
+impl Opened {
+  /// The id of the message on the page that says `text`.
+  pub(crate) fn message(&self, text: &str) -> Result<String> {
+    self
+      .page
+      .messages
+      .iter()
+      .find(|m| m.blocks.iter().any(|b| b.spoken() == Some(text)))
+      .map(|m| m.id.clone())
+      .ok_or_else(|| no_such("message", text))
+  }
+}
+
+/// What one app session knows: the lists the workspace load read, the revisions of what it saved since.
+#[derive(Debug, Default)]
+pub(crate) struct Session {
+  pub(crate) chats: Vec<Chat>,
+  pub(crate) sections: Vec<Section>,
+  pub(crate) bots: Vec<StoredBot>,
+  /// The space the app works in: the personal organization's default space.
+  pub(crate) space: String,
+  /// The personal organization.
+  pub(crate) org: String,
+  /// Each fixture document's revision and state, by name.
+  documents: BTreeMap<String, (u64, Value)>,
+}
+
+impl Session {
+  /// What the app reads as it opens, in its order, then the chat a wide window shows first (the first listed: not archived, not
+  /// snoozed). A phone shows the list instead and reads no chat; recording it anyway answers either layout.
+  pub(crate) async fn open(api: &mut Api) -> Result<Self> {
+    let mut session = Self::bootstrap(api).await?;
+    let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
+    api.get::<Value>("/api/v1/orgs").await?;
+    session.chats = api.get("/api/v1/chats").await?;
+    session.sections = api.get("/api/v1/sections").await?;
+    session.bots = api.get("/api/v1/bots").await?;
+    let now = now_ms();
+    if let Some(first) = session
+      .chats
+      .iter()
+      .find(|c| !c.archived && c.snoozed_until.is_none_or(|until| until <= now))
+    {
+      let page: MessagePage = api.get(&format!("/api/v1/chats/{}/messages?limit=50", first.id)).await?;
+      api
+        .follow(&format!("/api/v1/chats/{}/events?after={}", first.id, page.cursor))
+        .await?;
+    }
+    let personal = orgs
+      .iter()
+      .find(|o| o.is_personal)
+      .ok_or_else(|| no_such("personal organization", ""))?;
+    let space = personal
+      .spaces
+      .iter()
+      .find(|s| s.is_default)
+      .ok_or_else(|| no_such("default space", &personal.name))?;
+    session.space = space.id.clone();
+    session.org = personal.id.clone();
+    Ok(session)
+  }
+
+  /// Only the workspace load's first read, as the test entry of the document stores does (app/testing/api-test-app.tsx).
+  pub(crate) async fn bootstrap(api: &mut Api) -> Result<Self> {
+    let bootstrap: Value = api.get("/api/v1/data/bootstrap").await?;
+    let documents = bootstrap
+      .get("documents")
+      .and_then(Value::as_object)
+      .into_iter()
+      .flatten()
+      .filter_map(|(name, doc)| Some((name.clone(), (doc.get("revision")?.as_u64()?, doc.get("state")?.clone()))))
+      .collect();
+    Ok(Self {
+      documents,
+      ..Self::default()
+    })
+  }
+
+  /// The chat titled `title`.
+  pub(crate) fn chat(&self, title: &str) -> Result<&Chat> {
+    self.chats.iter().find(|c| c.title == title).ok_or_else(|| no_such("chat", title))
+  }
+
+  /// The bot named `name`.
+  pub(crate) fn bot(&self, name: &str) -> Result<&StoredBot> {
+    self
+      .bots
+      .iter()
+      .find(|b| b.definition.name == name)
+      .ok_or_else(|| no_such("bot", name))
+  }
+
+  /// Opens the chat titled `title` from the list.
+  pub(crate) async fn open_chat(&self, api: &mut Api, title: &str) -> Result<Opened> {
+    let id = self.chat(title)?.id.clone();
+    self.open_chat_id(api, &id).await
+  }
+
+  /// Opening a chat: its newest page, marking it read when it has news (`markOpened`), then its events.
+  pub(crate) async fn open_chat_id(&self, api: &mut Api, id: &str) -> Result<Opened> {
+    let page: MessagePage = api.get(&format!("/api/v1/chats/{id}/messages?limit=50")).await?;
+    if let Some(chat) = self.chats.iter().find(|c| c.id == id) {
+      let woken = chat.snoozed_until.is_some_and(|until| until <= now_ms());
+      if chat.unread || woken || chat.unread_marker.is_some() {
+        let mut state = json!({ "unread": false, "unreadMarker": null });
+        if !woken && let Some(until) = chat.snoozed_until {
+          state["snoozedUntil"] = json!(until);
+        }
+        api.write(Method::PATCH, &format!("/api/v1/chats/{id}/state"), Some(&state)).await?;
+      }
+    }
+    let events = api.follow(&format!("/api/v1/chats/{id}/events?after={}", page.cursor)).await?;
+    Ok(Opened { page, events })
+  }
+
+  /// A field of a fixture document as the session holds it.
+  pub(crate) fn field(&self, document: &str, field: &str) -> Result<Value> {
+    self
+      .documents
+      .get(document)
+      .and_then(|(_, state)| state.get(field))
+      .cloned()
+      .ok_or_else(|| no_such("document field", &format!("{document}.{field}")))
+  }
+
+  /// A list field of a fixture document.
+  pub(crate) fn list(&self, document: &str, field: &str) -> Result<Vec<Value>> {
+    self
+      .field(document, field)?
+      .as_array()
+      .cloned()
+      .ok_or_else(|| no_such("list", &format!("{document}.{field}")))
+  }
+
+  /// Saves `changes` to a fixture document under the revision the session holds, as the store does (app/src/lib/fixtures.ts).
+  pub(crate) async fn save_document(&mut self, api: &mut Api, name: &str, changes: Value) -> Result<()> {
+    self.save(api, name, changes, false).await
+  }
+
+  /// Saves `changes` under a revision another device's save made stale: the API refuses it, and the store takes its revision.
+  pub(crate) async fn save_stale_document(&mut self, api: &mut Api, name: &str, changes: Value) -> Result<()> {
+    self.save(api, name, changes, true).await
+  }
+
+  async fn save(&mut self, api: &mut Api, name: &str, changes: Value, stale: bool) -> Result<()> {
+    let revision = self
+      .documents
+      .get(name)
+      .map(|(revision, _)| *revision)
+      .ok_or_else(|| no_such("document", name))?;
+    let path = format!("/api/v1/data/documents/{name}");
+    let request = json!({ "revision": revision, "changes": changes });
+    let body = if stale {
+      api.stale_write(Method::PATCH, &path, Some(&request)).await?
+    } else {
+      api.write(Method::PATCH, &path, Some(&request)).await?
+    };
+    let saved: Document = decode(&path, &body)?;
+    self.documents.insert(name.to_owned(), (saved.revision, saved.state));
+    Ok(())
+  }
+
+  /// Creates a bot as the New bot form does, then the app opens its chat; answers the bot and its chat.
+  pub(crate) async fn create_bot(&mut self, api: &mut Api, name: &str) -> Result<(StoredBot, Opened)> {
+    self.create_bot_with(api, name, NEW_BOT_COLOR, "").await
+  }
+
+  /// Creates the bot of the catalog's template `name`, as its page does: the template's prompt, the color of its place.
+  pub(crate) async fn create_bot_from_template(&mut self, api: &mut Api, name: &str) -> Result<(StoredBot, Opened)> {
+    let templates = self.list("templates", "templates")?;
+    let (place, template) = templates
+      .iter()
+      .enumerate()
+      .find(|(_, t)| t.get("name").and_then(Value::as_str) == Some(name))
+      .ok_or_else(|| no_such("template", name))?;
+    let prompt = template.get("prompt").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let color = BOT_COLORS.get(place % BOT_COLORS.len()).copied().unwrap_or(NEW_BOT_COLOR);
+    self.create_bot_with(api, name, color, &prompt).await
+  }
+
+  async fn create_bot_with(&mut self, api: &mut Api, name: &str, color: &str, instructions: &str) -> Result<(StoredBot, Opened)> {
+    let request = CreateBot {
+      space_id: self.space.clone(),
+      parent_bot_id: None,
+      definition: BotDefinition {
+        name: name.to_owned(),
+        color: color.to_owned(),
+        instructions: instructions.to_owned(),
+        ..BotDefinition::default()
+      },
+    };
+    let path = "/api/v1/bots";
+    let bot: StoredBot = decode(path, &api.write(Method::POST, path, Some(&request)).await?)?;
+    self.bots.push(bot.clone());
+    let page: MessagePage = api.get(&format!("/api/v1/chats/{}/messages?limit=50", bot.id)).await?;
+    let events = api
+      .follow(&format!("/api/v1/chats/{}/events?after={}", bot.id, page.cursor))
+      .await?;
+    Ok((bot, Opened { page, events }))
+  }
+
+  /// Saves one edit of the bot `id` as the bot panel does: a PUT under the revision the last save answered.
+  pub(crate) async fn edit_bot(&mut self, api: &mut Api, id: &str, edit: impl FnOnce(&mut BotDefinition)) -> Result<()> {
+    self.put_bot(api, id, edit, false).await
+  }
+
+  /// An edit of the bot `id` under a revision another device's save made stale: the API refuses it.
+  pub(crate) async fn edit_stale_bot(&mut self, api: &mut Api, id: &str, edit: impl FnOnce(&mut BotDefinition)) -> Result<()> {
+    self.put_bot(api, id, edit, true).await
+  }
+
+  async fn put_bot(&mut self, api: &mut Api, id: &str, edit: impl FnOnce(&mut BotDefinition), stale: bool) -> Result<()> {
+    let bot = self.bots.iter_mut().find(|b| b.id == id).ok_or_else(|| no_such("bot", id))?;
+    edit(&mut bot.definition);
+    let request = SaveBot {
+      revision: bot.revision,
+      definition: bot.definition.clone(),
+    };
+    let path = format!("/api/v1/bots/{}", bot.id);
+    if stale {
+      api.stale_write(Method::PUT, &path, Some(&request)).await?;
+    } else {
+      *bot = decode(&path, &api.write(Method::PUT, &path, Some(&request)).await?)?;
+    }
+    Ok(())
+  }
+
+  /// Deletes the bot `name` (`deleteBot`, app/src/features/bots/state.ts): the bot, the lists read again, then what belongs to it taken
+  /// out of the workspace document: its runs and those of chats that went with it, its routines, pages and files.
+  pub(crate) async fn delete_bot(&mut self, api: &mut Api, name: &str) -> Result<()> {
+    let id = self.bot(name)?.id.clone();
+    api.write::<Value>(Method::DELETE, &format!("/api/v1/bots/{id}"), None).await?;
+    self.bots = api.get("/api/v1/bots").await?;
+    let current: Vec<Chat> = api.get("/api/v1/chats").await?;
+    let kept: BTreeSet<&str> = current.iter().map(|c| c.id.as_str()).collect();
+    let gone: BTreeSet<String> = self
+      .chats
+      .iter()
+      .filter(|c| !kept.contains(c.id.as_str()))
+      .map(|c| c.id.clone())
+      .collect();
+    let owned = |item: &Value, key: &str| item.get(key).and_then(Value::as_str) == Some(id.as_str());
+    let runs: Vec<Value> = self
+      .list("workspace", "runs")?
+      .into_iter()
+      .filter(|r| !owned(r, "botId") && !r.get("chatId").and_then(Value::as_str).is_some_and(|chat| gone.contains(chat)))
+      .collect();
+    let keep =
+      |field: &str| -> Result<Vec<Value>> { Ok(self.list("workspace", field)?.into_iter().filter(|i| !owned(i, "botId")).collect()) };
+    let changes = json!({ "runs": runs, "routines": keep("routines")?, "pages": keep("pages")?, "artifacts": keep("artifacts")? });
+    self.chats = current;
+    self.save_document(api, "workspace", changes).await
+  }
+
+  /// Creates a group chat of `bots` named `name`, as the New group form does, then the app opens it.
+  pub(crate) async fn create_group(&mut self, api: &mut Api, name: &str, bots: &[&str]) -> Result<()> {
+    let bot_ids = bots.iter().map(|b| self.bot(b).map(|b| b.id.clone())).collect::<Result<Vec<_>>>()?;
+    let request = CreateGroup {
+      space_id: self.space.clone(),
+      name: name.to_owned(),
+      bot_ids,
+    };
+    let path = "/api/v1/groups";
+    let chat: Chat = decode(path, &api.write(Method::POST, path, Some(&request)).await?)?;
+    let page: MessagePage = api.get(&format!("/api/v1/chats/{}/messages?limit=50", chat.id)).await?;
+    api
+      .follow(&format!("/api/v1/chats/{}/events?after={}", chat.id, page.cursor))
+      .await?;
+    self.chats.insert(0, chat);
+    Ok(())
+  }
+
+  /// Changes a chat's own state (`setChat`): a pin, a section.
+  pub(crate) async fn set_chat(&mut self, api: &mut Api, title: &str, state: Value) -> Result<()> {
+    let id = self.chat(title)?.id.clone();
+    api
+      .write(Method::PATCH, &format!("/api/v1/chats/{id}/state"), Some(&state))
+      .await
+      .map(drop)
+  }
+
+  /// Creates a section named `name` and moves the chat `title` into it (`createSection`).
+  pub(crate) async fn create_section_with(&mut self, api: &mut Api, name: &str, title: &str) -> Result<()> {
+    let request = CreateSection {
+      space_id: self.space.clone(),
+      name: name.to_owned(),
+    };
+    let path = "/api/v1/sections";
+    let section: Section = decode(path, &api.write(Method::POST, path, Some(&request)).await?)?;
+    self
+      .set_chat(api, title, json!({ "sectionId": section.id, "pinned": false }))
+      .await?;
+    self.sections.push(section);
+    Ok(())
+  }
+
+  /// Moves the chat `source` to `target`'s place in the stored order (`reorderChat`) and saves the order.
+  pub(crate) async fn reorder(&mut self, api: &mut Api, source: &str, target: &str) -> Result<()> {
+    let from = self
+      .chats
+      .iter()
+      .position(|c| c.id == source)
+      .ok_or_else(|| no_such("chat", source))?;
+    let to = self
+      .chats
+      .iter()
+      .position(|c| c.id == target)
+      .ok_or_else(|| no_such("chat", target))?;
+    let moved = self.chats.remove(from);
+    self.chats.insert(to, moved);
+    let order = json!({ "chatIds": self.chats.iter().map(|c| &c.id).collect::<Vec<_>>() });
+    api.write(Method::PUT, "/api/v1/chats/order", Some(&order)).await.map(drop)
+  }
+
+  /// The bot chats listed in the same sidebar group as `id`, in order (`sidebarGroups`, `moveRow`): pinned ones together, else those of
+  /// its section, else the rest.
+  pub(crate) fn group_bot_rows(&self, id: &str) -> Result<Vec<String>> {
+    let chat = self.chats.iter().find(|c| c.id == id).ok_or_else(|| no_such("chat", id))?;
+    let now = now_ms();
+    let known: BTreeSet<&str> = self
+      .sections
+      .iter()
+      .filter(|s| s.space_id == chat.space_id)
+      .map(|s| s.id.as_str())
+      .collect();
+    let section = |c: &Chat| c.section_id.clone().filter(|s| known.contains(s.as_str()));
+    Ok(
+      self
+        .chats
+        .iter()
+        .filter(|c| c.space_id == chat.space_id && !c.archived && c.snoozed_until.is_none_or(|until| until <= now))
+        .filter(|c| c.pinned == chat.pinned && (chat.pinned || section(c) == section(chat)))
+        .filter(|c| c.bot_ids.len() == 1)
+        .map(|c| c.id.clone())
+        .collect(),
+    )
+  }
+
+  /// Creates a private space named `name` in the personal organization, then reads the organizations again.
+  pub(crate) async fn create_space(&mut self, api: &mut Api, name: &str) -> Result<String> {
+    let path = format!("/api/v1/orgs/{}/spaces", self.org);
+    let space: Value = decode(&path, &api.write(Method::POST, &path, Some(&json!({ "name": name }))).await?)?;
+    api.get::<Value>("/api/v1/orgs").await?;
+    space
+      .get("id")
+      .and_then(Value::as_str)
+      .map(str::to_owned)
+      .ok_or_else(|| no_such("space id", name))
+  }
+
+  /// Deletes the space `id`, then reads the organizations, bots, chats and sections again.
+  pub(crate) async fn delete_space(&mut self, api: &mut Api, id: &str) -> Result<()> {
+    api
+      .write::<Value>(Method::DELETE, &format!("/api/v1/orgs/{}/spaces/{id}", self.org), None)
+      .await?;
+    api.get::<Value>("/api/v1/orgs").await?;
+    self.bots = api.get("/api/v1/bots").await?;
+    self.chats = api.get("/api/v1/chats").await?;
+    self.sections = api.get("/api/v1/sections").await?;
+    Ok(())
+  }
+}
+
+/// Sends `text` to a chat as the composer does, answering the message `reply_to` when given; answers the new message's id.
+pub(crate) async fn send_message(api: &mut Api, chat: &str, text: &str, reply_to: Option<&str>) -> Result<String> {
+  let message = SendMessage {
+    id: Uuid::now_v7().to_string(),
+    blocks: vec![MessageBlock::Text(TextBlock { text: text.to_owned() })],
+    reply_to_message_id: reply_to.map(str::to_owned),
+  };
+  api
+    .write(Method::POST, &format!("/api/v1/chats/{chat}/messages"), Some(&message))
+    .await?;
+  Ok(message.id)
+}
+
+/// Waits on a chat's events for a bot's reply.
+pub(crate) async fn bot_reply(api: &mut Api, events: &mut Stream) -> Result<()> {
+  api
+    .until(
+      events,
+      "a bot's reply",
+      REPLY_WITHIN,
+      |event| matches!(&event.kind, ChatEventKind::Message { message } if message.role == MessageRole::Bot),
+    )
+    .await
+}
+
+/// The text a person types, as the field holds it after each key.
+pub(crate) fn keystrokes(text: &str) -> impl Iterator<Item = &str> {
+  text
+    .char_indices()
+    .filter_map(|(at, c)| at.checked_add(c.len_utf8()).and_then(|end| text.get(..end)))
+}
+
+fn decode<T: DeserializeOwned>(path: &str, body: &str) -> Result<T> {
+  serde_json::from_str(body).map_err(|source| Error::Decode {
+    path: path.to_owned(),
+    source,
+  })
+}
+
+pub(crate) fn no_such(kind: &'static str, name: &str) -> Error {
+  Error::NoSuch {
+    kind,
+    name: name.to_owned(),
+  }
+}
+
+/// Now in milliseconds since the epoch, as chats' snooze times are.
+fn now_ms() -> u64 {
+  SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+}

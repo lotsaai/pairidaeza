@@ -1,11 +1,22 @@
-use std::result::Result as StdResult;
+use std::{error::Error as StdError, result::Result as StdResult};
 
+use croner::CronError;
+use jiff::Error as JiffError;
 use thiserror::Error;
 use uuid::Error as UuidError;
 
-/// A bot runtime value was malformed.
+/// A bot runtime failure: a malformed value, an operation the runtime refused, or the host's failure.
 #[derive(Debug, Error)]
 pub enum Error {
+  /// A bot, thread, space or person identifier is not a UUID.
+  #[error("{id:?} is not a UUID")]
+  IdSyntax {
+    /// The rejected text.
+    id: String,
+    /// The parse failure.
+    #[source]
+    source: UuidError,
+  },
   /// A message identifier is not a UUID.
   #[error("{id:?} is not a UUID")]
   MessageIdSyntax {
@@ -27,6 +38,103 @@ pub enum Error {
     /// The rejected text.
     role: String,
   },
+  /// Text that names no run status.
+  #[error("{status:?} is not a run status")]
+  RunStatus {
+    /// The rejected text.
+    status: String,
+  },
+  /// Text that names no run trigger.
+  #[error("{trigger:?} is not a run trigger")]
+  RunTrigger {
+    /// The rejected text.
+    trigger: String,
+  },
+  /// Text that names no run failure.
+  #[error("{failure:?} is not a run failure")]
+  RunFailure {
+    /// The rejected text.
+    failure: String,
+  },
+  /// The thread, message, run, space or bot does not exist, or the caller does not reach it.
+  #[error("not found")]
+  NotFound,
+  /// The caller reaches the thread, but the message is another person's.
+  #[error("not allowed for this role")]
+  Forbidden,
+  /// No model is set up for the sender: no bot the message reaches resolves a model on one of their connections.
+  #[error("connect a model to chat")]
+  ModelRequired,
+  /// The run cannot be run again: it did not fail, it is not a reply to people, it is another person's, it was already retried, or
+  /// the chat moved on.
+  #[error("the run cannot be retried")]
+  NotRetryable,
+  /// The question waits on another person's answer.
+  #[error("the question waits on another person")]
+  NotYours,
+  /// The message holds no question, or the question does not offer the action.
+  #[error("no question offers that answer")]
+  NotAsked,
+  /// The question was already answered otherwise.
+  #[error("the question is already answered")]
+  AlreadyAnswered,
+  /// A new message's identifier is more than five minutes from the clock.
+  #[error("message identifier is too far from the clock")]
+  MessageIdClock,
+  /// The identifier belongs to another message: another person's, or one of another thread.
+  #[error("message identifier is taken")]
+  MessageIdTaken,
+  /// A reply names a message of another thread, a group names a bot of another space, or a group is full.
+  #[error("invalid space or parent")]
+  InvalidRelationship,
+  /// A bot's own thread goes with the bot; only groups are deleted on their own.
+  #[error("a bot's own chat cannot be deleted")]
+  BotThread,
+  /// Another worker took the run over under a newer fence, or a person stopped it, so the write was refused.
+  #[error("the run's lease was lost")]
+  LeaseLost,
+  /// A schedule holds no cron pattern.
+  #[error("a schedule needs at least one cron pattern")]
+  ScheduleEmpty,
+  /// The time zone database does not know a schedule's time zone.
+  #[error("{zone:?} is not a known time zone")]
+  ScheduleZone {
+    /// The rejected zone.
+    zone: String,
+    /// The lookup failure.
+    #[source]
+    source: JiffError,
+  },
+  /// A schedule's cron pattern has a seconds field; schedules have minute granularity.
+  #[error("{cron:?} has a seconds field")]
+  ScheduleSeconds {
+    /// The rejected pattern.
+    cron: String,
+  },
+  /// The cron parser refused a schedule's pattern.
+  #[error("{cron:?} is not a cron pattern")]
+  ScheduleCron {
+    /// The rejected pattern.
+    cron: String,
+    /// The parse failure.
+    #[source]
+    source: CronError,
+  },
+  /// A schedule's cron pattern names no instant the search reaches.
+  #[error("{cron:?} has no next slot")]
+  ScheduleNext {
+    /// The pattern.
+    cron: String,
+    /// The search failure.
+    #[source]
+    source: CronError,
+  },
+  /// The routine changed since the caller read it.
+  #[error("the routine changed since it was read")]
+  StaleRevision,
+  /// The host failed.
+  #[error("the host failed")]
+  Host(#[source] Box<dyn StdError + Send + Sync + 'static>),
 }
 
 /// Bot runtime result.

@@ -1,5 +1,7 @@
 //! Authenticated HTTP access to a chat's transcript.
 
+use std::{convert::Infallible, result::Result as StdResult};
+
 use axum::{
   Json,
   extract::{
@@ -7,10 +9,11 @@ use axum::{
     rejection::{JsonRejection, QueryRejection},
   },
   http::StatusCode,
+  response::sse::{Event, KeepAlive, Sse},
 };
+use futures_util::{Stream, StreamExt, future::ready};
 use pairidaezad_engine::Identity;
-use protocol::{AnswerAsk, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
-use std::result::Result as StdResult;
+use protocol::{AnswerAsk, ChatEvent, EventsQuery, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use validator::Validate;
 
@@ -26,6 +29,7 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(list_messages, send_message, clear_messages))
     .routes(routes!(delete_message))
     .routes(routes!(answer_question))
+    .routes(routes!(follow_chat))
 }
 
 #[utoipa::path(get, path = "/chats/{id}/messages", operation_id = "listMessages", tag = "Chats",
@@ -39,7 +43,7 @@ async fn list_messages(
 ) -> Result<Json<MessagePage>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
   query.validate()?;
-  Ok(Json(api.engine.transcripts.page(&Identity::from(claims), &id, query).await?))
+  Ok(Json(api.engine.page(&Identity::from(claims), &id, query).await?))
 }
 
 #[utoipa::path(post, path = "/chats/{id}/messages", operation_id = "sendMessage", tag = "Chats",
@@ -54,7 +58,7 @@ async fn send_message(
   request: StdResult<Json<SendMessage>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ThreadMessage>)> {
   let request = valid(request, SendMessage::normalize)?;
-  let sent = api.engine.transcripts.send(&Identity::from(claims), &id, request).await?;
+  let sent = api.engine.send(&Identity::from(claims), &id, request).await?;
   let status = if sent.created { StatusCode::CREATED } else { StatusCode::OK };
   Ok((status, Json(sent.message)))
 }
@@ -68,11 +72,7 @@ async fn delete_message(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path((id, message_id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-  api
-    .engine
-    .transcripts
-    .delete_message(&Identity::from(claims), &id, &message_id)
-    .await?;
+  api.engine.delete_message(&Identity::from(claims), &id, &message_id).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -81,7 +81,7 @@ async fn delete_message(
   description = "Deletes, in one operation, every message of the chat that the caller may delete one by one: their own, and every bot's or the application's.",
   responses((status = 204), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn clear_messages(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>, Path(id): Path<String>) -> Result<StatusCode> {
-  api.engine.transcripts.clear(&Identity::from(claims), &id).await?;
+  api.engine.clear(&Identity::from(claims), &id).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -99,11 +99,35 @@ async fn answer_question(
 ) -> Result<Json<ThreadMessage>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;
-  Ok(Json(
-    api
-      .engine
-      .transcripts
-      .answer(&Identity::from(claims), &id, &message_id, request)
-      .await?,
-  ))
+  Ok(Json(api.engine.answer(&Identity::from(claims), &id, &message_id, request).await?))
+}
+
+#[utoipa::path(get, path = "/chats/{id}/events", operation_id = "followChat", tag = "Chats",
+  params(("id" = String, Path, description = "Chat identifier"), EventsQuery), security(("bearer" = [])),
+  description = "Server-sent events: each event's `data` is a chat event and its `id` the event's cursor. Events after `after` arrive \
+    in cursor order, then each new one as it happens; a client that reconnects passes the last cursor it saw.",
+  responses((status = 200, content_type = "text/event-stream", body = ChatEvent), (status = 400, body = String),
+    (status = 401, body = String), (status = 404), (status = 500, body = String)))]
+async fn follow_chat(
+  State(api): State<Api>,
+  Claims { claims, .. }: Claims<AccessClaims>,
+  Path(id): Path<String>,
+  query: StdResult<Query<EventsQuery>, QueryRejection>,
+) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {
+  let Query(query) = query.map_err(Error::InvalidQuery)?;
+  let events = api.engine.events(&Identity::from(claims), &id, query.after).await?;
+  let events = events.take_until(api.stop.cancelled_owned()).scan((), |(), event| {
+    // A failed read ends the stream; the client reconnects after the last cursor it saw.
+    let sent = event
+      .inspect_err(|error| tracing::error!(%error, "reading a chat's events failed"))
+      .ok()
+      .and_then(|event| {
+        let encoded = Event::default().id(event.cursor.to_string()).json_data(&event);
+        encoded
+          .inspect_err(|error| tracing::error!(%error, "encoding a chat event failed"))
+          .ok()
+      });
+    ready(sent.map(Ok))
+  });
+  Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }

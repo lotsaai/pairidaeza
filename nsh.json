@@ -6,7 +6,6 @@
   "build": 1,
   "entry": "app/App.tsx",
   "rust": "crates/app",
-  "web": { "proxy": { "/api": "http://127.0.0.1:17815", "/auth": "http://127.0.0.1:17815" } },
   "theme": "app/theme.json",
   "tailwind": {
     "spacing": 4,
@@ -31,8 +30,7 @@
         "PAIRIDAEZA_WEB_URL",
         "PAIRIDAEZA_TEST_TOKENS",
         "PAIRIDAEZA_TEST_EXPIRED_TOKENS",
-        "PAIRIDAEZA_TEST_WEB_SESSION",
-        "PAIRIDAEZA_TEST_SIGN_OUT_WEB_SESSION",
+        "PAIRIDAEZA_TEST_REPLAY",
         "TEST_USER_EMAIL"
       ]
     },

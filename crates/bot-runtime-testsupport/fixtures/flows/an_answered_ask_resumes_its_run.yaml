@@ -1,0 +1,61 @@
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else. Once I answer, confirm the day in one short sentence and ask nothing more.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: 7c28cc09-4c7a-4c02-8fa6-6655c86cf41c
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to ask"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" which day suits"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" them: Monday or Friday."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Use the ask_user tool, write"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" nothing else. Then once"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" they answer, confirm"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" day in one short sentence and ask nothing"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" more.\n\nI"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should just"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" call ask"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"_user now"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_sdtwtrn5","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday","Friday"],"question":"Which day suits you, Monday or Friday?"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1108845579,"prompt_eval_count":177,"prompt_eval_cached_count":128,"eval_count":91}
+---
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else. Once I answer, confirm the day in one short sentence and ask nothing more.","role":"user"},{"content":"Which day suits you, Monday or Friday?","role":"assistant","tool_calls":[{"function":{"arguments":{"options":["Monday","Friday"],"question":"Which day suits you, Monday or Friday?"},"name":"ask_user"},"id":"call_sdtwtrn5"}]},{"content":"The person answered: Monday","role":"tool","tool_call_id":"call_sdtwtrn5","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: bed15afa-fe05-4807-ba89-edf872e372bb
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user answered"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Monday"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". I need to confirm the day in"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" one short sentence and ask nothing more."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Monday it"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" is."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":737719978,"prompt_eval_count":235,"prompt_eval_cached_count":0,"eval_count":34}

@@ -7,13 +7,15 @@ publish.workspace = true
 license = "UNLICENSED"
 
 [dependencies]
+croner.workspace = true
 futures-core.workspace = true
+jiff.workspace = true
 protocol.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

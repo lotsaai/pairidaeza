@@ -1,165 +1,32 @@
 //! Messages: a thread's transcript, sealed at rest under its space's data key and indexed for search.
 
-use std::{collections::HashMap, time::Duration, time::SystemTime};
+use std::time::Duration;
 
-use bot_runtime::{BotId, Message, MessageId, MessageState, Page, Role, ThreadId};
-use deadpool_postgres::GenericClient;
-use futures_util::{Stream, TryStreamExt, stream};
+use bot_runtime::{MessageId, Role};
 use jiff::Timestamp;
-use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Keyring, Location};
 use pairidaeza_search::ANALYZER_VERSION;
 use pairidaezad_storage::{
-  ClearMessages, DeleteMessage, GetMessage, GetMessageRow, GetThreadOwner, InsertMessage, ListLatestSpoken, ListMessages, ListMessagesRow,
-  ListSealedMessages, ListUnindexedMessages, ResealMessageBlocks, UpdateMessageBlocks, UpdateMessageSearchTokens,
+  GetMessage, GetThreadOwner, InsertMessage, ListSealedMessages, ListUnindexedMessages, ResealMessageBlocks, UpdateMessageSearchTokens,
 };
-use protocol::{
-  AnswerAsk, AskStatus, MESSAGES_PAGE_DEFAULT, MessageAuthor, MessageBlock, MessagePage, MessageRole, MessagesQuery, ReplyPreview,
-  SendMessage, ThreadMessage,
-};
+use protocol::{MessageBlock, MessageRole};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{TranscriptReader, Transcripts};
-use crate::{Error, Identity, Result};
-
-/// The sealed blocks of a message, as the authenticated data names them.
-static BLOCKS: FieldSpec = FieldSpec::new(EntityKind::from_static("messages"), FieldName::from_static("blocks"));
-
-/// A message's blocks as their sealed plaintext: their JSON.
-type SealedBlocks = JsonEncoded<Vec<MessageBlock>>;
-
-/// How far a new message's identifier may be from the server's clock, in milliseconds.
-const ID_CLOCK_WINDOW_MILLIS: u64 = 5 * 60 * 1000;
+use super::Transcripts;
+use crate::{
+  Error, Result,
+  host::{MessageRow, SealedBlocks, SealedTools, Spoken},
+  ids::Named,
+};
 
 /// How many characters a chat's preview keeps.
-const CHAT_PREVIEW_CHARS: usize = 120;
-
-/// How many characters a reply's preview of the message it answers keeps.
-const REPLY_PREVIEW_CHARS: usize = 200;
+pub(crate) const CHAT_PREVIEW_CHARS: usize = 120;
 
 /// How many messages one page of resealing or re-indexing reads.
 const PAGE: i64 = 500;
 
-/// What a chat's latest message with words says, and when it was written.
-#[derive(Debug)]
-pub(super) struct Preview {
-  pub(super) text: String,
-  pub(super) time: String,
-}
-
-/// A message as the caller sends it, once accepted: the message as stored, and whether this request stored it.
-#[derive(Debug)]
-pub struct Sent {
-  /// The message.
-  pub message: ThreadMessage,
-  /// `false` when the identifier was already stored by an earlier request, which this one repeated.
-  pub created: bool,
-}
-
-/// A thread the caller reaches, and who the caller is in it.
-struct Reach {
-  space_id: String,
-  user_id: String,
-}
-
-/// A message row with its author and the message it answers, whichever query read it.
-struct Joined {
-  id: Uuid,
-  thread_id: String,
-  space_id: String,
-  role: String,
-  blocks: Vec<u8>,
-  bot_id: Option<String>,
-  author_user_id: Option<String>,
-  author_name: Option<String>,
-  reply_to_message_id: Option<Uuid>,
-  created_at: SystemTime,
-  reply: Option<JoinedReply>,
-}
-
-/// The message a reply answers, as stored.
-struct JoinedReply {
-  role: String,
-  blocks: Vec<u8>,
-  bot_id: Option<String>,
-  author_user_id: Option<String>,
-  author_name: Option<String>,
-}
-
-macro_rules! joined_from {
-  ($row:ty) => {
-    impl From<$row> for Joined {
-      fn from(row: $row) -> Self {
-        Self {
-          id: row.id,
-          thread_id: row.thread_id,
-          space_id: row.space_id,
-          role: row.role,
-          blocks: row.blocks,
-          bot_id: row.bot_id,
-          author_user_id: row.author_user_id,
-          author_name: row.author_name,
-          reply_to_message_id: row.reply_to_message_id,
-          created_at: row.created_at,
-          reply: row.reply_role.zip(row.reply_blocks).map(|(role, blocks)| JoinedReply {
-            role,
-            blocks,
-            bot_id: row.reply_bot_id,
-            author_user_id: row.reply_author_user_id,
-            author_name: row.reply_author_name,
-          }),
-        }
-      }
-    }
-  };
-}
-
-joined_from!(ListMessagesRow);
-joined_from!(GetMessageRow);
-
-/// A message opened: the domain message, its author's name, and the message it answers.
-struct Stored {
-  message: Message,
-  author: Option<MessageAuthor>,
-  mine: bool,
-  reply: Option<Answered>,
-}
-
-/// The message a reply answers, opened.
-struct Answered {
-  role: Role,
-  bot_id: Option<String>,
-  author: Option<MessageAuthor>,
-  mine: bool,
-  blocks: Vec<MessageBlock>,
-}
-
-/// Whether a message is the caller's: a user's message that the caller wrote.
-fn is_mine(role: Role, author_user_id: Option<&str>, user_id: &str) -> bool {
-  role == Role::User && author_user_id == Some(user_id)
-}
-
-fn author(id: Option<String>, name: Option<String>) -> Option<MessageAuthor> {
-  id.zip(name).map(|(id, name)| MessageAuthor { id, name })
-}
-
-/// Where a message's blocks are stored, which is what they are sealed to: the message `id` of `thread_id` in `space_id`.
-fn blocks_location<'a>(space_id: &'a str, id: &'a str, thread_id: &'a str) -> Location<'a> {
-  Location {
-    keyring: Keyring::Space(space_id),
-    field: &BLOCKS,
-    row_id: id,
-    owner: thread_id,
-  }
-}
-
-/// The words of a message's blocks that search finds it by: its text and its questions.
-pub(super) fn spoken(blocks: &[MessageBlock]) -> Vec<String> {
-  blocks.iter().filter_map(MessageBlock::spoken).map(str::to_owned).collect()
-}
-
 /// The first words a message says, on one line, cut to `max` characters.
-fn snippet(blocks: &[MessageBlock], max: usize) -> String {
+pub(crate) fn snippet(blocks: &[MessageBlock], max: usize) -> String {
   let words = blocks.iter().find_map(MessageBlock::spoken).unwrap_or_default();
   let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
   if line.chars().count() <= max {
@@ -168,39 +35,6 @@ fn snippet(blocks: &[MessageBlock], max: usize) -> String {
   let mut cut: String = line.chars().take(max.saturating_sub(1)).collect();
   cut.push('…');
   cut
-}
-
-pub(super) fn timestamp(time: SystemTime) -> Result<String> {
-  Ok(Timestamp::try_from(time)?.to_string())
-}
-
-impl Stored {
-  fn into_wire(self) -> Result<ThreadMessage> {
-    let Self {
-      message,
-      author,
-      mine,
-      reply,
-    } = self;
-    Ok(ThreadMessage {
-      id: message.id.to_string(),
-      thread_id: message.thread_id.into_string(),
-      role: message.role.into(),
-      blocks: message.blocks,
-      bot_id: message.bot_id.map(BotId::into_string),
-      author,
-      mine,
-      reply_to_message_id: message.reply_to.map(|id| id.to_string()),
-      reply_preview: reply.map(|reply| ReplyPreview {
-        role: reply.role.into(),
-        bot_id: reply.bot_id,
-        author: reply.author,
-        mine: reply.mine,
-        text: snippet(&reply.blocks, REPLY_PREVIEW_CHARS),
-      }),
-      created_at: timestamp(message.created_at)?,
-    })
-  }
 }
 
 /// A message of a transcript brought in from outside the API, such as the transcripts a fresh test workspace starts with. Identifiers
@@ -228,74 +62,16 @@ pub struct ImportedMessage {
 
 impl Transcripts {
   /// The blocks a message's sealed bytes hold, read from the message `id` of `thread_id` in `space_id`.
-  pub(super) async fn open_blocks(&self, space_id: &str, id: &Uuid, thread_id: &str, sealed: Vec<u8>) -> Result<Vec<MessageBlock>> {
-    let id = id.to_string();
-    let blocks: SealedBlocks = self.cipher.open(&blocks_location(space_id, &id, thread_id), sealed).await?;
+  pub(super) async fn open_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, sealed: Vec<u8>) -> Result<Vec<MessageBlock>> {
+    let row = MessageRow::new(space_id, id, thread_id);
+    let blocks: SealedBlocks = self.cipher.open(&row.blocks(), sealed).await?;
     Ok(blocks.0)
   }
 
   /// `blocks` sealed under the active key version of `space_id` for the message `id` of `thread_id`.
-  async fn seal_blocks(&self, space_id: &str, id: &str, thread_id: &str, blocks: &[MessageBlock]) -> Result<Vec<u8>> {
+  async fn seal_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, blocks: &[MessageBlock]) -> Result<Vec<u8>> {
     let plain = SealedBlocks::new(blocks.to_vec());
-    Ok(self.cipher.seal(&blocks_location(space_id, id, thread_id), &plain).await?)
-  }
-
-  /// Open a message for the caller whose stored user id is `user_id`.
-  async fn open(&self, joined: Joined, user_id: &str) -> Result<Stored> {
-    let blocks = self
-      .open_blocks(&joined.space_id, &joined.id, &joined.thread_id, joined.blocks)
-      .await?;
-    let reply = match (joined.reply_to_message_id, joined.reply) {
-      (Some(parent), Some(reply)) => {
-        let reply_role: Role = reply.role.parse().map_err(Error::UnknownMessageRole)?;
-        Some(Answered {
-          role: reply_role,
-          blocks: self.open_blocks(&joined.space_id, &parent, &joined.thread_id, reply.blocks).await?,
-          bot_id: reply.bot_id,
-          mine: is_mine(reply_role, reply.author_user_id.as_deref(), user_id),
-          author: author(reply.author_user_id, reply.author_name),
-        })
-      }
-      _ => None,
-    };
-    let message_role: Role = joined.role.parse().map_err(Error::UnknownMessageRole)?;
-    Ok(Stored {
-      mine: is_mine(message_role, joined.author_user_id.as_deref(), user_id),
-      message: Message {
-        id: MessageId::from(joined.id),
-        role: message_role,
-        thread_id: ThreadId::from(joined.thread_id),
-        blocks,
-        bot_id: joined.bot_id.map(BotId::from),
-        author_user_id: joined.author_user_id.clone(),
-        reply_to: joined.reply_to_message_id.map(MessageId::from),
-        created_at: joined.created_at,
-      },
-      author: author(joined.author_user_id, joined.author_name),
-      reply,
-    })
-  }
-
-  /// The previews of the listed threads that have a message with words, keyed by thread.
-  pub(super) async fn previews(&self, client: &impl GenericClient, thread_ids: &[String]) -> Result<HashMap<String, Preview>> {
-    if thread_ids.is_empty() {
-      return Ok(HashMap::new());
-    }
-    let mut previews = HashMap::new();
-    for row in ListLatestSpoken::builder()
-      .thread_ids(thread_ids)
-      .build()
-      .query_many(client)
-      .await?
-    {
-      let blocks = self.open_blocks(&row.space_id, &row.id, &row.thread_id, row.blocks).await?;
-      let preview = Preview {
-        text: snippet(&blocks, CHAT_PREVIEW_CHARS),
-        time: timestamp(row.created_at)?,
-      };
-      previews.insert(row.thread_id, preview);
-    }
-    Ok(previews)
+    Ok(self.cipher.seal(&MessageRow::new(space_id, id, thread_id).blocks(), &plain).await?)
   }
 
   /// Store imported messages, in order, sealed like sent ones. A person's message is written by the user whose personal
@@ -309,8 +85,10 @@ impl Transcripts {
   pub async fn import(&self, messages: &[ImportedMessage]) -> Result<()> {
     let client = self.pool.get().await?;
     for message in messages {
+      let thread_id: Uuid = message.thread_id.named()?;
+      let bot_id: Option<Uuid> = message.bot_id.as_deref().map(Named::named).transpose()?;
       let owner = GetThreadOwner::builder()
-        .id(&message.thread_id)
+        .id(thread_id)
         .build()
         .query_opt(&client)
         .await?
@@ -318,27 +96,26 @@ impl Transcripts {
       let user_id = owner.user_id.ok_or(Error::NotFound)?;
       let id = MessageId::parse(&message.id)?;
       let reply_to = message.reply_to_message_id.as_deref().map(MessageId::parse).transpose()?;
-      let written = SystemTime::now()
-        .checked_sub(Duration::from_secs(u64::from(message.minutes_ago).saturating_mul(60)))
-        .ok_or(Error::ImportedTime)?;
-      let sealed = self
-        .seal_blocks(&owner.space_id, &id.to_string(), &message.thread_id, &message.blocks)
-        .await?;
-      let tokens = self.index.tokens(&owner.space_id, spoken(&message.blocks)).await?;
+      let written = Timestamp::now().checked_sub(Duration::from_secs(u64::from(message.minutes_ago).saturating_mul(60)))?;
+      let sealed = self.seal_blocks(owner.space_id, *id.as_ref(), thread_id, &message.blocks).await?;
+      let tokens = self.index.tokens(owner.space_id, Spoken::from(message.blocks.as_slice()).0).await?;
       let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
       let role = Role::from(message.role);
       InsertMessage::builder()
         .id(*id.as_ref())
-        .role(role.as_str())
+        .role(role.as_ref())
         .blocks(&sealed)
         .block_kinds(&kinds)
-        .bot_id(message.bot_id.as_deref())
-        .author_user_id((role == Role::User).then_some(user_id.as_str()))
+        .bot_id(bot_id)
+        .author_user_id((role == Role::User).then_some(user_id))
         .reply_to_message_id(reply_to.map(|id| *id.as_ref()))
         .created_at(Some(&written))
+        .run_id(None)
+        .tool_history(None)
+        .partial(false)
         .search_tokens(&tokens.tokens)
         .analyzer_version(tokens.version)
-        .thread_id(&message.thread_id)
+        .thread_id(thread_id)
         .build()
         .query_opt(&client)
         .await?;
@@ -370,16 +147,23 @@ impl Transcripts {
       };
       after = Some(last.id);
       for row in rows {
-        let id = row.id.to_string();
-        let location = blocks_location(&row.space_id, &id, &row.thread_id);
-        let Some(sealed) = self.cipher.reseal::<SealedBlocks>(&location, row.blocks.clone()).await? else {
-          continue;
+        let sealed_at = MessageRow::new(row.space_id, row.id, row.thread_id);
+        let blocks = self.cipher.reseal::<SealedBlocks>(&sealed_at.blocks(), row.blocks.clone()).await?;
+        let tools = match &row.tool_history {
+          Some(sealed) => self.cipher.reseal::<SealedTools>(&sealed_at.tools(), sealed.clone()).await?,
+          None => None,
         };
+        if blocks.is_none() && tools.is_none() {
+          continue;
+        }
+        let tool_history = tools.or_else(|| row.tool_history.clone());
         // A message changed since it was read was sealed by its writer under the active version already.
         let replaced = ResealMessageBlocks::builder()
-          .blocks(&sealed)
+          .blocks(blocks.as_ref().unwrap_or(&row.blocks))
+          .tool_history(tool_history.as_deref())
           .id(row.id)
           .previous(&row.blocks)
+          .previous_tool_history(row.tool_history.as_deref())
           .build()
           .query_opt(&client)
           .await?;
@@ -412,8 +196,8 @@ impl Transcripts {
       };
       after = Some(last.id);
       for row in rows {
-        let blocks = self.open_blocks(&row.space_id, &row.id, &row.thread_id, row.blocks.clone()).await?;
-        let tokens = self.index.tokens(&row.space_id, spoken(&blocks)).await?;
+        let blocks = self.open_blocks(row.space_id, row.id, row.thread_id, row.blocks.clone()).await?;
+        let tokens = self.index.tokens(row.space_id, Spoken::from(blocks.as_slice()).0).await?;
         // A message whose blocks changed since they were read keeps its tokens; the next run reads it again.
         let updated = UpdateMessageSearchTokens::builder()
           .search_tokens(&tokens.tokens)
@@ -429,239 +213,15 @@ impl Transcripts {
       }
     }
   }
-
-  /// The thread, when the caller reaches it through membership of its space.
-  async fn reach(&self, client: &impl GenericClient, caller: &Identity, thread_id: &str) -> Result<Reach> {
-    let row = self.thread(client, caller, thread_id).await?.ok_or(Error::NotFound)?;
-    Ok(Reach {
-      space_id: row.space_id,
-      user_id: row.user_id,
-    })
-  }
-
-  /// The messages of a thread the caller reaches, newest first, opened.
-  fn rows(&self, caller: &Identity, thread_id: &ThreadId, page: Page) -> impl Stream<Item = Result<Stored>> + Send {
-    stream::once(self.open_rows(caller, thread_id, page)).try_flatten()
-  }
-
-  async fn open_rows(&self, caller: &Identity, thread_id: &ThreadId, page: Page) -> Result<impl Stream<Item = Result<Stored>> + Send + '_> {
-    let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id.as_ref()).await?;
-    let rows = ListMessages::builder()
-      .thread_id(thread_id.as_ref())
-      .before(page.before.map(|id| *id.as_ref()))
-      .page_limit(i64::from(page.limit))
-      .build()
-      .query_stream(&client)
-      .await?;
-    let user_id = reach.user_id;
-    Ok(rows.err_into::<Error>().and_then(move |row| {
-      // The stream holds the connection until it ends, so the pool does not hand it out mid-read.
-      let _connection = &client;
-      let user_id = user_id.clone();
-      async move { self.open(Joined::from(ListMessagesRow::from_row(&row)?), &user_id).await }
-    }))
-  }
-
-  /// A page of the transcript of a thread the caller reaches, newest message first.
-  ///
-  /// # Errors
-  /// Returns not found for a thread the caller does not reach, an invalid-message-id error for a malformed cursor, or a database,
-  /// decryption or stored-data error.
-  pub async fn page(&self, caller: &Identity, thread_id: &str, query: MessagesQuery) -> Result<MessagePage> {
-    let before = query.before.as_deref().map(MessageId::parse).transpose()?;
-    let limit = usize::try_from(query.limit.unwrap_or(MESSAGES_PAGE_DEFAULT))?;
-    // One more than the page, to learn whether an older page exists.
-    let wanted = u32::try_from(limit.saturating_add(1)).unwrap_or(u32::MAX);
-    let thread_id = ThreadId::from(thread_id.to_owned());
-    let mut stored: Vec<Stored> = self.rows(caller, &thread_id, Page { before, limit: wanted }).try_collect().await?;
-    let older = stored.len() > limit;
-    stored.truncate(limit);
-    let next_cursor = stored.last().filter(|_| older).map(|oldest| oldest.message.id.to_string());
-    Ok(MessagePage {
-      messages: stored.into_iter().map(Stored::into_wire).collect::<Result<_>>()?,
-      next_cursor,
-    })
-  }
-
-  /// Send a message to a thread the caller reaches. Sending an identifier that this caller already stored in this thread returns that
-  /// message and stores nothing.
-  ///
-  /// # Errors
-  /// Returns not found for a thread the caller does not reach; an invalid-message-id error for an identifier that is not a UUIDv7;
-  /// a clock error for a new identifier more than five minutes from the server's clock; an invalid relationship for a reply to a
-  /// message that is not in the thread; an identifier-taken error when the identifier belongs to another message; or a database,
-  /// encryption or serialization error.
-  pub async fn send(&self, caller: &Identity, thread_id: &str, request: SendMessage) -> Result<Sent> {
-    let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id).await?;
-    let id = MessageId::parse(&request.id)?;
-    let reply_to = request.reply_to_message_id.as_deref().map(MessageId::parse).transpose()?;
-    if let Some(earlier) = self.earlier(&client, &reach, thread_id, &id).await? {
-      return Ok(Sent {
-        message: earlier.into_wire()?,
-        created: false,
-      });
-    }
-    let now = u64::try_from(Timestamp::now().as_millisecond())?;
-    if now.abs_diff(id.unix_millis()) > ID_CLOCK_WINDOW_MILLIS {
-      return Err(Error::MessageIdClock);
-    }
-
-    let sealed = self
-      .seal_blocks(&reach.space_id, &id.to_string(), thread_id, &request.blocks)
-      .await?;
-    let tokens = self.index.tokens(&reach.space_id, spoken(&request.blocks)).await?;
-    let kinds: Vec<String> = request.blocks.iter().map(|block| block.kind().to_owned()).collect();
-    let stored = InsertMessage::builder()
-      .id(*id.as_ref())
-      .role(Role::User.as_str())
-      .blocks(&sealed)
-      .block_kinds(&kinds)
-      .bot_id(None)
-      .author_user_id(Some(reach.user_id.as_str()))
-      .reply_to_message_id(reply_to.map(|id| *id.as_ref()))
-      .created_at(None)
-      .search_tokens(&tokens.tokens)
-      .analyzer_version(tokens.version)
-      .thread_id(thread_id)
-      .build()
-      .query_opt(&client)
-      .await?
-      .is_some();
-    // Read it back: it is the stored message, whether this request or a concurrent one with the same identifier stored it. None means
-    // the reply names no message of this thread, so nothing was stored.
-    let message = self
-      .earlier(&client, &reach, thread_id, &id)
-      .await?
-      .ok_or(Error::InvalidRelationship)?;
-    Ok(Sent {
-      message: message.into_wire()?,
-      created: stored,
-    })
-  }
-
-  /// The message already stored under `id`, when it is this caller's in this thread; another message's identifier is taken.
-  async fn earlier(&self, client: &impl GenericClient, reach: &Reach, thread_id: &str, id: &MessageId) -> Result<Option<Stored>> {
-    let Some(row) = GetMessage::builder().id(*id.as_ref()).build().query_opt(client).await? else {
-      return Ok(None);
-    };
-    if row.thread_id != thread_id || row.author_user_id.as_deref() != Some(reach.user_id.as_str()) {
-      return Err(Error::MessageIdTaken);
-    }
-    self.open(Joined::from(row), &reach.user_id).await.map(Some)
-  }
-
-  /// Delete a message of a thread the caller reaches: a bot's or the application's, or the caller's own.
-  ///
-  /// # Errors
-  /// Returns not found for a thread the caller does not reach or a message that is not in it, a forbidden error for another
-  /// person's message, or a database error.
-  pub async fn delete_message(&self, caller: &Identity, thread_id: &str, message_id: &str) -> Result<()> {
-    let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id).await?;
-    let id = MessageId::parse(message_id).ok().ok_or(Error::NotFound)?;
-    let deleted = DeleteMessage::builder()
-      .id(*id.as_ref())
-      .thread_id(thread_id)
-      .user_id(Some(reach.user_id.as_str()))
-      .build()
-      .query_opt(&client)
-      .await?;
-    if deleted.is_some() {
-      return Ok(());
-    }
-    match GetMessage::builder().id(*id.as_ref()).build().query_opt(&client).await? {
-      Some(row) if row.thread_id == thread_id => Err(Error::Forbidden),
-      _ => Err(Error::NotFound),
-    }
-  }
-
-  /// Delete, in one statement, every message of a thread the caller reaches that [`Self::delete_message`] lets them delete: their
-  /// own and every bot's or the application's. Other people's messages stay.
-  ///
-  /// # Errors
-  /// Returns not found for a thread the caller does not reach, or a database error.
-  pub async fn clear(&self, caller: &Identity, thread_id: &str) -> Result<()> {
-    let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id).await?;
-    ClearMessages::builder()
-      .thread_id(thread_id)
-      .user_id(Some(reach.user_id.as_str()))
-      .build()
-      .query_one(&client)
-      .await?;
-    Ok(())
-  }
-
-  /// Answer a bot's question with one of the actions it offers: the question records the answer. Answering again with the same action
-  /// changes nothing; a question already answered otherwise keeps its answer.
-  ///
-  /// # Errors
-  /// Returns not found for a thread the caller does not reach or a message that is not in it; not asked for a message with no question,
-  /// or an action the question does not offer; already answered for a question answered with another action; or a database,
-  /// encryption or serialization error.
-  pub async fn answer(&self, caller: &Identity, thread_id: &str, message_id: &str, request: AnswerAsk) -> Result<ThreadMessage> {
-    let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id).await?;
-    let id = MessageId::parse(message_id).ok().ok_or(Error::NotFound)?;
-    let row = GetMessage::builder()
-      .id(*id.as_ref())
-      .build()
-      .query_opt(&client)
-      .await?
-      .filter(|row| row.thread_id == thread_id)
-      .ok_or(Error::NotFound)?;
-    let mut stored = self.open(Joined::from(row), &reach.user_id).await?;
-    let question = stored
-      .message
-      .blocks
-      .iter_mut()
-      .find_map(|block| match block {
-        MessageBlock::Ask(ask) => Some(ask),
-        _ => None,
-      })
-      .ok_or(Error::NotAsked)?;
-    if !question.actions.iter().any(|action| action.id == request.action_id) {
-      return Err(Error::NotAsked);
-    }
-    match question.answer.as_deref() {
-      Some(answer) if answer == request.action_id => return stored.into_wire(),
-      Some(_) => return Err(Error::AlreadyAnswered),
-      None => {}
-    }
-    question.status = Some(AskStatus::Answered);
-    question.answer = Some(request.action_id);
-    let sealed = self
-      .seal_blocks(&reach.space_id, &id.to_string(), thread_id, &stored.message.blocks)
-      .await?;
-    UpdateMessageBlocks::builder()
-      .blocks(&sealed)
-      .id(*id.as_ref())
-      .thread_id(thread_id)
-      .build()
-      .query_opt(&client)
-      .await?
-      .ok_or(Error::NotFound)?;
-    stored.into_wire()
-  }
-}
-
-impl MessageState for TranscriptReader<'_> {
-  type Error = Error;
-
-  fn history(&self, thread: &ThreadId, page: Page) -> impl Stream<Item = Result<Message>> + Send {
-    self.transcripts.rows(self.caller, thread, page).map_ok(|stored| stored.message)
-  }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::test_database::{Database, Person, bot, say, share, sign_in, test_cipher};
+  use crate::test_database::{Database, Person, bot, say, share, sign_in_with_model as sign_in, test_cipher, uuid};
   use deadpool_postgres::Client;
   use pairidaeza_cipher::Error as CipherError;
-  use protocol::TextBlock;
+  use protocol::{MessageAuthor, MessagePage, MessagesQuery, ReplyPreview, SendMessage, TextBlock, ThreadMessage};
   use test_context::test_context;
   use uuid::{NoContext, Timestamp as UuidTimestamp};
 
@@ -677,9 +237,14 @@ mod tests {
     }
   }
 
-  async fn send_text(transcripts: &Transcripts, person: &Person, thread_id: &str, words: &str) -> ThreadMessage {
+  async fn send_text(database: &Database, person: &Person, thread_id: &str, words: &str) -> ThreadMessage {
     let request = request(Uuid::now_v7().to_string(), words, None);
-    transcripts.send(&person.identity, thread_id, request).await.expect("send").message
+    database
+      .engine
+      .send(&person.identity, thread_id, request)
+      .await
+      .expect("send")
+      .message
   }
 
   /// A UUIDv7 made `seconds` from now.
@@ -707,18 +272,24 @@ mod tests {
       .get(0)
   }
 
+  /// The spaces' keyrings, leaving out the people's, which seal their model credentials.
+  const SPACE_KEYRINGS: &str = "kms_keyrings WHERE id LIKE 'space.%'";
+
   #[test_context(Database)]
   #[tokio::test]
   async fn pages_run_newest_first_and_stay_put_while_newer_messages_arrive(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
-    let transcripts = &database.engine.transcripts;
     let mut sent = Vec::new();
     for number in 1..=7 {
-      sent.push(send_text(transcripts, &ada, &thread, &format!("message {number}")).await.id);
+      sent.push(send_text(database, &ada, &thread, &format!("message {number}")).await.id);
     }
 
-    let first = transcripts.page(&ada.identity, &thread, query(None, 3)).await.expect("first page");
+    let first = database
+      .engine
+      .page(&ada.identity, &thread, query(None, 3))
+      .await
+      .expect("first page");
     assert_eq!(ids(&first), [&sent[6], &sent[5], &sent[4]]);
     assert_eq!(
       first.next_cursor.as_ref(),
@@ -727,8 +298,9 @@ mod tests {
     );
     assert_eq!(first.messages[0].blocks, [text("message 7")]);
 
-    send_text(transcripts, &ada, &thread, "message 8").await;
-    let second = transcripts
+    send_text(database, &ada, &thread, "message 8").await;
+    let second = database
+      .engine
       .page(&ada.identity, &thread, query(first.next_cursor.as_ref(), 3))
       .await
       .expect("second page");
@@ -737,13 +309,15 @@ mod tests {
       [&sent[3], &sent[2], &sent[1]],
       "a newer message does not move older pages"
     );
-    let third = transcripts
+    let third = database
+      .engine
       .page(&ada.identity, &thread, query(second.next_cursor.as_ref(), 3))
       .await
       .expect("third page");
     assert_eq!(ids(&third), [sent[0].as_str()]);
     assert!(third.next_cursor.is_none(), "the last page has no cursor");
-    let everything = transcripts
+    let everything = database
+      .engine
       .page(&ada.identity, &thread, MessagesQuery::default())
       .await
       .expect("default page");
@@ -766,20 +340,6 @@ mod tests {
       "the blocks are sealed at rest: {blocks:?}"
     );
     assert_eq!(kinds, ["text"], "the kinds stay in plain text for filters");
-
-    let history: Vec<Message> = transcripts
-      .reader(&ada.identity)
-      .history(&ThreadId::from(thread.clone()), Page { before: None, limit: 2 })
-      .try_collect()
-      .await
-      .expect("history");
-    assert_eq!(
-      history.iter().map(|message| message.id.to_string()).collect::<Vec<_>>(),
-      [everything.messages[0].id.clone(), everything.messages[1].id.clone()],
-      "the run's history is the same stream, newest first"
-    );
-    assert_eq!(history[0].role, Role::User);
-    assert_eq!(history[0].author_user_id.as_deref(), Some(ada.user_id.as_str()));
   }
 
   #[test_context(Database)]
@@ -788,10 +348,10 @@ mod tests {
     let ada = sign_in(database, "ada").await;
     let first = bot(database, &ada, &ada.space_id, "First").await;
     let second = bot(database, &ada, &ada.space_id, "Second").await;
-    let transcripts = &database.engine.transcripts;
-    let parent = send_text(transcripts, &ada, &first, "What time is it?").await;
+    let parent = send_text(database, &ada, &first, "What time is it?").await;
 
-    let reply = transcripts
+    let reply = database
+      .engine
       .send(&ada.identity, &first, request(Uuid::now_v7().to_string(), "Noon", Some(&parent.id)))
       .await
       .expect("reply")
@@ -812,22 +372,26 @@ mod tests {
     );
 
     for (why, target) in [("a message of another thread", parent.id.clone()), ("no such message", made_in(0))] {
-      let refused = transcripts
+      let refused = database
+        .engine
         .send(&ada.identity, &second, request(Uuid::now_v7().to_string(), "Noon", Some(&target)))
         .await;
       assert!(matches!(refused, Err(Error::InvalidRelationship)), "{why}");
     }
-    let none = transcripts
+    let none = database
+      .engine
       .page(&ada.identity, &second, MessagesQuery::default())
       .await
       .expect("page");
     assert!(none.messages.is_empty(), "a refused reply stores nothing");
 
-    transcripts
+    database
+      .engine
       .delete_message(&ada.identity, &first, &parent.id)
       .await
       .expect("delete the parent");
-    let page = transcripts
+    let page = database
+      .engine
       .page(&ada.identity, &first, MessagesQuery::default())
       .await
       .expect("page");
@@ -842,7 +406,7 @@ mod tests {
     let bob = sign_in(database, "bob").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
     let message = say(database, &ada, &thread, "Private").await;
-    let transcripts = &database.engine.transcripts;
+    let transcripts = &database.engine;
     let stranger = &bob.identity;
 
     assert!(matches!(
@@ -850,7 +414,8 @@ mod tests {
       Err(Error::NotFound)
     ));
     assert!(matches!(
-      transcripts
+      database
+        .engine
         .send(stranger, &thread, request(Uuid::now_v7().to_string(), "Hi", None))
         .await,
       Err(Error::NotFound)
@@ -860,15 +425,11 @@ mod tests {
       Err(Error::NotFound)
     ));
     assert!(matches!(
-      transcripts.page(stranger, "missing", MessagesQuery::default()).await,
+      transcripts
+        .page(stranger, &Uuid::now_v7().to_string(), MessagesQuery::default())
+        .await,
       Err(Error::NotFound)
     ));
-    let history: Result<Vec<Message>> = transcripts
-      .reader(stranger)
-      .history(&ThreadId::from(thread.clone()), Page { before: None, limit: 10 })
-      .try_collect()
-      .await;
-    assert!(matches!(history, Err(Error::NotFound)));
     let client = database.pool.get().await.expect("connection");
     assert_eq!(count(&client, "messages").await, 1, "nothing was stored or deleted");
   }
@@ -881,15 +442,16 @@ mod tests {
     share(database, &ada, &bob).await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
     let other = bot(database, &ada, &ada.space_id, "Other").await;
-    let transcripts = &database.engine.transcripts;
     let client = database.pool.get().await.expect("connection");
 
     let id = Uuid::now_v7().to_string();
-    let first = transcripts
+    let first = database
+      .engine
       .send(&ada.identity, &thread, request(id.clone(), "Hello", None))
       .await
       .expect("send");
-    let again = transcripts
+    let again = database
+      .engine
       .send(&ada.identity, &thread, request(id.clone(), "Hello again", None))
       .await
       .expect("resend");
@@ -898,11 +460,14 @@ mod tests {
     assert_eq!(count(&client, "messages").await, 1);
 
     assert!(matches!(
-      transcripts.send(&ada.identity, &other, request(id.clone(), "Hello", None)).await,
+      database
+        .engine
+        .send(&ada.identity, &other, request(id.clone(), "Hello", None))
+        .await,
       Err(Error::MessageIdTaken)
     ));
     assert!(matches!(
-      transcripts.send(&bob.identity, &thread, request(id, "Hello", None)).await,
+      database.engine.send(&bob.identity, &thread, request(id, "Hello", None)).await,
       Err(Error::MessageIdTaken)
     ));
     assert_eq!(count(&client, "messages").await, 1);
@@ -913,7 +478,7 @@ mod tests {
   async fn an_identifier_more_than_five_minutes_off_the_clock_is_refused(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
-    let transcripts = &database.engine.transcripts;
+    let transcripts = &database.engine;
 
     for (why, id) in [
       ("an hour old", made_in(-3600)),
@@ -922,7 +487,7 @@ mod tests {
     ] {
       assert!(
         matches!(
-          transcripts.send(&ada.identity, &thread, request(id, "Hi", None)).await,
+          database.engine.send(&ada.identity, &thread, request(id, "Hi", None)).await,
           Err(Error::MessageIdClock)
         ),
         "{why}"
@@ -934,7 +499,7 @@ mod tests {
     ] {
       assert!(
         matches!(
-          transcripts.send(&ada.identity, &thread, request(id, "Hi", None)).await,
+          database.engine.send(&ada.identity, &thread, request(id, "Hi", None)).await,
           Err(Error::InvalidMessageId(_))
         ),
         "{why}"
@@ -949,7 +514,7 @@ mod tests {
     assert_eq!(count(&database.pool.get().await.expect("connection"), "messages").await, 0);
     for (why, id) in [("four minutes old", made_in(-240)), ("four minutes ahead", made_in(240))] {
       assert!(
-        transcripts.send(&ada.identity, &thread, request(id, "Hi", None)).await.is_ok(),
+        database.engine.send(&ada.identity, &thread, request(id, "Hi", None)).await.is_ok(),
         "{why}"
       );
     }
@@ -960,17 +525,17 @@ mod tests {
   async fn a_sealed_value_moved_to_another_row_fails_to_open(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
-    let first = send_text(&database.engine.transcripts, &ada, &thread, "first").await.id;
-    let second = send_text(&database.engine.transcripts, &ada, &thread, "second").await.id;
+    let first = send_text(database, &ada, &thread, "first").await.id;
+    let second = send_text(database, &ada, &thread, "second").await.id;
 
-    let restarted = Transcripts::new(database.pool.clone(), test_cipher(&database.url).await, database.index.clone());
+    let restarted = database.engine_with(test_cipher(&database.url).await);
     let page = restarted
       .page(&ada.identity, &thread, MessagesQuery::default())
       .await
       .expect("a new process unwraps the stored key");
     assert_eq!(page.messages[1].blocks, [text("first")]);
     let client = database.pool.get().await.expect("connection");
-    assert_eq!(count(&client, "kms_keyrings").await, 1, "one keyring for the space");
+    assert_eq!(count(&client, SPACE_KEYRINGS).await, 1, "one keyring for the space");
 
     let copied = client
       .execute(
@@ -996,22 +561,22 @@ mod tests {
     say(database, &ada, &adas, "gone").await;
     say(database, &bob, &bobs, "kept").await;
     let mut client = database.pool.get().await.expect("connection");
-    assert_eq!(count(&client, "kms_keyrings").await, 2);
+    assert_eq!(count(&client, SPACE_KEYRINGS).await, 2);
 
     let transaction = client.transaction().await.expect("transaction");
     transaction
-      .execute("DELETE FROM spaces WHERE id = $1", &[&ada.space_id])
+      .execute("DELETE FROM spaces WHERE id = $1", &[&uuid(&ada.space_id)])
       .await
       .expect("delete the space");
     transaction.rollback().await.expect("roll back");
-    assert_eq!(count(&client, "kms_keyrings").await, 2, "a rolled-back delete keeps the keyring");
+    assert_eq!(count(&client, SPACE_KEYRINGS).await, 2, "a rolled-back delete keeps the keyring");
 
     client
-      .execute("DELETE FROM spaces WHERE id = $1", &[&ada.space_id])
+      .execute("DELETE FROM spaces WHERE id = $1", &[&uuid(&ada.space_id)])
       .await
       .expect("delete the space");
     let left: Vec<String> = client
-      .query("SELECT id FROM kms_keyrings", &[])
+      .query(format!("SELECT id FROM {SPACE_KEYRINGS}").as_str(), &[])
       .await
       .expect("keyrings")
       .iter()
@@ -1020,7 +585,6 @@ mod tests {
     assert_eq!(left, [format!("space.{}", bob.space_id)]);
     let page = database
       .engine
-      .transcripts
       .page(&bob.identity, &bobs, MessagesQuery::default())
       .await
       .expect("another space still opens");
@@ -1032,14 +596,11 @@ mod tests {
   async fn concurrent_first_messages_of_a_space_share_one_key(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
-    let transcripts = &database.engine.transcripts;
 
-    let (a, b) = tokio::join!(
-      send_text(transcripts, &ada, &thread, "one"),
-      send_text(transcripts, &ada, &thread, "two")
-    );
-    assert_eq!(count(&database.pool.get().await.expect("connection"), "kms_keyrings").await, 1);
-    let page = transcripts
+    let (a, b) = tokio::join!(send_text(database, &ada, &thread, "one"), send_text(database, &ada, &thread, "two"));
+    assert_eq!(count(&database.pool.get().await.expect("connection"), SPACE_KEYRINGS).await, 1);
+    let page = database
+      .engine
       .page(&ada.identity, &thread, MessagesQuery::default())
       .await
       .expect("page");
@@ -1055,7 +616,7 @@ mod tests {
     share(database, &ada, &bob).await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
     let message = say(database, &ada, &thread, "Mine").await;
-    let transcripts = &database.engine.transcripts;
+    let transcripts = &database.engine;
 
     assert!(matches!(
       transcripts.delete_message(&bob.identity, &thread, &message).await,
@@ -1075,15 +636,17 @@ mod tests {
       .execute(
         "INSERT INTO messages (id, organization_id, space_id, thread_id, role, blocks, block_kinds, bot_id)
          VALUES ($1, $2, $3, $4, 'bot', 'sealed elsewhere', ARRAY['text'], $4)",
-        &[&by_a_bot, &ada.organization_id, &ada.space_id, &thread],
+        &[&by_a_bot, &uuid(&ada.organization_id), &uuid(&ada.space_id), &uuid(&thread)],
       )
       .await
       .expect("a bot's message");
-    transcripts
+    database
+      .engine
       .delete_message(&bob.identity, &thread, &by_a_bot.to_string())
       .await
       .expect("anyone may delete a bot's message");
-    transcripts
+    database
+      .engine
       .delete_message(&ada.identity, &thread, &message)
       .await
       .expect("the author deletes");
@@ -1097,14 +660,15 @@ mod tests {
     let bob = sign_in(database, "bob").await;
     share(database, &ada, &bob).await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
-    let transcripts = &database.engine.transcripts;
 
-    let from_ada = transcripts
+    let from_ada = database
+      .engine
       .send(&ada.identity, &thread, request(Uuid::now_v7().to_string(), "Hello", None))
       .await
       .expect("ada sends");
     assert!(from_ada.message.mine, "a sent message is the sender's");
-    let from_bob = transcripts
+    let from_bob = database
+      .engine
       .send(
         &bob.identity,
         &thread,
@@ -1119,7 +683,8 @@ mod tests {
       Some(false),
       "ada wrote what bob answers"
     );
-    let resent = transcripts
+    let resent = database
+      .engine
       .send(&bob.identity, &thread, request(from_bob.id.clone(), "Hi", None))
       .await
       .expect("bob resends")
@@ -1128,7 +693,8 @@ mod tests {
 
     // The same page, read by each member: the flag follows the reader, not the message.
     for (reader, person, mine_ids) in [("ada", &ada, [from_ada.message.id.as_str()]), ("bob", &bob, [from_bob.id.as_str()])] {
-      let page = transcripts
+      let page = database
+        .engine
         .page(&person.identity, &thread, MessagesQuery::default())
         .await
         .expect("page");
@@ -1150,25 +716,32 @@ mod tests {
     share(database, &ada, &bob).await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
     let other = bot(database, &ada, &ada.space_id, "Other").await;
-    let transcripts = &database.engine.transcripts;
-    send_text(transcripts, &ada, &thread, "one").await;
-    send_text(transcripts, &ada, &thread, "two").await;
-    let kept = send_text(transcripts, &bob, &thread, "Bob's").await;
-    let elsewhere = send_text(transcripts, &ada, &other, "Another chat").await;
+    let transcripts = &database.engine;
+    send_text(database, &ada, &thread, "one").await;
+    send_text(database, &ada, &thread, "two").await;
+    let kept = send_text(database, &bob, &thread, "Bob's").await;
+    let elsewhere = send_text(database, &ada, &other, "Another chat").await;
     let client = database.pool.get().await.expect("connection");
     for role in ["bot", "system"] {
       client
         .execute(
           "INSERT INTO messages (id, organization_id, space_id, thread_id, role, blocks, block_kinds, bot_id)
            VALUES ($1, $2, $3, $4, $5, 'sealed elsewhere', ARRAY['text'], $4)",
-          &[&Uuid::now_v7(), &ada.organization_id, &ada.space_id, &thread, &role],
+          &[
+            &Uuid::now_v7(),
+            &uuid(&ada.organization_id),
+            &uuid(&ada.space_id),
+            &uuid(&thread),
+            &role,
+          ],
         )
         .await
         .expect("a bot's or the application's message");
     }
 
-    transcripts.clear(&ada.identity, &thread).await.expect("clear");
-    let page = transcripts
+    database.engine.clear(&ada.identity, &thread).await.expect("clear");
+    let page = database
+      .engine
       .page(&ada.identity, &thread, MessagesQuery::default())
       .await
       .expect("page");
@@ -1183,10 +756,10 @@ mod tests {
       ),
       [elsewhere.id.as_str()]
     );
-    transcripts.clear(&ada.identity, &thread).await.expect("clearing again is fine");
+    database.engine.clear(&ada.identity, &thread).await.expect("clearing again is fine");
 
     let eve = sign_in(database, "eve").await;
-    assert!(matches!(transcripts.clear(&eve.identity, &thread).await, Err(Error::NotFound)));
+    assert!(matches!(database.engine.clear(&eve.identity, &thread).await, Err(Error::NotFound)));
     assert_eq!(count(&client, "messages").await, 2, "another space's thread is not cleared");
   }
 
@@ -1197,9 +770,9 @@ mod tests {
     let talked = bot(database, &ada, &ada.space_id, "Talked").await;
     let quiet = bot(database, &ada, &ada.space_id, "Quiet").await;
     let transcripts = &database.engine.transcripts;
-    send_text(transcripts, &ada, &talked, "first").await;
-    let latest = send_text(transcripts, &ada, &talked, "  second\n   line ").await;
-    let earlier = send_text(transcripts, &ada, &quiet, &"x".repeat(300)).await;
+    send_text(database, &ada, &talked, "first").await;
+    let latest = send_text(database, &ada, &talked, "  second\n   line ").await;
+    let earlier = send_text(database, &ada, &quiet, &"x".repeat(300)).await;
 
     let chats = transcripts.chats(&ada.identity).await.expect("chats");
     let chat = |id: &str| chats.iter().find(|chat| chat.id == id).expect("chat");

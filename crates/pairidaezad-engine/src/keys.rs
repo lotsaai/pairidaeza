@@ -117,8 +117,8 @@ impl KeyManagement {
 mod tests {
   use super::*;
   use crate::{
-    Error, Identity, Transcripts,
-    test_database::{Database, bot, say, sign_in, test_cipher},
+    Error, Identity,
+    test_database::{Database, bot, say, sign_in_with_model as sign_in, test_cipher},
   };
   use deadpool_postgres::Client;
   use pairidaeza_cipher::{Error as CipherError, KeyringError, sealed_key_id};
@@ -154,7 +154,8 @@ mod tests {
   }
 
   async fn texts(database: &Database, cipher: &ContentCipher, person: &Identity, thread: &str) -> Vec<MessageBlock> {
-    Transcripts::new(database.pool.clone(), cipher.clone(), database.index.clone())
+    database
+      .engine_with(cipher.clone())
       .page(person, thread, MessagesQuery::default())
       .await
       .expect("page")
@@ -204,8 +205,8 @@ mod tests {
     rotating_keys.check().await.expect("both master key versions resolve");
     assert_eq!(
       rotating_keys.rewrap().await.expect("rewrap"),
-      2,
-      "the space's sealing key and its beacon key"
+      4,
+      "the sealing and beacon keys of the space's keyring and of the person's, which seals their model credential"
     );
     assert_eq!(rotating_keys.rewrap().await.expect("rewrap again"), 0, "nothing left to rewrap");
 
@@ -226,7 +227,11 @@ mod tests {
     let ada = sign_in(database, "ada").await;
     let thread = bot(database, &ada, &ada.space_id, "Bot").await;
     say(database, &ada, &thread, "old").await;
-    assert_eq!(database.engine.keys.rotate().await.expect("rotate"), 1);
+    assert_eq!(
+      database.engine.keys.rotate().await.expect("rotate"),
+      2,
+      "the space's keyring and the person's"
+    );
     say(database, &ada, &thread, "new").await;
     let client = database.pool.get().await.expect("connection");
     assert_eq!(

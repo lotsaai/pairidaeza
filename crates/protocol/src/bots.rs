@@ -10,7 +10,7 @@ static COLOR: Lazy<Regex> = lazy_regex!(
   r"^(?:#(?:\p{AHex}{3}|\p{AHex}{6})(?:::shape_[\p{Nd}&&\p{ASCII}]+)?|data:image/[[\p{Alphabetic}\p{Nd}.+\-]&&\p{ASCII}]+;base64,(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4})*(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{2}==|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{3}=|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4}))$"
 );
 
-/// Model provider and model identifier.
+/// Model provider, model identifier and, when the bot pins one, the caller's connection that runs it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelSelection {
@@ -20,6 +20,10 @@ pub struct ModelSelection {
   /// Provider's model identifier.
   #[validate(length(min = 1, max = 200))]
   pub id: String,
+  /// The connection that runs it; without one, the person's newest connection of the provider that offers the model.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(length(min = 1, max = 64))]
+  pub credential_id: Option<String>,
 }
 
 /// Avatar collection.
@@ -155,6 +159,33 @@ pub struct BotDefinition {
   #[serde(default)]
   #[validate(nested)]
   pub disabled_builtin_tools: Vec<ToolId>,
+}
+
+/// A new bot's configuration: the values the UI starts a new bot with, and every space's first bot.
+impl Default for BotDefinition {
+  fn default() -> Self {
+    Self {
+      name: "Assistant".into(),
+      description: String::new(),
+      instructions: String::new(),
+      color: "#F5A03C".into(),
+      avatar_set: None,
+      notify_on_finish: true,
+      computer_mode: ComputerMode::default(),
+      model: None,
+      thinking_level: None,
+      memory_scope: None,
+      voice_id: None,
+      auto_speak: false,
+      team_chat_ambient_enabled: false,
+      team_chat_rules: String::new(),
+      cross_space_communication: true,
+      daily_check_ins: true,
+      fleet_management: true,
+      reply_mode: ReplyMode::default(),
+      disabled_builtin_tools: Vec::new(),
+    }
+  }
 }
 
 impl BotDefinition {
@@ -384,5 +415,24 @@ mod tests {
     assert!(definition["properties"]["notifyOnFinish"].is_object());
     assert!(definition["required"].as_array().unwrap().contains(&json!("name")));
     assert!(!definition["required"].as_array().unwrap().contains(&json!("notifyOnFinish")));
+  }
+
+  #[test]
+  fn a_stored_minimal_definition_takes_the_default_values() {
+    let stored: BotDefinition = serde_json::from_value(json!({"name": "Bot", "color": "#123456"})).unwrap();
+    assert_eq!(
+      stored,
+      BotDefinition {
+        name: "Bot".into(),
+        color: "#123456".into(),
+        ..BotDefinition::default()
+      }
+    );
+  }
+
+  #[test]
+  fn the_default_definition_round_trips() {
+    let value = serde_json::to_value(BotDefinition::default()).unwrap();
+    assert_eq!(serde_json::from_value::<BotDefinition>(value).unwrap(), BotDefinition::default());
   }
 }

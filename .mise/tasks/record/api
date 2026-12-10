@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+
+#MISE description="Run the API acceptance scenarios against a fresh test API and record them for the browser UI tests"
+#MISE depends=["build:debug", "dist:web", "secrets:prepare"]
+#MISE daemons=["postgres", "webdriver"]
+#MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD", "OLLAMA_API_KEY"]
+#MISE dir="{{config_root}}"
+
+set -euo pipefail
+source .mise/lib/test-api.sh
+trap 'stop_test_api || exit 1' EXIT
+start_test_api
+test_session_sign_in
+seed_test_api
+start_test_webui
+test_web_session_sign_in
+record_api

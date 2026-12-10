@@ -11,6 +11,8 @@ export PAIRIDAEZA_API_URL="http://$test_api_addr"
 # The run's browser server: its own origin and registered callback, apart from the development one.
 test_web_addr=127.0.0.1:17821
 test_web_url="http://$test_web_addr"
+# The id of the test user's model connection (seed_test_api), fixed so the run's data is known in advance.
+test_model_connection=019b0a00-0000-7000-8000-000000000301
 
 # Starts one fresh API and database for the whole test run. A task traps EXIT with stop_test_api first.
 start_test_api() {
@@ -41,18 +43,40 @@ test_session_sign_in() {
 
 # Adds the bots the tests start from, in the test user's default space, then their transcripts: after test_session_sign_in, which
 # records the user. psql runs in the postgres daemon's container, which mise labels with the daemon's id. The transcripts are sealed
-# like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs).
+# like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs). Then gives the test user the
+# main model their messages run on: the test model mise.toml names (PAIRIDAEZA_TEST_MODEL_*), saved through the API as the Models
+# page saves a connection.
 seed_test_api() {
-	local daemon
+	local daemon token
 	daemon=$(mise daemons ls --json | jq --raw-output '.[] | select(.name == "postgres") | .id')
 	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-api.sql
 	PAIRIDAEZA_DATABASE_URL=$test_api_database_url cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
 		-E 'test(import_test_transcripts)'
+	token=$(jq --raw-output .accessToken target/test-session/tokens.json)
+	# The key goes on stdin, not the command line, so no process listing shows it.
+	jq --null-input --arg provider "$PAIRIDAEZA_TEST_MODEL_PROVIDER" --arg base_url "$PAIRIDAEZA_TEST_MODEL_BASE_URL" \
+		--arg key "${!PAIRIDAEZA_TEST_MODEL_KEY_VAR:?$PAIRIDAEZA_TEST_MODEL_KEY_VAR is required}" \
+		'{provider: $provider, label: "Test model", baseUrl: $base_url, apiKey: $key}' |
+		curl --fail --silent --show-error --request PUT --header "Authorization: Bearer $token" \
+			--header 'Content-Type: application/json' --data @- "$PAIRIDAEZA_API_URL/api/v1/me/credentials/$test_model_connection"
+	jq --null-input --arg provider "$PAIRIDAEZA_TEST_MODEL_PROVIDER" --arg model "$PAIRIDAEZA_TEST_MODEL" \
+		--arg connection "$test_model_connection" \
+		'{primary: {provider: $provider, modelId: $model, credentialId: $connection}, backups: []}' |
+		curl --fail --silent --show-error --request PUT --header "Authorization: Bearer $token" \
+			--header 'Content-Type: application/json' --data @- "$PAIRIDAEZA_API_URL/api/v1/me/models/main"
 }
 
-# Starts the run's browser server in front of the run's API, with its sessions in the run's database. The browser UI tests reach
-# it through the NSH dev server (`nsh test --proxy`). After start_test_api.
+# Runs every acceptance scenario against the run's API, seeded ones included, and writes their exchanges to app/testing/recordings,
+# which the browser UI tests replay. What the web app sends the browser server (sign-out) goes to the run's own, on the second
+# browser session: signing out destroys it. After seed_test_api and test_web_session_sign_in.
+record_api() {
+	PAIRIDAEZA_ACCEPTANCE_TOKEN=$(jq --raw-output .accessToken target/test-session/tokens.json) \
+		PAIRIDAEZA_ACCEPTANCE_WEB_URL=$test_web_url PAIRIDAEZA_ACCEPTANCE_WEB_SESSION=$PAIRIDAEZA_TEST_SIGN_OUT_WEB_SESSION \
+		target/debug/api-acceptance --seeded --record app/testing/recordings
+}
+
+# Starts the run's browser server in front of the run's API, with its sessions in the run's database. After start_test_api.
 start_test_webui() {
 	RUST_LOG=warn PAIRIDAEZA_DATABASE_URL=$test_api_database_url PAIRIDAEZA_WEB_DIST=target/dist/web/pairidaeza \
 		PAIRIDAEZA_WEB_ADDR=$test_web_addr PAIRIDAEZA_WEB_URL=$test_web_url PAIRIDAEZA_WEB_ORIGIN=$test_web_url \
@@ -63,8 +87,8 @@ start_test_webui() {
 	kill -0 "$test_webui_pid"
 }
 
-# Signs TEST_USER in twice through the run's browser server; the browser UI tests start their pages with a session cookie. Logging
-# out destroys the session it is sent on, so the test that logs out gets the second sign-in and every other test shares the first.
+# Signs TEST_USER in twice through the run's browser server. Logging out destroys the session it is sent on, so the acceptance run's
+# sign-out gets the second sign-in and the browser server's own tests share the first.
 test_web_session_sign_in() {
 	PAIRIDAEZA_WEB_ORIGIN=$test_web_url PAIRIDAEZA_TEST_CHROME=$(command -v chrome) \
 		cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \

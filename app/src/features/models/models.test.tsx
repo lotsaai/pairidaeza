@@ -1,10 +1,11 @@
 import { expect, test } from "nsh/test";
+import ollamaCloud from "../../../testing/recordings/models-ollama-cloud.recording.json";
 import { open } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 
 test("a connected Ollama Cloud key shows as connected and Disconnect removes it", async () => {
-  const app = await open("../../../App.tsx", wide);
+  const app = await open("../../../App.tsx", { ...wide, recording: ollamaCloud });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.press("role:button[Models]");

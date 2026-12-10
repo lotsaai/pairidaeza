@@ -7,7 +7,17 @@ import { ChatAvatar } from "../components/ChatAvatar";
 import { FailureNote } from "../../../components/FailureNote";
 import { IconButton } from "../../../components/IconButton";
 import { Spinner } from "../../../components/Spinner";
-import { dismissLoad, loadOf, loadOlder, messagesOf, openTranscript } from "../../../lib/transcripts";
+import {
+  dismissFailedRun,
+  dismissLoad,
+  failedRunOf,
+  followTranscript,
+  loadOf,
+  loadOlder,
+  messagesOf,
+  openTranscript,
+  retryRun,
+} from "../../../lib/transcripts";
 import { nav, wide } from "../../shell";
 import { openBotDetails } from "../navigation";
 import { botById } from "../../bots";
@@ -92,11 +102,12 @@ export function ChatView(props: { chatId: string }) {
     const bot = current?.botIds.length === 1 ? botById(current.botIds[0]) : undefined;
     return bot ? userBubbleColors(bot.color) : undefined;
   });
-  // Opening a chat reads its newest page; reopening reads it again, so what came since joins the held messages.
+  // An open chat reads its newest page and follows its events, so bots' replies show as they are written; it stops when the chat closes.
   effect(() => {
     const id = props.chatId;
-    untracked(() => void openTranscript(id).catch(() => {}));
+    return untracked(() => followTranscript(id));
   });
+  const failedRun = computed(() => failedRunOf(props.chatId));
   const showTools = () => currentPreferences().showToolActivity;
   const rows = computed(() => buildRows(messagesOf(props.chatId), showTools()));
   return (
@@ -127,6 +138,19 @@ export function ChatView(props: { chatId: string }) {
           </View>
         </If>
       </View>
+      <FailureNote
+        class={wide() ? "px-7 pb-2" : "px-4 pb-2"}
+        message={failedRun()?.error?.summary}
+        onDismiss={() => dismissFailedRun(props.chatId)}
+        onRetry={
+          failedRun()?.error?.retryable
+            ? () => {
+                const run = failedRun();
+                if (run) void retryRun(props.chatId, run.id).catch(() => {});
+              }
+            : undefined
+        }
+      />
       <Composer chatId={props.chatId} bubble={bubble()} />
     </View>
   );

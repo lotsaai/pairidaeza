@@ -1,7 +1,10 @@
 -- Every thread query reaches threads only through the caller's space memberships; state and sections are the caller's own.
 
+-- Starts a bot's own thread, whose identifier is the bot's, in the bot's space and that space's organization.
 -- name: InsertBotThread :one
-INSERT INTO threads (id, organization_id, space_id, bot_id) VALUES ($1, $2, $3, $4) RETURNING id;
+INSERT INTO threads (id, organization_id, space_id, bot_id)
+SELECT sqlc.arg(id)::uuid, s.organization_id, s.id, sqlc.narg(bot_id)::uuid FROM spaces s WHERE s.id = sqlc.arg(space_id)
+RETURNING id;
 
 -- name: ListChats :many
 SELECT t.id, t.space_id, t.bot_id, t.name, b.definition AS bot_definition,
@@ -41,7 +44,7 @@ RETURNING id;
 INSERT INTO thread_bots (thread_id, space_id, bot_id, position)
 SELECT t.id, t.space_id, b.id, (o.position - 1)::int
 FROM threads t
-JOIN unnest(sqlc.arg(bot_ids)::text[]) WITH ORDINALITY AS o(bot_id, position) ON true
+JOIN unnest(sqlc.arg(bot_ids)::uuid[]) WITH ORDINALITY AS o(bot_id, position) ON true
 JOIN bots b ON b.id = o.bot_id AND b.space_id = t.space_id
 WHERE t.id = sqlc.arg(thread_id)
 RETURNING bot_id;
@@ -53,9 +56,6 @@ JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND t.id = sqlc.arg(id) AND t.name IS NOT NULL
 FOR UPDATE OF t;
-
--- name: ListGroupBotIds :many
-SELECT bot_id FROM thread_bots WHERE thread_id = $1 ORDER BY position;
 
 -- name: InsertGroupBot :one
 INSERT INTO thread_bots (thread_id, space_id, bot_id, position)
@@ -71,24 +71,25 @@ WHERE m.space_id = t.space_id AND u.issuer = sqlc.arg(issuer) AND u.subject = sq
   AND t.id = sqlc.arg(id) AND t.name IS NOT NULL
 RETURNING t.id;
 
--- Dissolves the groups of a space that hold fewer than two bots, as a bot deletion leaves them.
--- name: DissolveSmallGroups :many
+-- Deletes the groups that hold a bot and fewer than three bots: the groups its leaving would leave with fewer than two.
+-- name: DeleteGroupsLeftSmall :many
 DELETE FROM threads t
-WHERE t.space_id = $1 AND t.name IS NOT NULL
-  AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 2
+WHERE t.name IS NOT NULL
+  AND t.id IN (SELECT g.thread_id FROM thread_bots g WHERE g.bot_id = sqlc.arg(bot_id))
+  AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 3
 RETURNING t.id;
 
 -- Changes only the supplied fields; a section must be the caller's own in the thread's space, and a marker a message of the thread.
 -- name: UpsertThreadState :one
 INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
 SELECT t.id, m.user_id, t.space_id, COALESCE(sqlc.narg(pinned), false) AS pinned, COALESCE(sqlc.narg(archived), false) AS archived,
-  COALESCE(sqlc.narg(unread), false) AS unread, sqlc.narg(unread_marker)::uuid, sqlc.narg(snoozed_until), sqlc.narg(section_id)::text
+  COALESCE(sqlc.narg(unread), false) AS unread, sqlc.narg(unread_marker)::uuid, sqlc.narg(snoozed_until), sqlc.narg(section_id)::uuid
 FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND t.id = sqlc.arg(id)
-  AND (sqlc.narg(section_id)::text IS NULL OR EXISTS (
-    SELECT 1 FROM sections c WHERE c.id = sqlc.narg(section_id)::text AND c.space_id = t.space_id AND c.user_id = m.user_id))
+  AND (sqlc.narg(section_id)::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM sections c WHERE c.id = sqlc.narg(section_id)::uuid AND c.space_id = t.space_id AND c.user_id = m.user_id))
   AND (sqlc.narg(unread_marker)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages x WHERE x.id = sqlc.narg(unread_marker)::uuid AND x.thread_id = t.id))
 ON CONFLICT (thread_id, user_id) DO UPDATE SET
@@ -104,7 +105,7 @@ RETURNING thread_id;
 -- name: SetThreadPositions :many
 INSERT INTO thread_states (thread_id, user_id, space_id, position)
 SELECT t.id, m.user_id, t.space_id, o.position
-FROM unnest(sqlc.arg(chat_ids)::text[]) WITH ORDINALITY AS o(chat_id, position)
+FROM unnest(sqlc.arg(chat_ids)::uuid[]) WITH ORDINALITY AS o(chat_id, position)
 JOIN threads t ON t.id = o.chat_id
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id

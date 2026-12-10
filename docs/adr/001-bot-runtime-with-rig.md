@@ -67,7 +67,17 @@ The application owns adapter maintenance and the contracts it exposes. Runtime r
 
 Rig release compatibility, plugin-behavior parity, coding-worker behavior, redaction across all output paths, and crash recovery remain implementation acceptance work. The source investigation does not prove those properties end to end.
 
-This ADR records the accepted direction only. It does not create the crates, migrate callers, remove the existing jcode integration, select a Rig release, or change dependencies.
+This ADR records the accepted direction only. It does not migrate callers, remove the existing jcode integration, or change dependencies.
+
+## As built
+
+Recorded 2026-12-10.
+
+- **Crates.** `bot-runtime` is the contract: the domain types, `Runtime` (what the application calls) and the traits a host implements (`Host`, `Session`, `Work` and the store traits). `bot-runtime-rig` is the runtime: `RigRuntime<H>` holds every rule of bot conversations and runs over a host `H`, the workers and the model turn. The host is `pairidaezad-engine`.
+- **Rig release.** `rig-core` and `rig-agent` 0.47.2. No Rig type appears in a public item of `bot-runtime-rig`.
+- **The transcript is the model's history.** A run reads the newest 50 messages of its thread from the host and sends them as Rig's messages: the bot's own replies as assistant turns with their tool calls, everyone else's words as user turns under their names. No Rig state is stored between runs.
+- **How a question waits.** `ask_user` is a Rig tool. A valid call ends the run: its reply is stored with the question and the unanswered tool call, and the run waits on its person. The answer is written into the question and becomes the call's result; the run is queued again and reads it from the transcript as that tool result.
+- **Tests.** Model flows are recorded once from the configured provider with `rig-cassette` and replayed. `bot-runtime-testsupport` holds the verifications a host runs over its own data.
 
 ## References
 

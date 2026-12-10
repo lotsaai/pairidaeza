@@ -1,44 +1,60 @@
-//! The engine: the tenancy, bots, transcripts, credentials and key management services, and the operations whose effects cross
-//! them.
+//! The engine: the tenancy, bots, transcripts, runs, credentials and key management services, the bot runtime it hosts, and the
+//! operations whose effects cross them.
 //!
-//! Each service owns its own rows and rules, and none calls another. Whatever one service's change must cause in another happens
-//! here, in one transaction: a default space starts with the default bot and its conversation, a new bot starts a conversation, and
-//! a deleted bot takes its conversation and its place in groups with it.
+//! Each service owns its own rows and rules, and none calls another. The bot runtime owns every rule of bot conversations and runs,
+//! over the engine's data. Whatever a change of the engine's settings must cause in the runtime happens here, in one unit of work on
+//! the host: a default space starts with the default bot and its conversation, a new bot starts a conversation, and a deleted bot
+//! takes its conversation and its place in groups with it.
 
+use bot_runtime::{Bot, BotId, Host, Runtime, Session, SpaceId, Work};
 use deadpool_postgres::{Pool, Transaction};
+use futures_util::FutureExt;
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
-use protocol::{Create, CreateBot, Organization, StoredBot, User};
+use pairidaezad_storage::Listener;
+use protocol::{BotDefinition, Create, CreateBot, Organization, SaveModelCredential, StoredBot, User};
+use uuid::Uuid;
 
-use crate::{Bots, Credentials, Identity, KeyManagement, Result, Tenancy, Transcripts, tenancy::DefaultSpace};
+use crate::{
+  Bots, Credentials, Error, Identity, KeyManagement, Result, Runs, Tenancy, Transcripts,
+  host::{Postgres, PostgresHost, PostgresStore},
+  ids::Named,
+  tenancy::DefaultSpace,
+};
 
-/// The application's services over one database, cipher and search index.
+/// The application's services over one database, cipher and search index, and the bot runtime `R` they host.
 #[derive(Clone, Debug)]
-pub struct Engine {
+pub struct Engine<R> {
   /// Users, organizations and spaces.
   pub tenancy: Tenancy,
   /// The bots of each space.
   pub bots: Bots,
-  /// The conversations of each space and their messages.
+  /// Each person's own state of their chats, and the search of a space's messages.
   pub transcripts: Transcripts,
   /// Each user's model API keys, sealed under the user's keyring.
   pub credentials: Credentials,
   /// The keyrings that seal each space's content and each user's credentials.
   pub keys: KeyManagement,
-  pool: Pool,
+  /// The sealed task prompts of each space.
+  pub runs: Runs,
+  pub(crate) runtime: R,
+  pub(crate) host: PostgresHost,
 }
 
-impl Engine {
-  /// The services over the database behind `pool`, sealing content with `cipher` and indexing messages with `index`, without
-  /// accessing any of them.
-  pub fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex) -> Self {
+impl<R: Runtime<Host = PostgresHost>> Engine<R> {
+  /// The services over the database behind `pool`, sealing content with `cipher`, indexing messages with `index` and hearing of new
+  /// events through `listener`, and the bot runtime `runtime` builds over them, without accessing any of them.
+  pub fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex, listener: Listener, runtime: impl FnOnce(PostgresHost) -> R) -> Self {
+    let host = PostgresHost::new(Postgres::new(pool.clone(), cipher.clone(), index.clone()), listener);
     Self {
       tenancy: Tenancy::new(pool.clone()),
       bots: Bots::new(pool.clone()),
       transcripts: Transcripts::new(pool.clone(), cipher.clone(), index),
       credentials: Credentials::new(pool.clone(), cipher.clone()),
-      keys: KeyManagement::new(pool.clone(), cipher),
-      pool,
+      keys: KeyManagement::new(pool.clone(), cipher.clone()),
+      runs: Runs::new(pool, cipher),
+      runtime: runtime(host.clone()),
+      host,
     }
   }
 
@@ -49,18 +65,18 @@ impl Engine {
   ///
   /// # Errors
   /// Returns a database or serialization error.
-  pub async fn sign_in(&self, identity: &Identity, profile: &User) -> Result<String> {
-    let mut client = self.pool.get().await?;
-    let transaction = client.transaction().await?;
-    let user_id = self.tenancy.upsert_user(&transaction, identity, profile).await?;
+  pub async fn sign_in(&self, identity: &Identity, profile: &User) -> Result<Uuid> {
+    let mut session = self.host.session().await?;
+    let mut work = session.begin().await?;
+    let user_id = self.tenancy.upsert_user(work.client(), identity, profile).await?;
     if let Some(space) = self
       .tenancy
-      .found_personal_organization(&transaction, &user_id, &profile.name)
+      .found_personal_organization(work.client(), user_id, &profile.name)
       .await?
     {
-      self.seed_default_space(&transaction, &space, &user_id).await?;
+      self.seed_default_space(&mut work, &space, user_id).await?;
     }
-    transaction.commit().await?;
+    work.commit().await?;
     Ok(user_id)
   }
 
@@ -69,55 +85,77 @@ impl Engine {
   /// # Errors
   /// Returns a missing user, database or serialization error.
   pub async fn create_organization(&self, identity: &Identity, request: Create) -> Result<Organization> {
-    let mut client = self.pool.get().await?;
-    let user_id = self.tenancy.user_id(&client, identity).await?;
-    let transaction = client.transaction().await?;
-    let space = self.tenancy.found_team_organization(&transaction, &user_id, &request.name).await?;
-    self.seed_default_space(&transaction, &space, &user_id).await?;
-    transaction.commit().await?;
-    self.tenancy.organization(&client, &user_id, &space.organization_id).await
+    let mut session = self.host.session().await?;
+    let user_id = self.tenancy.user_id(session.client(), identity).await?;
+    let mut work = session.begin().await?;
+    let space = self.tenancy.found_team_organization(work.client(), user_id, &request.name).await?;
+    self.seed_default_space(&mut work, &space, user_id).await?;
+    work.commit().await?;
+    self.tenancy.organization(session.client(), user_id, space.organization_id).await
   }
 
-  /// Create a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space.
+  /// Store the caller's model connection `id`, refusing a provider the bot runtime does not serve.
+  ///
+  /// # Errors
+  /// Returns an unsupported-provider error, a missing-key error for a new connection without a key, or the errors of saving.
+  pub async fn save_connection(&self, caller: &Identity, id: &str, request: SaveModelCredential) -> Result<()> {
+    if !self.runtime.serves(&request.provider) {
+      return Err(Error::UnsupportedProvider {
+        provider: request.provider,
+      });
+    }
+    self.credentials.save(caller, id, request).await
+  }
+
+  /// Create a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space. When a model is
+  /// set up for the caller, the bot introduces itself in its conversation.
   ///
   /// # Errors
   /// Returns an invalid relationship, database, or serialization error.
   pub async fn create_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
-    let mut client = self.pool.get().await?;
-    let transaction = client.transaction().await?;
-    let created = self.bots.insert(&transaction, caller, request).await?;
-    self
-      .transcripts
-      .open_direct(&transaction, &created.organization_id, &created.bot.space_id, &created.bot.id)
-      .await?;
-    transaction.commit().await?;
-    Ok(created.bot)
+    let mut session = self.host.session().await?;
+    let mut work = session.begin().await?;
+    let stored = self.bots.insert(work.client(), caller, request).await?;
+    let bot = Bot {
+      id: stored.id.named()?,
+      parent_bot_id: stored.parent_bot_id.as_deref().map(Named::named).transpose()?,
+      definition: stored.definition.clone(),
+    };
+    let space: SpaceId = stored.space_id.named()?;
+    // Boxed: the compiler cannot yet prove a future over a unit of work is `Send` for every lifetime (rust-lang/rust#100013).
+    self.runtime.start_bot(&mut work, Some(caller), &bot, &space).boxed().await?;
+    work.commit().await?;
+    Ok(stored)
   }
 
-  /// Delete a bot, with its own conversation and its place in group chats; bots it created stay, without a parent, and a group left
-  /// under two bots is dissolved.
+  /// Delete a bot, with its own conversation and its place in group chats; bots it created stay, without a parent, and a group its
+  /// leaving would leave under two bots is deleted.
   ///
   /// # Errors
   /// Returns a default-bot, missing bot, or database error.
   pub async fn delete_bot(&self, caller: &Identity, id: &str) -> Result<()> {
-    let mut client = self.pool.get().await?;
-    let transaction = client.transaction().await?;
-    let space_id = self.bots.delete(&transaction, caller, id).await?;
-    self.transcripts.dissolve_small_groups(&transaction, &space_id).await?;
-    transaction.commit().await?;
+    let bot: BotId = id.parse().map_err(Error::UnknownId)?;
+    let mut session = self.host.session().await?;
+    let mut work = session.begin().await?;
+    self.runtime.end_bot(&mut work, &bot).boxed().await?;
+    self.bots.delete(work.client(), caller, *bot.as_ref()).await?;
+    work.commit().await?;
     Ok(())
   }
 
-  /// Starts a default space off with the default bot and its conversation.
-  async fn seed_default_space(&self, transaction: &Transaction<'_>, space: &DefaultSpace, user_id: &str) -> Result<()> {
-    let bot_id = self
+  /// Starts a default space off with the default bot and its conversation; the bot introduces itself to nobody.
+  async fn seed_default_space(&self, work: &mut PostgresStore<Transaction<'_>>, space: &DefaultSpace, user_id: Uuid) -> Result<()> {
+    let id = self
       .bots
-      .insert_default(transaction, &space.organization_id, &space.space_id, user_id)
+      .insert_default(work.client(), space.organization_id, space.space_id, user_id)
       .await?;
-    self
-      .transcripts
-      .open_direct(transaction, &space.organization_id, &space.space_id, &bot_id)
-      .await
+    let bot = Bot {
+      id: BotId::from(id),
+      parent_bot_id: None,
+      definition: BotDefinition::default(),
+    };
+    let space = SpaceId::from(space.space_id);
+    Ok(self.runtime.start_bot(work, None, &bot, &space).boxed().await?)
   }
 }
 
@@ -166,7 +204,7 @@ mod tests {
     assert_eq!(stored.get::<_, Option<String>>(1).as_deref(), Some("https://example.com/ada.png"));
     assert_eq!(stored.get::<_, Option<String>>(2).as_deref(), Some("en"));
 
-    let organizations = engine.tenancy.organizations(&user_id).await.expect("organizations");
+    let organizations = engine.tenancy.organizations(user_id).await.expect("organizations");
     assert_eq!(organizations.len(), 1);
     let organization = &organizations[0];
     assert_eq!(organization.name, "Ada");

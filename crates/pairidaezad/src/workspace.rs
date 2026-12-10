@@ -16,9 +16,9 @@ use axum_extra::{
   headers::{Authorization, authorization::Bearer},
 };
 use pairidaezad_engine::Identity;
-use protocol::{Chat, Organization, OrganizationRole, Section, StoredBot, User};
+use protocol::{Chat, ModelConnectionView, ModelRole, ModelRoles, Organization, OrganizationRole, Section, StoredBot, User};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -102,6 +102,30 @@ fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
   Ok(())
 }
 
+/// Puts the caller's stored connections and role choices into the `models` document, keeping the fields of each role the server does
+/// not store.
+fn overlay_models(document: &mut MockDocument, connections: &[ModelConnectionView], roles: &ModelRoles) -> Result<()> {
+  document.state.insert("connections".into(), serde_json::to_value(connections)?);
+  let stored = serde_json::to_value(roles)?;
+  let mut views = match document.state.remove("roles") {
+    Some(Value::Object(views)) => views,
+    _ => Map::new(),
+  };
+  for role in ModelRole::ALL {
+    let name = role.as_ref();
+    let mut view = match views.remove(name) {
+      Some(Value::Object(view)) => view,
+      _ => Map::new(),
+    };
+    if let Some(Value::Object(choices)) = stored.get(name) {
+      view.extend(choices.clone());
+    }
+    views.insert(name.into(), Value::Object(view));
+  }
+  document.state.insert("roles".into(), Value::Object(views));
+  Ok(())
+}
+
 #[utoipa::path(get, path = "/data/bootstrap", operation_id = "bootstrapWorkspace", tag = "Workspace",
   security(("bearer" = [])), responses((status = 200, body = Bootstrap), (status = 401, body = String), (status = 500, body = String)))]
 async fn bootstrap(
@@ -110,8 +134,16 @@ async fn bootstrap(
   TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
 ) -> Result<Json<Bootstrap>> {
   let durable = api.durable(&claims, bearer.token()).await?;
+  let identity = Identity::from(claims.clone());
+  let connections = api.engine.credentials.connections(&identity).await?;
+  let roles = api.engine.credentials.roles(&identity).await?;
   let mut documents = api.documents.snapshot(claims.iss, claims.sub).await;
-  overlay(documents.get_mut("workspace").ok_or(Error::MissingWorkspace)?, &durable)?;
+  overlay(documents.get_mut("workspace").ok_or(Error::MissingFixture("workspace"))?, &durable)?;
+  overlay_models(
+    documents.get_mut("models").ok_or(Error::MissingFixture("models"))?,
+    &connections,
+    &roles,
+  )?;
   Ok(Json(Bootstrap {
     user: durable.user,
     documents,

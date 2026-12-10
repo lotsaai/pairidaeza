@@ -4,3 +4,4 @@ target/
 node_modules
 .DS_Store
 *.local.toml
+app/testing/recordings/

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
-#MISE description="Run the app in the browser from the NSH dev server, with hot reload"
+#MISE description="Run the app in the browser with hot reload: open http://127.0.0.1:17811/, where webui serves sign-in, the API and the NSH dev server's pages"
 #MISE daemons=["webui"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
 
-# The registered callback's origin: sign-in returns here, and the page's /auth and /api go to the webui daemon (nsh.json web.proxy).
-exec nsh dev --target web --port 17811 "$@"
+# webui on PAIRIDAEZA_WEB_URL, the registered callback's origin, sends every path it does not answer here.
+exec nsh dev --target web --port 17815 "$@"

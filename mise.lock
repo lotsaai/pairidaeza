@@ -339,15 +339,6 @@ version = "0.1.0"
 backend = "cargo:docsrs-mcp"
 specifiers = ["latest"]
 
-[[tools."cargo:https://github.com/casualjim/nsh"]]
-version = "branch:web-proxy-nightly"
-backend = "cargo:https://github.com/casualjim/nsh"
-specifiers = ["branch:web-proxy-nightly"]
-
-[tools."cargo:https://github.com/casualjim/nsh".options]
-bin = "nsh"
-crate = "nsh-cli"
-
 [[tools."cargo:sqlx-cli"]]
 version = "0.9.1"
 backend = "cargo:sqlx-cli"
@@ -428,6 +419,77 @@ checksum = "sha256:8b19915524c93a89923556c1420c5bda4424c0045183654deeba0df250252
 url = "https://github.com/jdx/fnox/releases/download/v1.51.0/fnox-x86_64-pc-windows-msvc.zip"
 signer = "sigstore-oidc:https://github.com/jdx/fnox/.github/workflows/release.yml"
 repository_ids = { repository = "1078762196" }
+
+[[tools."github:longbridge/nsh"]]
+version = "nightly"
+backend = "github:longbridge/nsh"
+specifiers = ["nightly"]
+
+[tools."github:longbridge/nsh"."platforms.linux-arm64"]
+checksum = "sha256:8cff46c41548986c4eab233e25c2045a2fb7eddead80a6fe7d84c53c3a1cd769"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874569"
+
+[tools."github:longbridge/nsh"."platforms.linux-arm64-musl"]
+checksum = "sha256:8cff46c41548986c4eab233e25c2045a2fb7eddead80a6fe7d84c53c3a1cd769"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874569"
+
+[tools."github:longbridge/nsh"."platforms.linux-x64"]
+checksum = "sha256:81ca0a81253879c6b7af5735561d1c916275ac70c41c457c58c060f335f895f9"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874681"
+
+[tools."github:longbridge/nsh"."platforms.linux-x64-baseline"]
+checksum = "sha256:81ca0a81253879c6b7af5735561d1c916275ac70c41c457c58c060f335f895f9"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874681"
+
+[tools."github:longbridge/nsh"."platforms.linux-x64-musl"]
+checksum = "sha256:81ca0a81253879c6b7af5735561d1c916275ac70c41c457c58c060f335f895f9"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874681"
+
+[tools."github:longbridge/nsh"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:81ca0a81253879c6b7af5735561d1c916275ac70c41c457c58c060f335f895f9"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874681"
+
+[tools."github:longbridge/nsh"."platforms.macos-arm64"]
+checksum = "sha256:ec07ce9dc528ca2a984e9059795cecfad2286532a915f1946b1e3f115a429b5d"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874825"
+
+[tools."github:longbridge/nsh"."platforms.macos-x64"]
+checksum = "sha256:22683a0c8ba5bfbae113c1dd3204f8fe1d8394355b674920aa1c1d914206e0a5"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-macos-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874863"
+
+[tools."github:longbridge/nsh"."platforms.macos-x64-baseline"]
+checksum = "sha256:22683a0c8ba5bfbae113c1dd3204f8fe1d8394355b674920aa1c1d914206e0a5"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-macos-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859874863"
+
+[tools."github:longbridge/nsh"."platforms.windows-x64"]
+checksum = "sha256:81b208a7b9618203edfe80850d2ce52d948f8bbf3e5821cb3f7ff67b10e7332c"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859875374"
+
+[tools."github:longbridge/nsh"."platforms.windows-x64-baseline"]
+checksum = "sha256:81b208a7b9618203edfe80850d2ce52d948f8bbf3e5821cb3f7ff67b10e7332c"
+checksum_source = "mise-versions"
+url = "https://github.com/longbridge/nsh/releases/download/nightly/nsh-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/longbridge/nsh/releases/assets/859875374"
 
 [[tools.go]]
 version = "1.27.4"

@@ -33,7 +33,7 @@ impl Api {
   pub(crate) async fn organizations(&self, claims: &AccessClaims, profile: &User) -> Result<Vec<Organization>> {
     let identity = Identity::from(claims.clone());
     let user_id = self.engine.sign_in(&identity, profile).await?;
-    Ok(self.engine.tenancy.organizations(&user_id).await?)
+    Ok(self.engine.tenancy.organizations(user_id).await?)
   }
 }
 

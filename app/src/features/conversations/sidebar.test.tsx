@@ -1,5 +1,20 @@
 import { type App, expect, test } from "nsh/test";
-import { createBot, open, unique } from "../../../testing/test-app";
+import activityFilters from "../../../testing/recordings/sidebar-activity-filters.recording.json";
+import altUp from "../../../testing/recordings/sidebar-alt-up.recording.json";
+import createMenu from "../../../testing/recordings/sidebar-create-menu.recording.json";
+import dragReorder from "../../../testing/recordings/sidebar-drag-reorder.recording.json";
+import escapeSearch from "../../../testing/recordings/sidebar-escape-search.recording.json";
+import group from "../../../testing/recordings/sidebar-group.recording.json";
+import newSpaceDialog from "../../../testing/recordings/sidebar-new-space-dialog.recording.json";
+import panelOverChat from "../../../testing/recordings/sidebar-panel-over-chat.recording.json";
+import panelResize from "../../../testing/recordings/sidebar-panel-resize.recording.json";
+import panelWidest from "../../../testing/recordings/sidebar-panel-widest.recording.json";
+import pin from "../../../testing/recordings/sidebar-pin.recording.json";
+import railDrag from "../../../testing/recordings/sidebar-rail-drag.recording.json";
+import railToggle from "../../../testing/recordings/sidebar-rail-toggle.recording.json";
+import sectionRecording from "../../../testing/recordings/sidebar-section.recording.json";
+import spaces from "../../../testing/recordings/sidebar-spaces.recording.json";
+import { open, showChatsTop, showInChats } from "../../../testing/test-app";
 import {
   activityAttention,
   appliedFilters,
@@ -14,7 +29,7 @@ import {
 const wideWindow = { width: 1280, height: 800 };
 
 test("the + menu filters bots, and New bot hides unless the query matches it", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: createMenu });
   await app.press("role:button[Create]");
   await app.waitFor("text:New group chat");
   await app.waitFor("text:New private space");
@@ -27,14 +42,14 @@ test("the + menu filters bots, and New bot hides unless the query matches it", a
 });
 
 test("New private space opens its dialog from the + menu", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: newSpaceDialog });
   await app.press("role:button[Create]");
   await app.press("text:New private space");
   await app.waitFor("text:New space");
 });
 
 test("Escape closes the search field", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: escapeSearch });
   await app.press("role:button[Search]");
   await app.waitFor("label:Search chats");
   await app.keyboard.press("escape");
@@ -42,7 +57,7 @@ test("Escape closes the search field", async () => {
 });
 
 test("activity filters show as chips, narrow the runs and reset together", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: activityFilters });
   await app.press("role:button[Activity]");
   await app.press("role:button[Search]");
   await app.press("role:button[Filters]");
@@ -72,15 +87,15 @@ const above = (app: App, a: string, b: string) => {
 };
 
 test("Alt+Up moves a bot row up within its group, and stops at the top", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
-  const lower = unique("Lower");
-  const upper = unique("Upper");
-  await createBot(app, lower);
-  await createBot(app, upper);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: altUp });
+  const lower = "Keys lower";
+  const upper = "Keys upper";
   await app.press(`role:button[${lower}]`);
   expect(above(app, upper, lower)).toBe(true);
   await app.keyboard.press("alt+up");
   await app.waitUntil(() => above(app, lower, upper));
+  // The press scrolled the list to the row: from the top it draws every row the row passes on its way up.
+  await showChatsTop(app);
   // Up past every row of the group, then once more: the row stays where it is.
   let before: string[] = [];
   while (JSON.stringify(before) !== JSON.stringify(app.texts())) {
@@ -92,11 +107,9 @@ test("Alt+Up moves a bot row up within its group, and stops at the top", async (
 });
 
 test("dragging a bot row above another reorders them", async () => {
-  const app = await open("../../../App.tsx", { ...wideWindow, platform: "macos" });
-  const lower = unique("Lower");
-  const upper = unique("Upper");
-  await createBot(app, lower);
-  await createBot(app, upper);
+  const app = await open("../../../App.tsx", { ...wideWindow, platform: "macos", recording: dragReorder });
+  const lower = "Drag lower";
+  const upper = "Drag upper";
   expect(above(app, upper, lower)).toBe(true);
   await app.drag(`role:button[${lower}]`, { y: -64 });
   await app.waitUntil(() => above(app, lower, upper));
@@ -111,38 +124,38 @@ function listedBetween(app: App, title: string, from: string, to: string) {
 }
 
 test("a pin survives a new session", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
-  const name = unique("Pinned");
-  await createBot(app, name);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: pin });
+  const name = "Pin keeper";
   expect(listedBetween(app, name, "Pinned", "Chats")).toBe(false);
   await app.rightClick(`role:button[${name}]`);
   await app.press("role:menuitem[Pin]");
+  await showChatsTop(app);
   await app.waitUntil(() => listedBetween(app, name, "Pinned", "Operations"));
-  const fresh = await open("../../../App.tsx", wideWindow);
+  const fresh = await open("../../../App.tsx", { ...wideWindow, recording: pin });
   await fresh.waitFor(`role:button[${name}]`);
   expect(listedBetween(fresh, name, "Pinned", "Operations")).toBe(true);
 });
 
 test("a new section holds its chat in a new session", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
-  const name = unique("Sectioned");
-  const section = unique("Section");
-  await createBot(app, name);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: sectionRecording });
+  const name = "Sectioned";
+  const section = "Field notes";
   await app.rightClick(`role:button[${name}]`);
   await app.press("role:menuitem[Move to]");
   await app.press("text:New section…");
   await app.type("label:Section name", section);
   await app.keyboard.press("enter");
+  await showChatsTop(app);
   await app.waitFor(`role:button[${section}]`);
   await app.waitUntil(() => listedBetween(app, name, section, "Chats"));
-  const fresh = await open("../../../App.tsx", wideWindow);
+  const fresh = await open("../../../App.tsx", { ...wideWindow, recording: sectionRecording });
   await fresh.waitFor(`role:button[${section}]`);
   expect(listedBetween(fresh, name, section, "Chats")).toBe(true);
 });
 
 test("a new group chat is listed in a new session", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
-  const name = unique("Crew");
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: group });
+  const name = "Night shift";
   await app.press("role:button[Create]");
   await app.press("text:New group chat");
   await app.type("label:Name", name);
@@ -150,12 +163,12 @@ test("a new group chat is listed in a new session", async () => {
   await app.press("role:checkbox[Add Researcher group]");
   await app.press("role:button[Create group]");
   await app.waitFor(`text:${name}`);
-  const fresh = await open("../../../App.tsx", wideWindow);
+  const fresh = await open("../../../App.tsx", { ...wideWindow, recording: group });
   await fresh.waitFor(`text:${name}`);
 });
 
 test("the toggle folds the sidebar to a rail of tiles and back", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: railToggle });
   await app.waitFor("role:button[Operations]");
   await app.press("role:button[Minimize bots]");
   await app.waitFor("role:button[Show bots]");
@@ -166,13 +179,13 @@ test("the toggle folds the sidebar to a rail of tiles and back", async () => {
 });
 
 test("dragging the sidebar's edge below the snap width folds it to the rail", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: railDrag });
   await app.drag("label:Resize bots sidebar", { x: -250 });
   await app.waitFor("role:button[Show bots]");
 });
 
 test("dragging the details panel's edge resizes it and saves the width", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: panelResize });
   await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.drag("label:Resize panel", { x: -100 });
@@ -181,7 +194,7 @@ test("dragging the details panel's edge resizes it and saves the width", async (
 
 test("dragging the details panel's edge far left widens it to all the room the sidebar leaves", async () => {
   const sidebarWidth = 316;
-  const app = await open("../../../App.tsx", wideWindow);
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: panelWidest });
   await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.drag("label:Resize panel", { x: -2000 });
@@ -189,22 +202,22 @@ test("dragging the details panel's edge far left widens it to all the room the s
 });
 
 test("the details panel keeps its resize edge when it sits over the chat", async () => {
-  const app = await open("../../../App.tsx", { width: 800, height: 800 });
+  const app = await open("../../../App.tsx", { width: 800, height: 800, recording: panelOverChat });
   await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Chief of Staff details]");
   await app.waitFor("label:Resize panel");
 });
 
 test("with several spaces, headers name the space, and its actions delete it", async () => {
-  const app = await open("../../../App.tsx", wideWindow);
-  const name = unique("Support");
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: spaces });
+  const name = "Support";
   await app.press("role:button[Create]");
   await app.press("text:New private space");
   await app.type("label:Name", name);
   await app.press("role:button[Create space]");
-  await app.waitFor(`role:button[Actions for ${name}]`);
   await app.waitFor("role:button[Personal, Pinned]");
   expect(app.shows("role:button[Actions for Personal]")).toBe(true);
+  await showInChats(app, `role:button[Actions for ${name}]`);
   app.onDialog((dialog) => {
     expect(dialog.title).toBe(`Delete "${name}"?`);
     return "Delete space";

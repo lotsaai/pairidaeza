@@ -15,13 +15,19 @@ pairidaeza-cipher.workspace = true
 pairidaeza-search.workspace = true
 pairidaezad-storage.workspace = true
 protocol.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
 tokio-postgres.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+bot-runtime-rig.workspace = true
+bot-runtime-testsupport.workspace = true
 pairidaeza-secrets.workspace = true
 secret-vault-value.workspace = true
 test-context.workspace = true

@@ -9,6 +9,7 @@ use deadpool_postgres::Client;
 use pairidaeza_cipher::{BeaconBits, ContentCipher, EntityKind, FieldName, FieldSpec};
 use pairidaezad_storage::{CountIndexedMessages, CountMatchingMessages, ListSearchCandidates, ListSearchCandidatesRow};
 use tokio::task;
+use uuid::Uuid;
 
 use crate::{ANALYZER_VERSION, Result, Term, TextAnalyzer};
 
@@ -23,7 +24,7 @@ static SEARCH_TERMS: FieldSpec =
   FieldSpec::new(EntityKind::from_static("messages"), FieldName::from_static("search_terms")).with_beacon_bits(BEACON_BITS);
 
 /// How many candidates a search decrypts and ranks: the newest that hold every query term.
-// shortcut: a fixed window of the 500 newest matches, as the reference app scans (5 pages of 100); older matches of a frequent term
+// shortcut: a fixed window of the 500 newest matches (5 pages of 100); older matches of a frequent term
 // are not ranked. Upgrade to paging by score once spaces outgrow it.
 const CANDIDATES: i64 = 500;
 
@@ -104,7 +105,7 @@ impl SearchIndex {
   ///
   /// # Errors
   /// Returns an error when lindera fails, or the space's keyring cannot be opened, created or given a beacon version.
-  pub async fn tokens(&self, space_id: &str, texts: Vec<String>) -> Result<SearchTokens> {
+  pub async fn tokens(&self, space_id: Uuid, texts: Vec<String>) -> Result<SearchTokens> {
     let analyzer = Arc::clone(&self.analyzer);
     let forms = task::spawn_blocking(move || -> Result<Vec<String>> {
       let mut forms = BTreeSet::new();
@@ -117,7 +118,7 @@ impl SearchIndex {
     let tokens = if forms.is_empty() {
       Vec::new()
     } else {
-      self.cipher.beacons(space_id, &SEARCH_TERMS, &forms).await?
+      self.cipher.beacons(&space_id.to_string(), &SEARCH_TERMS, &forms).await?
     };
     Ok(SearchTokens {
       tokens,
@@ -130,13 +131,14 @@ impl SearchIndex {
   ///
   /// # Errors
   /// Returns an error when lindera fails, the space's keyring cannot be opened, or a query fails.
-  pub async fn search(&self, client: &Client, space_id: &str, query: &str) -> Result<Candidates> {
+  pub async fn search(&self, client: &Client, space_id: Uuid, query: &str) -> Result<Candidates> {
     let terms = self.analyzer.query_terms(query)?;
+    let keyring = space_id.to_string();
     let mut probes = Vec::with_capacity(terms.len());
     for forms in &terms {
       let mut term = Vec::new();
       for form in forms {
-        term.extend(self.cipher.beacon_probes(space_id, &SEARCH_TERMS, form).await?);
+        term.extend(self.cipher.beacon_probes(&keyring, &SEARCH_TERMS, form).await?);
       }
       probes.push(term);
     }

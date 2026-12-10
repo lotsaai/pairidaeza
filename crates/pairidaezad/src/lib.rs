@@ -9,6 +9,7 @@ mod credentials;
 mod error;
 mod messages;
 mod mock_api;
+mod runs;
 mod search;
 mod server;
 mod tenancy;

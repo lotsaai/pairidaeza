@@ -264,8 +264,8 @@ async fn proxy(
     tracing::warn!(%status, "browser API proxy received an unsuccessful response");
   }
   let content_type = response.headers().get(CONTENT_TYPE).cloned();
-  let body = response.bytes().await.map_err(internal)?;
-  let mut result = Response::new(Body::from(body));
+  // Streamed through unbuffered, so a chat's server-sent events reach the browser as the API sends them.
+  let mut result = Response::new(Body::from_stream(response.bytes_stream()));
   *result.status_mut() = status;
   if let Some(content_type) = content_type {
     result.headers_mut().insert(CONTENT_TYPE, content_type);

@@ -1,4 +1,6 @@
+use bot_runtime::Error as RuntimeError;
 use protocol::{Organization, Space, StoredBot};
+use uuid::Uuid;
 
 /// Application operation failure.
 #[derive(Debug, thiserror::Error)]
@@ -34,7 +36,7 @@ pub enum Error {
   #[error("thread {id} has no title")]
   UntitledThread {
     /// The thread's identifier.
-    id: String,
+    id: Uuid,
   },
   /// A different writer updated this bot.
   #[error("bot revision conflict")]
@@ -46,8 +48,11 @@ pub enum Error {
   #[error("unknown stored message role")]
   UnknownMessageRole(#[source] bot_runtime::Error),
   /// A message identifier or cursor is not a UUIDv7.
-  #[error(transparent)]
-  InvalidMessageId(#[from] bot_runtime::Error),
+  #[error("message identifier is not a UUIDv7")]
+  InvalidMessageId(#[source] RuntimeError),
+  /// Text that is no UUID was given as a bot, thread, space or person identifier, so nothing has that identifier.
+  #[error("no bot, thread, space or person has that identifier")]
+  UnknownId(#[source] bot_runtime::Error),
   /// A new message's identifier is more than five minutes from the server's clock.
   #[error("message identifier is too far from the server clock")]
   MessageIdClock,
@@ -60,9 +65,33 @@ pub enum Error {
   /// The question was already answered with another action.
   #[error("the question is already answered")]
   AlreadyAnswered,
-  /// An imported message's age reaches before the clock's earliest time.
-  #[error("an imported message is older than the clock can represent")]
-  ImportedTime,
+  /// Another worker took over the run under a newer fence, so this worker's write was refused.
+  #[error("the run's lease was lost")]
+  LeaseLost,
+  /// No model is set up for the sender: no bot the message reaches resolves a model on one of their connections.
+  #[error("connect a model to chat")]
+  ModelRequired,
+  /// No model adapter serves the provider a connection names.
+  #[error("no model adapter serves provider {provider:?}")]
+  UnsupportedProvider {
+    /// The provider named.
+    provider: String,
+  },
+  /// A new connection was saved without its key.
+  #[error("a new connection needs its key")]
+  MissingKey,
+  /// The question waits on another person's answer.
+  #[error("the question waits on another person")]
+  NotYours,
+  /// The run cannot be run again: it did not fail, it is not a reply to people, it was already retried, or the chat moved on.
+  #[error("the run cannot be retried")]
+  NotRetryable,
+  /// A stored run status or trigger this version does not know.
+  #[error("unknown stored run value")]
+  UnknownRunValue(#[source] bot_runtime::Error),
+  /// A connection outside the pool could not be opened.
+  #[error(transparent)]
+  Storage(#[from] pairidaezad_storage::Error),
   /// A sealed value could not be sealed or opened.
   #[error(transparent)]
   Cipher(#[from] pairidaeza_cipher::Error),
@@ -84,7 +113,37 @@ pub enum Error {
   /// Stored timestamp is outside the supported range.
   #[error(transparent)]
   Timestamp(#[from] jiff::Error),
+  /// The bot runtime failed in a way that is not the engine's own failure.
+  #[error("the bot runtime failed")]
+  Runtime(#[source] RuntimeError),
 }
 
 /// Application operation result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl From<RuntimeError> for Error {
+  /// The runtime's refusal as the engine's of the same name, and the engine's own failure back out of the runtime that carried it.
+  fn from(error: RuntimeError) -> Self {
+    match error {
+      RuntimeError::NotFound => Self::NotFound,
+      RuntimeError::Forbidden => Self::Forbidden,
+      RuntimeError::ModelRequired => Self::ModelRequired,
+      RuntimeError::NotRetryable => Self::NotRetryable,
+      RuntimeError::NotYours => Self::NotYours,
+      RuntimeError::NotAsked => Self::NotAsked,
+      RuntimeError::AlreadyAnswered => Self::AlreadyAnswered,
+      RuntimeError::MessageIdClock => Self::MessageIdClock,
+      RuntimeError::MessageIdTaken => Self::MessageIdTaken,
+      RuntimeError::InvalidRelationship => Self::InvalidRelationship,
+      RuntimeError::BotThread => Self::BotThread,
+      RuntimeError::LeaseLost => Self::LeaseLost,
+      RuntimeError::IdSyntax { .. } => Self::UnknownId(error),
+      RuntimeError::MessageIdSyntax { .. } | RuntimeError::MessageIdVersion { .. } => Self::InvalidMessageId(error),
+      RuntimeError::Host(host) => match host.downcast::<Self>() {
+        Ok(own) => *own,
+        Err(other) => Self::Runtime(RuntimeError::Host(other)),
+      },
+      other => Self::Runtime(other),
+    }
+  }
+}

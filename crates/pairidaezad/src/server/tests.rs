@@ -9,7 +9,8 @@ use axum::{
 };
 use deadpool_postgres::Pool;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, encode};
-use protocol::User;
+use pairidaezad_engine::Identity;
+use protocol::{ModelChoice, ModelRole, ModelRoleChoices, User};
 use serde_json::{Value, json};
 use std::{env, process::Command};
 use test_context::{AsyncTestContext, test_context};
@@ -146,7 +147,37 @@ async fn call(app: &Router, method: &str, path: &str, subject: Option<&str>, bod
   (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
+/// Signs `subject` in and gives them a main model on a connection of theirs, so their messages are taken. Answers their first space.
 async fn sign_in(api: &Api, subject: &str) -> String {
+  let space = sign_in_without_model(api, subject).await;
+  let identity = Identity::from(AccessClaims {
+    iss: "issuer".into(),
+    sub: subject.into(),
+  });
+  let saved = json!({ "provider": "openai-compatible", "baseUrl": "https://models.test/v1", "apiKey": "test-key" });
+  api
+    .engine
+    .save_connection(
+      &identity,
+      "019b0a00-0000-7000-8000-000000000301",
+      serde_json::from_value(saved).unwrap(),
+    )
+    .await
+    .unwrap();
+  let main = ModelRoleChoices {
+    primary: Some(ModelChoice {
+      provider: "openai-compatible".into(),
+      model_id: "model-a".into(),
+      credential_id: Some("019b0a00-0000-7000-8000-000000000301".into()),
+      thinking_level: None,
+    }),
+    backups: Vec::new(),
+  };
+  api.engine.credentials.save_role(&identity, ModelRole::Main, &main).await.unwrap();
+  space
+}
+
+async fn sign_in_without_model(api: &Api, subject: &str) -> String {
   let claims = AccessClaims {
     iss: "issuer".into(),
     sub: subject.into(),
@@ -167,7 +198,14 @@ async fn api(database: &Database) -> Api {
     http: reqwest::Client::new(),
     userinfo: "http://127.0.0.1:1/userinfo".into(),
     documents: MockDocuments::new().unwrap(),
-    engine: Engine::new(database.pool.clone(), cipher.clone(), test_index(&cipher)),
+    engine: Engine::new(
+      database.pool.clone(),
+      cipher.clone(),
+      test_index(&cipher),
+      listener(&database.url).unwrap(),
+      RigRuntime::new,
+    ),
+    stop: CancellationToken::new(),
   }
 }
 
@@ -650,7 +688,14 @@ fn credential() -> Value {
 #[tokio::test]
 async fn saving_a_model_credential_answers_no_content(database: &mut Database) {
   let app = ada_app(database).await;
-  let (status, body) = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(credential())).await;
+  let (status, body) = call(
+    &app,
+    "PUT",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000401",
+    Some("ada"),
+    Some(credential()),
+  )
+  .await;
   assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
 }
 
@@ -658,7 +703,15 @@ async fn saving_a_model_credential_answers_no_content(database: &mut Database) {
 #[tokio::test]
 async fn deleting_a_model_credential_answers_no_content(database: &mut Database) {
   let app = ada_app(database).await;
-  let status = call(&app, "DELETE", "/api/v1/me/credentials/openai-1", Some("ada"), None).await.0;
+  let status = call(
+    &app,
+    "DELETE",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000401",
+    Some("ada"),
+    None,
+  )
+  .await
+  .0;
   assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
@@ -668,9 +721,15 @@ async fn a_model_credential_with_an_unknown_field_is_a_bad_request(database: &mu
   let app = ada_app(database).await;
   let mut body = credential();
   body["extra"] = json!(1);
-  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(body))
-    .await
-    .0;
+  let status = call(
+    &app,
+    "PUT",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000401",
+    Some("ada"),
+    Some(body),
+  )
+  .await
+  .0;
   assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -680,9 +739,15 @@ async fn a_model_credential_with_a_blank_key_is_a_bad_request(database: &mut Dat
   let app = ada_app(database).await;
   let mut body = credential();
   body["apiKey"] = json!("   ");
-  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", Some("ada"), Some(body))
-    .await
-    .0;
+  let status = call(
+    &app,
+    "PUT",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000401",
+    Some("ada"),
+    Some(body),
+  )
+  .await
+  .0;
   assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -700,8 +765,196 @@ async fn a_model_credential_with_a_malformed_id_is_a_bad_request(database: &mut 
 #[tokio::test]
 async fn saving_a_model_credential_without_a_bearer_token_is_unauthorized(database: &mut Database) {
   let app = ada_app(database).await;
-  let status = call(&app, "PUT", "/api/v1/me/credentials/openai-1", None, Some(credential()))
+  let status = call(
+    &app,
+    "PUT",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000401",
+    None,
+    Some(credential()),
+  )
+  .await
+  .0;
+  assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn following_a_chat_without_a_bearer_token_is_unauthorized(database: &mut Database) {
+  let api = api(database).await;
+  sign_in(&api, "ada").await;
+  let app = api.router();
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  let chat = chats[0]["id"].as_str().unwrap().to_owned();
+
+  let status = call(&app, "GET", &format!("/api/v1/chats/{chat}/events"), None, None).await.0;
+
+  assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn following_another_spaces_chat_is_not_found(database: &mut Database) {
+  let api = api(database).await;
+  sign_in(&api, "ada").await;
+  sign_in(&api, "bob").await;
+  let app = api.router();
+  let (_, bobs) = call(&app, "GET", "/api/v1/chats", Some("bob"), None).await;
+  let bobs_chat = bobs[0]["id"].as_str().unwrap().to_owned();
+
+  let status = call(&app, "GET", &format!("/api/v1/chats/{bobs_chat}/events?after=0"), Some("ada"), None)
     .await
     .0;
-  assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_message_from_someone_with_no_model_is_refused(database: &mut Database) {
+  let api = api(database).await;
+  sign_in_without_model(&api, "ada").await;
+  let app = api.router();
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  let chat = chats[0]["id"].as_str().unwrap().to_owned();
+  let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": "Hello" }] });
+
+  let status = call(&app, "POST", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), Some(message))
+    .await
+    .0;
+
+  assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Ada, signed in with a model, and her first chat with a message sent to it, whose run is queued. Answers the router, her space and
+/// the chat.
+async fn waiting_chat(database: &Database) -> (Router, String, String) {
+  let api = api(database).await;
+  let space = sign_in(&api, "ada").await;
+  let app = api.router();
+  let (_, chats) = call(&app, "GET", "/api/v1/chats", Some("ada"), None).await;
+  let chat = chats[0]["id"].as_str().unwrap().to_owned();
+  let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": "Hello" }] });
+  let sent = call(&app, "POST", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), Some(message)).await;
+  assert_eq!(sent.0, StatusCode::CREATED);
+  (app, space, chat)
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn stopping_a_chat_leaves_it_with_no_run_that_works(database: &mut Database) {
+  let (app, _, chat) = waiting_chat(database).await;
+
+  let status = call(&app, "POST", &format!("/api/v1/chats/{chat}/stop"), Some("ada"), None).await.0;
+
+  let (_, page) = call(&app, "GET", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), None).await;
+  assert_eq!((status, page["runs"].as_array().map(Vec::len)), (StatusCode::NO_CONTENT, Some(0)));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn retrying_a_run_that_did_not_fail_is_a_conflict(database: &mut Database) {
+  let (app, _, chat) = waiting_chat(database).await;
+  let (_, page) = call(&app, "GET", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), None).await;
+  let run = page["runs"][0]["id"].as_str().unwrap().to_owned();
+
+  let status = call(&app, "POST", &format!("/api/v1/chats/{chat}/runs/{run}/retry"), Some("ada"), None)
+    .await
+    .0;
+
+  assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn retrying_a_run_the_chat_does_not_have_is_not_found(database: &mut Database) {
+  let (app, _, chat) = waiting_chat(database).await;
+  let run = Uuid::now_v7();
+
+  let status = call(&app, "POST", &format!("/api/v1/chats/{chat}/runs/{run}/retry"), Some("ada"), None)
+    .await
+    .0;
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_spaces_activity_shows_a_chats_queued_run(database: &mut Database) {
+  let (app, space, chat) = waiting_chat(database).await;
+
+  let (status, activity) = call(&app, "GET", &format!("/api/v1/spaces/{space}/activity"), Some("ada"), None).await;
+
+  let shown = activity.as_array().unwrap().iter().find(|shown| shown["chatId"] == chat.as_str());
+  assert_eq!(
+    (status, shown.map(|shown| shown["runs"][0]["status"].clone())),
+    (StatusCode::OK, Some(json!("queued")))
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn another_spaces_activity_is_not_found(database: &mut Database) {
+  let api = api(database).await;
+  sign_in(&api, "ada").await;
+  let bobs = sign_in(&api, "bob").await;
+  let app = api.router();
+
+  let listed = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/activity"), Some("ada"), None)
+    .await
+    .0;
+  let followed = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/activity/events"), Some("ada"), None)
+    .await
+    .0;
+
+  assert_eq!((listed, followed), (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_space_uses_its_own_models_once_one_is_saved_and_forgets_them_when_told(database: &mut Database) {
+  let api = api(database).await;
+  let space = sign_in(&api, "ada").await;
+  let app = api.router();
+  let models = format!("/api/v1/spaces/{space}/models");
+  let choice = json!({ "provider": "openai-compatible", "modelId": "model-b", "credentialId": "019b0a00-0000-7000-8000-000000000301" });
+  let saved = call(
+    &app,
+    "PUT",
+    &format!("{models}/main"),
+    Some("ada"),
+    Some(json!({ "primary": choice, "backups": [] })),
+  )
+  .await
+  .0;
+  let (_, own) = call(&app, "GET", &models, Some("ada"), None).await;
+
+  let reset = call(&app, "PUT", &models, Some("ada"), Some(json!({ "overridden": false })))
+    .await
+    .0;
+
+  let (_, followed) = call(&app, "GET", &models, Some("ada"), None).await;
+  assert_eq!((saved, reset), (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
+  assert_eq!(
+    (own["overridden"].clone(), own["roles"]["main"]["primary"]["modelId"].clone()),
+    (json!(true), json!("model-b"))
+  );
+  assert_eq!(
+    (followed["overridden"].clone(), followed["roles"]["main"]["primary"].clone()),
+    (json!(false), Value::Null)
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn another_spaces_models_are_not_found(database: &mut Database) {
+  let api = api(database).await;
+  sign_in(&api, "ada").await;
+  let bobs = sign_in(&api, "bob").await;
+  let app = api.router();
+
+  let status = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/models"), Some("ada"), None)
+    .await
+    .0;
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
 }

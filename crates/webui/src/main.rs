@@ -1,10 +1,13 @@
 //! Browser server executable: serves the UI assets, OAuth login, browser sessions, and API forwarding.
 
 mod browser;
+mod dev_server;
 mod oauth_http;
 mod security;
 mod session_auth;
 mod session_data;
+
+use std::fs::File;
 
 use axum::{Router, routing::get};
 use confique::Config as _;
@@ -37,17 +40,21 @@ fn run() -> eyre::Result<()> {
     builder = builder.file(dir.join("pairidaeza").join("webui.toml"));
   }
   let config = builder.load()?;
-  std::fs::File::open(config.web_dist.join("index.html"))?;
   tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
     let shutdown = shutdown_signal()?;
     let pool = postgres_pool(config.database_url.expose_secret())?;
     let routes = browser::router(&config, pool).await?;
+    // The packaged application, or in development the dev server's pages with live updates.
+    let pages = match &config.dev_server {
+      Some(server) => dev_server::pages(server)?,
+      None => {
+        File::open(config.web_dist.join("index.html"))?;
+        Router::new().fallback_service(ServeDir::new(&config.web_dist))
+      }
+    };
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let bound = listener.local_addr()?;
-    let app = Router::new()
-      .route("/healthz", get(|| async { "ok" }))
-      .merge(routes)
-      .fallback_service(ServeDir::new(config.web_dist));
+    let app = Router::new().route("/healthz", get(|| async { "ok" })).merge(routes).merge(pages);
     tracing::info!(%bound, "web UI listening");
     axum::serve(listener, HttpTelemetry::router(app))
       .with_graceful_shutdown(shutdown)

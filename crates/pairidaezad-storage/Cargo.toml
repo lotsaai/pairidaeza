@@ -8,6 +8,7 @@ license = "UNLICENSED"
 
 [dependencies]
 deadpool-postgres.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 kms-aead-keyring.workspace = true
 percent-encoding.workspace = true
@@ -15,6 +16,7 @@ rustls.workspace = true
 rustls-native-certs.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 tracing.workspace = true

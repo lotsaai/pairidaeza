@@ -12,11 +12,10 @@
           "options": {
             "db_crate": "deadpool-postgres",
             "overrides": [
-              {
-                "db_type": "pg_catalog.timestamptz",
-                "rs_type": "jiff::Timestamp",
-                "copy_cheap": true
-              }
+              { "db_type": "jsonb", "rs_type": "serde_json::Value" },
+              { "db_type": "json", "rs_type": "serde_json::Value" },
+              { "db_type": "timestamptz", "rs_type": "jiff::Timestamp" },
+              { "db_type": "timestamp", "rs_type": "jiff::Timestamp" }
             ]
           }
         }

@@ -85,9 +85,9 @@ pub enum Error {
   /// Stored revision cannot be represented by the API.
   #[error("stored bot revision is invalid")]
   InvalidRevision(#[from] std::num::TryFromIntError),
-  /// Workspace fixture is missing.
-  #[error("workspace fixture is missing")]
-  MissingWorkspace,
+  /// A fixture document the bootstrap fills is missing.
+  #[error("the {0} fixture is missing")]
+  MissingFixture(&'static str),
   /// Time arithmetic or parsing failed.
   #[error("time failed")]
   Time(#[from] jiff::Error),
@@ -128,10 +128,15 @@ impl IntoResponse for Error {
       | Error::InvalidQuery(_)
       | Error::Invalid(_)
       | Error::Engine(
-        EngineError::InvalidRelationship | EngineError::InvalidMessageId(_) | EngineError::MessageIdClock | EngineError::NotAsked,
+        EngineError::InvalidRelationship
+        | EngineError::InvalidMessageId(_)
+        | EngineError::MessageIdClock
+        | EngineError::NotAsked
+        | EngineError::MissingKey,
       ) => (StatusCode::BAD_REQUEST, "Invalid request").into_response(),
-      Error::Engine(EngineError::NotFound) => StatusCode::NOT_FOUND.into_response(),
-      Error::Engine(EngineError::Forbidden) => StatusCode::FORBIDDEN.into_response(),
+      Error::Engine(EngineError::ModelRequired) => (StatusCode::UNPROCESSABLE_ENTITY, "Connect a model to chat").into_response(),
+      Error::Engine(EngineError::NotFound | EngineError::UnknownId(_)) => StatusCode::NOT_FOUND.into_response(),
+      Error::Engine(EngineError::Forbidden | EngineError::NotYours) => StatusCode::FORBIDDEN.into_response(),
       Error::Engine(EngineError::Conflict(bot)) => (StatusCode::CONFLICT, Json(*bot)).into_response(),
       Error::Engine(EngineError::OrganizationConflict(organization)) => (StatusCode::CONFLICT, Json(*organization)).into_response(),
       Error::Engine(EngineError::SpaceConflict(space)) => (StatusCode::CONFLICT, Json(*space)).into_response(),
@@ -143,11 +148,12 @@ impl IntoResponse for Error {
       Error::Engine(EngineError::BotThread) => (StatusCode::CONFLICT, "A bot's own chat is deleted with the bot").into_response(),
       Error::Engine(EngineError::MessageIdTaken) => (StatusCode::CONFLICT, "The message identifier is taken").into_response(),
       Error::Engine(EngineError::AlreadyAnswered) => (StatusCode::CONFLICT, "The question is already answered").into_response(),
+      Error::Engine(EngineError::NotRetryable) => (StatusCode::CONFLICT, "The reply cannot be retried").into_response(),
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)
       | Error::InvalidRevision(_)
-      | Error::MissingWorkspace
+      | Error::MissingFixture(_)
       | Error::SerdeJson(_)
       | Error::Search(_)
       | Error::Time(_)) => {

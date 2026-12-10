@@ -445,6 +445,7 @@ function ChatRow(props: { chatId: string }) {
 export function Roster() {
   return (
     <List
+      testID="chat-list"
       each={rowIds()}
       keyExtractor={(id) => id}
       estimatedItemSize={64}

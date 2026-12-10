@@ -4,6 +4,17 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::{Validate, ValidationError};
 
+use crate::RunUpdate;
+
+/// The emoji a reaction is made of: a person's message whose only block is one of them, replying to the message it reacts to.
+pub const MESSAGE_REACTIONS: [&str; 6] = ["👍", "👎", "❤️", "😂", "🎉", "😮"];
+
+/// What a message says, case aside, when it is a person's Stop sent as text.
+pub const STOP_WORDS: [&str; 2] = ["stop", "stop now"];
+
+/// What the chat says once a Stop sent as text stopped its bots.
+pub const STOPPED_NOTE: &str = "Stopped. Anything already done stays done.";
+
 /// A user message holds at most this many blocks.
 pub const MESSAGE_BLOCKS_MAX: u64 = 20;
 
@@ -279,7 +290,8 @@ pub struct ThreadMessage {
   pub created_at: String,
 }
 
-/// A page of a chat's transcript, newest message first.
+/// A page of a chat's transcript, newest message first, read together with the chat's event cursor and its runs: a client follows the
+/// chat's events after `cursor` and misses nothing that happened since the page was read.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MessagePage {
@@ -288,6 +300,13 @@ pub struct MessagePage {
   /// The identifier to pass as `before` for the next older page; absent on the last page.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub next_cursor: Option<String>,
+  /// The chat's newest event cursor when the page was read: follow the chat's events after it.
+  pub cursor: i64,
+  /// The chat's runs that are working or waiting on a person.
+  pub runs: Vec<RunUpdate>,
+  /// The chat's newest run, when it failed: the chat shows its failure until a later run starts.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub failed_run: Option<RunUpdate>,
 }
 
 /// Which page of a transcript to read.
@@ -324,6 +343,31 @@ impl SendMessage {
         text.text = text.text.trim().to_owned();
       }
     }
+  }
+
+  /// The emoji this message reacts with: one block of one of [`MESSAGE_REACTIONS`], replying to another message.
+  #[must_use]
+  pub fn reaction(&self) -> Option<&str> {
+    self.reply_to_message_id.as_ref()?;
+    match self.blocks.as_slice() {
+      [MessageBlock::Text(text)] => MESSAGE_REACTIONS.into_iter().find(|emoji| *emoji == text.text),
+      _ => None,
+    }
+  }
+
+  /// Whether the message is a person's Stop sent as text: one of [`STOP_WORDS`] and nothing else.
+  #[must_use]
+  pub fn is_stop(&self) -> bool {
+    match self.blocks.as_slice() {
+      [MessageBlock::Text(text)] => STOP_WORDS.iter().any(|word| text.text.trim().eq_ignore_ascii_case(word)),
+      _ => false,
+    }
+  }
+
+  /// The message's text, its blocks' words joined by blank lines.
+  #[must_use]
+  pub fn text(&self) -> String {
+    self.blocks.iter().filter_map(MessageBlock::spoken).collect::<Vec<_>>().join("\n\n")
   }
 }
 

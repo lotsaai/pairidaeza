@@ -621,21 +621,30 @@ function savedConnection(id: string, existing: Connection | undefined, settingsO
 
 const credentialPath = (id: string) => `/api/v1/me/credentials/${encodeURIComponent(id)}`;
 
-/** Stores the typed key server-side under the user's keyring; the error names the status only, never the key. */
-const storeKey = async (id: string, next: Connection, key: string) => {
+/** Stores a connection server-side with its settings and, when one was typed, its key, sealed under the user's keyring; the error
+ * names the status only, never the key. The server reads the settings it knows from the connection and ignores the rest. */
+const storeConnection = async (next: Connection, key?: string) => {
   const body = {
     provider: next.provider,
+    label: next.label,
     ...(next.authKind === "openai_compatible" && next.baseUrl ? { baseUrl: next.baseUrl } : {}),
-    apiKey: key,
+    ...(key ? { apiKey: key } : {}),
+    settings: next,
   };
-  const response = await send(credentialPath(id), "PUT", body);
-  if (!response.ok) throw new Error(`Saving the model key failed (HTTP ${response.status})`);
+  const response = await send(credentialPath(next.id), "PUT", body);
+  if (!response.ok) throw new Error(`Saving the model connection failed (HTTP ${response.status})`);
 };
 
-/** Drops the stored key; the connection stays when the server refuses. */
+/** Drops the stored connection and the role choices it ran; the connection stays when the server refuses. */
 const dropKey = async (id: string) => {
   const response = await send(credentialPath(id), "DELETE");
   if (!response.ok) throw new Error(`Deleting the model key failed (HTTP ${response.status})`);
+};
+
+/** Stores one role's models as the server keeps them: the first, then its backups. */
+const storeRole = async (role: ModelRole, view: RoleView) => {
+  const response = await send(`/api/v1/me/models/${role}`, "PUT", { primary: view.primary, backups: view.backups });
+  if (!response.ok) throw new Error(`Saving the ${role} model failed (HTTP ${response.status})`);
 };
 
 /** Saves the form: a key, a compatible endpoint or, with `settingsOnly`, a saved connection's other settings (use-model-settings.ts:connectKey). */
@@ -654,20 +663,15 @@ export async function connectKey({ settingsOnly = false }: { settingsOnly?: bool
   pending.set(settingsOnly ? "settings" : "connect");
   try {
     const key = apiKey().trim();
-    if (key !== "") await storeKey(id, next, key);
-    await document.patch(() => {
-      const list = connections().some((item) => item.id === id)
-        ? connections().map((item) => (item.id === id ? next : item))
-        : [...connections(), next];
-      const all = roles();
-      return { connections: list, roles: wanted?.makeDefault && !settingsOnly ? { ...all, main: { ...all.main, primary: choice } } : all };
-    });
+    await storeConnection(next, key === "" ? undefined : key);
+    const main = wanted?.makeDefault && !settingsOnly ? { ...roles().main, primary: choice } : null;
+    if (main) await storeRole("main", main);
     data.update((current) => ({
       ...current,
       connections: current.connections.some((item) => item.id === id)
         ? current.connections.map((item) => (item.id === id ? next : item))
         : [...current.connections, next],
-      roles: wanted?.makeDefault && !settingsOnly ? { ...current.roles, main: { ...current.roles.main, primary: choice } } : current.roles,
+      roles: main ? { ...current.roles, main } : current.roles,
     }));
   } catch (cause) {
     error.set(failureText(cause));
@@ -723,13 +727,6 @@ export async function confirmDisconnect() {
       primary: view.primary?.credentialId === target.id ? null : view.primary,
       backups: view.backups.filter((choice) => choice.credentialId !== target.id),
     });
-    await document.patch(() => {
-      const all = roles();
-      return {
-        connections: connections().filter((item) => item.id !== target.id),
-        roles: { main: drop(all.main), approval: drop(all.approval), computer: drop(all.computer) },
-      };
-    });
     data.update((current) => ({
       ...current,
       connections: current.connections.filter((item) => item.id !== target.id),
@@ -752,7 +749,9 @@ export async function confirmDisconnect() {
 
 /** Renames a connection (rakazo `models.rename`). */
 export async function renameConnection(id: string, label: string) {
-  await document.patch(() => ({ connections: connections().map((item) => (item.id === id ? { ...item, label } : item)) }));
+  const existing = connections().find((item) => item.id === id);
+  if (!existing) return;
+  await storeConnection({ ...existing, label });
   data.update((current) => ({ ...current, connections: current.connections.map((item) => (item.id === id ? { ...item, label } : item)) }));
 }
 
@@ -762,7 +761,7 @@ export async function saveRole(role: ModelRole, update: (current: RoleView) => P
   const next = { ...before, [role]: { ...before[role], ...update(before[role]) } };
   data.update((current) => ({ ...current, roles: next }));
   try {
-    await document.patch(() => ({ roles: roles() }));
+    await storeRole(role, next[role]);
   } catch (cause) {
     data.update((current) => (current.roles === next ? { ...current, roles: before } : current));
     throw cause;
@@ -784,16 +783,13 @@ export async function saveMedia(role: "image" | "video", option: MediaOption) {
 }
 
 export async function saveModelSettings(credentialId: string, model: string, settings: ModelSettings) {
-  await document.patch(() => ({
-    connections: connections().map((item) =>
-      item.id === credentialId ? { ...item, modelSettings: { ...item.modelSettings, [model]: settings } } : item,
-    ),
-  }));
+  const existing = connections().find((item) => item.id === credentialId);
+  if (!existing) return;
+  const next = { ...existing, modelSettings: { ...existing.modelSettings, [model]: settings } };
+  await storeConnection(next);
   data.update((current) => ({
     ...current,
-    connections: current.connections.map((item) =>
-      item.id === credentialId ? { ...item, modelSettings: { ...item.modelSettings, [model]: settings } } : item,
-    ),
+    connections: current.connections.map((item) => (item.id === credentialId ? next : item)),
   }));
 }
 

@@ -21,7 +21,7 @@ enum Command {
   RotateKeys,
   /// Wrap every stored data key again under the newest master key version, so an older version can be removed.
   RewrapKeys,
-  /// Seal every stored message and model credential again under its keyring's active data key version.
+  /// Seal every stored message, model credential and task prompt again under its keyring's active data key version.
   Reseal,
 }
 
@@ -61,7 +61,7 @@ fn run(command: Option<Command>) -> eyre::Result<()> {
       }
       Some(Command::Reseal) => {
         let resealed = reseal_stored_values(&config).await?;
-        tracing::info!(resealed, "messages and credentials sealed again");
+        tracing::info!(resealed, "messages, credentials and task prompts sealed again");
         return Ok(());
       }
       None => {}
@@ -71,7 +71,13 @@ fn run(command: Option<Command>) -> eyre::Result<()> {
     let bound = listener.local_addr()?;
     let (app, background) = application(&config).await?;
     tracing::info!(%bound, "API listening");
-    let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
+    let stopping = background.stopping();
+    let result = axum::serve(listener, app)
+      .with_graceful_shutdown(async move {
+        shutdown.await;
+        stopping.cancel();
+      })
+      .await;
     background.stop().await;
     result?;
     tracing::info!("API stopped");

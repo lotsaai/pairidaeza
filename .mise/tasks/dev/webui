@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
-#MISE description="Run the development browser server behind the NSH dev server (dev:web)"
-#MISE depends=["build:debug", "dist:web", "database:prepare"]
+#MISE description="Run the development browser server (dev:web): sign-in and the API, with the pages and live updates of the NSH dev server"
+#MISE depends=["build:debug", "database:prepare"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
 
-export PAIRIDAEZA_WEB_DIST="${PAIRIDAEZA_WEB_DIST:-target/dist/web/pairidaeza}"
+# dev:web runs the NSH dev server there.
+export PAIRIDAEZA_WEB_DEV_SERVER="http://127.0.0.1:17815"
 exec target/debug/webui "$@"

@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "cloudflare": {
-      "commit": "47dfc2ce969bf62acf8bc231198ade4bb02712e0",
-      "computedHash": "b152ac907608cda7de4f67414315908d62583d50c83e182321cc52dc4f2a5850",
+      "commit": "a1a43d22585ad23bc4e51dc45dd70be030315939",
+      "computedHash": "7c4edc8f7e4896325dc5ef8556c22b69003de5ab841d240988365159f75c8007",
       "skillPath": "skills/cloudflare/SKILL.md",
       "source": "cloudflare/skills",
       "sourceType": "github"
@@ -106,8 +106,8 @@
       "sourceType": "github"
     },
     "nsh": {
-      "commit": "ccb1fb290add7662b2777cd2153dd1bc579b82b1",
-      "computedHash": "e55700cc5ee48a71e6349b045c5c0ac05dd1754a8c18e682dbd6c3a2f0916567",
+      "commit": "79cdf201c902501d60cb01e786373207c05e33af",
+      "computedHash": "229871651a678d0bed259df96b195e749ffcd71637e70c3e17a709961fb68a73",
       "skillPath": "skills/nsh/SKILL.md",
       "source": "longbridge/nsh",
       "sourceType": "github"
@@ -192,8 +192,8 @@
       "sourceType": "github"
     },
     "worktrunk": {
-      "commit": "405d294a2792bfe4bd60edc3bcabde1a18699bdc",
-      "computedHash": "192f17c53d1d3e9ec6b09f09afcd89852438e866bfcf830ce718ca37f4033871",
+      "commit": "bd9f1a57a1e01356b64ec4b496d54ade3607ba37",
+      "computedHash": "6ab8dce76774888a6d3576054e2a9e26722de913ab7acd70533b3423ad305032",
       "skillPath": "skills/worktrunk/SKILL.md",
       "source": "max-sixty/worktrunk",
       "sourceType": "github"

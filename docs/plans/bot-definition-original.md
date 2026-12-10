@@ -6,7 +6,7 @@ User approved authenticated PostgreSQL persistence plus migrating existing bot c
 
 bot-runtime contains BotDefinition with camelCase serde and owns bot-specific rules. It will also own Rig integration and history management; implementing execution remains outside this task. Definition fields:
 - name String, trimmed nonempty max80 UTF16 code units; description String default empty max4000; instructions String default empty max20000. Do not trim instructions during save, preserve user's prompt bytes.
-- color String required, reference avatar encoding hex3/hex6, hex::shape_N, or supported base64 png/jpeg/webp/gif data URL max200000. avatarSet optional enum organic/pairidaeza (local name replaces reference brand; do not add the reference project's name to code/copy). Persist encoded avatar data without degrading it.
+- color String required, avatar encoding hex3/hex6, hex::shape_N, or supported base64 png/jpeg/webp/gif data URL max200000. avatarSet optional enum organic/pairidaeza. Persist encoded avatar data without degrading it.
 - notifyOnFinish bool true; computerMode enum team/dedicated, default team. Replace mock private/off choices; no automatic semantic aliases.
 - model Option<ModelSelection> default null, object {provider:String,id:String}, both trimmed nonempty max80/max200. null means account default. No fast/balanced/deep placeholder roles.
 - thinkingLevel nullable enum off/minimal/low/medium/high/xhigh/max.

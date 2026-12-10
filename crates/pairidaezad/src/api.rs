@@ -1,12 +1,14 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, search, tenancy, threads, workspace};
+use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, runs, search, tenancy, threads, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
-use pairidaezad_engine::{Engine, Identity};
+use bot_runtime_rig::RigRuntime;
+use pairidaezad_engine::{Engine as HostedEngine, Identity, PostgresHost};
 use serde::Deserialize;
 use std::sync::Arc;
 #[cfg(test)]
 pub(crate) use testing::{test_cipher, test_index};
+use tokio_util::sync::CancellationToken;
 use utoipa::{
   OpenApi as _,
   openapi::{
@@ -16,6 +18,9 @@ use utoipa::{
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
+
+/// The engine, hosting the bot runtime on Rig.
+pub(crate) type Engine = HostedEngine<RigRuntime<PostgresHost>>;
 
 #[derive(Clone, Deserialize)]
 pub(crate) struct AccessClaims {
@@ -39,6 +44,8 @@ pub(crate) struct Api {
   pub(crate) userinfo: String,
   pub(crate) documents: MockDocuments,
   pub(crate) engine: Engine,
+  /// Cancelled when the server stops, which ends the event streams it serves.
+  pub(crate) stop: CancellationToken,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -54,6 +61,7 @@ impl Api {
       .merge(bots::router())
       .merge(credentials::router())
       .merge(messages::router())
+      .merge(runs::router())
       .merge(search::router())
       .merge(tenancy::router())
       .merge(threads::router())
@@ -133,6 +141,7 @@ mod tests {
   };
   use deadpool_postgres::{Manager, Pool};
   use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+  use pairidaezad_storage::listener;
   use tokio_postgres::NoTls;
   use tower::ServiceExt;
 
@@ -148,7 +157,14 @@ mod tests {
       http: reqwest::Client::new(),
       userinfo: "http://127.0.0.1:1/userinfo".into(),
       documents: MockDocuments::new().unwrap(),
-      engine: Engine::new(pool, cipher.clone(), test_index(&cipher)),
+      engine: Engine::new(
+        pool,
+        cipher.clone(),
+        test_index(&cipher),
+        listener("host=127.0.0.1 dbname=unused sslmode=disable").unwrap(),
+        RigRuntime::new,
+      ),
+      stop: CancellationToken::new(),
     }
     .router()
   }

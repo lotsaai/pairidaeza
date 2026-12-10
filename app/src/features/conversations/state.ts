@@ -14,7 +14,7 @@ import { type Bot } from "../bots";
 import { RequestError, send } from "../../lib/auth";
 import { newId } from "../../lib/id";
 import { changeChats, changeSections, chats as storedChats, sections } from "../../lib/sidebar";
-import { addMessage, addStandIn, forgetTranscripts, messagesOf, messagesPath, openTranscript, removeMessage } from "../../lib/transcripts";
+import { addMessage, forgetTranscripts, messagesOf, messagesPath, openTranscript, removeMessage } from "../../lib/transcripts";
 import { currentSpaceId } from "../spaces";
 import { quoteOf, spokenText } from "./transcript";
 
@@ -369,8 +369,8 @@ export const deliveryOf = (messageId: string): "sending" | "sent" | "failed" => 
 export const messageFailure = (messageId: string) => messageFailures()[messageId];
 export const dismissMessageFailure = (messageId: string) => messageFailures.update((all) => without(all, messageId));
 
-/** Shows the message at once ("sending" until saved) and saves it; a failed one stays with "Not sent.", Retry and Delete. Once it is
- * saved, the bot's stand-in answers. */
+/** Shows the message at once ("sending" until saved) and saves it; a failed one stays with "Not sent.", Retry and Delete. The bot's
+ * reply arrives as the chat's events (lib/transcripts.ts `followTranscript`). */
 async function deliver(chatId: string, message: ThreadMessage): Promise<ThreadMessage> {
   delivery.update((all) => ({ ...all, [message.id]: "sending" }));
   let saved: ThreadMessage;
@@ -381,14 +381,6 @@ async function deliver(chatId: string, message: ThreadMessage): Promise<ThreadMe
     throw error;
   }
   delivery.update((all) => without(all, message.id));
-  // The stand-in responder: until the server's bots reply, a bot answers a saved message on this device after a moment. The line is
-  // only shown (lib/transcripts.ts `addStandIn`): it is never stored or sent, and the next load of the chat does not have it.
-  setTimeout(() => {
-    const botId = chatById(saved.threadId)?.botIds[0];
-    if (!botId) return;
-    glide();
-    addStandIn(saved.threadId, botId, "on it. I'll report back here when it's done.");
-  }, 600);
   return saved;
 }
 

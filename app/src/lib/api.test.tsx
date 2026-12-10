@@ -1,11 +1,18 @@
 import { type App, expect, test } from "nsh/test";
-import { hold, release, start, startSigningOut } from "../../testing/test-app";
+import bootstrap from "../../testing/recordings/api-bootstrap.recording.json";
+import optimistic from "../../testing/recordings/api-optimistic.recording.json";
+import pessimistic from "../../testing/recordings/api-pessimistic.recording.json";
+import rapid from "../../testing/recordings/api-rapid.recording.json";
+import signOut from "../../testing/recordings/api-sign-out.recording.json";
+import snapshot from "../../testing/recordings/api-snapshot.recording.json";
+import type { Recording } from "../../testing/replay";
+import { hold, release, start } from "../../testing/test-app";
 
 // The tests share this file's API (.mise/lib/test-api.sh) and run in order: each starts from what the ones before it saved.
 // The seeded `voice` document starts with no `serverUrl` and `openai` connected.
 
-async function layer() {
-  const app = await start("../../testing/api-test-app.tsx");
+async function layer(recording: Recording) {
+  const app = await start("../../testing/api-test-app.tsx", { recording });
   await app.waitFor("ready");
   return app;
 }
@@ -14,13 +21,13 @@ async function layer() {
 const patches = (app: App) => app.requests().filter(({ method }) => method === "PATCH").length;
 
 test("bootstrap reaches the configured route from the app origin", async () => {
-  const app = await layer();
+  const app = await layer(bootstrap);
   await app.waitFor("text:Items: openai");
   expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual(["GET /api/v1/data/bootstrap"]);
 });
 
 test("a save answered after sign-out changes nothing on screen", async () => {
-  const app = await startSigningOut("../../testing/api-test-app.tsx");
+  const app = await start("../../testing/api-test-app.tsx", { recording: signOut });
   await app.waitFor("ready");
   await hold(app);
   await app.press("role:button[Third]");
@@ -34,7 +41,7 @@ test("a save answered after sign-out changes nothing on screen", async () => {
 });
 
 test("an optimistic change shows at once while its save is held", async () => {
-  const app = await layer();
+  const app = await layer(optimistic);
   await hold(app);
   await app.press("role:button[Second]");
   await app.waitFor("text:Value: second");
@@ -42,12 +49,12 @@ test("an optimistic change shows at once while its save is held", async () => {
   expect(patches(app)).toBe(1);
   await release(app);
   await app.waitFor("Saved");
-  const fresh = await layer();
+  const fresh = await layer(optimistic);
   await fresh.waitFor("text:Value: second");
 });
 
 test("rapid changes save in order and end with the latest value", async () => {
-  const app = await layer();
+  const app = await layer(rapid);
   await hold(app);
   await app.press("role:button[First]");
   await app.press("role:button[Second]");
@@ -57,12 +64,12 @@ test("rapid changes save in order and end with the latest value", async () => {
   await release(app);
   await app.waitUntil(() => patches(app) === 3);
   await app.waitFor("Saved");
-  const fresh = await layer();
+  const fresh = await layer(rapid);
   await fresh.waitFor("text:Value: third");
 });
 
 test("a pessimistic create shows its pending state, refuses a second press and appears once confirmed", async () => {
-  const app = await layer();
+  const app = await layer(pessimistic);
   await hold(app);
   await app.press("role:button[Add item]");
   await app.waitFor("role:button[Adding…]");
@@ -78,7 +85,7 @@ test("a pessimistic create shows its pending state, refuses a second press and a
 });
 
 test("a snapshot that answers after a newer save is ignored", async () => {
-  const app = await layer();
+  const app = await layer(snapshot);
   await hold(app);
   await hold(app);
   await app.press("role:button[Refresh]");

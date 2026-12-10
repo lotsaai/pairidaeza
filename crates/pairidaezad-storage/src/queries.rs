@@ -4,16 +4,16 @@
 
 use deadpool_postgres::tokio_postgres::types::ToSql;
 pub struct ListBotsRow {
-  pub id: String,
-  pub space_id: String,
-  pub parent_bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub parent_bot_id: Option<uuid::Uuid>,
   pub revision: i64,
-  pub created_at: std::time::SystemTime,
-  pub updated_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub updated_at: jiff::Timestamp,
   pub definition: serde_json::Value,
   pub is_default: bool,
-  pub organization_id: String,
-  pub created_by: String,
+  pub organization_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
 }
 impl ListBotsRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -112,16 +112,16 @@ impl<'a> ListBotsBuilder<'a, (&'a str, &'a str)> {
   }
 }
 pub struct GetBotRow {
-  pub id: String,
-  pub space_id: String,
-  pub parent_bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub parent_bot_id: Option<uuid::Uuid>,
   pub revision: i64,
-  pub created_at: std::time::SystemTime,
-  pub updated_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub updated_at: jiff::Timestamp,
   pub definition: serde_json::Value,
   pub is_default: bool,
-  pub organization_id: String,
-  pub created_by: String,
+  pub organization_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
 }
 impl GetBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -142,7 +142,7 @@ impl GetBotRow {
 pub struct GetBot<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> GetBot<'a> {
   pub const QUERY: &'static str = r"SELECT b.id, b.space_id, b.parent_bot_id, b.revision, b.created_at, b.updated_at, b.definition, b.is_default, b.organization_id, b.created_by FROM bots b
@@ -216,7 +216,7 @@ impl<'a, Issuer, Id> GetBotBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> GetBotBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> GetBotBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> GetBotBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     GetBotBuilder {
@@ -225,23 +225,23 @@ impl<'a, Issuer, Subject> GetBotBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> GetBotBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> GetBotBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> GetBot<'a> {
     let (issuer, subject, id) = self.fields;
     GetBot { issuer, subject, id }
   }
 }
 pub struct InsertBotRow {
-  pub id: String,
-  pub space_id: String,
-  pub parent_bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub parent_bot_id: Option<uuid::Uuid>,
   pub revision: i64,
-  pub created_at: std::time::SystemTime,
-  pub updated_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub updated_at: jiff::Timestamp,
   pub definition: serde_json::Value,
   pub is_default: bool,
-  pub organization_id: String,
-  pub created_by: String,
+  pub organization_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
 }
 impl InsertBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -260,12 +260,12 @@ impl InsertBotRow {
   }
 }
 pub struct InsertBot<'a> {
-  id: &'a str,
-  parent_bot_id: Option<&'a str>,
+  id: uuid::Uuid,
+  parent_bot_id: Option<uuid::Uuid>,
   definition: &'a serde_json::Value,
   issuer: &'a str,
   subject: &'a str,
-  space_id: &'a str,
+  space_id: uuid::Uuid,
 }
 impl<'a> InsertBot<'a> {
   pub const QUERY: &'static str = r"INSERT INTO bots (id, organization_id, space_id, created_by, parent_bot_id, definition)
@@ -327,7 +327,7 @@ pub struct InsertBotBuilder<'a, Fields = ((), (), (), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, ParentBotId, Definition, Issuer, Subject, SpaceId> InsertBotBuilder<'a, ((), ParentBotId, Definition, Issuer, Subject, SpaceId)> {
-  pub fn id(self, id: &'a str) -> InsertBotBuilder<'a, (&'a str, ParentBotId, Definition, Issuer, Subject, SpaceId)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertBotBuilder<'a, (uuid::Uuid, ParentBotId, Definition, Issuer, Subject, SpaceId)> {
     let ((), parent_bot_id, definition, issuer, subject, space_id) = self.fields;
     let _phantom = self._phantom;
     InsertBotBuilder {
@@ -339,8 +339,8 @@ impl<'a, ParentBotId, Definition, Issuer, Subject, SpaceId> InsertBotBuilder<'a,
 impl<'a, Id, Definition, Issuer, Subject, SpaceId> InsertBotBuilder<'a, (Id, (), Definition, Issuer, Subject, SpaceId)> {
   pub fn parent_bot_id(
     self,
-    parent_bot_id: Option<&'a str>,
-  ) -> InsertBotBuilder<'a, (Id, Option<&'a str>, Definition, Issuer, Subject, SpaceId)> {
+    parent_bot_id: Option<uuid::Uuid>,
+  ) -> InsertBotBuilder<'a, (Id, Option<uuid::Uuid>, Definition, Issuer, Subject, SpaceId)> {
     let (id, (), definition, issuer, subject, space_id) = self.fields;
     let _phantom = self._phantom;
     InsertBotBuilder {
@@ -383,7 +383,7 @@ impl<'a, Id, ParentBotId, Definition, Issuer, SpaceId> InsertBotBuilder<'a, (Id,
   }
 }
 impl<'a, Id, ParentBotId, Definition, Issuer, Subject> InsertBotBuilder<'a, (Id, ParentBotId, Definition, Issuer, Subject, ())> {
-  pub fn space_id(self, space_id: &'a str) -> InsertBotBuilder<'a, (Id, ParentBotId, Definition, Issuer, Subject, &'a str)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertBotBuilder<'a, (Id, ParentBotId, Definition, Issuer, Subject, uuid::Uuid)> {
     let (id, parent_bot_id, definition, issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     InsertBotBuilder {
@@ -392,7 +392,7 @@ impl<'a, Id, ParentBotId, Definition, Issuer, Subject> InsertBotBuilder<'a, (Id,
     }
   }
 }
-impl<'a> InsertBotBuilder<'a, (&'a str, Option<&'a str>, &'a serde_json::Value, &'a str, &'a str, &'a str)> {
+impl<'a> InsertBotBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, &'a serde_json::Value, &'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> InsertBot<'a> {
     let (id, parent_bot_id, definition, issuer, subject, space_id) = self.fields;
     InsertBot {
@@ -406,16 +406,16 @@ impl<'a> InsertBotBuilder<'a, (&'a str, Option<&'a str>, &'a serde_json::Value, 
   }
 }
 pub struct UpdateBotRow {
-  pub id: String,
-  pub space_id: String,
-  pub parent_bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub parent_bot_id: Option<uuid::Uuid>,
   pub revision: i64,
-  pub created_at: std::time::SystemTime,
-  pub updated_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub updated_at: jiff::Timestamp,
   pub definition: serde_json::Value,
   pub is_default: bool,
-  pub organization_id: String,
-  pub created_by: String,
+  pub organization_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
 }
 impl UpdateBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -437,7 +437,7 @@ pub struct UpdateBot<'a> {
   definition: &'a serde_json::Value,
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
   revision: i64,
 }
 impl<'a> UpdateBot<'a> {
@@ -526,7 +526,7 @@ impl<'a, Definition, Issuer, Id, Revision> UpdateBotBuilder<'a, (Definition, Iss
   }
 }
 impl<'a, Definition, Issuer, Subject, Revision> UpdateBotBuilder<'a, (Definition, Issuer, Subject, (), Revision)> {
-  pub fn id(self, id: &'a str) -> UpdateBotBuilder<'a, (Definition, Issuer, Subject, &'a str, Revision)> {
+  pub fn id(self, id: uuid::Uuid) -> UpdateBotBuilder<'a, (Definition, Issuer, Subject, uuid::Uuid, Revision)> {
     let (definition, issuer, subject, (), revision) = self.fields;
     let _phantom = self._phantom;
     UpdateBotBuilder {
@@ -545,7 +545,7 @@ impl<'a, Definition, Issuer, Subject, Id> UpdateBotBuilder<'a, (Definition, Issu
     }
   }
 }
-impl<'a> UpdateBotBuilder<'a, (&'a serde_json::Value, &'a str, &'a str, &'a str, i64)> {
+impl<'a> UpdateBotBuilder<'a, (&'a serde_json::Value, &'a str, &'a str, uuid::Uuid, i64)> {
   pub fn build(self) -> UpdateBot<'a> {
     let (definition, issuer, subject, id, revision) = self.fields;
     UpdateBot {
@@ -558,7 +558,7 @@ impl<'a> UpdateBotBuilder<'a, (&'a serde_json::Value, &'a str, &'a str, &'a str,
   }
 }
 pub struct InsertDefaultBotRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl InsertDefaultBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -566,10 +566,10 @@ impl InsertDefaultBotRow {
   }
 }
 pub struct InsertDefaultBot<'a> {
-  id: &'a str,
-  organization_id: &'a str,
-  space_id: &'a str,
-  created_by: &'a str,
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
+  space_id: uuid::Uuid,
+  created_by: uuid::Uuid,
   definition: &'a serde_json::Value,
 }
 impl<'a> InsertDefaultBot<'a> {
@@ -623,7 +623,7 @@ pub struct InsertDefaultBotBuilder<'a, Fields = ((), (), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, OrganizationId, SpaceId, CreatedBy, Definition> InsertDefaultBotBuilder<'a, ((), OrganizationId, SpaceId, CreatedBy, Definition)> {
-  pub fn id(self, id: &'a str) -> InsertDefaultBotBuilder<'a, (&'a str, OrganizationId, SpaceId, CreatedBy, Definition)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertDefaultBotBuilder<'a, (uuid::Uuid, OrganizationId, SpaceId, CreatedBy, Definition)> {
     let ((), organization_id, space_id, created_by, definition) = self.fields;
     let _phantom = self._phantom;
     InsertDefaultBotBuilder {
@@ -633,7 +633,10 @@ impl<'a, OrganizationId, SpaceId, CreatedBy, Definition> InsertDefaultBotBuilder
   }
 }
 impl<'a, Id, SpaceId, CreatedBy, Definition> InsertDefaultBotBuilder<'a, (Id, (), SpaceId, CreatedBy, Definition)> {
-  pub fn organization_id(self, organization_id: &'a str) -> InsertDefaultBotBuilder<'a, (Id, &'a str, SpaceId, CreatedBy, Definition)> {
+  pub fn organization_id(
+    self,
+    organization_id: uuid::Uuid,
+  ) -> InsertDefaultBotBuilder<'a, (Id, uuid::Uuid, SpaceId, CreatedBy, Definition)> {
     let (id, (), space_id, created_by, definition) = self.fields;
     let _phantom = self._phantom;
     InsertDefaultBotBuilder {
@@ -643,7 +646,7 @@ impl<'a, Id, SpaceId, CreatedBy, Definition> InsertDefaultBotBuilder<'a, (Id, ()
   }
 }
 impl<'a, Id, OrganizationId, CreatedBy, Definition> InsertDefaultBotBuilder<'a, (Id, OrganizationId, (), CreatedBy, Definition)> {
-  pub fn space_id(self, space_id: &'a str) -> InsertDefaultBotBuilder<'a, (Id, OrganizationId, &'a str, CreatedBy, Definition)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertDefaultBotBuilder<'a, (Id, OrganizationId, uuid::Uuid, CreatedBy, Definition)> {
     let (id, organization_id, (), created_by, definition) = self.fields;
     let _phantom = self._phantom;
     InsertDefaultBotBuilder {
@@ -653,7 +656,7 @@ impl<'a, Id, OrganizationId, CreatedBy, Definition> InsertDefaultBotBuilder<'a, 
   }
 }
 impl<'a, Id, OrganizationId, SpaceId, Definition> InsertDefaultBotBuilder<'a, (Id, OrganizationId, SpaceId, (), Definition)> {
-  pub fn created_by(self, created_by: &'a str) -> InsertDefaultBotBuilder<'a, (Id, OrganizationId, SpaceId, &'a str, Definition)> {
+  pub fn created_by(self, created_by: uuid::Uuid) -> InsertDefaultBotBuilder<'a, (Id, OrganizationId, SpaceId, uuid::Uuid, Definition)> {
     let (id, organization_id, space_id, (), definition) = self.fields;
     let _phantom = self._phantom;
     InsertDefaultBotBuilder {
@@ -675,7 +678,7 @@ impl<'a, Id, OrganizationId, SpaceId, CreatedBy> InsertDefaultBotBuilder<'a, (Id
     }
   }
 }
-impl<'a> InsertDefaultBotBuilder<'a, (&'a str, &'a str, &'a str, &'a str, &'a serde_json::Value)> {
+impl<'a> InsertDefaultBotBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid, uuid::Uuid, &'a serde_json::Value)> {
   pub fn build(self) -> InsertDefaultBot<'a> {
     let (id, organization_id, space_id, created_by, definition) = self.fields;
     InsertDefaultBot {
@@ -688,8 +691,8 @@ impl<'a> InsertDefaultBotBuilder<'a, (&'a str, &'a str, &'a str, &'a str, &'a se
   }
 }
 pub struct DeleteBotRow {
-  pub id: String,
-  pub space_id: String,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
 }
 impl DeleteBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -702,7 +705,7 @@ impl DeleteBotRow {
 pub struct DeleteBot<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> DeleteBot<'a> {
   pub const QUERY: &'static str = r"DELETE FROM bots b
@@ -777,7 +780,7 @@ impl<'a, Issuer, Id> DeleteBotBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> DeleteBotBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> DeleteBotBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteBotBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteBotBuilder {
@@ -786,14 +789,14 @@ impl<'a, Issuer, Subject> DeleteBotBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> DeleteBotBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> DeleteBotBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> DeleteBot<'a> {
     let (issuer, subject, id) = self.fields;
     DeleteBot { issuer, subject, id }
   }
 }
 pub struct UpsertModelCredentialRow {
-  pub user_id: String,
+  pub user_id: uuid::Uuid,
 }
 impl UpsertModelCredentialRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -801,21 +804,24 @@ impl UpsertModelCredentialRow {
   }
 }
 pub struct UpsertModelCredential<'a> {
-  id: &'a str,
+  id: uuid::Uuid,
   provider: &'a str,
   base_url: Option<&'a str>,
   api_key: &'a [u8],
+  label: &'a str,
+  settings: &'a serde_json::Value,
   issuer: &'a str,
   subject: &'a str,
 }
 impl<'a> UpsertModelCredential<'a> {
   pub const QUERY: &'static str = r"
-INSERT INTO model_credentials (user_id, id, provider, base_url, api_key)
-SELECT u.id, $1, $2, $3, $4::bytea
+INSERT INTO model_credentials (user_id, id, provider, base_url, api_key, label, settings)
+SELECT u.id, $1, $2, $3, $4::bytea, $5, $6::jsonb
 FROM users u
-WHERE u.issuer = $5 AND u.subject = $6
+WHERE u.issuer = $7 AND u.subject = $8
 ON CONFLICT (user_id, id) DO UPDATE
-SET provider = EXCLUDED.provider, base_url = EXCLUDED.base_url, api_key = EXCLUDED.api_key, updated_at = now()
+SET provider = EXCLUDED.provider, base_url = EXCLUDED.base_url, api_key = EXCLUDED.api_key, label = EXCLUDED.label,
+  settings = EXCLUDED.settings, updated_at = now()
 RETURNING user_id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -847,100 +853,376 @@ impl<'a> UpsertModelCredential<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 6] {
-    [&self.id, &self.provider, &self.base_url, &self.api_key, &self.issuer, &self.subject]
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 8] {
+    [
+      &self.id,
+      &self.provider,
+      &self.base_url,
+      &self.api_key,
+      &self.label,
+      &self.settings,
+      &self.issuer,
+      &self.subject,
+    ]
   }
 }
 impl<'a> UpsertModelCredential<'a> {
-  pub const fn builder() -> UpsertModelCredentialBuilder<'a, ((), (), (), (), (), ())> {
+  pub const fn builder() -> UpsertModelCredentialBuilder<'a, ((), (), (), (), (), (), (), ())> {
     UpsertModelCredentialBuilder {
-      fields: ((), (), (), (), (), ()),
+      fields: ((), (), (), (), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct UpsertModelCredentialBuilder<'a, Fields = ((), (), (), (), (), ())> {
+pub struct UpsertModelCredentialBuilder<'a, Fields = ((), (), (), (), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Provider, BaseUrl, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, ((), Provider, BaseUrl, ApiKey, Issuer, Subject)> {
-  pub fn id(self, id: &'a str) -> UpsertModelCredentialBuilder<'a, (&'a str, Provider, BaseUrl, ApiKey, Issuer, Subject)> {
-    let ((), provider, base_url, api_key, issuer, subject) = self.fields;
+impl<'a, Provider, BaseUrl, ApiKey, Label, Settings, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, ((), Provider, BaseUrl, ApiKey, Label, Settings, Issuer, Subject)>
+{
+  pub fn id(
+    self,
+    id: uuid::Uuid,
+  ) -> UpsertModelCredentialBuilder<'a, (uuid::Uuid, Provider, BaseUrl, ApiKey, Label, Settings, Issuer, Subject)> {
+    let ((), provider, base_url, api_key, label, settings, issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a, Id, BaseUrl, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, (), BaseUrl, ApiKey, Issuer, Subject)> {
-  pub fn provider(self, provider: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, &'a str, BaseUrl, ApiKey, Issuer, Subject)> {
-    let (id, (), base_url, api_key, issuer, subject) = self.fields;
+impl<'a, Id, BaseUrl, ApiKey, Label, Settings, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, (), BaseUrl, ApiKey, Label, Settings, Issuer, Subject)>
+{
+  pub fn provider(
+    self,
+    provider: &'a str,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, &'a str, BaseUrl, ApiKey, Label, Settings, Issuer, Subject)> {
+    let (id, (), base_url, api_key, label, settings, issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a, Id, Provider, ApiKey, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, (), ApiKey, Issuer, Subject)> {
+impl<'a, Id, Provider, ApiKey, Label, Settings, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, (), ApiKey, Label, Settings, Issuer, Subject)>
+{
   pub fn base_url(
     self,
     base_url: Option<&'a str>,
-  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, Option<&'a str>, ApiKey, Issuer, Subject)> {
-    let (id, provider, (), api_key, issuer, subject) = self.fields;
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, Option<&'a str>, ApiKey, Label, Settings, Issuer, Subject)> {
+    let (id, provider, (), api_key, label, settings, issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a, Id, Provider, BaseUrl, Issuer, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, (), Issuer, Subject)> {
-  pub fn api_key(self, api_key: &'a [u8]) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, &'a [u8], Issuer, Subject)> {
-    let (id, provider, base_url, (), issuer, subject) = self.fields;
+impl<'a, Id, Provider, BaseUrl, Label, Settings, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, (), Label, Settings, Issuer, Subject)>
+{
+  pub fn api_key(
+    self,
+    api_key: &'a [u8],
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, &'a [u8], Label, Settings, Issuer, Subject)> {
+    let (id, provider, base_url, (), label, settings, issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a, Id, Provider, BaseUrl, ApiKey, Subject> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, (), Subject)> {
-  pub fn issuer(self, issuer: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, &'a str, Subject)> {
-    let (id, provider, base_url, api_key, (), subject) = self.fields;
+impl<'a, Id, Provider, BaseUrl, ApiKey, Settings, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, (), Settings, Issuer, Subject)>
+{
+  pub fn label(
+    self,
+    label: &'a str,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, &'a str, Settings, Issuer, Subject)> {
+    let (id, provider, base_url, api_key, (), settings, issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a, Id, Provider, BaseUrl, ApiKey, Issuer> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Issuer, ())> {
-  pub fn subject(self, subject: &'a str) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Issuer, &'a str)> {
-    let (id, provider, base_url, api_key, issuer, ()) = self.fields;
+impl<'a, Id, Provider, BaseUrl, ApiKey, Label, Issuer, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, (), Issuer, Subject)>
+{
+  pub fn settings(
+    self,
+    settings: &'a serde_json::Value,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, &'a serde_json::Value, Issuer, Subject)> {
+    let (id, provider, base_url, api_key, label, (), issuer, subject) = self.fields;
     let _phantom = self._phantom;
     UpsertModelCredentialBuilder {
-      fields: (id, provider, base_url, api_key, issuer, subject),
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
       _phantom,
     }
   }
 }
-impl<'a> UpsertModelCredentialBuilder<'a, (&'a str, &'a str, Option<&'a str>, &'a [u8], &'a str, &'a str)> {
+impl<'a, Id, Provider, BaseUrl, ApiKey, Label, Settings, Subject>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, Settings, (), Subject)>
+{
+  pub fn issuer(
+    self,
+    issuer: &'a str,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, Settings, &'a str, Subject)> {
+    let (id, provider, base_url, api_key, label, settings, (), subject) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Provider, BaseUrl, ApiKey, Label, Settings, Issuer>
+  UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, Settings, Issuer, ())>
+{
+  pub fn subject(
+    self,
+    subject: &'a str,
+  ) -> UpsertModelCredentialBuilder<'a, (Id, Provider, BaseUrl, ApiKey, Label, Settings, Issuer, &'a str)> {
+    let (id, provider, base_url, api_key, label, settings, issuer, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpsertModelCredentialBuilder {
+      fields: (id, provider, base_url, api_key, label, settings, issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  UpsertModelCredentialBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      &'a str,
+      Option<&'a str>,
+      &'a [u8],
+      &'a str,
+      &'a serde_json::Value,
+      &'a str,
+      &'a str,
+    ),
+  >
+{
   pub fn build(self) -> UpsertModelCredential<'a> {
-    let (id, provider, base_url, api_key, issuer, subject) = self.fields;
+    let (id, provider, base_url, api_key, label, settings, issuer, subject) = self.fields;
     UpsertModelCredential {
       id,
       provider,
       base_url,
       api_key,
+      label,
+      settings,
       issuer,
       subject,
     }
   }
 }
+pub struct UpdateModelConnectionRow {
+  pub user_id: uuid::Uuid,
+}
+impl UpdateModelConnectionRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { user_id: row.try_get(0)? })
+  }
+}
+pub struct UpdateModelConnection<'a> {
+  provider: &'a str,
+  base_url: Option<&'a str>,
+  label: &'a str,
+  settings: &'a serde_json::Value,
+  issuer: &'a str,
+  subject: &'a str,
+  id: uuid::Uuid,
+}
+impl<'a> UpdateModelConnection<'a> {
+  pub const QUERY: &'static str = r"UPDATE model_credentials c SET provider = $1, base_url = $2, label = $3,
+  settings = $4::jsonb, updated_at = now()
+FROM users u
+WHERE c.user_id = u.id AND u.issuer = $5 AND u.subject = $6 AND c.id = $7
+RETURNING c.user_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> UpdateModelConnection<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<UpdateModelConnectionRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    UpdateModelConnectionRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<UpdateModelConnectionRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(UpdateModelConnectionRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 7] {
+    [
+      &self.provider,
+      &self.base_url,
+      &self.label,
+      &self.settings,
+      &self.issuer,
+      &self.subject,
+      &self.id,
+    ]
+  }
+}
+impl<'a> UpdateModelConnection<'a> {
+  pub const fn builder() -> UpdateModelConnectionBuilder<'a, ((), (), (), (), (), (), ())> {
+    UpdateModelConnectionBuilder {
+      fields: ((), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct UpdateModelConnectionBuilder<'a, Fields = ((), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, BaseUrl, Label, Settings, Issuer, Subject, Id>
+  UpdateModelConnectionBuilder<'a, ((), BaseUrl, Label, Settings, Issuer, Subject, Id)>
+{
+  pub fn provider(self, provider: &'a str) -> UpdateModelConnectionBuilder<'a, (&'a str, BaseUrl, Label, Settings, Issuer, Subject, Id)> {
+    let ((), base_url, label, settings, issuer, subject, id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, Label, Settings, Issuer, Subject, Id>
+  UpdateModelConnectionBuilder<'a, (Provider, (), Label, Settings, Issuer, Subject, Id)>
+{
+  pub fn base_url(
+    self,
+    base_url: Option<&'a str>,
+  ) -> UpdateModelConnectionBuilder<'a, (Provider, Option<&'a str>, Label, Settings, Issuer, Subject, Id)> {
+    let (provider, (), label, settings, issuer, subject, id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, BaseUrl, Settings, Issuer, Subject, Id>
+  UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, (), Settings, Issuer, Subject, Id)>
+{
+  pub fn label(self, label: &'a str) -> UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, &'a str, Settings, Issuer, Subject, Id)> {
+    let (provider, base_url, (), settings, issuer, subject, id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, BaseUrl, Label, Issuer, Subject, Id>
+  UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, (), Issuer, Subject, Id)>
+{
+  pub fn settings(
+    self,
+    settings: &'a serde_json::Value,
+  ) -> UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, &'a serde_json::Value, Issuer, Subject, Id)> {
+    let (provider, base_url, label, (), issuer, subject, id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, BaseUrl, Label, Settings, Subject, Id>
+  UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, (), Subject, Id)>
+{
+  pub fn issuer(self, issuer: &'a str) -> UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, &'a str, Subject, Id)> {
+    let (provider, base_url, label, settings, (), subject, id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, BaseUrl, Label, Settings, Issuer, Id>
+  UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, Issuer, (), Id)>
+{
+  pub fn subject(self, subject: &'a str) -> UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, Issuer, &'a str, Id)> {
+    let (provider, base_url, label, settings, issuer, (), id) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, BaseUrl, Label, Settings, Issuer, Subject>
+  UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, Issuer, Subject, ())>
+{
+  pub fn id(self, id: uuid::Uuid) -> UpdateModelConnectionBuilder<'a, (Provider, BaseUrl, Label, Settings, Issuer, Subject, uuid::Uuid)> {
+    let (provider, base_url, label, settings, issuer, subject, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpdateModelConnectionBuilder {
+      fields: (provider, base_url, label, settings, issuer, subject, id),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  UpdateModelConnectionBuilder<
+    'a,
+    (
+      &'a str,
+      Option<&'a str>,
+      &'a str,
+      &'a serde_json::Value,
+      &'a str,
+      &'a str,
+      uuid::Uuid,
+    ),
+  >
+{
+  pub fn build(self) -> UpdateModelConnection<'a> {
+    let (provider, base_url, label, settings, issuer, subject, id) = self.fields;
+    UpdateModelConnection {
+      provider,
+      base_url,
+      label,
+      settings,
+      issuer,
+      subject,
+      id,
+    }
+  }
+}
 pub struct DeleteModelCredentialRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl DeleteModelCredentialRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -950,7 +1232,7 @@ impl DeleteModelCredentialRow {
 pub struct DeleteModelCredential<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> DeleteModelCredential<'a> {
   pub const QUERY: &'static str = r"DELETE FROM model_credentials c
@@ -1021,7 +1303,7 @@ impl<'a, Issuer, Id> DeleteModelCredentialBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> DeleteModelCredentialBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> DeleteModelCredentialBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteModelCredentialBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteModelCredentialBuilder {
@@ -1030,14 +1312,14 @@ impl<'a, Issuer, Subject> DeleteModelCredentialBuilder<'a, (Issuer, Subject, ())
     }
   }
 }
-impl<'a> DeleteModelCredentialBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> DeleteModelCredentialBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> DeleteModelCredential<'a> {
     let (issuer, subject, id) = self.fields;
     DeleteModelCredential { issuer, subject, id }
   }
 }
 pub struct GetModelCredentialRow {
-  pub user_id: String,
+  pub user_id: uuid::Uuid,
   pub api_key: Vec<u8>,
 }
 impl GetModelCredentialRow {
@@ -1051,7 +1333,7 @@ impl GetModelCredentialRow {
 pub struct GetModelCredential<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> GetModelCredential<'a> {
   pub const QUERY: &'static str = r"SELECT c.user_id, c.api_key FROM model_credentials c
@@ -1124,7 +1406,7 @@ impl<'a, Issuer, Id> GetModelCredentialBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> GetModelCredentialBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> GetModelCredentialBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> GetModelCredentialBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     GetModelCredentialBuilder {
@@ -1133,15 +1415,299 @@ impl<'a, Issuer, Subject> GetModelCredentialBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> GetModelCredentialBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> GetModelCredentialBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> GetModelCredential<'a> {
     let (issuer, subject, id) = self.fields;
     GetModelCredential { issuer, subject, id }
   }
 }
+pub struct ListModelConnectionsRow {
+  pub id: uuid::Uuid,
+  pub provider: String,
+  pub base_url: Option<String>,
+  pub label: String,
+  pub settings: serde_json::Value,
+}
+impl ListModelConnectionsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      provider: row.try_get(1)?,
+      base_url: row.try_get(2)?,
+      label: row.try_get(3)?,
+      settings: row.try_get(4)?,
+    })
+  }
+}
+pub struct ListModelConnections<'a> {
+  issuer: &'a str,
+  subject: &'a str,
+}
+impl<'a> ListModelConnections<'a> {
+  pub const QUERY: &'static str = r"SELECT c.id, c.provider, c.base_url, c.label, c.settings FROM model_credentials c
+JOIN users u ON u.id = c.user_id
+WHERE u.issuer = $1 AND u.subject = $2
+ORDER BY c.created_at, c.id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListModelConnections<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListModelConnectionsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListModelConnectionsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.issuer, &self.subject]
+  }
+}
+impl<'a> ListModelConnections<'a> {
+  pub const fn builder() -> ListModelConnectionsBuilder<'a, ((), ())> {
+    ListModelConnectionsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListModelConnectionsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Subject> ListModelConnectionsBuilder<'a, ((), Subject)> {
+  pub fn issuer(self, issuer: &'a str) -> ListModelConnectionsBuilder<'a, (&'a str, Subject)> {
+    let ((), subject) = self.fields;
+    let _phantom = self._phantom;
+    ListModelConnectionsBuilder {
+      fields: (issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer> ListModelConnectionsBuilder<'a, (Issuer, ())> {
+  pub fn subject(self, subject: &'a str) -> ListModelConnectionsBuilder<'a, (Issuer, &'a str)> {
+    let (issuer, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListModelConnectionsBuilder {
+      fields: (issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListModelConnectionsBuilder<'a, (&'a str, &'a str)> {
+  pub fn build(self) -> ListModelConnections<'a> {
+    let (issuer, subject) = self.fields;
+    ListModelConnections { issuer, subject }
+  }
+}
+pub struct ListProviderConnectionsRow {
+  pub id: uuid::Uuid,
+  pub base_url: Option<String>,
+  pub settings: serde_json::Value,
+}
+impl ListProviderConnectionsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      base_url: row.try_get(1)?,
+      settings: row.try_get(2)?,
+    })
+  }
+}
+pub struct ListProviderConnections<'a> {
+  user_id: uuid::Uuid,
+  provider: &'a str,
+}
+impl<'a> ListProviderConnections<'a> {
+  pub const QUERY: &'static str = r"SELECT id, base_url, settings FROM model_credentials
+WHERE user_id = $1 AND provider = $2
+ORDER BY updated_at DESC, id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListProviderConnections<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListProviderConnectionsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListProviderConnectionsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.user_id, &self.provider]
+  }
+}
+impl<'a> ListProviderConnections<'a> {
+  pub const fn builder() -> ListProviderConnectionsBuilder<'a, ((), ())> {
+    ListProviderConnectionsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListProviderConnectionsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Provider> ListProviderConnectionsBuilder<'a, ((), Provider)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListProviderConnectionsBuilder<'a, (uuid::Uuid, Provider)> {
+    let ((), provider) = self.fields;
+    let _phantom = self._phantom;
+    ListProviderConnectionsBuilder {
+      fields: (user_id, provider),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId> ListProviderConnectionsBuilder<'a, (UserId, ())> {
+  pub fn provider(self, provider: &'a str) -> ListProviderConnectionsBuilder<'a, (UserId, &'a str)> {
+    let (user_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListProviderConnectionsBuilder {
+      fields: (user_id, provider),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListProviderConnectionsBuilder<'a, (uuid::Uuid, &'a str)> {
+  pub fn build(self) -> ListProviderConnections<'a> {
+    let (user_id, provider) = self.fields;
+    ListProviderConnections { user_id, provider }
+  }
+}
+pub struct GetUserCredentialRow {
+  pub id: uuid::Uuid,
+  pub provider: String,
+  pub base_url: Option<String>,
+  pub settings: serde_json::Value,
+  pub api_key: Vec<u8>,
+}
+impl GetUserCredentialRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      provider: row.try_get(1)?,
+      base_url: row.try_get(2)?,
+      settings: row.try_get(3)?,
+      api_key: row.try_get(4)?,
+    })
+  }
+}
+pub struct GetUserCredential {
+  user_id: uuid::Uuid,
+  id: uuid::Uuid,
+}
+impl GetUserCredential {
+  pub const QUERY: &'static str = r"SELECT id, provider, base_url, settings, api_key FROM model_credentials
+WHERE user_id = $1 AND id = $2";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetUserCredential {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetUserCredentialRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetUserCredentialRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetUserCredentialRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetUserCredentialRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.user_id, &self.id]
+  }
+}
+impl GetUserCredential {
+  pub const fn builder() -> GetUserCredentialBuilder<'static, ((), ())> {
+    GetUserCredentialBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetUserCredentialBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id> GetUserCredentialBuilder<'a, ((), Id)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> GetUserCredentialBuilder<'a, (uuid::Uuid, Id)> {
+    let ((), id) = self.fields;
+    let _phantom = self._phantom;
+    GetUserCredentialBuilder {
+      fields: (user_id, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId> GetUserCredentialBuilder<'a, (UserId, ())> {
+  pub fn id(self, id: uuid::Uuid) -> GetUserCredentialBuilder<'a, (UserId, uuid::Uuid)> {
+    let (user_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetUserCredentialBuilder {
+      fields: (user_id, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetUserCredentialBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetUserCredential {
+    let (user_id, id) = self.fields;
+    GetUserCredential { user_id, id }
+  }
+}
 pub struct ListSealedModelCredentialsRow {
-  pub user_id: String,
-  pub id: String,
+  pub user_id: uuid::Uuid,
+  pub id: uuid::Uuid,
   pub api_key: Vec<u8>,
 }
 impl ListSealedModelCredentialsRow {
@@ -1153,21 +1719,21 @@ impl ListSealedModelCredentialsRow {
     })
   }
 }
-pub struct ListSealedModelCredentials<'a> {
-  after_user_id: Option<&'a str>,
-  after_id: Option<&'a str>,
+pub struct ListSealedModelCredentials {
+  after_user_id: Option<uuid::Uuid>,
+  after_id: Option<uuid::Uuid>,
   page_limit: i64,
 }
-impl<'a> ListSealedModelCredentials<'a> {
+impl ListSealedModelCredentials {
   pub const QUERY: &'static str = r"SELECT user_id, id, api_key FROM model_credentials
-WHERE $1::text IS NULL OR (user_id, id) > ($1::text, $2::text)
+WHERE $1::uuid IS NULL OR (user_id, id) > ($1::uuid, $2::uuid)
 ORDER BY user_id, id
 LIMIT $3::bigint";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> ListSealedModelCredentials<'a> {
+impl ListSealedModelCredentials {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -1194,8 +1760,8 @@ impl<'a> ListSealedModelCredentials<'a> {
     [&self.after_user_id, &self.after_id, &self.page_limit]
   }
 }
-impl<'a> ListSealedModelCredentials<'a> {
-  pub const fn builder() -> ListSealedModelCredentialsBuilder<'a, ((), (), ())> {
+impl ListSealedModelCredentials {
+  pub const fn builder() -> ListSealedModelCredentialsBuilder<'static, ((), (), ())> {
     ListSealedModelCredentialsBuilder {
       fields: ((), (), ()),
       _phantom: std::marker::PhantomData,
@@ -1209,8 +1775,8 @@ pub struct ListSealedModelCredentialsBuilder<'a, Fields = ((), (), ())> {
 impl<'a, AfterId, PageLimit> ListSealedModelCredentialsBuilder<'a, ((), AfterId, PageLimit)> {
   pub fn after_user_id(
     self,
-    after_user_id: Option<&'a str>,
-  ) -> ListSealedModelCredentialsBuilder<'a, (Option<&'a str>, AfterId, PageLimit)> {
+    after_user_id: Option<uuid::Uuid>,
+  ) -> ListSealedModelCredentialsBuilder<'a, (Option<uuid::Uuid>, AfterId, PageLimit)> {
     let ((), after_id, page_limit) = self.fields;
     let _phantom = self._phantom;
     ListSealedModelCredentialsBuilder {
@@ -1220,7 +1786,10 @@ impl<'a, AfterId, PageLimit> ListSealedModelCredentialsBuilder<'a, ((), AfterId,
   }
 }
 impl<'a, AfterUserId, PageLimit> ListSealedModelCredentialsBuilder<'a, (AfterUserId, (), PageLimit)> {
-  pub fn after_id(self, after_id: Option<&'a str>) -> ListSealedModelCredentialsBuilder<'a, (AfterUserId, Option<&'a str>, PageLimit)> {
+  pub fn after_id(
+    self,
+    after_id: Option<uuid::Uuid>,
+  ) -> ListSealedModelCredentialsBuilder<'a, (AfterUserId, Option<uuid::Uuid>, PageLimit)> {
     let (after_user_id, (), page_limit) = self.fields;
     let _phantom = self._phantom;
     ListSealedModelCredentialsBuilder {
@@ -1239,8 +1808,8 @@ impl<'a, AfterUserId, AfterId> ListSealedModelCredentialsBuilder<'a, (AfterUserI
     }
   }
 }
-impl<'a> ListSealedModelCredentialsBuilder<'a, (Option<&'a str>, Option<&'a str>, i64)> {
-  pub fn build(self) -> ListSealedModelCredentials<'a> {
+impl<'a> ListSealedModelCredentialsBuilder<'a, (Option<uuid::Uuid>, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListSealedModelCredentials {
     let (after_user_id, after_id, page_limit) = self.fields;
     ListSealedModelCredentials {
       after_user_id,
@@ -1250,7 +1819,7 @@ impl<'a> ListSealedModelCredentialsBuilder<'a, (Option<&'a str>, Option<&'a str>
   }
 }
 pub struct ResealModelCredentialRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl ResealModelCredentialRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -1259,8 +1828,8 @@ impl ResealModelCredentialRow {
 }
 pub struct ResealModelCredential<'a> {
   api_key: &'a [u8],
-  user_id: &'a str,
-  id: &'a str,
+  user_id: uuid::Uuid,
+  id: uuid::Uuid,
   previous: &'a [u8],
 }
 impl<'a> ResealModelCredential<'a> {
@@ -1324,7 +1893,7 @@ impl<'a, UserId, Id, Previous> ResealModelCredentialBuilder<'a, ((), UserId, Id,
   }
 }
 impl<'a, ApiKey, Id, Previous> ResealModelCredentialBuilder<'a, (ApiKey, (), Id, Previous)> {
-  pub fn user_id(self, user_id: &'a str) -> ResealModelCredentialBuilder<'a, (ApiKey, &'a str, Id, Previous)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ResealModelCredentialBuilder<'a, (ApiKey, uuid::Uuid, Id, Previous)> {
     let (api_key, (), id, previous) = self.fields;
     let _phantom = self._phantom;
     ResealModelCredentialBuilder {
@@ -1334,7 +1903,7 @@ impl<'a, ApiKey, Id, Previous> ResealModelCredentialBuilder<'a, (ApiKey, (), Id,
   }
 }
 impl<'a, ApiKey, UserId, Previous> ResealModelCredentialBuilder<'a, (ApiKey, UserId, (), Previous)> {
-  pub fn id(self, id: &'a str) -> ResealModelCredentialBuilder<'a, (ApiKey, UserId, &'a str, Previous)> {
+  pub fn id(self, id: uuid::Uuid) -> ResealModelCredentialBuilder<'a, (ApiKey, UserId, uuid::Uuid, Previous)> {
     let (api_key, user_id, (), previous) = self.fields;
     let _phantom = self._phantom;
     ResealModelCredentialBuilder {
@@ -1353,7 +1922,7 @@ impl<'a, ApiKey, UserId, Id> ResealModelCredentialBuilder<'a, (ApiKey, UserId, I
     }
   }
 }
-impl<'a> ResealModelCredentialBuilder<'a, (&'a [u8], &'a str, &'a str, &'a [u8])> {
+impl<'a> ResealModelCredentialBuilder<'a, (&'a [u8], uuid::Uuid, uuid::Uuid, &'a [u8])> {
   pub fn build(self) -> ResealModelCredential<'a> {
     let (api_key, user_id, id, previous) = self.fields;
     ResealModelCredential {
@@ -1361,6 +1930,1245 @@ impl<'a> ResealModelCredentialBuilder<'a, (&'a [u8], &'a str, &'a str, &'a [u8])
       user_id,
       id,
       previous,
+    }
+  }
+}
+pub struct ListUserRoleChoicesRow {
+  pub role: String,
+  pub position: i32,
+  pub provider: String,
+  pub model_id: String,
+  pub thinking_level: Option<String>,
+  pub credential_id: Option<uuid::Uuid>,
+}
+impl ListUserRoleChoicesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      role: row.try_get(0)?,
+      position: row.try_get(1)?,
+      provider: row.try_get(2)?,
+      model_id: row.try_get(3)?,
+      thinking_level: row.try_get(4)?,
+      credential_id: row.try_get(5)?,
+    })
+  }
+}
+pub struct ListUserRoleChoices {
+  user_id: uuid::Uuid,
+}
+impl ListUserRoleChoices {
+  pub const QUERY: &'static str = r"SELECT role, position, provider, model_id, thinking_level, credential_id FROM model_role_choices
+WHERE user_id = $1
+ORDER BY role, position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListUserRoleChoices {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListUserRoleChoicesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListUserRoleChoicesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.user_id]
+  }
+}
+impl ListUserRoleChoices {
+  pub const fn builder() -> ListUserRoleChoicesBuilder<'static, ((),)> {
+    ListUserRoleChoicesBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListUserRoleChoicesBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ListUserRoleChoicesBuilder<'a, ((),)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListUserRoleChoicesBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    ListUserRoleChoicesBuilder {
+      fields: (user_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListUserRoleChoicesBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListUserRoleChoices {
+    let (user_id,) = self.fields;
+    ListUserRoleChoices { user_id }
+  }
+}
+pub struct DeleteUserRoleChoicesRow {
+  pub position: i32,
+}
+impl DeleteUserRoleChoicesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { position: row.try_get(0)? })
+  }
+}
+pub struct DeleteUserRoleChoices<'a> {
+  user_id: uuid::Uuid,
+  role: &'a str,
+}
+impl<'a> DeleteUserRoleChoices<'a> {
+  pub const QUERY: &'static str = r"DELETE FROM model_role_choices WHERE user_id = $1 AND role = $2
+RETURNING position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> DeleteUserRoleChoices<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteUserRoleChoicesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteUserRoleChoicesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.user_id, &self.role]
+  }
+}
+impl<'a> DeleteUserRoleChoices<'a> {
+  pub const fn builder() -> DeleteUserRoleChoicesBuilder<'a, ((), ())> {
+    DeleteUserRoleChoicesBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteUserRoleChoicesBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Role> DeleteUserRoleChoicesBuilder<'a, ((), Role)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> DeleteUserRoleChoicesBuilder<'a, (uuid::Uuid, Role)> {
+    let ((), role) = self.fields;
+    let _phantom = self._phantom;
+    DeleteUserRoleChoicesBuilder {
+      fields: (user_id, role),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId> DeleteUserRoleChoicesBuilder<'a, (UserId, ())> {
+  pub fn role(self, role: &'a str) -> DeleteUserRoleChoicesBuilder<'a, (UserId, &'a str)> {
+    let (user_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteUserRoleChoicesBuilder {
+      fields: (user_id, role),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteUserRoleChoicesBuilder<'a, (uuid::Uuid, &'a str)> {
+  pub fn build(self) -> DeleteUserRoleChoices<'a> {
+    let (user_id, role) = self.fields;
+    DeleteUserRoleChoices { user_id, role }
+  }
+}
+pub struct InsertUserRoleChoiceRow {
+  pub position: i32,
+}
+impl InsertUserRoleChoiceRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { position: row.try_get(0)? })
+  }
+}
+pub struct InsertUserRoleChoice<'a> {
+  user_id: uuid::Uuid,
+  role: &'a str,
+  position: i32,
+  provider: &'a str,
+  model_id: &'a str,
+  thinking_level: Option<&'a str>,
+  credential_id: Option<uuid::Uuid>,
+}
+impl<'a> InsertUserRoleChoice<'a> {
+  pub const QUERY: &'static str = r"INSERT INTO model_role_choices (user_id, role, position, provider, model_id, thinking_level, credential_id)
+VALUES ($1, $2, $3::int, $4, $5, $6,
+  $7)
+RETURNING position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> InsertUserRoleChoice<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertUserRoleChoiceRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertUserRoleChoiceRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertUserRoleChoiceRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertUserRoleChoiceRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 7] {
+    [
+      &self.user_id,
+      &self.role,
+      &self.position,
+      &self.provider,
+      &self.model_id,
+      &self.thinking_level,
+      &self.credential_id,
+    ]
+  }
+}
+impl<'a> InsertUserRoleChoice<'a> {
+  pub const fn builder() -> InsertUserRoleChoiceBuilder<'a, ((), (), (), (), (), (), ())> {
+    InsertUserRoleChoiceBuilder {
+      fields: ((), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertUserRoleChoiceBuilder<'a, Fields = ((), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, ((), Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn user_id(
+    self,
+    user_id: uuid::Uuid,
+  ) -> InsertUserRoleChoiceBuilder<'a, (uuid::Uuid, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let ((), role, position, provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Position, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, (UserId, (), Position, Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn role(
+    self,
+    role: &'a str,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, &'a str, Position, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let (user_id, (), position, provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Role, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, (UserId, Role, (), Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn position(
+    self,
+    position: i32,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, Role, i32, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let (user_id, role, (), provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Role, Position, ModelId, ThinkingLevel, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, (), ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn provider(
+    self,
+    provider: &'a str,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, &'a str, ModelId, ThinkingLevel, CredentialId)> {
+    let (user_id, role, position, (), model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Role, Position, Provider, ThinkingLevel, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, (), ThinkingLevel, CredentialId)>
+{
+  pub fn model_id(
+    self,
+    model_id: &'a str,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, &'a str, ThinkingLevel, CredentialId)> {
+    let (user_id, role, position, provider, (), thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Role, Position, Provider, ModelId, CredentialId>
+  InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, ModelId, (), CredentialId)>
+{
+  pub fn thinking_level(
+    self,
+    thinking_level: Option<&'a str>,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, ModelId, Option<&'a str>, CredentialId)> {
+    let (user_id, role, position, provider, model_id, (), credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, UserId, Role, Position, Provider, ModelId, ThinkingLevel>
+  InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, ModelId, ThinkingLevel, ())>
+{
+  pub fn credential_id(
+    self,
+    credential_id: Option<uuid::Uuid>,
+  ) -> InsertUserRoleChoiceBuilder<'a, (UserId, Role, Position, Provider, ModelId, ThinkingLevel, Option<uuid::Uuid>)> {
+    let (user_id, role, position, provider, model_id, thinking_level, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertUserRoleChoiceBuilder {
+      fields: (user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> InsertUserRoleChoiceBuilder<'a, (uuid::Uuid, &'a str, i32, &'a str, &'a str, Option<&'a str>, Option<uuid::Uuid>)> {
+  pub fn build(self) -> InsertUserRoleChoice<'a> {
+    let (user_id, role, position, provider, model_id, thinking_level, credential_id) = self.fields;
+    InsertUserRoleChoice {
+      user_id,
+      role,
+      position,
+      provider,
+      model_id,
+      thinking_level,
+      credential_id,
+    }
+  }
+}
+pub struct GetSpaceMemberRow {
+  pub user_id: uuid::Uuid,
+}
+impl GetSpaceMemberRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { user_id: row.try_get(0)? })
+  }
+}
+pub struct GetSpaceMember<'a> {
+  issuer: &'a str,
+  subject: &'a str,
+  space_id: uuid::Uuid,
+}
+impl<'a> GetSpaceMember<'a> {
+  pub const QUERY: &'static str = r"SELECT u.id AS user_id FROM users u
+JOIN space_members m ON m.user_id = u.id
+WHERE u.issuer = $1 AND u.subject = $2 AND m.space_id = $3";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> GetSpaceMember<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetSpaceMemberRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetSpaceMemberRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetSpaceMemberRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetSpaceMemberRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.issuer, &self.subject, &self.space_id]
+  }
+}
+impl<'a> GetSpaceMember<'a> {
+  pub const fn builder() -> GetSpaceMemberBuilder<'a, ((), (), ())> {
+    GetSpaceMemberBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetSpaceMemberBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Subject, SpaceId> GetSpaceMemberBuilder<'a, ((), Subject, SpaceId)> {
+  pub fn issuer(self, issuer: &'a str) -> GetSpaceMemberBuilder<'a, (&'a str, Subject, SpaceId)> {
+    let ((), subject, space_id) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceMemberBuilder {
+      fields: (issuer, subject, space_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, SpaceId> GetSpaceMemberBuilder<'a, (Issuer, (), SpaceId)> {
+  pub fn subject(self, subject: &'a str) -> GetSpaceMemberBuilder<'a, (Issuer, &'a str, SpaceId)> {
+    let (issuer, (), space_id) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceMemberBuilder {
+      fields: (issuer, subject, space_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer, Subject> GetSpaceMemberBuilder<'a, (Issuer, Subject, ())> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> GetSpaceMemberBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
+    let (issuer, subject, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceMemberBuilder {
+      fields: (issuer, subject, space_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetSpaceMemberBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
+  pub fn build(self) -> GetSpaceMember<'a> {
+    let (issuer, subject, space_id) = self.fields;
+    GetSpaceMember { issuer, subject, space_id }
+  }
+}
+pub struct ListSpaceRoleChoicesRow {
+  pub role: String,
+  pub position: i32,
+  pub provider: String,
+  pub model_id: String,
+  pub thinking_level: Option<String>,
+  pub credential_id: Option<uuid::Uuid>,
+}
+impl ListSpaceRoleChoicesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      role: row.try_get(0)?,
+      position: row.try_get(1)?,
+      provider: row.try_get(2)?,
+      model_id: row.try_get(3)?,
+      thinking_level: row.try_get(4)?,
+      credential_id: row.try_get(5)?,
+    })
+  }
+}
+pub struct ListSpaceRoleChoices {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl ListSpaceRoleChoices {
+  pub const QUERY: &'static str = r"SELECT role, position, provider, model_id, thinking_level, credential_id FROM space_model_role_choices
+WHERE space_id = $1 AND user_id = $2
+ORDER BY role, position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListSpaceRoleChoices {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSpaceRoleChoicesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSpaceRoleChoicesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.user_id]
+  }
+}
+impl ListSpaceRoleChoices {
+  pub const fn builder() -> ListSpaceRoleChoicesBuilder<'static, ((), ())> {
+    ListSpaceRoleChoicesBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSpaceRoleChoicesBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> ListSpaceRoleChoicesBuilder<'a, ((), UserId)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> ListSpaceRoleChoicesBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    ListSpaceRoleChoicesBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> ListSpaceRoleChoicesBuilder<'a, (SpaceId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListSpaceRoleChoicesBuilder<'a, (SpaceId, uuid::Uuid)> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSpaceRoleChoicesBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSpaceRoleChoicesBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> ListSpaceRoleChoices {
+    let (space_id, user_id) = self.fields;
+    ListSpaceRoleChoices { space_id, user_id }
+  }
+}
+pub struct GetSpaceModelsOverrideRow {
+  pub overridden: bool,
+}
+impl GetSpaceModelsOverrideRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      overridden: row.try_get(0)?,
+    })
+  }
+}
+pub struct GetSpaceModelsOverride {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl GetSpaceModelsOverride {
+  pub const QUERY: &'static str = r"SELECT EXISTS (
+  SELECT 1 FROM space_setting_overrides WHERE space_id = $1 AND user_id = $2 AND setting = 'models'
+) AS overridden";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetSpaceModelsOverride {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetSpaceModelsOverrideRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetSpaceModelsOverrideRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetSpaceModelsOverrideRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetSpaceModelsOverrideRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.user_id]
+  }
+}
+impl GetSpaceModelsOverride {
+  pub const fn builder() -> GetSpaceModelsOverrideBuilder<'static, ((), ())> {
+    GetSpaceModelsOverrideBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetSpaceModelsOverrideBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> GetSpaceModelsOverrideBuilder<'a, ((), UserId)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> GetSpaceModelsOverrideBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> GetSpaceModelsOverrideBuilder<'a, (SpaceId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> GetSpaceModelsOverrideBuilder<'a, (SpaceId, uuid::Uuid)> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetSpaceModelsOverrideBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetSpaceModelsOverride {
+    let (space_id, user_id) = self.fields;
+    GetSpaceModelsOverride { space_id, user_id }
+  }
+}
+pub struct InsertSpaceModelsOverrideRow {
+  pub space_id: uuid::Uuid,
+}
+impl InsertSpaceModelsOverrideRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { space_id: row.try_get(0)? })
+  }
+}
+pub struct InsertSpaceModelsOverride {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl InsertSpaceModelsOverride {
+  pub const QUERY: &'static str = r"INSERT INTO space_setting_overrides (space_id, user_id, setting) VALUES ($1, $2, 'models')
+ON CONFLICT DO NOTHING
+RETURNING space_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl InsertSpaceModelsOverride {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<InsertSpaceModelsOverrideRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| InsertSpaceModelsOverrideRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.user_id]
+  }
+}
+impl InsertSpaceModelsOverride {
+  pub const fn builder() -> InsertSpaceModelsOverrideBuilder<'static, ((), ())> {
+    InsertSpaceModelsOverrideBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertSpaceModelsOverrideBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> InsertSpaceModelsOverrideBuilder<'a, ((), UserId)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertSpaceModelsOverrideBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> InsertSpaceModelsOverrideBuilder<'a, (SpaceId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> InsertSpaceModelsOverrideBuilder<'a, (SpaceId, uuid::Uuid)> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> InsertSpaceModelsOverrideBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> InsertSpaceModelsOverride {
+    let (space_id, user_id) = self.fields;
+    InsertSpaceModelsOverride { space_id, user_id }
+  }
+}
+pub struct DeleteSpaceModelsOverrideRow {
+  pub space_id: uuid::Uuid,
+}
+impl DeleteSpaceModelsOverrideRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { space_id: row.try_get(0)? })
+  }
+}
+pub struct DeleteSpaceModelsOverride {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl DeleteSpaceModelsOverride {
+  pub const QUERY: &'static str = r"DELETE FROM space_setting_overrides o
+WHERE o.space_id = $1 AND o.user_id = $2 AND o.setting = 'models'
+RETURNING o.space_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl DeleteSpaceModelsOverride {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteSpaceModelsOverrideRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteSpaceModelsOverrideRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.user_id]
+  }
+}
+impl DeleteSpaceModelsOverride {
+  pub const fn builder() -> DeleteSpaceModelsOverrideBuilder<'static, ((), ())> {
+    DeleteSpaceModelsOverrideBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteSpaceModelsOverrideBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> DeleteSpaceModelsOverrideBuilder<'a, ((), UserId)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> DeleteSpaceModelsOverrideBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> DeleteSpaceModelsOverrideBuilder<'a, (SpaceId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> DeleteSpaceModelsOverrideBuilder<'a, (SpaceId, uuid::Uuid)> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceModelsOverrideBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteSpaceModelsOverrideBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> DeleteSpaceModelsOverride {
+    let (space_id, user_id) = self.fields;
+    DeleteSpaceModelsOverride { space_id, user_id }
+  }
+}
+pub struct DeleteSpaceChoicesRow {
+  pub position: i32,
+}
+impl DeleteSpaceChoicesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { position: row.try_get(0)? })
+  }
+}
+pub struct DeleteSpaceChoices {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl DeleteSpaceChoices {
+  pub const QUERY: &'static str = r"DELETE FROM space_model_role_choices c WHERE c.space_id = $1 AND c.user_id = $2
+RETURNING c.position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl DeleteSpaceChoices {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteSpaceChoicesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteSpaceChoicesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.user_id]
+  }
+}
+impl DeleteSpaceChoices {
+  pub const fn builder() -> DeleteSpaceChoicesBuilder<'static, ((), ())> {
+    DeleteSpaceChoicesBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteSpaceChoicesBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> DeleteSpaceChoicesBuilder<'a, ((), UserId)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> DeleteSpaceChoicesBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceChoicesBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> DeleteSpaceChoicesBuilder<'a, (SpaceId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> DeleteSpaceChoicesBuilder<'a, (SpaceId, uuid::Uuid)> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceChoicesBuilder {
+      fields: (space_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteSpaceChoicesBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> DeleteSpaceChoices {
+    let (space_id, user_id) = self.fields;
+    DeleteSpaceChoices { space_id, user_id }
+  }
+}
+pub struct DeleteSpaceRoleChoicesRow {
+  pub position: i32,
+}
+impl DeleteSpaceRoleChoicesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { position: row.try_get(0)? })
+  }
+}
+pub struct DeleteSpaceRoleChoices<'a> {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+  role: &'a str,
+}
+impl<'a> DeleteSpaceRoleChoices<'a> {
+  pub const QUERY: &'static str = r"DELETE FROM space_model_role_choices WHERE space_id = $1 AND user_id = $2 AND role = $3
+RETURNING position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> DeleteSpaceRoleChoices<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteSpaceRoleChoicesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteSpaceRoleChoicesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.space_id, &self.user_id, &self.role]
+  }
+}
+impl<'a> DeleteSpaceRoleChoices<'a> {
+  pub const fn builder() -> DeleteSpaceRoleChoicesBuilder<'a, ((), (), ())> {
+    DeleteSpaceRoleChoicesBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteSpaceRoleChoicesBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId, Role> DeleteSpaceRoleChoicesBuilder<'a, ((), UserId, Role)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> DeleteSpaceRoleChoicesBuilder<'a, (uuid::Uuid, UserId, Role)> {
+    let ((), user_id, role) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceRoleChoicesBuilder {
+      fields: (space_id, user_id, role),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Role> DeleteSpaceRoleChoicesBuilder<'a, (SpaceId, (), Role)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> DeleteSpaceRoleChoicesBuilder<'a, (SpaceId, uuid::Uuid, Role)> {
+    let (space_id, (), role) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceRoleChoicesBuilder {
+      fields: (space_id, user_id, role),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId> DeleteSpaceRoleChoicesBuilder<'a, (SpaceId, UserId, ())> {
+  pub fn role(self, role: &'a str) -> DeleteSpaceRoleChoicesBuilder<'a, (SpaceId, UserId, &'a str)> {
+    let (space_id, user_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteSpaceRoleChoicesBuilder {
+      fields: (space_id, user_id, role),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteSpaceRoleChoicesBuilder<'a, (uuid::Uuid, uuid::Uuid, &'a str)> {
+  pub fn build(self) -> DeleteSpaceRoleChoices<'a> {
+    let (space_id, user_id, role) = self.fields;
+    DeleteSpaceRoleChoices { space_id, user_id, role }
+  }
+}
+pub struct InsertSpaceRoleChoiceRow {
+  pub position: i32,
+}
+impl InsertSpaceRoleChoiceRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { position: row.try_get(0)? })
+  }
+}
+pub struct InsertSpaceRoleChoice<'a> {
+  space_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+  role: &'a str,
+  position: i32,
+  provider: &'a str,
+  model_id: &'a str,
+  thinking_level: Option<&'a str>,
+  credential_id: Option<uuid::Uuid>,
+}
+impl<'a> InsertSpaceRoleChoice<'a> {
+  pub const QUERY: &'static str = r"INSERT INTO space_model_role_choices (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id)
+VALUES ($1, $2, $3, $4::int, $5, $6,
+  $7, $8)
+RETURNING position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> InsertSpaceRoleChoice<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertSpaceRoleChoiceRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertSpaceRoleChoiceRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertSpaceRoleChoiceRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertSpaceRoleChoiceRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 8] {
+    [
+      &self.space_id,
+      &self.user_id,
+      &self.role,
+      &self.position,
+      &self.provider,
+      &self.model_id,
+      &self.thinking_level,
+      &self.credential_id,
+    ]
+  }
+}
+impl<'a> InsertSpaceRoleChoice<'a> {
+  pub const fn builder() -> InsertSpaceRoleChoiceBuilder<'a, ((), (), (), (), (), (), (), ())> {
+    InsertSpaceRoleChoiceBuilder {
+      fields: ((), (), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertSpaceRoleChoiceBuilder<'a, Fields = ((), (), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, ((), UserId, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn space_id(
+    self,
+    space_id: uuid::Uuid,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (uuid::Uuid, UserId, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let ((), user_id, role, position, provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, (), Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn user_id(
+    self,
+    user_id: uuid::Uuid,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, uuid::Uuid, Role, Position, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let (space_id, (), role, position, provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Position, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, (), Position, Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn role(
+    self,
+    role: &'a str,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, &'a str, Position, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let (space_id, user_id, (), position, provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Role, Provider, ModelId, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, (), Provider, ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn position(
+    self,
+    position: i32,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, i32, Provider, ModelId, ThinkingLevel, CredentialId)> {
+    let (space_id, user_id, role, (), provider, model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Role, Position, ModelId, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, (), ModelId, ThinkingLevel, CredentialId)>
+{
+  pub fn provider(
+    self,
+    provider: &'a str,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, &'a str, ModelId, ThinkingLevel, CredentialId)> {
+    let (space_id, user_id, role, position, (), model_id, thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Role, Position, Provider, ThinkingLevel, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, Provider, (), ThinkingLevel, CredentialId)>
+{
+  pub fn model_id(
+    self,
+    model_id: &'a str,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, Provider, &'a str, ThinkingLevel, CredentialId)> {
+    let (space_id, user_id, role, position, provider, (), thinking_level, credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Role, Position, Provider, ModelId, CredentialId>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, Provider, ModelId, (), CredentialId)>
+{
+  pub fn thinking_level(
+    self,
+    thinking_level: Option<&'a str>,
+  ) -> InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, Provider, ModelId, Option<&'a str>, CredentialId)> {
+    let (space_id, user_id, role, position, provider, model_id, (), credential_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId, UserId, Role, Position, Provider, ModelId, ThinkingLevel>
+  InsertSpaceRoleChoiceBuilder<'a, (SpaceId, UserId, Role, Position, Provider, ModelId, ThinkingLevel, ())>
+{
+  pub fn credential_id(
+    self,
+    credential_id: Option<uuid::Uuid>,
+  ) -> InsertSpaceRoleChoiceBuilder<
+    'a,
+    (
+      SpaceId,
+      UserId,
+      Role,
+      Position,
+      Provider,
+      ModelId,
+      ThinkingLevel,
+      Option<uuid::Uuid>,
+    ),
+  > {
+    let (space_id, user_id, role, position, provider, model_id, thinking_level, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertSpaceRoleChoiceBuilder {
+      fields: (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  InsertSpaceRoleChoiceBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      uuid::Uuid,
+      &'a str,
+      i32,
+      &'a str,
+      &'a str,
+      Option<&'a str>,
+      Option<uuid::Uuid>,
+    ),
+  >
+{
+  pub fn build(self) -> InsertSpaceRoleChoice<'a> {
+    let (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id) = self.fields;
+    InsertSpaceRoleChoice {
+      space_id,
+      user_id,
+      role,
+      position,
+      provider,
+      model_id,
+      thinking_level,
+      credential_id,
     }
   }
 }
@@ -1464,22 +3272,26 @@ pub struct InsertMessage<'a> {
   role: &'a str,
   blocks: &'a [u8],
   block_kinds: &'a [String],
-  bot_id: Option<&'a str>,
-  author_user_id: Option<&'a str>,
+  bot_id: Option<uuid::Uuid>,
+  author_user_id: Option<uuid::Uuid>,
   reply_to_message_id: Option<uuid::Uuid>,
-  created_at: Option<&'a std::time::SystemTime>,
+  created_at: Option<&'a jiff::Timestamp>,
   search_tokens: &'a [Vec<u8>],
   analyzer_version: &'a str,
-  thread_id: &'a str,
+  run_id: Option<uuid::Uuid>,
+  tool_history: Option<&'a [u8]>,
+  partial: bool,
+  thread_id: uuid::Uuid,
 }
 impl<'a> InsertMessage<'a> {
   pub const QUERY: &'static str = r"INSERT INTO messages (id, organization_id, space_id, thread_id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id,
-  created_at, search_tokens, analyzer_version)
+  created_at, search_tokens, analyzer_version, run_id, tool_history, partial)
 SELECT $1::uuid, t.organization_id, t.space_id, t.id, $2::text, $3::bytea,
-  $4::text[], $5::text, $6::text, $7::uuid,
-  COALESCE($8::timestamptz, now()), $9::bytea[], $10::text
+  $4::text[], $5::uuid, $6::uuid, $7::uuid,
+  COALESCE($8::timestamptz, now()), $9::bytea[], $10::text,
+  $11::uuid, $12::bytea, $13::boolean
 FROM threads t
-WHERE t.id = $11
+WHERE t.id = $14
   AND ($7::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages r WHERE r.id = $7::uuid AND r.thread_id = t.id))
 ON CONFLICT (id) DO NOTHING
@@ -1514,7 +3326,7 @@ impl<'a> InsertMessage<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 11] {
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 14] {
     [
       &self.id,
       &self.role,
@@ -1526,23 +3338,41 @@ impl<'a> InsertMessage<'a> {
       &self.created_at,
       &self.search_tokens,
       &self.analyzer_version,
+      &self.run_id,
+      &self.tool_history,
+      &self.partial,
       &self.thread_id,
     ]
   }
 }
 impl<'a> InsertMessage<'a> {
-  pub const fn builder() -> InsertMessageBuilder<'a, ((), (), (), (), (), (), (), (), (), (), ())> {
+  pub const fn builder() -> InsertMessageBuilder<'a, ((), (), (), (), (), (), (), (), (), (), (), (), (), ())> {
     InsertMessageBuilder {
-      fields: ((), (), (), (), (), (), (), (), (), (), ()),
+      fields: ((), (), (), (), (), (), (), (), (), (), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct InsertMessageBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), ())> {
+pub struct InsertMessageBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1556,6 +3386,9 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -1576,6 +3409,9 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
@@ -1590,6 +3426,9 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
       created_at,
       search_tokens,
       analyzer_version,
+      run_id,
+      tool_history,
+      partial,
       thread_id,
     ) = self.fields;
     let _phantom = self._phantom;
@@ -1605,13 +3444,31 @@ impl<'a, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Create
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1625,6 +3482,9 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -1645,11 +3505,28 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, (), blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      (),
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1663,13 +3540,31 @@ impl<'a, Id, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedA
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1683,6 +3578,9 @@ impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt,
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -1703,11 +3601,28 @@ impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt,
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, (), block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      (),
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1721,13 +3636,31 @@ impl<'a, Id, Role, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt,
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1741,6 +3674,9 @@ impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, Sea
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -1761,11 +3697,28 @@ impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, Sea
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, (), bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      (),
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1779,13 +3732,31 @@ impl<'a, Id, Role, Blocks, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, Sea
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1799,13 +3770,16 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
 {
   pub fn bot_id(
     self,
-    bot_id: Option<&'a str>,
+    bot_id: Option<uuid::Uuid>,
   ) -> InsertMessageBuilder<
     'a,
     (
@@ -1813,17 +3787,34 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
       Role,
       Blocks,
       BlockKinds,
-      Option<&'a str>,
+      Option<uuid::Uuid>,
       AuthorUserId,
       ReplyToMessageId,
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, (), author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      (),
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1837,13 +3828,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, AuthorUserId, ReplyToMessageId, CreatedAt
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1857,13 +3866,16 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, Searc
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
 {
   pub fn author_user_id(
     self,
-    author_user_id: Option<&'a str>,
+    author_user_id: Option<uuid::Uuid>,
   ) -> InsertMessageBuilder<
     'a,
     (
@@ -1872,16 +3884,33 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, Searc
       Blocks,
       BlockKinds,
       BotId,
-      Option<&'a str>,
+      Option<uuid::Uuid>,
       ReplyToMessageId,
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, (), reply_to_message_id, created_at, search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      (),
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1895,13 +3924,16 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, ReplyToMessageId, CreatedAt, Searc
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTokens, AnalyzerVersion, ThreadId>
+impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTokens, AnalyzerVersion, RunId, ToolHistory, Partial, ThreadId>
   InsertMessageBuilder<
     'a,
     (
@@ -1915,6 +3947,9 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTok
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -1935,10 +3970,28 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTok
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, (), created_at, search_tokens, analyzer_version, thread_id) = self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      (),
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -1952,13 +4005,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, CreatedAt, SearchTok
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, SearchTokens, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -1972,13 +4043,16 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Se
       (),
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
 {
   pub fn created_at(
     self,
-    created_at: Option<&'a std::time::SystemTime>,
+    created_at: Option<&'a jiff::Timestamp>,
   ) -> InsertMessageBuilder<
     'a,
     (
@@ -1989,14 +4063,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Se
       BotId,
       AuthorUserId,
       ReplyToMessageId,
-      Option<&'a std::time::SystemTime>,
+      Option<&'a jiff::Timestamp>,
       SearchTokens,
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, (), search_tokens, analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      (),
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -2010,13 +4101,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Se
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, AnalyzerVersion, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -2030,6 +4139,9 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       CreatedAt,
       (),
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -2050,11 +4162,28 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       CreatedAt,
       &'a [Vec<u8>],
       AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, (), analyzer_version, thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      (),
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -2068,13 +4197,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, ThreadId>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  RunId,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -2088,6 +4235,9 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       CreatedAt,
       SearchTokens,
       (),
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   >
@@ -2108,11 +4258,28 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       CreatedAt,
       SearchTokens,
       &'a str,
+      RunId,
+      ToolHistory,
+      Partial,
       ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, (), thread_id) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      (),
+      run_id,
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -2126,13 +4293,31 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, CreatedAt, SearchTokens, AnalyzerVersion>
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  ToolHistory,
+  Partial,
+  ThreadId,
+>
   InsertMessageBuilder<
     'a,
     (
@@ -2147,12 +4332,15 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       SearchTokens,
       AnalyzerVersion,
       (),
+      ToolHistory,
+      Partial,
+      ThreadId,
     ),
   >
 {
-  pub fn thread_id(
+  pub fn run_id(
     self,
-    thread_id: &'a str,
+    run_id: Option<uuid::Uuid>,
   ) -> InsertMessageBuilder<
     'a,
     (
@@ -2166,11 +4354,28 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
       CreatedAt,
       SearchTokens,
       AnalyzerVersion,
-      &'a str,
+      Option<uuid::Uuid>,
+      ToolHistory,
+      Partial,
+      ThreadId,
     ),
   > {
-    let (id, role, blocks, block_kinds, bot_id, author_user_id, reply_to_message_id, created_at, search_tokens, analyzer_version, ()) =
-      self.fields;
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      (),
+      tool_history,
+      partial,
+      thread_id,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertMessageBuilder {
       fields: (
@@ -2184,6 +4389,297 @@ impl<'a, Id, Role, Blocks, BlockKinds, BotId, AuthorUserId, ReplyToMessageId, Cr
         created_at,
         search_tokens,
         analyzer_version,
+        run_id,
+        tool_history,
+        partial,
+        thread_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  Partial,
+  ThreadId,
+>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      (),
+      Partial,
+      ThreadId,
+    ),
+  >
+{
+  pub fn tool_history(
+    self,
+    tool_history: Option<&'a [u8]>,
+  ) -> InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      Option<&'a [u8]>,
+      Partial,
+      ThreadId,
+    ),
+  > {
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      (),
+      partial,
+      thread_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertMessageBuilder {
+      fields: (
+        id,
+        role,
+        blocks,
+        block_kinds,
+        bot_id,
+        author_user_id,
+        reply_to_message_id,
+        created_at,
+        search_tokens,
+        analyzer_version,
+        run_id,
+        tool_history,
+        partial,
+        thread_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  ThreadId,
+>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      (),
+      ThreadId,
+    ),
+  >
+{
+  pub fn partial(
+    self,
+    partial: bool,
+  ) -> InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      bool,
+      ThreadId,
+    ),
+  > {
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      (),
+      thread_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertMessageBuilder {
+      fields: (
+        id,
+        role,
+        blocks,
+        block_kinds,
+        bot_id,
+        author_user_id,
+        reply_to_message_id,
+        created_at,
+        search_tokens,
+        analyzer_version,
+        run_id,
+        tool_history,
+        partial,
+        thread_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<
+  'a,
+  Id,
+  Role,
+  Blocks,
+  BlockKinds,
+  BotId,
+  AuthorUserId,
+  ReplyToMessageId,
+  CreatedAt,
+  SearchTokens,
+  AnalyzerVersion,
+  RunId,
+  ToolHistory,
+  Partial,
+>
+  InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
+      (),
+    ),
+  >
+{
+  pub fn thread_id(
+    self,
+    thread_id: uuid::Uuid,
+  ) -> InsertMessageBuilder<
+    'a,
+    (
+      Id,
+      Role,
+      Blocks,
+      BlockKinds,
+      BotId,
+      AuthorUserId,
+      ReplyToMessageId,
+      CreatedAt,
+      SearchTokens,
+      AnalyzerVersion,
+      RunId,
+      ToolHistory,
+      Partial,
+      uuid::Uuid,
+    ),
+  > {
+    let (
+      id,
+      role,
+      blocks,
+      block_kinds,
+      bot_id,
+      author_user_id,
+      reply_to_message_id,
+      created_at,
+      search_tokens,
+      analyzer_version,
+      run_id,
+      tool_history,
+      partial,
+      (),
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertMessageBuilder {
+      fields: (
+        id,
+        role,
+        blocks,
+        block_kinds,
+        bot_id,
+        author_user_id,
+        reply_to_message_id,
+        created_at,
+        search_tokens,
+        analyzer_version,
+        run_id,
+        tool_history,
+        partial,
         thread_id,
       ),
       _phantom,
@@ -2198,13 +4694,16 @@ impl<'a>
       &'a str,
       &'a [u8],
       &'a [String],
-      Option<&'a str>,
-      Option<&'a str>,
       Option<uuid::Uuid>,
-      Option<&'a std::time::SystemTime>,
+      Option<uuid::Uuid>,
+      Option<uuid::Uuid>,
+      Option<&'a jiff::Timestamp>,
       &'a [Vec<u8>],
       &'a str,
-      &'a str,
+      Option<uuid::Uuid>,
+      Option<&'a [u8]>,
+      bool,
+      uuid::Uuid,
     ),
   >
 {
@@ -2220,6 +4719,9 @@ impl<'a>
       created_at,
       search_tokens,
       analyzer_version,
+      run_id,
+      tool_history,
+      partial,
       thread_id,
     ) = self.fields;
     InsertMessage {
@@ -2233,6 +4735,9 @@ impl<'a>
       created_at,
       search_tokens,
       analyzer_version,
+      run_id,
+      tool_history,
+      partial,
       thread_id,
     }
   }
@@ -2245,17 +4750,17 @@ impl CountIndexedMessagesRow {
     Ok(Self { indexed: row.try_get(0)? })
   }
 }
-pub struct CountIndexedMessages<'a> {
-  space_id: &'a str,
+pub struct CountIndexedMessages {
+  space_id: uuid::Uuid,
 }
-impl<'a> CountIndexedMessages<'a> {
+impl CountIndexedMessages {
   pub const QUERY: &'static str = r"SELECT count(*) AS indexed FROM messages
 WHERE space_id = $1 AND analyzer_version IS NOT NULL";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> CountIndexedMessages<'a> {
+impl CountIndexedMessages {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -2285,8 +4790,8 @@ impl<'a> CountIndexedMessages<'a> {
     [&self.space_id]
   }
 }
-impl<'a> CountIndexedMessages<'a> {
-  pub const fn builder() -> CountIndexedMessagesBuilder<'a, ((),)> {
+impl CountIndexedMessages {
+  pub const fn builder() -> CountIndexedMessagesBuilder<'static, ((),)> {
     CountIndexedMessagesBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -2298,7 +4803,7 @@ pub struct CountIndexedMessagesBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> CountIndexedMessagesBuilder<'a, ((),)> {
-  pub fn space_id(self, space_id: &'a str) -> CountIndexedMessagesBuilder<'a, (&'a str,)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> CountIndexedMessagesBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     CountIndexedMessagesBuilder {
@@ -2307,8 +4812,8 @@ impl<'a> CountIndexedMessagesBuilder<'a, ((),)> {
     }
   }
 }
-impl<'a> CountIndexedMessagesBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> CountIndexedMessages<'a> {
+impl<'a> CountIndexedMessagesBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> CountIndexedMessages {
     let (space_id,) = self.fields;
     CountIndexedMessages { space_id }
   }
@@ -2322,7 +4827,7 @@ impl CountMatchingMessagesRow {
   }
 }
 pub struct CountMatchingMessages<'a> {
-  space_id: &'a str,
+  space_id: uuid::Uuid,
   probes: &'a [Vec<u8>],
 }
 impl<'a> CountMatchingMessages<'a> {
@@ -2375,7 +4880,7 @@ pub struct CountMatchingMessagesBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Probes> CountMatchingMessagesBuilder<'a, ((), Probes)> {
-  pub fn space_id(self, space_id: &'a str) -> CountMatchingMessagesBuilder<'a, (&'a str, Probes)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> CountMatchingMessagesBuilder<'a, (uuid::Uuid, Probes)> {
     let ((), probes) = self.fields;
     let _phantom = self._phantom;
     CountMatchingMessagesBuilder {
@@ -2394,7 +4899,7 @@ impl<'a, SpaceId> CountMatchingMessagesBuilder<'a, (SpaceId, ())> {
     }
   }
 }
-impl<'a> CountMatchingMessagesBuilder<'a, (&'a str, &'a [Vec<u8>])> {
+impl<'a> CountMatchingMessagesBuilder<'a, (uuid::Uuid, &'a [Vec<u8>])> {
   pub fn build(self) -> CountMatchingMessages<'a> {
     let (space_id, probes) = self.fields;
     CountMatchingMessages { space_id, probes }
@@ -2402,9 +4907,9 @@ impl<'a> CountMatchingMessagesBuilder<'a, (&'a str, &'a [Vec<u8>])> {
 }
 pub struct ListSearchCandidatesRow {
   pub id: uuid::Uuid,
-  pub thread_id: String,
+  pub thread_id: uuid::Uuid,
   pub blocks: Vec<u8>,
-  pub created_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
 }
 impl ListSearchCandidatesRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -2417,7 +4922,7 @@ impl ListSearchCandidatesRow {
   }
 }
 pub struct ListSearchCandidates<'a> {
-  space_id: &'a str,
+  space_id: uuid::Uuid,
   rarest: &'a [Vec<u8>],
   terms: &'a [i32],
   probes: &'a [Vec<u8>],
@@ -2482,7 +4987,10 @@ pub struct ListSearchCandidatesBuilder<'a, Fields = ((), (), (), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Rarest, Terms, Probes, TermCount, PageLimit> ListSearchCandidatesBuilder<'a, ((), Rarest, Terms, Probes, TermCount, PageLimit)> {
-  pub fn space_id(self, space_id: &'a str) -> ListSearchCandidatesBuilder<'a, (&'a str, Rarest, Terms, Probes, TermCount, PageLimit)> {
+  pub fn space_id(
+    self,
+    space_id: uuid::Uuid,
+  ) -> ListSearchCandidatesBuilder<'a, (uuid::Uuid, Rarest, Terms, Probes, TermCount, PageLimit)> {
     let ((), rarest, terms, probes, term_count, page_limit) = self.fields;
     let _phantom = self._phantom;
     ListSearchCandidatesBuilder {
@@ -2549,7 +5057,7 @@ impl<'a, SpaceId, Rarest, Terms, Probes, TermCount> ListSearchCandidatesBuilder<
     }
   }
 }
-impl<'a> ListSearchCandidatesBuilder<'a, (&'a str, &'a [Vec<u8>], &'a [i32], &'a [Vec<u8>], i64, i64)> {
+impl<'a> ListSearchCandidatesBuilder<'a, (uuid::Uuid, &'a [Vec<u8>], &'a [i32], &'a [Vec<u8>], i64, i64)> {
   pub fn build(self) -> ListSearchCandidates<'a> {
     let (space_id, rarest, terms, probes, term_count, page_limit) = self.fields;
     ListSearchCandidates {
@@ -2564,8 +5072,8 @@ impl<'a> ListSearchCandidatesBuilder<'a, (&'a str, &'a [Vec<u8>], &'a [i32], &'a
 }
 pub struct ListUnindexedMessagesRow {
   pub id: uuid::Uuid,
-  pub thread_id: String,
-  pub space_id: String,
+  pub thread_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub blocks: Vec<u8>,
 }
 impl ListUnindexedMessagesRow {
@@ -2800,12 +5308,13 @@ impl UpdateMessageBlocksRow {
 }
 pub struct UpdateMessageBlocks<'a> {
   blocks: &'a [u8],
+  tool_history: Option<&'a [u8]>,
   id: uuid::Uuid,
-  thread_id: &'a str,
+  thread_id: uuid::Uuid,
 }
 impl<'a> UpdateMessageBlocks<'a> {
-  pub const QUERY: &'static str = r"UPDATE messages SET blocks = $1::bytea
-WHERE id = $2::uuid AND thread_id = $3
+  pub const QUERY: &'static str = r"UPDATE messages SET blocks = $1::bytea, tool_history = $2::bytea
+WHERE id = $3::uuid AND thread_id = $4
 RETURNING id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -2837,63 +5346,79 @@ impl<'a> UpdateMessageBlocks<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
-    [&self.blocks, &self.id, &self.thread_id]
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.blocks, &self.tool_history, &self.id, &self.thread_id]
   }
 }
 impl<'a> UpdateMessageBlocks<'a> {
-  pub const fn builder() -> UpdateMessageBlocksBuilder<'a, ((), (), ())> {
+  pub const fn builder() -> UpdateMessageBlocksBuilder<'a, ((), (), (), ())> {
     UpdateMessageBlocksBuilder {
-      fields: ((), (), ()),
+      fields: ((), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct UpdateMessageBlocksBuilder<'a, Fields = ((), (), ())> {
+pub struct UpdateMessageBlocksBuilder<'a, Fields = ((), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Id, ThreadId> UpdateMessageBlocksBuilder<'a, ((), Id, ThreadId)> {
-  pub fn blocks(self, blocks: &'a [u8]) -> UpdateMessageBlocksBuilder<'a, (&'a [u8], Id, ThreadId)> {
-    let ((), id, thread_id) = self.fields;
+impl<'a, ToolHistory, Id, ThreadId> UpdateMessageBlocksBuilder<'a, ((), ToolHistory, Id, ThreadId)> {
+  pub fn blocks(self, blocks: &'a [u8]) -> UpdateMessageBlocksBuilder<'a, (&'a [u8], ToolHistory, Id, ThreadId)> {
+    let ((), tool_history, id, thread_id) = self.fields;
     let _phantom = self._phantom;
     UpdateMessageBlocksBuilder {
-      fields: (blocks, id, thread_id),
+      fields: (blocks, tool_history, id, thread_id),
       _phantom,
     }
   }
 }
-impl<'a, Blocks, ThreadId> UpdateMessageBlocksBuilder<'a, (Blocks, (), ThreadId)> {
-  pub fn id(self, id: uuid::Uuid) -> UpdateMessageBlocksBuilder<'a, (Blocks, uuid::Uuid, ThreadId)> {
-    let (blocks, (), thread_id) = self.fields;
+impl<'a, Blocks, Id, ThreadId> UpdateMessageBlocksBuilder<'a, (Blocks, (), Id, ThreadId)> {
+  pub fn tool_history(self, tool_history: Option<&'a [u8]>) -> UpdateMessageBlocksBuilder<'a, (Blocks, Option<&'a [u8]>, Id, ThreadId)> {
+    let (blocks, (), id, thread_id) = self.fields;
     let _phantom = self._phantom;
     UpdateMessageBlocksBuilder {
-      fields: (blocks, id, thread_id),
+      fields: (blocks, tool_history, id, thread_id),
       _phantom,
     }
   }
 }
-impl<'a, Blocks, Id> UpdateMessageBlocksBuilder<'a, (Blocks, Id, ())> {
-  pub fn thread_id(self, thread_id: &'a str) -> UpdateMessageBlocksBuilder<'a, (Blocks, Id, &'a str)> {
-    let (blocks, id, ()) = self.fields;
+impl<'a, Blocks, ToolHistory, ThreadId> UpdateMessageBlocksBuilder<'a, (Blocks, ToolHistory, (), ThreadId)> {
+  pub fn id(self, id: uuid::Uuid) -> UpdateMessageBlocksBuilder<'a, (Blocks, ToolHistory, uuid::Uuid, ThreadId)> {
+    let (blocks, tool_history, (), thread_id) = self.fields;
     let _phantom = self._phantom;
     UpdateMessageBlocksBuilder {
-      fields: (blocks, id, thread_id),
+      fields: (blocks, tool_history, id, thread_id),
       _phantom,
     }
   }
 }
-impl<'a> UpdateMessageBlocksBuilder<'a, (&'a [u8], uuid::Uuid, &'a str)> {
+impl<'a, Blocks, ToolHistory, Id> UpdateMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, ())> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> UpdateMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, uuid::Uuid)> {
+    let (blocks, tool_history, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpdateMessageBlocksBuilder {
+      fields: (blocks, tool_history, id, thread_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> UpdateMessageBlocksBuilder<'a, (&'a [u8], Option<&'a [u8]>, uuid::Uuid, uuid::Uuid)> {
   pub fn build(self) -> UpdateMessageBlocks<'a> {
-    let (blocks, id, thread_id) = self.fields;
-    UpdateMessageBlocks { blocks, id, thread_id }
+    let (blocks, tool_history, id, thread_id) = self.fields;
+    UpdateMessageBlocks {
+      blocks,
+      tool_history,
+      id,
+      thread_id,
+    }
   }
 }
 pub struct ListSealedMessagesRow {
   pub id: uuid::Uuid,
-  pub thread_id: String,
-  pub space_id: String,
+  pub thread_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub blocks: Vec<u8>,
+  pub tool_history: Option<Vec<u8>>,
 }
 impl ListSealedMessagesRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -2902,6 +5427,7 @@ impl ListSealedMessagesRow {
       thread_id: row.try_get(1)?,
       space_id: row.try_get(2)?,
       blocks: row.try_get(3)?,
+      tool_history: row.try_get(4)?,
     })
   }
 }
@@ -2910,7 +5436,7 @@ pub struct ListSealedMessages {
   page_limit: i64,
 }
 impl ListSealedMessages {
-  pub const QUERY: &'static str = r"SELECT id, thread_id, space_id, blocks FROM messages
+  pub const QUERY: &'static str = r"SELECT id, thread_id, space_id, blocks, tool_history FROM messages
 WHERE $1::uuid IS NULL OR id > $1::uuid
 ORDER BY id
 LIMIT $2::bigint";
@@ -2993,12 +5519,15 @@ impl ResealMessageBlocksRow {
 }
 pub struct ResealMessageBlocks<'a> {
   blocks: &'a [u8],
+  tool_history: Option<&'a [u8]>,
   id: uuid::Uuid,
   previous: &'a [u8],
+  previous_tool_history: Option<&'a [u8]>,
 }
 impl<'a> ResealMessageBlocks<'a> {
-  pub const QUERY: &'static str = r"UPDATE messages SET blocks = $1::bytea
-WHERE id = $2::uuid AND blocks = $3::bytea
+  pub const QUERY: &'static str = r"UPDATE messages SET blocks = $1::bytea, tool_history = $2::bytea
+WHERE id = $3::uuid AND blocks = $4::bytea
+  AND tool_history IS NOT DISTINCT FROM $5::bytea
 RETURNING id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -3030,61 +5559,103 @@ impl<'a> ResealMessageBlocks<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
-    [&self.blocks, &self.id, &self.previous]
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 5] {
+    [
+      &self.blocks,
+      &self.tool_history,
+      &self.id,
+      &self.previous,
+      &self.previous_tool_history,
+    ]
   }
 }
 impl<'a> ResealMessageBlocks<'a> {
-  pub const fn builder() -> ResealMessageBlocksBuilder<'a, ((), (), ())> {
+  pub const fn builder() -> ResealMessageBlocksBuilder<'a, ((), (), (), (), ())> {
     ResealMessageBlocksBuilder {
-      fields: ((), (), ()),
+      fields: ((), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct ResealMessageBlocksBuilder<'a, Fields = ((), (), ())> {
+pub struct ResealMessageBlocksBuilder<'a, Fields = ((), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, Id, Previous> ResealMessageBlocksBuilder<'a, ((), Id, Previous)> {
-  pub fn blocks(self, blocks: &'a [u8]) -> ResealMessageBlocksBuilder<'a, (&'a [u8], Id, Previous)> {
-    let ((), id, previous) = self.fields;
+impl<'a, ToolHistory, Id, Previous, PreviousToolHistory>
+  ResealMessageBlocksBuilder<'a, ((), ToolHistory, Id, Previous, PreviousToolHistory)>
+{
+  pub fn blocks(self, blocks: &'a [u8]) -> ResealMessageBlocksBuilder<'a, (&'a [u8], ToolHistory, Id, Previous, PreviousToolHistory)> {
+    let ((), tool_history, id, previous, previous_tool_history) = self.fields;
     let _phantom = self._phantom;
     ResealMessageBlocksBuilder {
-      fields: (blocks, id, previous),
+      fields: (blocks, tool_history, id, previous, previous_tool_history),
       _phantom,
     }
   }
 }
-impl<'a, Blocks, Previous> ResealMessageBlocksBuilder<'a, (Blocks, (), Previous)> {
-  pub fn id(self, id: uuid::Uuid) -> ResealMessageBlocksBuilder<'a, (Blocks, uuid::Uuid, Previous)> {
-    let (blocks, (), previous) = self.fields;
+impl<'a, Blocks, Id, Previous, PreviousToolHistory> ResealMessageBlocksBuilder<'a, (Blocks, (), Id, Previous, PreviousToolHistory)> {
+  pub fn tool_history(
+    self,
+    tool_history: Option<&'a [u8]>,
+  ) -> ResealMessageBlocksBuilder<'a, (Blocks, Option<&'a [u8]>, Id, Previous, PreviousToolHistory)> {
+    let (blocks, (), id, previous, previous_tool_history) = self.fields;
     let _phantom = self._phantom;
     ResealMessageBlocksBuilder {
-      fields: (blocks, id, previous),
+      fields: (blocks, tool_history, id, previous, previous_tool_history),
       _phantom,
     }
   }
 }
-impl<'a, Blocks, Id> ResealMessageBlocksBuilder<'a, (Blocks, Id, ())> {
-  pub fn previous(self, previous: &'a [u8]) -> ResealMessageBlocksBuilder<'a, (Blocks, Id, &'a [u8])> {
-    let (blocks, id, ()) = self.fields;
+impl<'a, Blocks, ToolHistory, Previous, PreviousToolHistory>
+  ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, (), Previous, PreviousToolHistory)>
+{
+  pub fn id(self, id: uuid::Uuid) -> ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, uuid::Uuid, Previous, PreviousToolHistory)> {
+    let (blocks, tool_history, (), previous, previous_tool_history) = self.fields;
     let _phantom = self._phantom;
     ResealMessageBlocksBuilder {
-      fields: (blocks, id, previous),
+      fields: (blocks, tool_history, id, previous, previous_tool_history),
       _phantom,
     }
   }
 }
-impl<'a> ResealMessageBlocksBuilder<'a, (&'a [u8], uuid::Uuid, &'a [u8])> {
+impl<'a, Blocks, ToolHistory, Id, PreviousToolHistory> ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, (), PreviousToolHistory)> {
+  pub fn previous(self, previous: &'a [u8]) -> ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, &'a [u8], PreviousToolHistory)> {
+    let (blocks, tool_history, id, (), previous_tool_history) = self.fields;
+    let _phantom = self._phantom;
+    ResealMessageBlocksBuilder {
+      fields: (blocks, tool_history, id, previous, previous_tool_history),
+      _phantom,
+    }
+  }
+}
+impl<'a, Blocks, ToolHistory, Id, Previous> ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, Previous, ())> {
+  pub fn previous_tool_history(
+    self,
+    previous_tool_history: Option<&'a [u8]>,
+  ) -> ResealMessageBlocksBuilder<'a, (Blocks, ToolHistory, Id, Previous, Option<&'a [u8]>)> {
+    let (blocks, tool_history, id, previous, ()) = self.fields;
+    let _phantom = self._phantom;
+    ResealMessageBlocksBuilder {
+      fields: (blocks, tool_history, id, previous, previous_tool_history),
+      _phantom,
+    }
+  }
+}
+impl<'a> ResealMessageBlocksBuilder<'a, (&'a [u8], Option<&'a [u8]>, uuid::Uuid, &'a [u8], Option<&'a [u8]>)> {
   pub fn build(self) -> ResealMessageBlocks<'a> {
-    let (blocks, id, previous) = self.fields;
-    ResealMessageBlocks { blocks, id, previous }
+    let (blocks, tool_history, id, previous, previous_tool_history) = self.fields;
+    ResealMessageBlocks {
+      blocks,
+      tool_history,
+      id,
+      previous,
+      previous_tool_history,
+    }
   }
 }
 pub struct GetThreadOwnerRow {
-  pub space_id: String,
-  pub user_id: Option<String>,
+  pub space_id: uuid::Uuid,
+  pub user_id: Option<uuid::Uuid>,
 }
 impl GetThreadOwnerRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -3094,10 +5665,10 @@ impl GetThreadOwnerRow {
     })
   }
 }
-pub struct GetThreadOwner<'a> {
-  id: &'a str,
+pub struct GetThreadOwner {
+  id: uuid::Uuid,
 }
-impl<'a> GetThreadOwner<'a> {
+impl GetThreadOwner {
   pub const QUERY: &'static str = r"SELECT t.space_id, o.personal_user_id AS user_id
 FROM threads t
 JOIN organizations o ON o.id = t.organization_id
@@ -3106,7 +5677,7 @@ WHERE t.id = $1 AND o.personal_user_id IS NOT NULL";
     Self::QUERY
   }
 }
-impl<'a> GetThreadOwner<'a> {
+impl GetThreadOwner {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -3136,8 +5707,8 @@ impl<'a> GetThreadOwner<'a> {
     [&self.id]
   }
 }
-impl<'a> GetThreadOwner<'a> {
-  pub const fn builder() -> GetThreadOwnerBuilder<'a, ((),)> {
+impl GetThreadOwner {
+  pub const fn builder() -> GetThreadOwnerBuilder<'static, ((),)> {
     GetThreadOwnerBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -3149,33 +5720,36 @@ pub struct GetThreadOwnerBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> GetThreadOwnerBuilder<'a, ((),)> {
-  pub fn id(self, id: &'a str) -> GetThreadOwnerBuilder<'a, (&'a str,)> {
+  pub fn id(self, id: uuid::Uuid) -> GetThreadOwnerBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     GetThreadOwnerBuilder { fields: (id,), _phantom }
   }
 }
-impl<'a> GetThreadOwnerBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> GetThreadOwner<'a> {
+impl<'a> GetThreadOwnerBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetThreadOwner {
     let (id,) = self.fields;
     GetThreadOwner { id }
   }
 }
 pub struct GetMessageRow {
   pub id: uuid::Uuid,
-  pub thread_id: String,
-  pub space_id: String,
+  pub thread_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub role: String,
   pub blocks: Vec<u8>,
-  pub bot_id: Option<String>,
-  pub author_user_id: Option<String>,
+  pub bot_id: Option<uuid::Uuid>,
+  pub author_user_id: Option<uuid::Uuid>,
   pub author_name: Option<String>,
   pub reply_to_message_id: Option<uuid::Uuid>,
-  pub created_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub tool_history: Option<Vec<u8>>,
+  pub partial: bool,
+  pub run_id: Option<uuid::Uuid>,
   pub reply_role: Option<String>,
   pub reply_blocks: Option<Vec<u8>>,
-  pub reply_bot_id: Option<String>,
-  pub reply_author_user_id: Option<String>,
+  pub reply_bot_id: Option<uuid::Uuid>,
+  pub reply_author_user_id: Option<uuid::Uuid>,
   pub reply_author_name: Option<String>,
 }
 impl GetMessageRow {
@@ -3191,11 +5765,14 @@ impl GetMessageRow {
       author_name: row.try_get(7)?,
       reply_to_message_id: row.try_get(8)?,
       created_at: row.try_get(9)?,
-      reply_role: row.try_get(10)?,
-      reply_blocks: row.try_get(11)?,
-      reply_bot_id: row.try_get(12)?,
-      reply_author_user_id: row.try_get(13)?,
-      reply_author_name: row.try_get(14)?,
+      tool_history: row.try_get(10)?,
+      partial: row.try_get(11)?,
+      run_id: row.try_get(12)?,
+      reply_role: row.try_get(13)?,
+      reply_blocks: row.try_get(14)?,
+      reply_bot_id: row.try_get(15)?,
+      reply_author_user_id: row.try_get(16)?,
+      reply_author_name: row.try_get(17)?,
     })
   }
 }
@@ -3204,8 +5781,8 @@ pub struct GetMessage {
 }
 impl GetMessage {
   pub const QUERY: &'static str = r"SELECT m.id, m.thread_id, m.space_id, m.role, m.blocks, m.bot_id, m.author_user_id, a.name AS author_name, m.reply_to_message_id,
-  m.created_at, p.role AS reply_role, p.blocks AS reply_blocks, p.bot_id AS reply_bot_id, p.author_user_id AS reply_author_user_id,
-  pa.name AS reply_author_name
+  m.created_at, m.tool_history, m.partial, m.run_id, p.role AS reply_role, p.blocks AS reply_blocks, p.bot_id AS reply_bot_id,
+  p.author_user_id AS reply_author_user_id, pa.name AS reply_author_name
 FROM messages m
 LEFT JOIN users a ON a.id = m.author_user_id
 LEFT JOIN messages p ON p.id = m.reply_to_message_id AND p.thread_id = m.thread_id
@@ -3272,19 +5849,22 @@ impl<'a> GetMessageBuilder<'a, (uuid::Uuid,)> {
 }
 pub struct ListMessagesRow {
   pub id: uuid::Uuid,
-  pub thread_id: String,
-  pub space_id: String,
+  pub thread_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub role: String,
   pub blocks: Vec<u8>,
-  pub bot_id: Option<String>,
-  pub author_user_id: Option<String>,
+  pub bot_id: Option<uuid::Uuid>,
+  pub author_user_id: Option<uuid::Uuid>,
   pub author_name: Option<String>,
   pub reply_to_message_id: Option<uuid::Uuid>,
-  pub created_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
+  pub tool_history: Option<Vec<u8>>,
+  pub partial: bool,
+  pub run_id: Option<uuid::Uuid>,
   pub reply_role: Option<String>,
   pub reply_blocks: Option<Vec<u8>>,
-  pub reply_bot_id: Option<String>,
-  pub reply_author_user_id: Option<String>,
+  pub reply_bot_id: Option<uuid::Uuid>,
+  pub reply_author_user_id: Option<uuid::Uuid>,
   pub reply_author_name: Option<String>,
 }
 impl ListMessagesRow {
@@ -3300,23 +5880,26 @@ impl ListMessagesRow {
       author_name: row.try_get(7)?,
       reply_to_message_id: row.try_get(8)?,
       created_at: row.try_get(9)?,
-      reply_role: row.try_get(10)?,
-      reply_blocks: row.try_get(11)?,
-      reply_bot_id: row.try_get(12)?,
-      reply_author_user_id: row.try_get(13)?,
-      reply_author_name: row.try_get(14)?,
+      tool_history: row.try_get(10)?,
+      partial: row.try_get(11)?,
+      run_id: row.try_get(12)?,
+      reply_role: row.try_get(13)?,
+      reply_blocks: row.try_get(14)?,
+      reply_bot_id: row.try_get(15)?,
+      reply_author_user_id: row.try_get(16)?,
+      reply_author_name: row.try_get(17)?,
     })
   }
 }
-pub struct ListMessages<'a> {
-  thread_id: &'a str,
+pub struct ListMessages {
+  thread_id: uuid::Uuid,
   before: Option<uuid::Uuid>,
   page_limit: i64,
 }
-impl<'a> ListMessages<'a> {
+impl ListMessages {
   pub const QUERY: &'static str = r"SELECT m.id, m.thread_id, m.space_id, m.role, m.blocks, m.bot_id, m.author_user_id, a.name AS author_name, m.reply_to_message_id,
-  m.created_at, p.role AS reply_role, p.blocks AS reply_blocks, p.bot_id AS reply_bot_id, p.author_user_id AS reply_author_user_id,
-  pa.name AS reply_author_name
+  m.created_at, m.tool_history, m.partial, m.run_id, p.role AS reply_role, p.blocks AS reply_blocks, p.bot_id AS reply_bot_id,
+  p.author_user_id AS reply_author_user_id, pa.name AS reply_author_name
 FROM messages m
 LEFT JOIN users a ON a.id = m.author_user_id
 LEFT JOIN messages p ON p.id = m.reply_to_message_id AND p.thread_id = m.thread_id
@@ -3328,7 +5911,7 @@ LIMIT $3::bigint";
     Self::QUERY
   }
 }
-impl<'a> ListMessages<'a> {
+impl ListMessages {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -3355,8 +5938,8 @@ impl<'a> ListMessages<'a> {
     [&self.thread_id, &self.before, &self.page_limit]
   }
 }
-impl<'a> ListMessages<'a> {
-  pub const fn builder() -> ListMessagesBuilder<'a, ((), (), ())> {
+impl ListMessages {
+  pub const fn builder() -> ListMessagesBuilder<'static, ((), (), ())> {
     ListMessagesBuilder {
       fields: ((), (), ()),
       _phantom: std::marker::PhantomData,
@@ -3368,7 +5951,7 @@ pub struct ListMessagesBuilder<'a, Fields = ((), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Before, PageLimit> ListMessagesBuilder<'a, ((), Before, PageLimit)> {
-  pub fn thread_id(self, thread_id: &'a str) -> ListMessagesBuilder<'a, (&'a str, Before, PageLimit)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ListMessagesBuilder<'a, (uuid::Uuid, Before, PageLimit)> {
     let ((), before, page_limit) = self.fields;
     let _phantom = self._phantom;
     ListMessagesBuilder {
@@ -3397,8 +5980,8 @@ impl<'a, ThreadId, Before> ListMessagesBuilder<'a, (ThreadId, Before, ())> {
     }
   }
 }
-impl<'a> ListMessagesBuilder<'a, (&'a str, Option<uuid::Uuid>, i64)> {
-  pub fn build(self) -> ListMessages<'a> {
+impl<'a> ListMessagesBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListMessages {
     let (thread_id, before, page_limit) = self.fields;
     ListMessages {
       thread_id,
@@ -3415,12 +5998,12 @@ impl DeleteMessageRow {
     Ok(Self { id: row.try_get(0)? })
   }
 }
-pub struct DeleteMessage<'a> {
+pub struct DeleteMessage {
   id: uuid::Uuid,
-  thread_id: &'a str,
-  user_id: Option<&'a str>,
+  thread_id: uuid::Uuid,
+  user_id: Option<uuid::Uuid>,
 }
-impl<'a> DeleteMessage<'a> {
+impl DeleteMessage {
   pub const QUERY: &'static str = r"DELETE FROM messages
 WHERE id = $1::uuid AND thread_id = $2 AND (role <> 'user' OR author_user_id = $3)
 RETURNING id";
@@ -3428,7 +6011,7 @@ RETURNING id";
     Self::QUERY
   }
 }
-impl<'a> DeleteMessage<'a> {
+impl DeleteMessage {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -3458,8 +6041,8 @@ impl<'a> DeleteMessage<'a> {
     [&self.id, &self.thread_id, &self.user_id]
   }
 }
-impl<'a> DeleteMessage<'a> {
-  pub const fn builder() -> DeleteMessageBuilder<'a, ((), (), ())> {
+impl DeleteMessage {
+  pub const fn builder() -> DeleteMessageBuilder<'static, ((), (), ())> {
     DeleteMessageBuilder {
       fields: ((), (), ()),
       _phantom: std::marker::PhantomData,
@@ -3481,7 +6064,7 @@ impl<'a, ThreadId, UserId> DeleteMessageBuilder<'a, ((), ThreadId, UserId)> {
   }
 }
 impl<'a, Id, UserId> DeleteMessageBuilder<'a, (Id, (), UserId)> {
-  pub fn thread_id(self, thread_id: &'a str) -> DeleteMessageBuilder<'a, (Id, &'a str, UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> DeleteMessageBuilder<'a, (Id, uuid::Uuid, UserId)> {
     let (id, (), user_id) = self.fields;
     let _phantom = self._phantom;
     DeleteMessageBuilder {
@@ -3491,7 +6074,7 @@ impl<'a, Id, UserId> DeleteMessageBuilder<'a, (Id, (), UserId)> {
   }
 }
 impl<'a, Id, ThreadId> DeleteMessageBuilder<'a, (Id, ThreadId, ())> {
-  pub fn user_id(self, user_id: Option<&'a str>) -> DeleteMessageBuilder<'a, (Id, ThreadId, Option<&'a str>)> {
+  pub fn user_id(self, user_id: Option<uuid::Uuid>) -> DeleteMessageBuilder<'a, (Id, ThreadId, Option<uuid::Uuid>)> {
     let (id, thread_id, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteMessageBuilder {
@@ -3500,8 +6083,8 @@ impl<'a, Id, ThreadId> DeleteMessageBuilder<'a, (Id, ThreadId, ())> {
     }
   }
 }
-impl<'a> DeleteMessageBuilder<'a, (uuid::Uuid, &'a str, Option<&'a str>)> {
-  pub fn build(self) -> DeleteMessage<'a> {
+impl<'a> DeleteMessageBuilder<'a, (uuid::Uuid, uuid::Uuid, Option<uuid::Uuid>)> {
+  pub fn build(self) -> DeleteMessage {
     let (id, thread_id, user_id) = self.fields;
     DeleteMessage { id, thread_id, user_id }
   }
@@ -3514,11 +6097,11 @@ impl ClearMessagesRow {
     Ok(Self { deleted: row.try_get(0)? })
   }
 }
-pub struct ClearMessages<'a> {
-  thread_id: &'a str,
-  user_id: Option<&'a str>,
+pub struct ClearMessages {
+  thread_id: uuid::Uuid,
+  user_id: Option<uuid::Uuid>,
 }
-impl<'a> ClearMessages<'a> {
+impl ClearMessages {
   pub const QUERY: &'static str = r"WITH deleted AS (
   DELETE FROM messages
   WHERE thread_id = $1 AND (role <> 'user' OR author_user_id = $2)
@@ -3529,7 +6112,7 @@ SELECT count(*) AS deleted FROM deleted";
     Self::QUERY
   }
 }
-impl<'a> ClearMessages<'a> {
+impl ClearMessages {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -3559,8 +6142,8 @@ impl<'a> ClearMessages<'a> {
     [&self.thread_id, &self.user_id]
   }
 }
-impl<'a> ClearMessages<'a> {
-  pub const fn builder() -> ClearMessagesBuilder<'a, ((), ())> {
+impl ClearMessages {
+  pub const fn builder() -> ClearMessagesBuilder<'static, ((), ())> {
     ClearMessagesBuilder {
       fields: ((), ()),
       _phantom: std::marker::PhantomData,
@@ -3572,7 +6155,7 @@ pub struct ClearMessagesBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, UserId> ClearMessagesBuilder<'a, ((), UserId)> {
-  pub fn thread_id(self, thread_id: &'a str) -> ClearMessagesBuilder<'a, (&'a str, UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ClearMessagesBuilder<'a, (uuid::Uuid, UserId)> {
     let ((), user_id) = self.fields;
     let _phantom = self._phantom;
     ClearMessagesBuilder {
@@ -3582,7 +6165,7 @@ impl<'a, UserId> ClearMessagesBuilder<'a, ((), UserId)> {
   }
 }
 impl<'a, ThreadId> ClearMessagesBuilder<'a, (ThreadId, ())> {
-  pub fn user_id(self, user_id: Option<&'a str>) -> ClearMessagesBuilder<'a, (ThreadId, Option<&'a str>)> {
+  pub fn user_id(self, user_id: Option<uuid::Uuid>) -> ClearMessagesBuilder<'a, (ThreadId, Option<uuid::Uuid>)> {
     let (thread_id, ()) = self.fields;
     let _phantom = self._phantom;
     ClearMessagesBuilder {
@@ -3591,18 +6174,18 @@ impl<'a, ThreadId> ClearMessagesBuilder<'a, (ThreadId, ())> {
     }
   }
 }
-impl<'a> ClearMessagesBuilder<'a, (&'a str, Option<&'a str>)> {
-  pub fn build(self) -> ClearMessages<'a> {
+impl<'a> ClearMessagesBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>)> {
+  pub fn build(self) -> ClearMessages {
     let (thread_id, user_id) = self.fields;
     ClearMessages { thread_id, user_id }
   }
 }
 pub struct ListLatestSpokenRow {
-  pub thread_id: String,
-  pub space_id: String,
+  pub thread_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub id: uuid::Uuid,
   pub blocks: Vec<u8>,
-  pub created_at: std::time::SystemTime,
+  pub created_at: jiff::Timestamp,
 }
 impl ListLatestSpokenRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -3616,11 +6199,11 @@ impl ListLatestSpokenRow {
   }
 }
 pub struct ListLatestSpoken<'a> {
-  thread_ids: &'a [String],
+  thread_ids: &'a [uuid::Uuid],
 }
 impl<'a> ListLatestSpoken<'a> {
   pub const QUERY: &'static str = r"SELECT l.thread_id, l.space_id, l.id, l.blocks, l.created_at
-FROM unnest($1::text[]) AS o(thread_id)
+FROM unnest($1::uuid[]) AS o(thread_id)
 JOIN LATERAL (
   SELECT x.thread_id, x.space_id, x.id, x.blocks, x.created_at FROM messages x
   WHERE x.thread_id = o.thread_id AND x.block_kinds && ARRAY['text', 'ask']::text[]
@@ -3670,7 +6253,7 @@ pub struct ListLatestSpokenBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> ListLatestSpokenBuilder<'a, ((),)> {
-  pub fn thread_ids(self, thread_ids: &'a [String]) -> ListLatestSpokenBuilder<'a, (&'a [String],)> {
+  pub fn thread_ids(self, thread_ids: &'a [uuid::Uuid]) -> ListLatestSpokenBuilder<'a, (&'a [uuid::Uuid],)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     ListLatestSpokenBuilder {
@@ -3679,14 +6262,5064 @@ impl<'a> ListLatestSpokenBuilder<'a, ((),)> {
     }
   }
 }
-impl<'a> ListLatestSpokenBuilder<'a, (&'a [String],)> {
+impl<'a> ListLatestSpokenBuilder<'a, (&'a [uuid::Uuid],)> {
   pub fn build(self) -> ListLatestSpoken<'a> {
     let (thread_ids,) = self.fields;
     ListLatestSpoken { thread_ids }
   }
 }
+pub struct ListMessagesAfterRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub role: String,
+  pub blocks: Vec<u8>,
+  pub bot_id: Option<uuid::Uuid>,
+  pub author_user_id: Option<uuid::Uuid>,
+  pub reply_to_message_id: Option<uuid::Uuid>,
+  pub created_at: jiff::Timestamp,
+  pub tool_history: Option<Vec<u8>>,
+  pub partial: bool,
+}
+impl ListMessagesAfterRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      thread_id: row.try_get(2)?,
+      role: row.try_get(3)?,
+      blocks: row.try_get(4)?,
+      bot_id: row.try_get(5)?,
+      author_user_id: row.try_get(6)?,
+      reply_to_message_id: row.try_get(7)?,
+      created_at: row.try_get(8)?,
+      tool_history: row.try_get(9)?,
+      partial: row.try_get(10)?,
+    })
+  }
+}
+pub struct ListMessagesAfter {
+  thread_id: uuid::Uuid,
+  after: uuid::Uuid,
+  page_limit: i64,
+}
+impl ListMessagesAfter {
+  pub const QUERY: &'static str = r"SELECT m.id, m.space_id, m.thread_id, m.role, m.blocks, m.bot_id, m.author_user_id, m.reply_to_message_id, m.created_at, m.tool_history,
+  m.partial
+FROM messages m
+WHERE m.thread_id = $1 AND m.id > $2::uuid
+ORDER BY m.id
+LIMIT $3::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListMessagesAfter {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListMessagesAfterRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListMessagesAfterRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.thread_id, &self.after, &self.page_limit]
+  }
+}
+impl ListMessagesAfter {
+  pub const fn builder() -> ListMessagesAfterBuilder<'static, ((), (), ())> {
+    ListMessagesAfterBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListMessagesAfterBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, After, PageLimit> ListMessagesAfterBuilder<'a, ((), After, PageLimit)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ListMessagesAfterBuilder<'a, (uuid::Uuid, After, PageLimit)> {
+    let ((), after, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListMessagesAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, PageLimit> ListMessagesAfterBuilder<'a, (ThreadId, (), PageLimit)> {
+  pub fn after(self, after: uuid::Uuid) -> ListMessagesAfterBuilder<'a, (ThreadId, uuid::Uuid, PageLimit)> {
+    let (thread_id, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListMessagesAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, After> ListMessagesAfterBuilder<'a, (ThreadId, After, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListMessagesAfterBuilder<'a, (ThreadId, After, i64)> {
+    let (thread_id, after, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListMessagesAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListMessagesAfterBuilder<'a, (uuid::Uuid, uuid::Uuid, i64)> {
+  pub fn build(self) -> ListMessagesAfter {
+    let (thread_id, after, page_limit) = self.fields;
+    ListMessagesAfter {
+      thread_id,
+      after,
+      page_limit,
+    }
+  }
+}
+pub struct MarkThreadUnreadRow {
+  pub user_id: uuid::Uuid,
+}
+impl MarkThreadUnreadRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { user_id: row.try_get(0)? })
+  }
+}
+pub struct MarkThreadUnread {
+  marker: Option<uuid::Uuid>,
+  thread_id: uuid::Uuid,
+  except_user_id: Option<uuid::Uuid>,
+}
+impl MarkThreadUnread {
+  pub const QUERY: &'static str = r"INSERT INTO thread_states (thread_id, user_id, space_id, unread, unread_marker)
+SELECT t.id, sm.user_id, t.space_id, true, $1
+FROM threads t
+JOIN space_members sm ON sm.space_id = t.space_id
+WHERE t.id = $2 AND sm.user_id IS DISTINCT FROM $3::uuid
+ON CONFLICT (thread_id, user_id) DO UPDATE SET unread = true, unread_marker = COALESCE(
+  CASE WHEN thread_states.unread THEN thread_states.unread_marker END, EXCLUDED.unread_marker)
+RETURNING user_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl MarkThreadUnread {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<MarkThreadUnreadRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| MarkThreadUnreadRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.marker, &self.thread_id, &self.except_user_id]
+  }
+}
+impl MarkThreadUnread {
+  pub const fn builder() -> MarkThreadUnreadBuilder<'static, ((), (), ())> {
+    MarkThreadUnreadBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct MarkThreadUnreadBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId, ExceptUserId> MarkThreadUnreadBuilder<'a, ((), ThreadId, ExceptUserId)> {
+  pub fn marker(self, marker: Option<uuid::Uuid>) -> MarkThreadUnreadBuilder<'a, (Option<uuid::Uuid>, ThreadId, ExceptUserId)> {
+    let ((), thread_id, except_user_id) = self.fields;
+    let _phantom = self._phantom;
+    MarkThreadUnreadBuilder {
+      fields: (marker, thread_id, except_user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Marker, ExceptUserId> MarkThreadUnreadBuilder<'a, (Marker, (), ExceptUserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> MarkThreadUnreadBuilder<'a, (Marker, uuid::Uuid, ExceptUserId)> {
+    let (marker, (), except_user_id) = self.fields;
+    let _phantom = self._phantom;
+    MarkThreadUnreadBuilder {
+      fields: (marker, thread_id, except_user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Marker, ThreadId> MarkThreadUnreadBuilder<'a, (Marker, ThreadId, ())> {
+  pub fn except_user_id(self, except_user_id: Option<uuid::Uuid>) -> MarkThreadUnreadBuilder<'a, (Marker, ThreadId, Option<uuid::Uuid>)> {
+    let (marker, thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    MarkThreadUnreadBuilder {
+      fields: (marker, thread_id, except_user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> MarkThreadUnreadBuilder<'a, (Option<uuid::Uuid>, uuid::Uuid, Option<uuid::Uuid>)> {
+  pub fn build(self) -> MarkThreadUnread {
+    let (marker, thread_id, except_user_id) = self.fields;
+    MarkThreadUnread {
+      marker,
+      thread_id,
+      except_user_id,
+    }
+  }
+}
+pub struct LockThreadRow {
+  pub id: uuid::Uuid,
+  pub organization_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: Option<uuid::Uuid>,
+}
+impl LockThreadRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      organization_id: row.try_get(1)?,
+      space_id: row.try_get(2)?,
+      bot_id: row.try_get(3)?,
+    })
+  }
+}
+pub struct LockThread {
+  thread_id: uuid::Uuid,
+}
+impl LockThread {
+  pub const QUERY: &'static str = r"
+SELECT id, organization_id, space_id, bot_id FROM threads WHERE id = $1 FOR UPDATE";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl LockThread {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<LockThreadRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    LockThreadRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<LockThreadRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(LockThreadRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl LockThread {
+  pub const fn builder() -> LockThreadBuilder<'static, ((),)> {
+    LockThreadBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct LockThreadBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> LockThreadBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> LockThreadBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    LockThreadBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> LockThreadBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> LockThread {
+    let (thread_id,) = self.fields;
+    LockThread { thread_id }
+  }
+}
+pub struct ShareThreadRow {
+  pub id: uuid::Uuid,
+}
+impl ShareThreadRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct ShareThread {
+  thread_id: uuid::Uuid,
+}
+impl ShareThread {
+  pub const QUERY: &'static str = r"SELECT id FROM threads WHERE id = $1 FOR SHARE";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ShareThread {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ShareThreadRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ShareThreadRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ShareThreadRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ShareThreadRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl ShareThread {
+  pub const fn builder() -> ShareThreadBuilder<'static, ((),)> {
+    ShareThreadBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ShareThreadBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ShareThreadBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ShareThreadBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    ShareThreadBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> ShareThreadBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ShareThread {
+    let (thread_id,) = self.fields;
+    ShareThread { thread_id }
+  }
+}
+pub struct LockBotThreadsRow {
+  pub id: uuid::Uuid,
+}
+impl LockBotThreadsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct LockBotThreads {
+  bot_id: Option<uuid::Uuid>,
+}
+impl LockBotThreads {
+  pub const QUERY: &'static str = r"SELECT t.id FROM threads t
+WHERE t.bot_id = $1 OR t.id IN (SELECT tb.thread_id FROM thread_bots tb WHERE tb.bot_id = $1)
+ORDER BY t.id
+FOR UPDATE OF t";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl LockBotThreads {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<LockBotThreadsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| LockBotThreadsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.bot_id]
+  }
+}
+impl LockBotThreads {
+  pub const fn builder() -> LockBotThreadsBuilder<'static, ((),)> {
+    LockBotThreadsBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct LockBotThreadsBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> LockBotThreadsBuilder<'a, ((),)> {
+  pub fn bot_id(self, bot_id: Option<uuid::Uuid>) -> LockBotThreadsBuilder<'a, (Option<uuid::Uuid>,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    LockBotThreadsBuilder {
+      fields: (bot_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> LockBotThreadsBuilder<'a, (Option<uuid::Uuid>,)> {
+  pub fn build(self) -> LockBotThreads {
+    let (bot_id,) = self.fields;
+    LockBotThreads { bot_id }
+  }
+}
+pub struct ListThreadMembersRow {
+  pub id: uuid::Uuid,
+  pub name: String,
+}
+impl ListThreadMembersRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      name: row.try_get(1)?,
+    })
+  }
+}
+pub struct ListThreadMembers {
+  thread_id: uuid::Uuid,
+}
+impl ListThreadMembers {
+  pub const QUERY: &'static str = r"SELECT b.id, (b.definition->>'name')::text AS name FROM thread_bots tb
+JOIN bots b ON b.id = tb.bot_id AND b.space_id = tb.space_id
+WHERE tb.thread_id = $1
+ORDER BY tb.position";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListThreadMembers {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListThreadMembersRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListThreadMembersRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl ListThreadMembers {
+  pub const fn builder() -> ListThreadMembersBuilder<'static, ((),)> {
+    ListThreadMembersBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListThreadMembersBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ListThreadMembersBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ListThreadMembersBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    ListThreadMembersBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListThreadMembersBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListThreadMembers {
+    let (thread_id,) = self.fields;
+    ListThreadMembers { thread_id }
+  }
+}
+pub struct GetBusyRunRow {
+  pub id: uuid::Uuid,
+  pub user_id: uuid::Uuid,
+  pub trigger: String,
+  pub status: String,
+}
+impl GetBusyRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      user_id: row.try_get(1)?,
+      trigger: row.try_get(2)?,
+      status: row.try_get(3)?,
+    })
+  }
+}
+pub struct GetBusyRun<'a> {
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> GetBusyRun<'a> {
+  pub const QUERY: &'static str = r"SELECT id, user_id, trigger, status FROM runs
+WHERE thread_id = $1 AND bot_id = $2 AND status = ANY($3::text[])
+ORDER BY created_at DESC
+LIMIT 1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> GetBusyRun<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetBusyRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetBusyRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetBusyRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetBusyRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.thread_id, &self.bot_id, &self.statuses]
+  }
+}
+impl<'a> GetBusyRun<'a> {
+  pub const fn builder() -> GetBusyRunBuilder<'a, ((), (), ())> {
+    GetBusyRunBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetBusyRunBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, BotId, Statuses> GetBusyRunBuilder<'a, ((), BotId, Statuses)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetBusyRunBuilder<'a, (uuid::Uuid, BotId, Statuses)> {
+    let ((), bot_id, statuses) = self.fields;
+    let _phantom = self._phantom;
+    GetBusyRunBuilder {
+      fields: (thread_id, bot_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, Statuses> GetBusyRunBuilder<'a, (ThreadId, (), Statuses)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> GetBusyRunBuilder<'a, (ThreadId, uuid::Uuid, Statuses)> {
+    let (thread_id, (), statuses) = self.fields;
+    let _phantom = self._phantom;
+    GetBusyRunBuilder {
+      fields: (thread_id, bot_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, BotId> GetBusyRunBuilder<'a, (ThreadId, BotId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> GetBusyRunBuilder<'a, (ThreadId, BotId, &'a [String])> {
+    let (thread_id, bot_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetBusyRunBuilder {
+      fields: (thread_id, bot_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetBusyRunBuilder<'a, (uuid::Uuid, uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> GetBusyRun<'a> {
+    let (thread_id, bot_id, statuses) = self.fields;
+    GetBusyRun {
+      thread_id,
+      bot_id,
+      statuses,
+    }
+  }
+}
+pub struct InsertTaskRow {
+  pub id: uuid::Uuid,
+}
+impl InsertTaskRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct InsertTask<'a> {
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
+  space_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+  prompt: Option<&'a [u8]>,
+}
+impl<'a> InsertTask<'a> {
+  pub const QUERY: &'static str = r"INSERT INTO tasks (id, organization_id, space_id, thread_id, bot_id, user_id, status, prompt)
+VALUES ($1::uuid, $2, $3, $4, $5, $6,
+  'open', $7::bytea)
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> InsertTask<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertTaskRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertTaskRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertTaskRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertTaskRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 7] {
+    [
+      &self.id,
+      &self.organization_id,
+      &self.space_id,
+      &self.thread_id,
+      &self.bot_id,
+      &self.user_id,
+      &self.prompt,
+    ]
+  }
+}
+impl<'a> InsertTask<'a> {
+  pub const fn builder() -> InsertTaskBuilder<'a, ((), (), (), (), (), (), ())> {
+    InsertTaskBuilder {
+      fields: ((), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertTaskBuilder<'a, Fields = ((), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, OrganizationId, SpaceId, ThreadId, BotId, UserId, Prompt>
+  InsertTaskBuilder<'a, ((), OrganizationId, SpaceId, ThreadId, BotId, UserId, Prompt)>
+{
+  pub fn id(self, id: uuid::Uuid) -> InsertTaskBuilder<'a, (uuid::Uuid, OrganizationId, SpaceId, ThreadId, BotId, UserId, Prompt)> {
+    let ((), organization_id, space_id, thread_id, bot_id, user_id, prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, SpaceId, ThreadId, BotId, UserId, Prompt> InsertTaskBuilder<'a, (Id, (), SpaceId, ThreadId, BotId, UserId, Prompt)> {
+  pub fn organization_id(
+    self,
+    organization_id: uuid::Uuid,
+  ) -> InsertTaskBuilder<'a, (Id, uuid::Uuid, SpaceId, ThreadId, BotId, UserId, Prompt)> {
+    let (id, (), space_id, thread_id, bot_id, user_id, prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, ThreadId, BotId, UserId, Prompt>
+  InsertTaskBuilder<'a, (Id, OrganizationId, (), ThreadId, BotId, UserId, Prompt)>
+{
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertTaskBuilder<'a, (Id, OrganizationId, uuid::Uuid, ThreadId, BotId, UserId, Prompt)> {
+    let (id, organization_id, (), thread_id, bot_id, user_id, prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, BotId, UserId, Prompt>
+  InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, (), BotId, UserId, Prompt)>
+{
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, uuid::Uuid, BotId, UserId, Prompt)> {
+    let (id, organization_id, space_id, (), bot_id, user_id, prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, UserId, Prompt>
+  InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, (), UserId, Prompt)>
+{
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, uuid::Uuid, UserId, Prompt)> {
+    let (id, organization_id, space_id, thread_id, (), user_id, prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, Prompt>
+  InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, BotId, (), Prompt)>
+{
+  pub fn user_id(self, user_id: uuid::Uuid) -> InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, BotId, uuid::Uuid, Prompt)> {
+    let (id, organization_id, space_id, thread_id, bot_id, (), prompt) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId>
+  InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, ())>
+{
+  pub fn prompt(
+    self,
+    prompt: Option<&'a [u8]>,
+  ) -> InsertTaskBuilder<'a, (Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Option<&'a [u8]>)> {
+    let (id, organization_id, space_id, thread_id, bot_id, user_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertTaskBuilder {
+      fields: (id, organization_id, space_id, thread_id, bot_id, user_id, prompt),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  InsertTaskBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      Option<&'a [u8]>,
+    ),
+  >
+{
+  pub fn build(self) -> InsertTask<'a> {
+    let (id, organization_id, space_id, thread_id, bot_id, user_id, prompt) = self.fields;
+    InsertTask {
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      user_id,
+      prompt,
+    }
+  }
+}
+pub struct InsertRunRow {
+  pub id: uuid::Uuid,
+}
+impl InsertRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct InsertRun<'a> {
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
+  space_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  task_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+  trigger: &'a str,
+  source_message_id: Option<uuid::Uuid>,
+  reply_optional: bool,
+  retry_of_run_id: Option<uuid::Uuid>,
+}
+impl<'a> InsertRun<'a> {
+  pub const QUERY: &'static str = r"INSERT INTO runs (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, status, trigger, source_message_id, reply_optional,
+  retry_of_run_id)
+VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid,
+  $7, 'queued', $8, $9::uuid, $10::boolean,
+  $11::uuid)
+ON CONFLICT DO NOTHING
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> InsertRun<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 11] {
+    [
+      &self.id,
+      &self.organization_id,
+      &self.space_id,
+      &self.thread_id,
+      &self.bot_id,
+      &self.task_id,
+      &self.user_id,
+      &self.trigger,
+      &self.source_message_id,
+      &self.reply_optional,
+      &self.retry_of_run_id,
+    ]
+  }
+}
+impl<'a> InsertRun<'a> {
+  pub const fn builder() -> InsertRunBuilder<'a, ((), (), (), (), (), (), (), (), (), (), ())> {
+    InsertRunBuilder {
+      fields: ((), (), (), (), (), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertRunBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      (),
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn id(
+    self,
+    id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let ((), organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      (),
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn organization_id(
+    self,
+    organization_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      uuid::Uuid,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, (), space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      (),
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn space_id(
+    self,
+    space_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      uuid::Uuid,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, (), thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      (),
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn thread_id(
+    self,
+    thread_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      uuid::Uuid,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, (), bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      (),
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn bot_id(
+    self,
+    bot_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      uuid::Uuid,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, (), task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      (),
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn task_id(
+    self,
+    task_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      uuid::Uuid,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, (), user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      (),
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn user_id(
+    self,
+    user_id: uuid::Uuid,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      uuid::Uuid,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, (), trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMessageId, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      (),
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn trigger(
+    self,
+    trigger: &'a str,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      &'a str,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, (), source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, ReplyOptional, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      (),
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn source_message_id(
+    self,
+    source_message_id: Option<uuid::Uuid>,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      Option<uuid::Uuid>,
+      ReplyOptional,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, (), reply_optional, retry_of_run_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, RetryOfRunId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      (),
+      RetryOfRunId,
+    ),
+  >
+{
+  pub fn reply_optional(
+    self,
+    reply_optional: bool,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      bool,
+      RetryOfRunId,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, (), retry_of_run_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      (),
+    ),
+  >
+{
+  pub fn retry_of_run_id(
+    self,
+    retry_of_run_id: Option<uuid::Uuid>,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      Option<uuid::Uuid>,
+    ),
+  > {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  InsertRunBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      &'a str,
+      Option<uuid::Uuid>,
+      bool,
+      Option<uuid::Uuid>,
+    ),
+  >
+{
+  pub fn build(self) -> InsertRun<'a> {
+    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
+      self.fields;
+    InsertRun {
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+    }
+  }
+}
+pub struct InsertSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl InsertSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct InsertSteering {
+  message_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl InsertSteering {
+  pub const QUERY: &'static str = r"INSERT INTO steering_messages (message_id, thread_id, bot_id, user_id)
+VALUES ($1::uuid, $2, $3, $4)
+ON CONFLICT (message_id) DO NOTHING
+RETURNING message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl InsertSteering {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertSteeringRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertSteeringRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertSteeringRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.message_id, &self.thread_id, &self.bot_id, &self.user_id]
+  }
+}
+impl InsertSteering {
+  pub const fn builder() -> InsertSteeringBuilder<'static, ((), (), (), ())> {
+    InsertSteeringBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertSteeringBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId, BotId, UserId> InsertSteeringBuilder<'a, ((), ThreadId, BotId, UserId)> {
+  pub fn message_id(self, message_id: uuid::Uuid) -> InsertSteeringBuilder<'a, (uuid::Uuid, ThreadId, BotId, UserId)> {
+    let ((), thread_id, bot_id, user_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSteeringBuilder {
+      fields: (message_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId, BotId, UserId> InsertSteeringBuilder<'a, (MessageId, (), BotId, UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> InsertSteeringBuilder<'a, (MessageId, uuid::Uuid, BotId, UserId)> {
+    let (message_id, (), bot_id, user_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSteeringBuilder {
+      fields: (message_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId, ThreadId, UserId> InsertSteeringBuilder<'a, (MessageId, ThreadId, (), UserId)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> InsertSteeringBuilder<'a, (MessageId, ThreadId, uuid::Uuid, UserId)> {
+    let (message_id, thread_id, (), user_id) = self.fields;
+    let _phantom = self._phantom;
+    InsertSteeringBuilder {
+      fields: (message_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId, ThreadId, BotId> InsertSteeringBuilder<'a, (MessageId, ThreadId, BotId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> InsertSteeringBuilder<'a, (MessageId, ThreadId, BotId, uuid::Uuid)> {
+    let (message_id, thread_id, bot_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertSteeringBuilder {
+      fields: (message_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> InsertSteeringBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> InsertSteering {
+    let (message_id, thread_id, bot_id, user_id) = self.fields;
+    InsertSteering {
+      message_id,
+      thread_id,
+      bot_id,
+      user_id,
+    }
+  }
+}
+pub struct ClaimRunRow {
+  pub id: uuid::Uuid,
+  pub organization_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub task_id: uuid::Uuid,
+  pub user_id: uuid::Uuid,
+  pub trigger: String,
+  pub lease_fence: i64,
+  pub source_message_id: Option<uuid::Uuid>,
+  pub reply_optional: bool,
+}
+impl ClaimRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      organization_id: row.try_get(1)?,
+      space_id: row.try_get(2)?,
+      thread_id: row.try_get(3)?,
+      bot_id: row.try_get(4)?,
+      task_id: row.try_get(5)?,
+      user_id: row.try_get(6)?,
+      trigger: row.try_get(7)?,
+      lease_fence: row.try_get(8)?,
+      source_message_id: row.try_get(9)?,
+      reply_optional: row.try_get(10)?,
+    })
+  }
+}
+pub struct ClaimRun<'a> {
+  owner: Option<uuid::Uuid>,
+  lease_seconds: f64,
+  waiting: &'a [String],
+  claimed: &'a [String],
+  person_triggers: &'a [String],
+}
+impl<'a> ClaimRun<'a> {
+  pub const QUERY: &'static str = r"UPDATE runs r SET status = 'leased', lease_owner = $1, lease_fence = r.lease_fence + 1,
+  lease_expires_at = now() + make_interval(secs => $2::double precision), error = NULL, error_kind = NULL,
+  wake_at = NULL, updated_at = now()
+WHERE r.id = (
+  SELECT c.id FROM runs c
+  JOIN threads t ON t.id = c.thread_id
+  WHERE (c.status = 'queued' AND (c.wake_at IS NULL OR c.wake_at <= now()))
+    OR (c.status = ANY($3::text[]) AND c.wake_at <= now())
+    OR (c.status = ANY($4::text[]) AND c.lease_expires_at <= now())
+  ORDER BY (c.trigger = ANY($5::text[])) DESC, c.created_at
+  LIMIT 1
+  FOR UPDATE OF t, c SKIP LOCKED
+)
+RETURNING r.id, r.organization_id, r.space_id, r.thread_id, r.bot_id, r.task_id, r.user_id, r.trigger, r.lease_fence, r.source_message_id,
+  r.reply_optional";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ClaimRun<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ClaimRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ClaimRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ClaimRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ClaimRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 5] {
+    [
+      &self.owner,
+      &self.lease_seconds,
+      &self.waiting,
+      &self.claimed,
+      &self.person_triggers,
+    ]
+  }
+}
+impl<'a> ClaimRun<'a> {
+  pub const fn builder() -> ClaimRunBuilder<'a, ((), (), (), (), ())> {
+    ClaimRunBuilder {
+      fields: ((), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ClaimRunBuilder<'a, Fields = ((), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, LeaseSeconds, Waiting, Claimed, PersonTriggers> ClaimRunBuilder<'a, ((), LeaseSeconds, Waiting, Claimed, PersonTriggers)> {
+  pub fn owner(
+    self,
+    owner: Option<uuid::Uuid>,
+  ) -> ClaimRunBuilder<'a, (Option<uuid::Uuid>, LeaseSeconds, Waiting, Claimed, PersonTriggers)> {
+    let ((), lease_seconds, waiting, claimed, person_triggers) = self.fields;
+    let _phantom = self._phantom;
+    ClaimRunBuilder {
+      fields: (owner, lease_seconds, waiting, claimed, person_triggers),
+      _phantom,
+    }
+  }
+}
+impl<'a, Owner, Waiting, Claimed, PersonTriggers> ClaimRunBuilder<'a, (Owner, (), Waiting, Claimed, PersonTriggers)> {
+  pub fn lease_seconds(self, lease_seconds: f64) -> ClaimRunBuilder<'a, (Owner, f64, Waiting, Claimed, PersonTriggers)> {
+    let (owner, (), waiting, claimed, person_triggers) = self.fields;
+    let _phantom = self._phantom;
+    ClaimRunBuilder {
+      fields: (owner, lease_seconds, waiting, claimed, person_triggers),
+      _phantom,
+    }
+  }
+}
+impl<'a, Owner, LeaseSeconds, Claimed, PersonTriggers> ClaimRunBuilder<'a, (Owner, LeaseSeconds, (), Claimed, PersonTriggers)> {
+  pub fn waiting(self, waiting: &'a [String]) -> ClaimRunBuilder<'a, (Owner, LeaseSeconds, &'a [String], Claimed, PersonTriggers)> {
+    let (owner, lease_seconds, (), claimed, person_triggers) = self.fields;
+    let _phantom = self._phantom;
+    ClaimRunBuilder {
+      fields: (owner, lease_seconds, waiting, claimed, person_triggers),
+      _phantom,
+    }
+  }
+}
+impl<'a, Owner, LeaseSeconds, Waiting, PersonTriggers> ClaimRunBuilder<'a, (Owner, LeaseSeconds, Waiting, (), PersonTriggers)> {
+  pub fn claimed(self, claimed: &'a [String]) -> ClaimRunBuilder<'a, (Owner, LeaseSeconds, Waiting, &'a [String], PersonTriggers)> {
+    let (owner, lease_seconds, waiting, (), person_triggers) = self.fields;
+    let _phantom = self._phantom;
+    ClaimRunBuilder {
+      fields: (owner, lease_seconds, waiting, claimed, person_triggers),
+      _phantom,
+    }
+  }
+}
+impl<'a, Owner, LeaseSeconds, Waiting, Claimed> ClaimRunBuilder<'a, (Owner, LeaseSeconds, Waiting, Claimed, ())> {
+  pub fn person_triggers(
+    self,
+    person_triggers: &'a [String],
+  ) -> ClaimRunBuilder<'a, (Owner, LeaseSeconds, Waiting, Claimed, &'a [String])> {
+    let (owner, lease_seconds, waiting, claimed, ()) = self.fields;
+    let _phantom = self._phantom;
+    ClaimRunBuilder {
+      fields: (owner, lease_seconds, waiting, claimed, person_triggers),
+      _phantom,
+    }
+  }
+}
+impl<'a> ClaimRunBuilder<'a, (Option<uuid::Uuid>, f64, &'a [String], &'a [String], &'a [String])> {
+  pub fn build(self) -> ClaimRun<'a> {
+    let (owner, lease_seconds, waiting, claimed, person_triggers) = self.fields;
+    ClaimRun {
+      owner,
+      lease_seconds,
+      waiting,
+      claimed,
+      person_triggers,
+    }
+  }
+}
+pub struct InsertAttemptRow {
+  pub fence: i64,
+}
+impl InsertAttemptRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { fence: row.try_get(0)? })
+  }
+}
+pub struct InsertAttempt {
+  run_id: uuid::Uuid,
+  fence: i64,
+  owner: uuid::Uuid,
+}
+impl InsertAttempt {
+  pub const QUERY: &'static str = r"WITH lost AS (
+  UPDATE run_attempts SET status = 'lost', finished_at = now()
+  WHERE run_id = $1::uuid AND status = 'running' AND fence < $2::bigint
+)
+INSERT INTO run_attempts (run_id, fence, worker, status) VALUES ($1::uuid, $2::bigint, $3, 'running')
+RETURNING fence";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl InsertAttempt {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertAttemptRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertAttemptRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertAttemptRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertAttemptRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.run_id, &self.fence, &self.owner]
+  }
+}
+impl InsertAttempt {
+  pub const fn builder() -> InsertAttemptBuilder<'static, ((), (), ())> {
+    InsertAttemptBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertAttemptBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Fence, Owner> InsertAttemptBuilder<'a, ((), Fence, Owner)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> InsertAttemptBuilder<'a, (uuid::Uuid, Fence, Owner)> {
+    let ((), fence, owner) = self.fields;
+    let _phantom = self._phantom;
+    InsertAttemptBuilder {
+      fields: (run_id, fence, owner),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, Owner> InsertAttemptBuilder<'a, (RunId, (), Owner)> {
+  pub fn fence(self, fence: i64) -> InsertAttemptBuilder<'a, (RunId, i64, Owner)> {
+    let (run_id, (), owner) = self.fields;
+    let _phantom = self._phantom;
+    InsertAttemptBuilder {
+      fields: (run_id, fence, owner),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, Fence> InsertAttemptBuilder<'a, (RunId, Fence, ())> {
+  pub fn owner(self, owner: uuid::Uuid) -> InsertAttemptBuilder<'a, (RunId, Fence, uuid::Uuid)> {
+    let (run_id, fence, ()) = self.fields;
+    let _phantom = self._phantom;
+    InsertAttemptBuilder {
+      fields: (run_id, fence, owner),
+      _phantom,
+    }
+  }
+}
+impl<'a> InsertAttemptBuilder<'a, (uuid::Uuid, i64, uuid::Uuid)> {
+  pub fn build(self) -> InsertAttempt {
+    let (run_id, fence, owner) = self.fields;
+    InsertAttempt { run_id, fence, owner }
+  }
+}
+pub struct CountRetriedAttemptsRow {
+  pub retried: i64,
+}
+impl CountRetriedAttemptsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { retried: row.try_get(0)? })
+  }
+}
+pub struct CountRetriedAttempts {
+  run_id: uuid::Uuid,
+}
+impl CountRetriedAttempts {
+  pub const QUERY: &'static str = r"SELECT count(*) AS retried FROM run_attempts WHERE run_id = $1::uuid AND status = 'retried'";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl CountRetriedAttempts {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<CountRetriedAttemptsRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    CountRetriedAttemptsRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<CountRetriedAttemptsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(CountRetriedAttemptsRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.run_id]
+  }
+}
+impl CountRetriedAttempts {
+  pub const fn builder() -> CountRetriedAttemptsBuilder<'static, ((),)> {
+    CountRetriedAttemptsBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CountRetriedAttemptsBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> CountRetriedAttemptsBuilder<'a, ((),)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> CountRetriedAttemptsBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    CountRetriedAttemptsBuilder {
+      fields: (run_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> CountRetriedAttemptsBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> CountRetriedAttempts {
+    let (run_id,) = self.fields;
+    CountRetriedAttempts { run_id }
+  }
+}
+pub struct StartRunRow {
+  pub id: uuid::Uuid,
+}
+impl StartRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct StartRun {
+  id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+}
+impl StartRun {
+  pub const QUERY: &'static str = r"UPDATE runs SET status = 'running', started_at = COALESCE(started_at, now()), updated_at = now()
+WHERE id = $1::uuid AND status = 'leased' AND lease_owner = $2 AND lease_fence = $3::bigint
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl StartRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<StartRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    StartRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<StartRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(StartRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.id, &self.owner, &self.fence]
+  }
+}
+impl StartRun {
+  pub const fn builder() -> StartRunBuilder<'static, ((), (), ())> {
+    StartRunBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct StartRunBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Owner, Fence> StartRunBuilder<'a, ((), Owner, Fence)> {
+  pub fn id(self, id: uuid::Uuid) -> StartRunBuilder<'a, (uuid::Uuid, Owner, Fence)> {
+    let ((), owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    StartRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Fence> StartRunBuilder<'a, (Id, (), Fence)> {
+  pub fn owner(self, owner: Option<uuid::Uuid>) -> StartRunBuilder<'a, (Id, Option<uuid::Uuid>, Fence)> {
+    let (id, (), fence) = self.fields;
+    let _phantom = self._phantom;
+    StartRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Owner> StartRunBuilder<'a, (Id, Owner, ())> {
+  pub fn fence(self, fence: i64) -> StartRunBuilder<'a, (Id, Owner, i64)> {
+    let (id, owner, ()) = self.fields;
+    let _phantom = self._phantom;
+    StartRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a> StartRunBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> StartRun {
+    let (id, owner, fence) = self.fields;
+    StartRun { id, owner, fence }
+  }
+}
+pub struct RenewLeaseRow {
+  pub id: uuid::Uuid,
+}
+impl RenewLeaseRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct RenewLease {
+  lease_seconds: f64,
+  id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+}
+impl RenewLease {
+  pub const QUERY: &'static str = r"UPDATE runs SET lease_expires_at = now() + make_interval(secs => $1::double precision), updated_at = now()
+WHERE id = $2::uuid AND status = 'running' AND lease_owner = $3 AND lease_fence = $4::bigint
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl RenewLease {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<RenewLeaseRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    RenewLeaseRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<RenewLeaseRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(RenewLeaseRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.lease_seconds, &self.id, &self.owner, &self.fence]
+  }
+}
+impl RenewLease {
+  pub const fn builder() -> RenewLeaseBuilder<'static, ((), (), (), ())> {
+    RenewLeaseBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct RenewLeaseBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id, Owner, Fence> RenewLeaseBuilder<'a, ((), Id, Owner, Fence)> {
+  pub fn lease_seconds(self, lease_seconds: f64) -> RenewLeaseBuilder<'a, (f64, Id, Owner, Fence)> {
+    let ((), id, owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RenewLeaseBuilder {
+      fields: (lease_seconds, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, LeaseSeconds, Owner, Fence> RenewLeaseBuilder<'a, (LeaseSeconds, (), Owner, Fence)> {
+  pub fn id(self, id: uuid::Uuid) -> RenewLeaseBuilder<'a, (LeaseSeconds, uuid::Uuid, Owner, Fence)> {
+    let (lease_seconds, (), owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RenewLeaseBuilder {
+      fields: (lease_seconds, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, LeaseSeconds, Id, Fence> RenewLeaseBuilder<'a, (LeaseSeconds, Id, (), Fence)> {
+  pub fn owner(self, owner: Option<uuid::Uuid>) -> RenewLeaseBuilder<'a, (LeaseSeconds, Id, Option<uuid::Uuid>, Fence)> {
+    let (lease_seconds, id, (), fence) = self.fields;
+    let _phantom = self._phantom;
+    RenewLeaseBuilder {
+      fields: (lease_seconds, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, LeaseSeconds, Id, Owner> RenewLeaseBuilder<'a, (LeaseSeconds, Id, Owner, ())> {
+  pub fn fence(self, fence: i64) -> RenewLeaseBuilder<'a, (LeaseSeconds, Id, Owner, i64)> {
+    let (lease_seconds, id, owner, ()) = self.fields;
+    let _phantom = self._phantom;
+    RenewLeaseBuilder {
+      fields: (lease_seconds, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a> RenewLeaseBuilder<'a, (f64, uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> RenewLease {
+    let (lease_seconds, id, owner, fence) = self.fields;
+    RenewLease {
+      lease_seconds,
+      id,
+      owner,
+      fence,
+    }
+  }
+}
+pub struct RecordRunModelRow {
+  pub id: uuid::Uuid,
+}
+impl RecordRunModelRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct RecordRunModel<'a> {
+  provider: Option<&'a str>,
+  model_id: Option<&'a str>,
+  thinking_level: Option<&'a str>,
+  id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+}
+impl<'a> RecordRunModel<'a> {
+  pub const QUERY: &'static str = r"UPDATE runs SET model_provider = $1, model_id = $2, thinking_level = $3,
+  updated_at = now()
+WHERE id = $4::uuid AND status = 'running' AND lease_owner = $5 AND lease_fence = $6::bigint
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> RecordRunModel<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<RecordRunModelRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    RecordRunModelRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<RecordRunModelRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(RecordRunModelRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 6] {
+    [
+      &self.provider,
+      &self.model_id,
+      &self.thinking_level,
+      &self.id,
+      &self.owner,
+      &self.fence,
+    ]
+  }
+}
+impl<'a> RecordRunModel<'a> {
+  pub const fn builder() -> RecordRunModelBuilder<'a, ((), (), (), (), (), ())> {
+    RecordRunModelBuilder {
+      fields: ((), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct RecordRunModelBuilder<'a, Fields = ((), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ModelId, ThinkingLevel, Id, Owner, Fence> RecordRunModelBuilder<'a, ((), ModelId, ThinkingLevel, Id, Owner, Fence)> {
+  pub fn provider(
+    self,
+    provider: Option<&'a str>,
+  ) -> RecordRunModelBuilder<'a, (Option<&'a str>, ModelId, ThinkingLevel, Id, Owner, Fence)> {
+    let ((), model_id, thinking_level, id, owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, ThinkingLevel, Id, Owner, Fence> RecordRunModelBuilder<'a, (Provider, (), ThinkingLevel, Id, Owner, Fence)> {
+  pub fn model_id(
+    self,
+    model_id: Option<&'a str>,
+  ) -> RecordRunModelBuilder<'a, (Provider, Option<&'a str>, ThinkingLevel, Id, Owner, Fence)> {
+    let (provider, (), thinking_level, id, owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, ModelId, Id, Owner, Fence> RecordRunModelBuilder<'a, (Provider, ModelId, (), Id, Owner, Fence)> {
+  pub fn thinking_level(
+    self,
+    thinking_level: Option<&'a str>,
+  ) -> RecordRunModelBuilder<'a, (Provider, ModelId, Option<&'a str>, Id, Owner, Fence)> {
+    let (provider, model_id, (), id, owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, ModelId, ThinkingLevel, Owner, Fence> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, (), Owner, Fence)> {
+  pub fn id(self, id: uuid::Uuid) -> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, uuid::Uuid, Owner, Fence)> {
+    let (provider, model_id, thinking_level, (), owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, ModelId, ThinkingLevel, Id, Fence> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, Id, (), Fence)> {
+  pub fn owner(
+    self,
+    owner: Option<uuid::Uuid>,
+  ) -> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, Id, Option<uuid::Uuid>, Fence)> {
+    let (provider, model_id, thinking_level, id, (), fence) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Provider, ModelId, ThinkingLevel, Id, Owner> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, Id, Owner, ())> {
+  pub fn fence(self, fence: i64) -> RecordRunModelBuilder<'a, (Provider, ModelId, ThinkingLevel, Id, Owner, i64)> {
+    let (provider, model_id, thinking_level, id, owner, ()) = self.fields;
+    let _phantom = self._phantom;
+    RecordRunModelBuilder {
+      fields: (provider, model_id, thinking_level, id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  RecordRunModelBuilder<
+    'a,
+    (
+      Option<&'a str>,
+      Option<&'a str>,
+      Option<&'a str>,
+      uuid::Uuid,
+      Option<uuid::Uuid>,
+      i64,
+    ),
+  >
+{
+  pub fn build(self) -> RecordRunModel<'a> {
+    let (provider, model_id, thinking_level, id, owner, fence) = self.fields;
+    RecordRunModel {
+      provider,
+      model_id,
+      thinking_level,
+      id,
+      owner,
+      fence,
+    }
+  }
+}
+pub struct SettleRunRow {
+  pub id: uuid::Uuid,
+}
+impl SettleRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct SettleRun<'a> {
+  status: &'a str,
+  error: Option<&'a str>,
+  error_kind: Option<&'a str>,
+  task_status: Option<&'a str>,
+  wake_at: Option<&'a jiff::Timestamp>,
+  id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+  attempt_status: &'a str,
+}
+impl<'a> SettleRun<'a> {
+  pub const QUERY: &'static str = r"WITH settled AS (
+  UPDATE runs SET status = $1, error = $2, error_kind = $3,
+    completed_at = CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, wake_at = $5::timestamptz,
+    lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
+  WHERE id = $6::uuid AND status = 'running' AND lease_owner = $7
+    AND lease_fence = $8::bigint
+  RETURNING id, task_id
+), attempt AS (
+  UPDATE run_attempts SET status = $9, error = $2, finished_at = now()
+  WHERE run_id = (SELECT id FROM settled) AND fence = $8::bigint
+), task AS (
+  UPDATE tasks SET status = $4::text, updated_at = now()
+  WHERE id = (SELECT task_id FROM settled) AND $4::text IS NOT NULL
+)
+SELECT id FROM settled";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> SettleRun<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<SettleRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    SettleRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<SettleRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(SettleRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 9] {
+    [
+      &self.status,
+      &self.error,
+      &self.error_kind,
+      &self.task_status,
+      &self.wake_at,
+      &self.id,
+      &self.owner,
+      &self.fence,
+      &self.attempt_status,
+    ]
+  }
+}
+impl<'a> SettleRun<'a> {
+  pub const fn builder() -> SettleRunBuilder<'a, ((), (), (), (), (), (), (), (), ())> {
+    SettleRunBuilder {
+      fields: ((), (), (), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct SettleRunBuilder<'a, Fields = ((), (), (), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, ((), Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus)>
+{
+  pub fn status(
+    self,
+    status: &'a str,
+  ) -> SettleRunBuilder<'a, (&'a str, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus)> {
+    let ((), error, error_kind, task_status, wake_at, id, owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, (), ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus)>
+{
+  pub fn error(
+    self,
+    error: Option<&'a str>,
+  ) -> SettleRunBuilder<
+    'a,
+    (
+      Status,
+      Option<&'a str>,
+      ErrorKind,
+      TaskStatus,
+      WakeAt,
+      Id,
+      Owner,
+      Fence,
+      AttemptStatus,
+    ),
+  > {
+    let (status, (), error_kind, task_status, wake_at, id, owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, (), TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus)>
+{
+  pub fn error_kind(
+    self,
+    error_kind: Option<&'a str>,
+  ) -> SettleRunBuilder<'a, (Status, Error, Option<&'a str>, TaskStatus, WakeAt, Id, Owner, Fence, AttemptStatus)> {
+    let (status, error, (), task_status, wake_at, id, owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, WakeAt, Id, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, (), WakeAt, Id, Owner, Fence, AttemptStatus)>
+{
+  pub fn task_status(
+    self,
+    task_status: Option<&'a str>,
+  ) -> SettleRunBuilder<'a, (Status, Error, ErrorKind, Option<&'a str>, WakeAt, Id, Owner, Fence, AttemptStatus)> {
+    let (status, error, error_kind, (), wake_at, id, owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, TaskStatus, Id, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, (), Id, Owner, Fence, AttemptStatus)>
+{
+  pub fn wake_at(
+    self,
+    wake_at: Option<&'a jiff::Timestamp>,
+  ) -> SettleRunBuilder<
+    'a,
+    (
+      Status,
+      Error,
+      ErrorKind,
+      TaskStatus,
+      Option<&'a jiff::Timestamp>,
+      Id,
+      Owner,
+      Fence,
+      AttemptStatus,
+    ),
+  > {
+    let (status, error, error_kind, task_status, (), id, owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, TaskStatus, WakeAt, Owner, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, (), Owner, Fence, AttemptStatus)>
+{
+  pub fn id(
+    self,
+    id: uuid::Uuid,
+  ) -> SettleRunBuilder<
+    'a,
+    (
+      Status,
+      Error,
+      ErrorKind,
+      TaskStatus,
+      WakeAt,
+      uuid::Uuid,
+      Owner,
+      Fence,
+      AttemptStatus,
+    ),
+  > {
+    let (status, error, error_kind, task_status, wake_at, (), owner, fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Fence, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, Id, (), Fence, AttemptStatus)>
+{
+  pub fn owner(
+    self,
+    owner: Option<uuid::Uuid>,
+  ) -> SettleRunBuilder<
+    'a,
+    (
+      Status,
+      Error,
+      ErrorKind,
+      TaskStatus,
+      WakeAt,
+      Id,
+      Option<uuid::Uuid>,
+      Fence,
+      AttemptStatus,
+    ),
+  > {
+    let (status, error, error_kind, task_status, wake_at, id, (), fence, attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, AttemptStatus>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, (), AttemptStatus)>
+{
+  pub fn fence(self, fence: i64) -> SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, i64, AttemptStatus)> {
+    let (status, error, error_kind, task_status, wake_at, id, owner, (), attempt_status) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a, Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence>
+  SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, ())>
+{
+  pub fn attempt_status(
+    self,
+    attempt_status: &'a str,
+  ) -> SettleRunBuilder<'a, (Status, Error, ErrorKind, TaskStatus, WakeAt, Id, Owner, Fence, &'a str)> {
+    let (status, error, error_kind, task_status, wake_at, id, owner, fence, ()) = self.fields;
+    let _phantom = self._phantom;
+    SettleRunBuilder {
+      fields: (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  SettleRunBuilder<
+    'a,
+    (
+      &'a str,
+      Option<&'a str>,
+      Option<&'a str>,
+      Option<&'a str>,
+      Option<&'a jiff::Timestamp>,
+      uuid::Uuid,
+      Option<uuid::Uuid>,
+      i64,
+      &'a str,
+    ),
+  >
+{
+  pub fn build(self) -> SettleRun<'a> {
+    let (status, error, error_kind, task_status, wake_at, id, owner, fence, attempt_status) = self.fields;
+    SettleRun {
+      status,
+      error,
+      error_kind,
+      task_status,
+      wake_at,
+      id,
+      owner,
+      fence,
+      attempt_status,
+    }
+  }
+}
+pub struct CancelThreadRunsRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+}
+impl CancelThreadRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+    })
+  }
+}
+pub struct CancelThreadRuns<'a> {
+  thread_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> CancelThreadRuns<'a> {
+  pub const QUERY: &'static str = r"WITH cancelled AS (
+  UPDATE runs r SET status = 'cancelled', completed_at = now(), lease_owner = NULL, lease_expires_at = NULL, wake_at = NULL,
+    updated_at = now()
+  WHERE r.thread_id = $1 AND r.status = ANY($2::text[])
+  RETURNING r.id, r.bot_id, r.task_id
+), attempts AS (
+  UPDATE run_attempts SET status = 'cancelled', finished_at = now()
+  WHERE run_id IN (SELECT id FROM cancelled) AND status = 'running'
+), tasks AS (
+  UPDATE tasks SET status = 'cancelled', updated_at = now() WHERE id IN (SELECT task_id FROM cancelled)
+)
+SELECT id, bot_id FROM cancelled";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> CancelThreadRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<CancelThreadRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| CancelThreadRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.thread_id, &self.statuses]
+  }
+}
+impl<'a> CancelThreadRuns<'a> {
+  pub const fn builder() -> CancelThreadRunsBuilder<'a, ((), ())> {
+    CancelThreadRunsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CancelThreadRunsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> CancelThreadRunsBuilder<'a, ((), Statuses)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> CancelThreadRunsBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    CancelThreadRunsBuilder {
+      fields: (thread_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId> CancelThreadRunsBuilder<'a, (ThreadId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> CancelThreadRunsBuilder<'a, (ThreadId, &'a [String])> {
+    let (thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    CancelThreadRunsBuilder {
+      fields: (thread_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> CancelThreadRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> CancelThreadRuns<'a> {
+    let (thread_id, statuses) = self.fields;
+    CancelThreadRuns { thread_id, statuses }
+  }
+}
+pub struct CancelRunRow {
+  pub id: uuid::Uuid,
+}
+impl CancelRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct CancelRun {
+  id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+}
+impl CancelRun {
+  pub const QUERY: &'static str = r"WITH cancelled AS (
+  UPDATE runs SET status = 'cancelled', completed_at = now(), lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
+  WHERE id = $1::uuid AND status = 'running' AND lease_owner = $2 AND lease_fence = $3::bigint
+  RETURNING id, task_id
+), attempts AS (
+  UPDATE run_attempts SET status = 'cancelled', finished_at = now()
+  WHERE run_id = (SELECT id FROM cancelled) AND fence = $3::bigint
+), tasks AS (
+  UPDATE tasks SET status = 'cancelled', updated_at = now() WHERE id = (SELECT task_id FROM cancelled)
+)
+SELECT id FROM cancelled";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl CancelRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<CancelRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    CancelRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<CancelRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(CancelRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.id, &self.owner, &self.fence]
+  }
+}
+impl CancelRun {
+  pub const fn builder() -> CancelRunBuilder<'static, ((), (), ())> {
+    CancelRunBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CancelRunBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Owner, Fence> CancelRunBuilder<'a, ((), Owner, Fence)> {
+  pub fn id(self, id: uuid::Uuid) -> CancelRunBuilder<'a, (uuid::Uuid, Owner, Fence)> {
+    let ((), owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    CancelRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Fence> CancelRunBuilder<'a, (Id, (), Fence)> {
+  pub fn owner(self, owner: Option<uuid::Uuid>) -> CancelRunBuilder<'a, (Id, Option<uuid::Uuid>, Fence)> {
+    let (id, (), fence) = self.fields;
+    let _phantom = self._phantom;
+    CancelRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, Owner> CancelRunBuilder<'a, (Id, Owner, ())> {
+  pub fn fence(self, fence: i64) -> CancelRunBuilder<'a, (Id, Owner, i64)> {
+    let (id, owner, ()) = self.fields;
+    let _phantom = self._phantom;
+    CancelRunBuilder {
+      fields: (id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a> CancelRunBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> CancelRun {
+    let (id, owner, fence) = self.fields;
+    CancelRun { id, owner, fence }
+  }
+}
+pub struct DeleteThreadSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl DeleteThreadSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct DeleteThreadSteering {
+  thread_id: uuid::Uuid,
+}
+impl DeleteThreadSteering {
+  pub const QUERY: &'static str = r"DELETE FROM steering_messages WHERE thread_id = $1
+RETURNING message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl DeleteThreadSteering {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteThreadSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteThreadSteeringRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl DeleteThreadSteering {
+  pub const fn builder() -> DeleteThreadSteeringBuilder<'static, ((),)> {
+    DeleteThreadSteeringBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteThreadSteeringBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> DeleteThreadSteeringBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> DeleteThreadSteeringBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    DeleteThreadSteeringBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteThreadSteeringBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> DeleteThreadSteering {
+    let (thread_id,) = self.fields;
+    DeleteThreadSteering { thread_id }
+  }
+}
+pub struct GetTaskPromptRow {
+  pub id: uuid::Uuid,
+  pub prompt: Option<Vec<u8>>,
+}
+impl GetTaskPromptRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      prompt: row.try_get(1)?,
+    })
+  }
+}
+pub struct GetTaskPrompt {
+  run_id: uuid::Uuid,
+}
+impl GetTaskPrompt {
+  pub const QUERY: &'static str = r"SELECT t.id, t.prompt FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1::uuid";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetTaskPrompt {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetTaskPromptRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetTaskPromptRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetTaskPromptRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetTaskPromptRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.run_id]
+  }
+}
+impl GetTaskPrompt {
+  pub const fn builder() -> GetTaskPromptBuilder<'static, ((),)> {
+    GetTaskPromptBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetTaskPromptBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetTaskPromptBuilder<'a, ((),)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> GetTaskPromptBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetTaskPromptBuilder {
+      fields: (run_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetTaskPromptBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetTaskPrompt {
+    let (run_id,) = self.fields;
+    GetTaskPrompt { run_id }
+  }
+}
+pub struct ClaimSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl ClaimSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct ClaimSteering {
+  run_id: uuid::Uuid,
+  owner: Option<uuid::Uuid>,
+  fence: i64,
+}
+impl ClaimSteering {
+  pub const QUERY: &'static str = r"UPDATE steering_messages s SET run_id = r.id, claimed_at = now()
+FROM runs r
+WHERE r.id = $1::uuid AND r.status = 'running' AND r.lease_owner = $2 AND r.lease_fence = $3::bigint
+  AND s.thread_id = r.thread_id AND s.bot_id = r.bot_id AND s.user_id = r.user_id AND s.claimed_at IS NULL
+RETURNING s.message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ClaimSteering {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ClaimSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ClaimSteeringRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.run_id, &self.owner, &self.fence]
+  }
+}
+impl ClaimSteering {
+  pub const fn builder() -> ClaimSteeringBuilder<'static, ((), (), ())> {
+    ClaimSteeringBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ClaimSteeringBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Owner, Fence> ClaimSteeringBuilder<'a, ((), Owner, Fence)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> ClaimSteeringBuilder<'a, (uuid::Uuid, Owner, Fence)> {
+    let ((), owner, fence) = self.fields;
+    let _phantom = self._phantom;
+    ClaimSteeringBuilder {
+      fields: (run_id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, Fence> ClaimSteeringBuilder<'a, (RunId, (), Fence)> {
+  pub fn owner(self, owner: Option<uuid::Uuid>) -> ClaimSteeringBuilder<'a, (RunId, Option<uuid::Uuid>, Fence)> {
+    let (run_id, (), fence) = self.fields;
+    let _phantom = self._phantom;
+    ClaimSteeringBuilder {
+      fields: (run_id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, Owner> ClaimSteeringBuilder<'a, (RunId, Owner, ())> {
+  pub fn fence(self, fence: i64) -> ClaimSteeringBuilder<'a, (RunId, Owner, i64)> {
+    let (run_id, owner, ()) = self.fields;
+    let _phantom = self._phantom;
+    ClaimSteeringBuilder {
+      fields: (run_id, owner, fence),
+      _phantom,
+    }
+  }
+}
+impl<'a> ClaimSteeringBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ClaimSteering {
+    let (run_id, owner, fence) = self.fields;
+    ClaimSteering { run_id, owner, fence }
+  }
+}
+pub struct GetPendingSteeringRow {
+  pub message_id: uuid::Uuid,
+  pub user_id: uuid::Uuid,
+}
+impl GetPendingSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+      user_id: row.try_get(1)?,
+    })
+  }
+}
+pub struct GetPendingSteering {
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+}
+impl GetPendingSteering {
+  pub const QUERY: &'static str = r"SELECT message_id, user_id FROM steering_messages
+WHERE thread_id = $1 AND bot_id = $2 AND claimed_at IS NULL
+ORDER BY message_id
+LIMIT 1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetPendingSteering {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetPendingSteeringRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetPendingSteeringRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetPendingSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetPendingSteeringRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.thread_id, &self.bot_id]
+  }
+}
+impl GetPendingSteering {
+  pub const fn builder() -> GetPendingSteeringBuilder<'static, ((), ())> {
+    GetPendingSteeringBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetPendingSteeringBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, BotId> GetPendingSteeringBuilder<'a, ((), BotId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetPendingSteeringBuilder<'a, (uuid::Uuid, BotId)> {
+    let ((), bot_id) = self.fields;
+    let _phantom = self._phantom;
+    GetPendingSteeringBuilder {
+      fields: (thread_id, bot_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId> GetPendingSteeringBuilder<'a, (ThreadId, ())> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> GetPendingSteeringBuilder<'a, (ThreadId, uuid::Uuid)> {
+    let (thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetPendingSteeringBuilder {
+      fields: (thread_id, bot_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetPendingSteeringBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetPendingSteering {
+    let (thread_id, bot_id) = self.fields;
+    GetPendingSteering { thread_id, bot_id }
+  }
+}
+pub struct AssignSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl AssignSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct AssignSteering {
+  run_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl AssignSteering {
+  pub const QUERY: &'static str = r"UPDATE steering_messages SET run_id = $1::uuid, claimed_at = now()
+WHERE thread_id = $2 AND bot_id = $3 AND user_id = $4 AND claimed_at IS NULL
+RETURNING message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl AssignSteering {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<AssignSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| AssignSteeringRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.run_id, &self.thread_id, &self.bot_id, &self.user_id]
+  }
+}
+impl AssignSteering {
+  pub const fn builder() -> AssignSteeringBuilder<'static, ((), (), (), ())> {
+    AssignSteeringBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct AssignSteeringBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId, BotId, UserId> AssignSteeringBuilder<'a, ((), ThreadId, BotId, UserId)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> AssignSteeringBuilder<'a, (uuid::Uuid, ThreadId, BotId, UserId)> {
+    let ((), thread_id, bot_id, user_id) = self.fields;
+    let _phantom = self._phantom;
+    AssignSteeringBuilder {
+      fields: (run_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, BotId, UserId> AssignSteeringBuilder<'a, (RunId, (), BotId, UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> AssignSteeringBuilder<'a, (RunId, uuid::Uuid, BotId, UserId)> {
+    let (run_id, (), bot_id, user_id) = self.fields;
+    let _phantom = self._phantom;
+    AssignSteeringBuilder {
+      fields: (run_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, ThreadId, UserId> AssignSteeringBuilder<'a, (RunId, ThreadId, (), UserId)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> AssignSteeringBuilder<'a, (RunId, ThreadId, uuid::Uuid, UserId)> {
+    let (run_id, thread_id, (), user_id) = self.fields;
+    let _phantom = self._phantom;
+    AssignSteeringBuilder {
+      fields: (run_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId, ThreadId, BotId> AssignSteeringBuilder<'a, (RunId, ThreadId, BotId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> AssignSteeringBuilder<'a, (RunId, ThreadId, BotId, uuid::Uuid)> {
+    let (run_id, thread_id, bot_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    AssignSteeringBuilder {
+      fields: (run_id, thread_id, bot_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> AssignSteeringBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> AssignSteering {
+    let (run_id, thread_id, bot_id, user_id) = self.fields;
+    AssignSteering {
+      run_id,
+      thread_id,
+      bot_id,
+      user_id,
+    }
+  }
+}
+pub struct ReleaseSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl ReleaseSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct ReleaseSteering {
+  run_id: uuid::Uuid,
+  source_message_id: Option<uuid::Uuid>,
+}
+impl ReleaseSteering {
+  pub const QUERY: &'static str = r"UPDATE steering_messages SET run_id = NULL, claimed_at = NULL
+WHERE run_id = $1::uuid AND ($2::uuid IS NULL OR message_id > $2::uuid)
+RETURNING message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ReleaseSteering {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ReleaseSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ReleaseSteeringRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.run_id, &self.source_message_id]
+  }
+}
+impl ReleaseSteering {
+  pub const fn builder() -> ReleaseSteeringBuilder<'static, ((), ())> {
+    ReleaseSteeringBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ReleaseSteeringBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, SourceMessageId> ReleaseSteeringBuilder<'a, ((), SourceMessageId)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> ReleaseSteeringBuilder<'a, (uuid::Uuid, SourceMessageId)> {
+    let ((), source_message_id) = self.fields;
+    let _phantom = self._phantom;
+    ReleaseSteeringBuilder {
+      fields: (run_id, source_message_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId> ReleaseSteeringBuilder<'a, (RunId, ())> {
+  pub fn source_message_id(self, source_message_id: Option<uuid::Uuid>) -> ReleaseSteeringBuilder<'a, (RunId, Option<uuid::Uuid>)> {
+    let (run_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ReleaseSteeringBuilder {
+      fields: (run_id, source_message_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> ReleaseSteeringBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>)> {
+  pub fn build(self) -> ReleaseSteering {
+    let (run_id, source_message_id) = self.fields;
+    ReleaseSteering { run_id, source_message_id }
+  }
+}
+pub struct DeleteAnsweredSteeringRow {
+  pub message_id: uuid::Uuid,
+}
+impl DeleteAnsweredSteeringRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      message_id: row.try_get(0)?,
+    })
+  }
+}
+pub struct DeleteAnsweredSteering {
+  run_id: uuid::Uuid,
+}
+impl DeleteAnsweredSteering {
+  pub const QUERY: &'static str = r"DELETE FROM steering_messages WHERE run_id = $1::uuid
+RETURNING message_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl DeleteAnsweredSteering {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteAnsweredSteeringRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteAnsweredSteeringRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.run_id]
+  }
+}
+impl DeleteAnsweredSteering {
+  pub const fn builder() -> DeleteAnsweredSteeringBuilder<'static, ((),)> {
+    DeleteAnsweredSteeringBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteAnsweredSteeringBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> DeleteAnsweredSteeringBuilder<'a, ((),)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> DeleteAnsweredSteeringBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    DeleteAnsweredSteeringBuilder {
+      fields: (run_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteAnsweredSteeringBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> DeleteAnsweredSteering {
+    let (run_id,) = self.fields;
+    DeleteAnsweredSteering { run_id }
+  }
+}
+pub struct GetMessageRunRow {
+  pub id: uuid::Uuid,
+  pub user_id: uuid::Uuid,
+  pub status: String,
+  pub bot_id: uuid::Uuid,
+}
+impl GetMessageRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      user_id: row.try_get(1)?,
+      status: row.try_get(2)?,
+      bot_id: row.try_get(3)?,
+    })
+  }
+}
+pub struct GetMessageRun {
+  message_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+}
+impl GetMessageRun {
+  pub const QUERY: &'static str = r"SELECT r.id, r.user_id, r.status, r.bot_id FROM messages m JOIN runs r ON r.id = m.run_id
+WHERE m.id = $1::uuid AND m.thread_id = $2";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetMessageRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetMessageRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetMessageRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetMessageRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetMessageRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.message_id, &self.thread_id]
+  }
+}
+impl GetMessageRun {
+  pub const fn builder() -> GetMessageRunBuilder<'static, ((), ())> {
+    GetMessageRunBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetMessageRunBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId> GetMessageRunBuilder<'a, ((), ThreadId)> {
+  pub fn message_id(self, message_id: uuid::Uuid) -> GetMessageRunBuilder<'a, (uuid::Uuid, ThreadId)> {
+    let ((), thread_id) = self.fields;
+    let _phantom = self._phantom;
+    GetMessageRunBuilder {
+      fields: (message_id, thread_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId> GetMessageRunBuilder<'a, (MessageId, ())> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetMessageRunBuilder<'a, (MessageId, uuid::Uuid)> {
+    let (message_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetMessageRunBuilder {
+      fields: (message_id, thread_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetMessageRunBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetMessageRun {
+    let (message_id, thread_id) = self.fields;
+    GetMessageRun { message_id, thread_id }
+  }
+}
+pub struct GetWaitingAskRow {
+  pub run_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub message_id: uuid::Uuid,
+}
+impl GetWaitingAskRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      run_id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+      message_id: row.try_get(2)?,
+    })
+  }
+}
+pub struct GetWaitingAsk {
+  thread_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl GetWaitingAsk {
+  pub const QUERY: &'static str = r"SELECT r.id AS run_id, r.bot_id, m.id AS message_id FROM runs r
+JOIN messages m ON m.run_id = r.id AND m.thread_id = r.thread_id
+WHERE r.thread_id = $1 AND r.user_id = $2 AND r.status = 'waiting_input'
+ORDER BY m.id DESC
+LIMIT 1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetWaitingAsk {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetWaitingAskRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetWaitingAskRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetWaitingAskRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetWaitingAskRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.thread_id, &self.user_id]
+  }
+}
+impl GetWaitingAsk {
+  pub const fn builder() -> GetWaitingAskBuilder<'static, ((), ())> {
+    GetWaitingAskBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetWaitingAskBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, UserId> GetWaitingAskBuilder<'a, ((), UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetWaitingAskBuilder<'a, (uuid::Uuid, UserId)> {
+    let ((), user_id) = self.fields;
+    let _phantom = self._phantom;
+    GetWaitingAskBuilder {
+      fields: (thread_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId> GetWaitingAskBuilder<'a, (ThreadId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> GetWaitingAskBuilder<'a, (ThreadId, uuid::Uuid)> {
+    let (thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetWaitingAskBuilder {
+      fields: (thread_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetWaitingAskBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetWaitingAsk {
+    let (thread_id, user_id) = self.fields;
+    GetWaitingAsk { thread_id, user_id }
+  }
+}
+pub struct ResumeAnsweredRunRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+}
+impl ResumeAnsweredRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+    })
+  }
+}
+pub struct ResumeAnsweredRun {
+  message_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  user_id: uuid::Uuid,
+}
+impl ResumeAnsweredRun {
+  pub const QUERY: &'static str = r"UPDATE runs SET status = 'queued', wake_at = NULL, trigger = CASE WHEN trigger = 'created' THEN 'user' ELSE trigger END,
+  updated_at = now()
+WHERE id = (SELECT m.run_id FROM messages m WHERE m.id = $1::uuid AND m.thread_id = $2)
+  AND status = 'waiting_input' AND user_id = $3
+RETURNING id, bot_id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ResumeAnsweredRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ResumeAnsweredRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ResumeAnsweredRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ResumeAnsweredRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ResumeAnsweredRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.message_id, &self.thread_id, &self.user_id]
+  }
+}
+impl ResumeAnsweredRun {
+  pub const fn builder() -> ResumeAnsweredRunBuilder<'static, ((), (), ())> {
+    ResumeAnsweredRunBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ResumeAnsweredRunBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId, UserId> ResumeAnsweredRunBuilder<'a, ((), ThreadId, UserId)> {
+  pub fn message_id(self, message_id: uuid::Uuid) -> ResumeAnsweredRunBuilder<'a, (uuid::Uuid, ThreadId, UserId)> {
+    let ((), thread_id, user_id) = self.fields;
+    let _phantom = self._phantom;
+    ResumeAnsweredRunBuilder {
+      fields: (message_id, thread_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId, UserId> ResumeAnsweredRunBuilder<'a, (MessageId, (), UserId)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ResumeAnsweredRunBuilder<'a, (MessageId, uuid::Uuid, UserId)> {
+    let (message_id, (), user_id) = self.fields;
+    let _phantom = self._phantom;
+    ResumeAnsweredRunBuilder {
+      fields: (message_id, thread_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, MessageId, ThreadId> ResumeAnsweredRunBuilder<'a, (MessageId, ThreadId, ())> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ResumeAnsweredRunBuilder<'a, (MessageId, ThreadId, uuid::Uuid)> {
+    let (message_id, thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ResumeAnsweredRunBuilder {
+      fields: (message_id, thread_id, user_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> ResumeAnsweredRunBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> ResumeAnsweredRun {
+    let (message_id, thread_id, user_id) = self.fields;
+    ResumeAnsweredRun {
+      message_id,
+      thread_id,
+      user_id,
+    }
+  }
+}
+pub struct GetRecentReactionRunRow {
+  pub recent: bool,
+}
+impl GetRecentReactionRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { recent: row.try_get(0)? })
+  }
+}
+pub struct GetRecentReactionRun {
+  thread_id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  cooldown_seconds: f64,
+}
+impl GetRecentReactionRun {
+  pub const QUERY: &'static str = r"SELECT EXISTS (
+  SELECT 1 FROM runs WHERE thread_id = $1 AND bot_id = $2 AND trigger = 'reaction'
+    AND status <> 'cancelled' AND created_at >= now() - make_interval(secs => $3::double precision)
+) AS recent";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetRecentReactionRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetRecentReactionRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetRecentReactionRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetRecentReactionRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetRecentReactionRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.thread_id, &self.bot_id, &self.cooldown_seconds]
+  }
+}
+impl GetRecentReactionRun {
+  pub const fn builder() -> GetRecentReactionRunBuilder<'static, ((), (), ())> {
+    GetRecentReactionRunBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetRecentReactionRunBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, BotId, CooldownSeconds> GetRecentReactionRunBuilder<'a, ((), BotId, CooldownSeconds)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetRecentReactionRunBuilder<'a, (uuid::Uuid, BotId, CooldownSeconds)> {
+    let ((), bot_id, cooldown_seconds) = self.fields;
+    let _phantom = self._phantom;
+    GetRecentReactionRunBuilder {
+      fields: (thread_id, bot_id, cooldown_seconds),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, CooldownSeconds> GetRecentReactionRunBuilder<'a, (ThreadId, (), CooldownSeconds)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> GetRecentReactionRunBuilder<'a, (ThreadId, uuid::Uuid, CooldownSeconds)> {
+    let (thread_id, (), cooldown_seconds) = self.fields;
+    let _phantom = self._phantom;
+    GetRecentReactionRunBuilder {
+      fields: (thread_id, bot_id, cooldown_seconds),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, BotId> GetRecentReactionRunBuilder<'a, (ThreadId, BotId, ())> {
+  pub fn cooldown_seconds(self, cooldown_seconds: f64) -> GetRecentReactionRunBuilder<'a, (ThreadId, BotId, f64)> {
+    let (thread_id, bot_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetRecentReactionRunBuilder {
+      fields: (thread_id, bot_id, cooldown_seconds),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetRecentReactionRunBuilder<'a, (uuid::Uuid, uuid::Uuid, f64)> {
+  pub fn build(self) -> GetRecentReactionRun {
+    let (thread_id, bot_id, cooldown_seconds) = self.fields;
+    GetRecentReactionRun {
+      thread_id,
+      bot_id,
+      cooldown_seconds,
+    }
+  }
+}
+pub struct ListThreadRunsRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub status: String,
+  pub error: Option<String>,
+  pub error_kind: Option<String>,
+  pub trigger: String,
+  pub user_id: uuid::Uuid,
+}
+impl ListThreadRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+      status: row.try_get(2)?,
+      error: row.try_get(3)?,
+      error_kind: row.try_get(4)?,
+      trigger: row.try_get(5)?,
+      user_id: row.try_get(6)?,
+    })
+  }
+}
+pub struct ListThreadRuns<'a> {
+  thread_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> ListThreadRuns<'a> {
+  pub const QUERY: &'static str = r"SELECT id, bot_id, status, error, error_kind, trigger, user_id FROM runs
+WHERE thread_id = $1 AND status = ANY($2::text[])
+ORDER BY created_at";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListThreadRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListThreadRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListThreadRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.thread_id, &self.statuses]
+  }
+}
+impl<'a> ListThreadRuns<'a> {
+  pub const fn builder() -> ListThreadRunsBuilder<'a, ((), ())> {
+    ListThreadRunsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListThreadRunsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> ListThreadRunsBuilder<'a, ((), Statuses)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ListThreadRunsBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    ListThreadRunsBuilder {
+      fields: (thread_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId> ListThreadRunsBuilder<'a, (ThreadId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> ListThreadRunsBuilder<'a, (ThreadId, &'a [String])> {
+    let (thread_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListThreadRunsBuilder {
+      fields: (thread_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListThreadRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> ListThreadRuns<'a> {
+    let (thread_id, statuses) = self.fields;
+    ListThreadRuns { thread_id, statuses }
+  }
+}
+pub struct GetNewestRunRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub status: String,
+  pub error: Option<String>,
+  pub error_kind: Option<String>,
+  pub trigger: String,
+  pub user_id: uuid::Uuid,
+}
+impl GetNewestRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+      status: row.try_get(2)?,
+      error: row.try_get(3)?,
+      error_kind: row.try_get(4)?,
+      trigger: row.try_get(5)?,
+      user_id: row.try_get(6)?,
+    })
+  }
+}
+pub struct GetNewestRun {
+  thread_id: uuid::Uuid,
+}
+impl GetNewestRun {
+  pub const QUERY: &'static str = r"SELECT id, bot_id, status, error, error_kind, trigger, user_id FROM runs
+WHERE thread_id = $1
+ORDER BY created_at DESC
+LIMIT 1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetNewestRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetNewestRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetNewestRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetNewestRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetNewestRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl GetNewestRun {
+  pub const fn builder() -> GetNewestRunBuilder<'static, ((),)> {
+    GetNewestRunBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetNewestRunBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetNewestRunBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetNewestRunBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetNewestRunBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetNewestRunBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetNewestRun {
+    let (thread_id,) = self.fields;
+    GetNewestRun { thread_id }
+  }
+}
+pub struct GetRunRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub status: String,
+  pub trigger: String,
+  pub user_id: uuid::Uuid,
+  pub source_message_id: Option<uuid::Uuid>,
+  pub retry_of_run_id: Option<uuid::Uuid>,
+  pub answered: bool,
+}
+impl GetRunRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+      status: row.try_get(2)?,
+      trigger: row.try_get(3)?,
+      user_id: row.try_get(4)?,
+      source_message_id: row.try_get(5)?,
+      retry_of_run_id: row.try_get(6)?,
+      answered: row.try_get(7)?,
+    })
+  }
+}
+pub struct GetRun {
+  id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+}
+impl GetRun {
+  pub const QUERY: &'static str = r"SELECT r.id, r.bot_id, r.status, r.trigger, r.user_id, r.source_message_id, r.retry_of_run_id,
+  EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = r.thread_id AND m.role = 'user' AND m.created_at > r.created_at) AS answered
+FROM runs r
+WHERE r.id = $1::uuid AND r.thread_id = $2";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetRun {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetRunRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetRunRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetRunRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetRunRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.id, &self.thread_id]
+  }
+}
+impl GetRun {
+  pub const fn builder() -> GetRunBuilder<'static, ((), ())> {
+    GetRunBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetRunBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, ThreadId> GetRunBuilder<'a, ((), ThreadId)> {
+  pub fn id(self, id: uuid::Uuid) -> GetRunBuilder<'a, (uuid::Uuid, ThreadId)> {
+    let ((), thread_id) = self.fields;
+    let _phantom = self._phantom;
+    GetRunBuilder {
+      fields: (id, thread_id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id> GetRunBuilder<'a, (Id, ())> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetRunBuilder<'a, (Id, uuid::Uuid)> {
+    let (id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetRunBuilder {
+      fields: (id, thread_id),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetRunBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetRun {
+    let (id, thread_id) = self.fields;
+    GetRun { id, thread_id }
+  }
+}
+pub struct ListSpaceRunsRow {
+  pub thread_id: uuid::Uuid,
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub status: String,
+  pub error: Option<String>,
+  pub error_kind: Option<String>,
+  pub trigger: String,
+  pub user_id: uuid::Uuid,
+}
+impl ListSpaceRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      thread_id: row.try_get(0)?,
+      id: row.try_get(1)?,
+      bot_id: row.try_get(2)?,
+      status: row.try_get(3)?,
+      error: row.try_get(4)?,
+      error_kind: row.try_get(5)?,
+      trigger: row.try_get(6)?,
+      user_id: row.try_get(7)?,
+    })
+  }
+}
+pub struct ListSpaceRuns<'a> {
+  space_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> ListSpaceRuns<'a> {
+  pub const QUERY: &'static str = r"SELECT thread_id, id, bot_id, status, error, error_kind, trigger, user_id FROM runs
+WHERE space_id = $1 AND status = ANY($2::text[])
+ORDER BY created_at";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListSpaceRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSpaceRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSpaceRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.statuses]
+  }
+}
+impl<'a> ListSpaceRuns<'a> {
+  pub const fn builder() -> ListSpaceRunsBuilder<'a, ((), ())> {
+    ListSpaceRunsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSpaceRunsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> ListSpaceRunsBuilder<'a, ((), Statuses)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> ListSpaceRunsBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    ListSpaceRunsBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> ListSpaceRunsBuilder<'a, (SpaceId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> ListSpaceRunsBuilder<'a, (SpaceId, &'a [String])> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSpaceRunsBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSpaceRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> ListSpaceRuns<'a> {
+    let (space_id, statuses) = self.fields;
+    ListSpaceRuns { space_id, statuses }
+  }
+}
+pub struct GetThreadSpaceRow {
+  pub space_id: uuid::Uuid,
+}
+impl GetThreadSpaceRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { space_id: row.try_get(0)? })
+  }
+}
+pub struct GetThreadSpace {
+  thread_id: uuid::Uuid,
+}
+impl GetThreadSpace {
+  pub const QUERY: &'static str = r"SELECT space_id FROM threads WHERE id = $1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetThreadSpace {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetThreadSpaceRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetThreadSpaceRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetThreadSpaceRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetThreadSpaceRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl GetThreadSpace {
+  pub const fn builder() -> GetThreadSpaceBuilder<'static, ((),)> {
+    GetThreadSpaceBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetThreadSpaceBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetThreadSpaceBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetThreadSpaceBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetThreadSpaceBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetThreadSpaceBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetThreadSpace {
+    let (thread_id,) = self.fields;
+    GetThreadSpace { thread_id }
+  }
+}
+pub struct AppendEventRow {
+  pub seq: i64,
+  pub signalled: String,
+}
+impl AppendEventRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      seq: row.try_get(0)?,
+      signalled: row.try_get(1)?,
+    })
+  }
+}
+pub struct AppendEvent<'a> {
+  thread_id: uuid::Uuid,
+  run_id: Option<uuid::Uuid>,
+  event_type: &'a str,
+  payload: &'a serde_json::Value,
+}
+impl<'a> AppendEvent<'a> {
+  pub const QUERY: &'static str = r"WITH next AS (
+  UPDATE threads SET next_event_seq = next_event_seq + 1 WHERE id = $1 RETURNING id, space_id, next_event_seq - 1 AS seq
+), inserted AS (
+  INSERT INTO thread_events (thread_id, seq, space_id, run_id, type, payload)
+  SELECT id, seq, space_id, $2::uuid, $3, $4::jsonb FROM next
+  RETURNING thread_id, seq
+)
+SELECT i.seq, pg_notify('thread_events', i.thread_id::text)::text AS signalled FROM inserted i";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> AppendEvent<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<AppendEventRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    AppendEventRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<AppendEventRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(AppendEventRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
+    [&self.thread_id, &self.run_id, &self.event_type, &self.payload]
+  }
+}
+impl<'a> AppendEvent<'a> {
+  pub const fn builder() -> AppendEventBuilder<'a, ((), (), (), ())> {
+    AppendEventBuilder {
+      fields: ((), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct AppendEventBuilder<'a, Fields = ((), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, RunId, EventType, Payload> AppendEventBuilder<'a, ((), RunId, EventType, Payload)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> AppendEventBuilder<'a, (uuid::Uuid, RunId, EventType, Payload)> {
+    let ((), run_id, event_type, payload) = self.fields;
+    let _phantom = self._phantom;
+    AppendEventBuilder {
+      fields: (thread_id, run_id, event_type, payload),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, EventType, Payload> AppendEventBuilder<'a, (ThreadId, (), EventType, Payload)> {
+  pub fn run_id(self, run_id: Option<uuid::Uuid>) -> AppendEventBuilder<'a, (ThreadId, Option<uuid::Uuid>, EventType, Payload)> {
+    let (thread_id, (), event_type, payload) = self.fields;
+    let _phantom = self._phantom;
+    AppendEventBuilder {
+      fields: (thread_id, run_id, event_type, payload),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, RunId, Payload> AppendEventBuilder<'a, (ThreadId, RunId, (), Payload)> {
+  pub fn event_type(self, event_type: &'a str) -> AppendEventBuilder<'a, (ThreadId, RunId, &'a str, Payload)> {
+    let (thread_id, run_id, (), payload) = self.fields;
+    let _phantom = self._phantom;
+    AppendEventBuilder {
+      fields: (thread_id, run_id, event_type, payload),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, RunId, EventType> AppendEventBuilder<'a, (ThreadId, RunId, EventType, ())> {
+  pub fn payload(self, payload: &'a serde_json::Value) -> AppendEventBuilder<'a, (ThreadId, RunId, EventType, &'a serde_json::Value)> {
+    let (thread_id, run_id, event_type, ()) = self.fields;
+    let _phantom = self._phantom;
+    AppendEventBuilder {
+      fields: (thread_id, run_id, event_type, payload),
+      _phantom,
+    }
+  }
+}
+impl<'a> AppendEventBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, &'a str, &'a serde_json::Value)> {
+  pub fn build(self) -> AppendEvent<'a> {
+    let (thread_id, run_id, event_type, payload) = self.fields;
+    AppendEvent {
+      thread_id,
+      run_id,
+      event_type,
+      payload,
+    }
+  }
+}
+pub struct DeleteRunEventsRow {
+  pub seq: i64,
+}
+impl DeleteRunEventsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { seq: row.try_get(0)? })
+  }
+}
+pub struct DeleteRunEvents<'a> {
+  run_id: uuid::Uuid,
+  event_types: &'a [String],
+}
+impl<'a> DeleteRunEvents<'a> {
+  pub const QUERY: &'static str = r"DELETE FROM thread_events WHERE run_id = $1::uuid AND type = ANY($2::text[])
+RETURNING seq";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> DeleteRunEvents<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<DeleteRunEventsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| DeleteRunEventsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.run_id, &self.event_types]
+  }
+}
+impl<'a> DeleteRunEvents<'a> {
+  pub const fn builder() -> DeleteRunEventsBuilder<'a, ((), ())> {
+    DeleteRunEventsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteRunEventsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, EventTypes> DeleteRunEventsBuilder<'a, ((), EventTypes)> {
+  pub fn run_id(self, run_id: uuid::Uuid) -> DeleteRunEventsBuilder<'a, (uuid::Uuid, EventTypes)> {
+    let ((), event_types) = self.fields;
+    let _phantom = self._phantom;
+    DeleteRunEventsBuilder {
+      fields: (run_id, event_types),
+      _phantom,
+    }
+  }
+}
+impl<'a, RunId> DeleteRunEventsBuilder<'a, (RunId, ())> {
+  pub fn event_types(self, event_types: &'a [String]) -> DeleteRunEventsBuilder<'a, (RunId, &'a [String])> {
+    let (run_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    DeleteRunEventsBuilder {
+      fields: (run_id, event_types),
+      _phantom,
+    }
+  }
+}
+impl<'a> DeleteRunEventsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> DeleteRunEvents<'a> {
+    let (run_id, event_types) = self.fields;
+    DeleteRunEvents { run_id, event_types }
+  }
+}
+pub struct ListEventsAfterRow {
+  pub seq: i64,
+  pub run_id: Option<uuid::Uuid>,
+  pub event_type: String,
+  pub payload: serde_json::Value,
+}
+impl ListEventsAfterRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      seq: row.try_get(0)?,
+      run_id: row.try_get(1)?,
+      event_type: row.try_get(2)?,
+      payload: row.try_get(3)?,
+    })
+  }
+}
+pub struct ListEventsAfter {
+  thread_id: uuid::Uuid,
+  after: i64,
+  page_limit: i64,
+}
+impl ListEventsAfter {
+  pub const QUERY: &'static str = r"SELECT seq, run_id, type AS event_type, payload FROM thread_events
+WHERE thread_id = $1 AND seq > $2::bigint
+ORDER BY seq
+LIMIT $3::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListEventsAfter {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListEventsAfterRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListEventsAfterRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.thread_id, &self.after, &self.page_limit]
+  }
+}
+impl ListEventsAfter {
+  pub const fn builder() -> ListEventsAfterBuilder<'static, ((), (), ())> {
+    ListEventsAfterBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListEventsAfterBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, After, PageLimit> ListEventsAfterBuilder<'a, ((), After, PageLimit)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> ListEventsAfterBuilder<'a, (uuid::Uuid, After, PageLimit)> {
+    let ((), after, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListEventsAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, PageLimit> ListEventsAfterBuilder<'a, (ThreadId, (), PageLimit)> {
+  pub fn after(self, after: i64) -> ListEventsAfterBuilder<'a, (ThreadId, i64, PageLimit)> {
+    let (thread_id, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListEventsAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, ThreadId, After> ListEventsAfterBuilder<'a, (ThreadId, After, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListEventsAfterBuilder<'a, (ThreadId, After, i64)> {
+    let (thread_id, after, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListEventsAfterBuilder {
+      fields: (thread_id, after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListEventsAfterBuilder<'a, (uuid::Uuid, i64, i64)> {
+  pub fn build(self) -> ListEventsAfter {
+    let (thread_id, after, page_limit) = self.fields;
+    ListEventsAfter {
+      thread_id,
+      after,
+      page_limit,
+    }
+  }
+}
+pub struct GetEventCursorRow {
+  pub seq: i64,
+}
+impl GetEventCursorRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { seq: row.try_get(0)? })
+  }
+}
+pub struct GetEventCursor {
+  thread_id: uuid::Uuid,
+}
+impl GetEventCursor {
+  pub const QUERY: &'static str = r"SELECT (next_event_seq - 1)::bigint AS seq FROM threads WHERE id = $1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetEventCursor {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetEventCursorRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetEventCursorRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetEventCursorRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetEventCursorRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.thread_id]
+  }
+}
+impl GetEventCursor {
+  pub const fn builder() -> GetEventCursorBuilder<'static, ((),)> {
+    GetEventCursorBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetEventCursorBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetEventCursorBuilder<'a, ((),)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> GetEventCursorBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetEventCursorBuilder {
+      fields: (thread_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetEventCursorBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetEventCursor {
+    let (thread_id,) = self.fields;
+    GetEventCursor { thread_id }
+  }
+}
+pub struct ListSealedTaskPromptsRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub prompt: Option<Vec<u8>>,
+}
+impl ListSealedTaskPromptsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      thread_id: row.try_get(2)?,
+      prompt: row.try_get(3)?,
+    })
+  }
+}
+pub struct ListSealedTaskPrompts {
+  after: Option<uuid::Uuid>,
+  page_limit: i64,
+}
+impl ListSealedTaskPrompts {
+  pub const QUERY: &'static str = r"SELECT id, space_id, thread_id, prompt FROM tasks
+WHERE prompt IS NOT NULL AND ($1::uuid IS NULL OR id > $1::uuid)
+ORDER BY id
+LIMIT $2::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListSealedTaskPrompts {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSealedTaskPromptsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSealedTaskPromptsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.after, &self.page_limit]
+  }
+}
+impl ListSealedTaskPrompts {
+  pub const fn builder() -> ListSealedTaskPromptsBuilder<'static, ((), ())> {
+    ListSealedTaskPromptsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSealedTaskPromptsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, PageLimit> ListSealedTaskPromptsBuilder<'a, ((), PageLimit)> {
+  pub fn after(self, after: Option<uuid::Uuid>) -> ListSealedTaskPromptsBuilder<'a, (Option<uuid::Uuid>, PageLimit)> {
+    let ((), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedTaskPromptsBuilder {
+      fields: (after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, After> ListSealedTaskPromptsBuilder<'a, (After, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListSealedTaskPromptsBuilder<'a, (After, i64)> {
+    let (after, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedTaskPromptsBuilder {
+      fields: (after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSealedTaskPromptsBuilder<'a, (Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListSealedTaskPrompts {
+    let (after, page_limit) = self.fields;
+    ListSealedTaskPrompts { after, page_limit }
+  }
+}
+pub struct ResealTaskPromptRow {
+  pub id: uuid::Uuid,
+}
+impl ResealTaskPromptRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct ResealTaskPrompt<'a> {
+  prompt: &'a [u8],
+  id: uuid::Uuid,
+  previous: &'a [u8],
+}
+impl<'a> ResealTaskPrompt<'a> {
+  pub const QUERY: &'static str = r"UPDATE tasks SET prompt = $1::bytea WHERE id = $2::uuid AND prompt = $3::bytea
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ResealTaskPrompt<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ResealTaskPromptRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ResealTaskPromptRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ResealTaskPromptRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ResealTaskPromptRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.prompt, &self.id, &self.previous]
+  }
+}
+impl<'a> ResealTaskPrompt<'a> {
+  pub const fn builder() -> ResealTaskPromptBuilder<'a, ((), (), ())> {
+    ResealTaskPromptBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ResealTaskPromptBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id, Previous> ResealTaskPromptBuilder<'a, ((), Id, Previous)> {
+  pub fn prompt(self, prompt: &'a [u8]) -> ResealTaskPromptBuilder<'a, (&'a [u8], Id, Previous)> {
+    let ((), id, previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealTaskPromptBuilder {
+      fields: (prompt, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, Prompt, Previous> ResealTaskPromptBuilder<'a, (Prompt, (), Previous)> {
+  pub fn id(self, id: uuid::Uuid) -> ResealTaskPromptBuilder<'a, (Prompt, uuid::Uuid, Previous)> {
+    let (prompt, (), previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealTaskPromptBuilder {
+      fields: (prompt, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, Prompt, Id> ResealTaskPromptBuilder<'a, (Prompt, Id, ())> {
+  pub fn previous(self, previous: &'a [u8]) -> ResealTaskPromptBuilder<'a, (Prompt, Id, &'a [u8])> {
+    let (prompt, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ResealTaskPromptBuilder {
+      fields: (prompt, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a> ResealTaskPromptBuilder<'a, (&'a [u8], uuid::Uuid, &'a [u8])> {
+  pub fn build(self) -> ResealTaskPrompt<'a> {
+    let (prompt, id, previous) = self.fields;
+    ResealTaskPrompt { prompt, id, previous }
+  }
+}
 pub struct UpsertUserRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl UpsertUserRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -3694,7 +11327,7 @@ impl UpsertUserRow {
   }
 }
 pub struct UpsertUser<'a> {
-  id: &'a str,
+  id: uuid::Uuid,
   issuer: &'a str,
   subject: &'a str,
   name: &'a str,
@@ -3792,11 +11425,11 @@ impl<'a, Issuer, Subject, Name, Email, EmailVerified, Picture, Username, GivenNa
 {
   pub fn id(
     self,
-    id: &'a str,
+    id: uuid::Uuid,
   ) -> UpsertUserBuilder<
     'a,
     (
-      &'a str,
+      uuid::Uuid,
       Issuer,
       Subject,
       Name,
@@ -4403,7 +12036,7 @@ impl<'a>
   UpsertUserBuilder<
     'a,
     (
-      &'a str,
+      uuid::Uuid,
       &'a str,
       &'a str,
       &'a str,
@@ -4435,7 +12068,7 @@ impl<'a>
   }
 }
 pub struct InsertOrganizationRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl InsertOrganizationRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -4443,9 +12076,9 @@ impl InsertOrganizationRow {
   }
 }
 pub struct InsertOrganization<'a> {
-  id: &'a str,
+  id: uuid::Uuid,
   name: &'a str,
-  personal_user_id: Option<&'a str>,
+  personal_user_id: Option<uuid::Uuid>,
 }
 impl<'a> InsertOrganization<'a> {
   pub const QUERY: &'static str = r"INSERT INTO organizations (id, name, personal_user_id) VALUES ($1, $2, $3)
@@ -4497,7 +12130,7 @@ pub struct InsertOrganizationBuilder<'a, Fields = ((), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Name, PersonalUserId> InsertOrganizationBuilder<'a, ((), Name, PersonalUserId)> {
-  pub fn id(self, id: &'a str) -> InsertOrganizationBuilder<'a, (&'a str, Name, PersonalUserId)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertOrganizationBuilder<'a, (uuid::Uuid, Name, PersonalUserId)> {
     let ((), name, personal_user_id) = self.fields;
     let _phantom = self._phantom;
     InsertOrganizationBuilder {
@@ -4517,7 +12150,7 @@ impl<'a, Id, PersonalUserId> InsertOrganizationBuilder<'a, (Id, (), PersonalUser
   }
 }
 impl<'a, Id, Name> InsertOrganizationBuilder<'a, (Id, Name, ())> {
-  pub fn personal_user_id(self, personal_user_id: Option<&'a str>) -> InsertOrganizationBuilder<'a, (Id, Name, Option<&'a str>)> {
+  pub fn personal_user_id(self, personal_user_id: Option<uuid::Uuid>) -> InsertOrganizationBuilder<'a, (Id, Name, Option<uuid::Uuid>)> {
     let (id, name, ()) = self.fields;
     let _phantom = self._phantom;
     InsertOrganizationBuilder {
@@ -4526,7 +12159,7 @@ impl<'a, Id, Name> InsertOrganizationBuilder<'a, (Id, Name, ())> {
     }
   }
 }
-impl<'a> InsertOrganizationBuilder<'a, (&'a str, &'a str, Option<&'a str>)> {
+impl<'a> InsertOrganizationBuilder<'a, (uuid::Uuid, &'a str, Option<uuid::Uuid>)> {
   pub fn build(self) -> InsertOrganization<'a> {
     let (id, name, personal_user_id) = self.fields;
     InsertOrganization {
@@ -4537,7 +12170,7 @@ impl<'a> InsertOrganizationBuilder<'a, (&'a str, &'a str, Option<&'a str>)> {
   }
 }
 pub struct InsertOrganizationMemberRow {
-  pub organization_id: String,
+  pub organization_id: uuid::Uuid,
 }
 impl InsertOrganizationMemberRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -4547,8 +12180,8 @@ impl InsertOrganizationMemberRow {
   }
 }
 pub struct InsertOrganizationMember<'a> {
-  organization_id: &'a str,
-  user_id: &'a str,
+  organization_id: uuid::Uuid,
+  user_id: uuid::Uuid,
   role: &'a str,
 }
 impl<'a> InsertOrganizationMember<'a> {
@@ -4601,7 +12234,7 @@ pub struct InsertOrganizationMemberBuilder<'a, Fields = ((), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, UserId, Role> InsertOrganizationMemberBuilder<'a, ((), UserId, Role)> {
-  pub fn organization_id(self, organization_id: &'a str) -> InsertOrganizationMemberBuilder<'a, (&'a str, UserId, Role)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> InsertOrganizationMemberBuilder<'a, (uuid::Uuid, UserId, Role)> {
     let ((), user_id, role) = self.fields;
     let _phantom = self._phantom;
     InsertOrganizationMemberBuilder {
@@ -4611,7 +12244,7 @@ impl<'a, UserId, Role> InsertOrganizationMemberBuilder<'a, ((), UserId, Role)> {
   }
 }
 impl<'a, OrganizationId, Role> InsertOrganizationMemberBuilder<'a, (OrganizationId, (), Role)> {
-  pub fn user_id(self, user_id: &'a str) -> InsertOrganizationMemberBuilder<'a, (OrganizationId, &'a str, Role)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> InsertOrganizationMemberBuilder<'a, (OrganizationId, uuid::Uuid, Role)> {
     let (organization_id, (), role) = self.fields;
     let _phantom = self._phantom;
     InsertOrganizationMemberBuilder {
@@ -4630,7 +12263,7 @@ impl<'a, OrganizationId, UserId> InsertOrganizationMemberBuilder<'a, (Organizati
     }
   }
 }
-impl<'a> InsertOrganizationMemberBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> InsertOrganizationMemberBuilder<'a, (uuid::Uuid, uuid::Uuid, &'a str)> {
   pub fn build(self) -> InsertOrganizationMember<'a> {
     let (organization_id, user_id, role) = self.fields;
     InsertOrganizationMember {
@@ -4641,7 +12274,7 @@ impl<'a> InsertOrganizationMemberBuilder<'a, (&'a str, &'a str, &'a str)> {
   }
 }
 pub struct InsertSpaceRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl InsertSpaceRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -4649,8 +12282,8 @@ impl InsertSpaceRow {
   }
 }
 pub struct InsertSpace<'a> {
-  id: &'a str,
-  organization_id: &'a str,
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
   name: &'a str,
   is_default: bool,
 }
@@ -4703,7 +12336,7 @@ pub struct InsertSpaceBuilder<'a, Fields = ((), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, OrganizationId, Name, IsDefault> InsertSpaceBuilder<'a, ((), OrganizationId, Name, IsDefault)> {
-  pub fn id(self, id: &'a str) -> InsertSpaceBuilder<'a, (&'a str, OrganizationId, Name, IsDefault)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertSpaceBuilder<'a, (uuid::Uuid, OrganizationId, Name, IsDefault)> {
     let ((), organization_id, name, is_default) = self.fields;
     let _phantom = self._phantom;
     InsertSpaceBuilder {
@@ -4713,7 +12346,7 @@ impl<'a, OrganizationId, Name, IsDefault> InsertSpaceBuilder<'a, ((), Organizati
   }
 }
 impl<'a, Id, Name, IsDefault> InsertSpaceBuilder<'a, (Id, (), Name, IsDefault)> {
-  pub fn organization_id(self, organization_id: &'a str) -> InsertSpaceBuilder<'a, (Id, &'a str, Name, IsDefault)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> InsertSpaceBuilder<'a, (Id, uuid::Uuid, Name, IsDefault)> {
     let (id, (), name, is_default) = self.fields;
     let _phantom = self._phantom;
     InsertSpaceBuilder {
@@ -4742,7 +12375,7 @@ impl<'a, Id, OrganizationId, Name> InsertSpaceBuilder<'a, (Id, OrganizationId, N
     }
   }
 }
-impl<'a> InsertSpaceBuilder<'a, (&'a str, &'a str, &'a str, bool)> {
+impl<'a> InsertSpaceBuilder<'a, (uuid::Uuid, uuid::Uuid, &'a str, bool)> {
   pub fn build(self) -> InsertSpace<'a> {
     let (id, organization_id, name, is_default) = self.fields;
     InsertSpace {
@@ -4754,7 +12387,7 @@ impl<'a> InsertSpaceBuilder<'a, (&'a str, &'a str, &'a str, bool)> {
   }
 }
 pub struct InsertSpaceMemberRow {
-  pub space_id: String,
+  pub space_id: uuid::Uuid,
 }
 impl InsertSpaceMemberRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -4762,9 +12395,9 @@ impl InsertSpaceMemberRow {
   }
 }
 pub struct InsertSpaceMember<'a> {
-  space_id: &'a str,
-  organization_id: &'a str,
-  user_id: &'a str,
+  space_id: uuid::Uuid,
+  organization_id: uuid::Uuid,
+  user_id: uuid::Uuid,
   role: &'a str,
 }
 impl<'a> InsertSpaceMember<'a> {
@@ -4817,7 +12450,7 @@ pub struct InsertSpaceMemberBuilder<'a, Fields = ((), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, OrganizationId, UserId, Role> InsertSpaceMemberBuilder<'a, ((), OrganizationId, UserId, Role)> {
-  pub fn space_id(self, space_id: &'a str) -> InsertSpaceMemberBuilder<'a, (&'a str, OrganizationId, UserId, Role)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertSpaceMemberBuilder<'a, (uuid::Uuid, OrganizationId, UserId, Role)> {
     let ((), organization_id, user_id, role) = self.fields;
     let _phantom = self._phantom;
     InsertSpaceMemberBuilder {
@@ -4827,7 +12460,7 @@ impl<'a, OrganizationId, UserId, Role> InsertSpaceMemberBuilder<'a, ((), Organiz
   }
 }
 impl<'a, SpaceId, UserId, Role> InsertSpaceMemberBuilder<'a, (SpaceId, (), UserId, Role)> {
-  pub fn organization_id(self, organization_id: &'a str) -> InsertSpaceMemberBuilder<'a, (SpaceId, &'a str, UserId, Role)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> InsertSpaceMemberBuilder<'a, (SpaceId, uuid::Uuid, UserId, Role)> {
     let (space_id, (), user_id, role) = self.fields;
     let _phantom = self._phantom;
     InsertSpaceMemberBuilder {
@@ -4837,7 +12470,7 @@ impl<'a, SpaceId, UserId, Role> InsertSpaceMemberBuilder<'a, (SpaceId, (), UserI
   }
 }
 impl<'a, SpaceId, OrganizationId, Role> InsertSpaceMemberBuilder<'a, (SpaceId, OrganizationId, (), Role)> {
-  pub fn user_id(self, user_id: &'a str) -> InsertSpaceMemberBuilder<'a, (SpaceId, OrganizationId, &'a str, Role)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> InsertSpaceMemberBuilder<'a, (SpaceId, OrganizationId, uuid::Uuid, Role)> {
     let (space_id, organization_id, (), role) = self.fields;
     let _phantom = self._phantom;
     InsertSpaceMemberBuilder {
@@ -4856,7 +12489,7 @@ impl<'a, SpaceId, OrganizationId, UserId> InsertSpaceMemberBuilder<'a, (SpaceId,
     }
   }
 }
-impl<'a> InsertSpaceMemberBuilder<'a, (&'a str, &'a str, &'a str, &'a str)> {
+impl<'a> InsertSpaceMemberBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid, &'a str)> {
   pub fn build(self) -> InsertSpaceMember<'a> {
     let (space_id, organization_id, user_id, role) = self.fields;
     InsertSpaceMember {
@@ -4868,9 +12501,9 @@ impl<'a> InsertSpaceMemberBuilder<'a, (&'a str, &'a str, &'a str, &'a str)> {
   }
 }
 pub struct ListOrganizationsRow {
-  pub id: String,
+  pub id: uuid::Uuid,
   pub name: String,
-  pub personal_user_id: Option<String>,
+  pub personal_user_id: Option<uuid::Uuid>,
   pub revision: i64,
   pub role: String,
   pub member_count: i64,
@@ -4887,10 +12520,10 @@ impl ListOrganizationsRow {
     })
   }
 }
-pub struct ListOrganizations<'a> {
-  user_id: &'a str,
+pub struct ListOrganizations {
+  user_id: uuid::Uuid,
 }
-impl<'a> ListOrganizations<'a> {
+impl ListOrganizations {
   pub const QUERY: &'static str = r"SELECT o.id, o.name, o.personal_user_id, o.revision, m.role,
   (SELECT count(*) FROM organization_members c WHERE c.organization_id = o.id)::bigint AS member_count
 FROM organization_members m JOIN organizations o ON o.id = m.organization_id
@@ -4899,7 +12532,7 @@ WHERE m.user_id = $1 ORDER BY o.created_at, o.id";
     Self::QUERY
   }
 }
-impl<'a> ListOrganizations<'a> {
+impl ListOrganizations {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -4926,8 +12559,8 @@ impl<'a> ListOrganizations<'a> {
     [&self.user_id]
   }
 }
-impl<'a> ListOrganizations<'a> {
-  pub const fn builder() -> ListOrganizationsBuilder<'a, ((),)> {
+impl ListOrganizations {
+  pub const fn builder() -> ListOrganizationsBuilder<'static, ((),)> {
     ListOrganizationsBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -4939,7 +12572,7 @@ pub struct ListOrganizationsBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> ListOrganizationsBuilder<'a, ((),)> {
-  pub fn user_id(self, user_id: &'a str) -> ListOrganizationsBuilder<'a, (&'a str,)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListOrganizationsBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     ListOrganizationsBuilder {
@@ -4948,15 +12581,15 @@ impl<'a> ListOrganizationsBuilder<'a, ((),)> {
     }
   }
 }
-impl<'a> ListOrganizationsBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> ListOrganizations<'a> {
+impl<'a> ListOrganizationsBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListOrganizations {
     let (user_id,) = self.fields;
     ListOrganizations { user_id }
   }
 }
 pub struct ListSpacesRow {
-  pub id: String,
-  pub organization_id: String,
+  pub id: uuid::Uuid,
+  pub organization_id: uuid::Uuid,
   pub name: String,
   pub is_default: bool,
   pub revision: i64,
@@ -4974,10 +12607,10 @@ impl ListSpacesRow {
     })
   }
 }
-pub struct ListSpaces<'a> {
-  user_id: &'a str,
+pub struct ListSpaces {
+  user_id: uuid::Uuid,
 }
-impl<'a> ListSpaces<'a> {
+impl ListSpaces {
   pub const QUERY: &'static str = r"SELECT s.id, s.organization_id, s.name, s.is_default, s.revision, m.role
 FROM space_members m JOIN spaces s ON s.id = m.space_id
 WHERE m.user_id = $1 ORDER BY s.created_at, s.id";
@@ -4985,7 +12618,7 @@ WHERE m.user_id = $1 ORDER BY s.created_at, s.id";
     Self::QUERY
   }
 }
-impl<'a> ListSpaces<'a> {
+impl ListSpaces {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5012,8 +12645,8 @@ impl<'a> ListSpaces<'a> {
     [&self.user_id]
   }
 }
-impl<'a> ListSpaces<'a> {
-  pub const fn builder() -> ListSpacesBuilder<'a, ((),)> {
+impl ListSpaces {
+  pub const fn builder() -> ListSpacesBuilder<'static, ((),)> {
     ListSpacesBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -5025,7 +12658,7 @@ pub struct ListSpacesBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> ListSpacesBuilder<'a, ((),)> {
-  pub fn user_id(self, user_id: &'a str) -> ListSpacesBuilder<'a, (&'a str,)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListSpacesBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     ListSpacesBuilder {
@@ -5034,14 +12667,14 @@ impl<'a> ListSpacesBuilder<'a, ((),)> {
     }
   }
 }
-impl<'a> ListSpacesBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> ListSpaces<'a> {
+impl<'a> ListSpacesBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListSpaces {
     let (user_id,) = self.fields;
     ListSpaces { user_id }
   }
 }
 pub struct GetUserIdRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl GetUserIdRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -5134,17 +12767,17 @@ impl GetOrganizationRoleRow {
     Ok(Self { role: row.try_get(0)? })
   }
 }
-pub struct GetOrganizationRole<'a> {
-  organization_id: &'a str,
-  user_id: &'a str,
+pub struct GetOrganizationRole {
+  organization_id: uuid::Uuid,
+  user_id: uuid::Uuid,
 }
-impl<'a> GetOrganizationRole<'a> {
+impl GetOrganizationRole {
   pub const QUERY: &'static str = r"SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> GetOrganizationRole<'a> {
+impl GetOrganizationRole {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5174,8 +12807,8 @@ impl<'a> GetOrganizationRole<'a> {
     [&self.organization_id, &self.user_id]
   }
 }
-impl<'a> GetOrganizationRole<'a> {
-  pub const fn builder() -> GetOrganizationRoleBuilder<'a, ((), ())> {
+impl GetOrganizationRole {
+  pub const fn builder() -> GetOrganizationRoleBuilder<'static, ((), ())> {
     GetOrganizationRoleBuilder {
       fields: ((), ()),
       _phantom: std::marker::PhantomData,
@@ -5187,7 +12820,7 @@ pub struct GetOrganizationRoleBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, UserId> GetOrganizationRoleBuilder<'a, ((), UserId)> {
-  pub fn organization_id(self, organization_id: &'a str) -> GetOrganizationRoleBuilder<'a, (&'a str, UserId)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> GetOrganizationRoleBuilder<'a, (uuid::Uuid, UserId)> {
     let ((), user_id) = self.fields;
     let _phantom = self._phantom;
     GetOrganizationRoleBuilder {
@@ -5197,7 +12830,7 @@ impl<'a, UserId> GetOrganizationRoleBuilder<'a, ((), UserId)> {
   }
 }
 impl<'a, OrganizationId> GetOrganizationRoleBuilder<'a, (OrganizationId, ())> {
-  pub fn user_id(self, user_id: &'a str) -> GetOrganizationRoleBuilder<'a, (OrganizationId, &'a str)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> GetOrganizationRoleBuilder<'a, (OrganizationId, uuid::Uuid)> {
     let (organization_id, ()) = self.fields;
     let _phantom = self._phantom;
     GetOrganizationRoleBuilder {
@@ -5206,8 +12839,8 @@ impl<'a, OrganizationId> GetOrganizationRoleBuilder<'a, (OrganizationId, ())> {
     }
   }
 }
-impl<'a> GetOrganizationRoleBuilder<'a, (&'a str, &'a str)> {
-  pub fn build(self) -> GetOrganizationRole<'a> {
+impl<'a> GetOrganizationRoleBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetOrganizationRole {
     let (organization_id, user_id) = self.fields;
     GetOrganizationRole { organization_id, user_id }
   }
@@ -5220,19 +12853,19 @@ impl GetSpaceRoleRow {
     Ok(Self { role: row.try_get(0)? })
   }
 }
-pub struct GetSpaceRole<'a> {
-  id: &'a str,
-  organization_id: &'a str,
-  user_id: &'a str,
+pub struct GetSpaceRole {
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
+  user_id: uuid::Uuid,
 }
-impl<'a> GetSpaceRole<'a> {
+impl GetSpaceRole {
   pub const QUERY: &'static str = r"SELECT m.role FROM space_members m JOIN spaces s ON s.id = m.space_id
 WHERE s.id = $1 AND s.organization_id = $2 AND m.user_id = $3";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> GetSpaceRole<'a> {
+impl GetSpaceRole {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5262,8 +12895,8 @@ impl<'a> GetSpaceRole<'a> {
     [&self.id, &self.organization_id, &self.user_id]
   }
 }
-impl<'a> GetSpaceRole<'a> {
-  pub const fn builder() -> GetSpaceRoleBuilder<'a, ((), (), ())> {
+impl GetSpaceRole {
+  pub const fn builder() -> GetSpaceRoleBuilder<'static, ((), (), ())> {
     GetSpaceRoleBuilder {
       fields: ((), (), ()),
       _phantom: std::marker::PhantomData,
@@ -5275,7 +12908,7 @@ pub struct GetSpaceRoleBuilder<'a, Fields = ((), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, OrganizationId, UserId> GetSpaceRoleBuilder<'a, ((), OrganizationId, UserId)> {
-  pub fn id(self, id: &'a str) -> GetSpaceRoleBuilder<'a, (&'a str, OrganizationId, UserId)> {
+  pub fn id(self, id: uuid::Uuid) -> GetSpaceRoleBuilder<'a, (uuid::Uuid, OrganizationId, UserId)> {
     let ((), organization_id, user_id) = self.fields;
     let _phantom = self._phantom;
     GetSpaceRoleBuilder {
@@ -5285,7 +12918,7 @@ impl<'a, OrganizationId, UserId> GetSpaceRoleBuilder<'a, ((), OrganizationId, Us
   }
 }
 impl<'a, Id, UserId> GetSpaceRoleBuilder<'a, (Id, (), UserId)> {
-  pub fn organization_id(self, organization_id: &'a str) -> GetSpaceRoleBuilder<'a, (Id, &'a str, UserId)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> GetSpaceRoleBuilder<'a, (Id, uuid::Uuid, UserId)> {
     let (id, (), user_id) = self.fields;
     let _phantom = self._phantom;
     GetSpaceRoleBuilder {
@@ -5295,7 +12928,7 @@ impl<'a, Id, UserId> GetSpaceRoleBuilder<'a, (Id, (), UserId)> {
   }
 }
 impl<'a, Id, OrganizationId> GetSpaceRoleBuilder<'a, (Id, OrganizationId, ())> {
-  pub fn user_id(self, user_id: &'a str) -> GetSpaceRoleBuilder<'a, (Id, OrganizationId, &'a str)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> GetSpaceRoleBuilder<'a, (Id, OrganizationId, uuid::Uuid)> {
     let (id, organization_id, ()) = self.fields;
     let _phantom = self._phantom;
     GetSpaceRoleBuilder {
@@ -5304,8 +12937,8 @@ impl<'a, Id, OrganizationId> GetSpaceRoleBuilder<'a, (Id, OrganizationId, ())> {
     }
   }
 }
-impl<'a> GetSpaceRoleBuilder<'a, (&'a str, &'a str, &'a str)> {
-  pub fn build(self) -> GetSpaceRole<'a> {
+impl<'a> GetSpaceRoleBuilder<'a, (uuid::Uuid, uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> GetSpaceRole {
     let (id, organization_id, user_id) = self.fields;
     GetSpaceRole {
       id,
@@ -5315,7 +12948,7 @@ impl<'a> GetSpaceRoleBuilder<'a, (&'a str, &'a str, &'a str)> {
   }
 }
 pub struct RenameOrganizationRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl RenameOrganizationRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -5324,7 +12957,7 @@ impl RenameOrganizationRow {
 }
 pub struct RenameOrganization<'a> {
   name: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
   revision: i64,
 }
 impl<'a> RenameOrganization<'a> {
@@ -5387,7 +13020,7 @@ impl<'a, Id, Revision> RenameOrganizationBuilder<'a, ((), Id, Revision)> {
   }
 }
 impl<'a, Name, Revision> RenameOrganizationBuilder<'a, (Name, (), Revision)> {
-  pub fn id(self, id: &'a str) -> RenameOrganizationBuilder<'a, (Name, &'a str, Revision)> {
+  pub fn id(self, id: uuid::Uuid) -> RenameOrganizationBuilder<'a, (Name, uuid::Uuid, Revision)> {
     let (name, (), revision) = self.fields;
     let _phantom = self._phantom;
     RenameOrganizationBuilder {
@@ -5406,30 +13039,30 @@ impl<'a, Name, Id> RenameOrganizationBuilder<'a, (Name, Id, ())> {
     }
   }
 }
-impl<'a> RenameOrganizationBuilder<'a, (&'a str, &'a str, i64)> {
+impl<'a> RenameOrganizationBuilder<'a, (&'a str, uuid::Uuid, i64)> {
   pub fn build(self) -> RenameOrganization<'a> {
     let (name, id, revision) = self.fields;
     RenameOrganization { name, id, revision }
   }
 }
 pub struct DeleteOrganizationRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl DeleteOrganizationRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
     Ok(Self { id: row.try_get(0)? })
   }
 }
-pub struct DeleteOrganization<'a> {
-  id: &'a str,
+pub struct DeleteOrganization {
+  id: uuid::Uuid,
 }
-impl<'a> DeleteOrganization<'a> {
+impl DeleteOrganization {
   pub const QUERY: &'static str = r"DELETE FROM organizations WHERE id = $1 AND personal_user_id IS NULL RETURNING id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> DeleteOrganization<'a> {
+impl DeleteOrganization {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5459,8 +13092,8 @@ impl<'a> DeleteOrganization<'a> {
     [&self.id]
   }
 }
-impl<'a> DeleteOrganization<'a> {
-  pub const fn builder() -> DeleteOrganizationBuilder<'a, ((),)> {
+impl DeleteOrganization {
+  pub const fn builder() -> DeleteOrganizationBuilder<'static, ((),)> {
     DeleteOrganizationBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -5472,20 +13105,20 @@ pub struct DeleteOrganizationBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> DeleteOrganizationBuilder<'a, ((),)> {
-  pub fn id(self, id: &'a str) -> DeleteOrganizationBuilder<'a, (&'a str,)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteOrganizationBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     DeleteOrganizationBuilder { fields: (id,), _phantom }
   }
 }
-impl<'a> DeleteOrganizationBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> DeleteOrganization<'a> {
+impl<'a> DeleteOrganizationBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> DeleteOrganization {
     let (id,) = self.fields;
     DeleteOrganization { id }
   }
 }
 pub struct RenameSpaceRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl RenameSpaceRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -5494,8 +13127,8 @@ impl RenameSpaceRow {
 }
 pub struct RenameSpace<'a> {
   name: &'a str,
-  id: &'a str,
-  organization_id: &'a str,
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
   revision: i64,
 }
 impl<'a> RenameSpace<'a> {
@@ -5558,7 +13191,7 @@ impl<'a, Id, OrganizationId, Revision> RenameSpaceBuilder<'a, ((), Id, Organizat
   }
 }
 impl<'a, Name, OrganizationId, Revision> RenameSpaceBuilder<'a, (Name, (), OrganizationId, Revision)> {
-  pub fn id(self, id: &'a str) -> RenameSpaceBuilder<'a, (Name, &'a str, OrganizationId, Revision)> {
+  pub fn id(self, id: uuid::Uuid) -> RenameSpaceBuilder<'a, (Name, uuid::Uuid, OrganizationId, Revision)> {
     let (name, (), organization_id, revision) = self.fields;
     let _phantom = self._phantom;
     RenameSpaceBuilder {
@@ -5568,7 +13201,7 @@ impl<'a, Name, OrganizationId, Revision> RenameSpaceBuilder<'a, (Name, (), Organ
   }
 }
 impl<'a, Name, Id, Revision> RenameSpaceBuilder<'a, (Name, Id, (), Revision)> {
-  pub fn organization_id(self, organization_id: &'a str) -> RenameSpaceBuilder<'a, (Name, Id, &'a str, Revision)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> RenameSpaceBuilder<'a, (Name, Id, uuid::Uuid, Revision)> {
     let (name, id, (), revision) = self.fields;
     let _phantom = self._phantom;
     RenameSpaceBuilder {
@@ -5587,7 +13220,7 @@ impl<'a, Name, Id, OrganizationId> RenameSpaceBuilder<'a, (Name, Id, Organizatio
     }
   }
 }
-impl<'a> RenameSpaceBuilder<'a, (&'a str, &'a str, &'a str, i64)> {
+impl<'a> RenameSpaceBuilder<'a, (&'a str, uuid::Uuid, uuid::Uuid, i64)> {
   pub fn build(self) -> RenameSpace<'a> {
     let (name, id, organization_id, revision) = self.fields;
     RenameSpace {
@@ -5599,24 +13232,24 @@ impl<'a> RenameSpaceBuilder<'a, (&'a str, &'a str, &'a str, i64)> {
   }
 }
 pub struct DeleteSpaceRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl DeleteSpaceRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
     Ok(Self { id: row.try_get(0)? })
   }
 }
-pub struct DeleteSpace<'a> {
-  id: &'a str,
-  organization_id: &'a str,
+pub struct DeleteSpace {
+  id: uuid::Uuid,
+  organization_id: uuid::Uuid,
 }
-impl<'a> DeleteSpace<'a> {
+impl DeleteSpace {
   pub const QUERY: &'static str = r"DELETE FROM spaces WHERE id = $1 AND organization_id = $2 AND NOT is_default RETURNING id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> DeleteSpace<'a> {
+impl DeleteSpace {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5646,8 +13279,8 @@ impl<'a> DeleteSpace<'a> {
     [&self.id, &self.organization_id]
   }
 }
-impl<'a> DeleteSpace<'a> {
-  pub const fn builder() -> DeleteSpaceBuilder<'a, ((), ())> {
+impl DeleteSpace {
+  pub const fn builder() -> DeleteSpaceBuilder<'static, ((), ())> {
     DeleteSpaceBuilder {
       fields: ((), ()),
       _phantom: std::marker::PhantomData,
@@ -5659,7 +13292,7 @@ pub struct DeleteSpaceBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, OrganizationId> DeleteSpaceBuilder<'a, ((), OrganizationId)> {
-  pub fn id(self, id: &'a str) -> DeleteSpaceBuilder<'a, (&'a str, OrganizationId)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteSpaceBuilder<'a, (uuid::Uuid, OrganizationId)> {
     let ((), organization_id) = self.fields;
     let _phantom = self._phantom;
     DeleteSpaceBuilder {
@@ -5669,7 +13302,7 @@ impl<'a, OrganizationId> DeleteSpaceBuilder<'a, ((), OrganizationId)> {
   }
 }
 impl<'a, Id> DeleteSpaceBuilder<'a, (Id, ())> {
-  pub fn organization_id(self, organization_id: &'a str) -> DeleteSpaceBuilder<'a, (Id, &'a str)> {
+  pub fn organization_id(self, organization_id: uuid::Uuid) -> DeleteSpaceBuilder<'a, (Id, uuid::Uuid)> {
     let (id, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteSpaceBuilder {
@@ -5678,15 +13311,15 @@ impl<'a, Id> DeleteSpaceBuilder<'a, (Id, ())> {
     }
   }
 }
-impl<'a> DeleteSpaceBuilder<'a, (&'a str, &'a str)> {
-  pub fn build(self) -> DeleteSpace<'a> {
+impl<'a> DeleteSpaceBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> DeleteSpace {
     let (id, organization_id) = self.fields;
     DeleteSpace { id, organization_id }
   }
 }
 pub struct ListSpaceMembersRow {
-  pub space_id: String,
-  pub id: String,
+  pub space_id: uuid::Uuid,
+  pub id: uuid::Uuid,
   pub name: String,
   pub email: String,
   pub picture: Option<String>,
@@ -5704,10 +13337,10 @@ impl ListSpaceMembersRow {
     })
   }
 }
-pub struct ListSpaceMembers<'a> {
-  user_id: &'a str,
+pub struct ListSpaceMembers {
+  user_id: uuid::Uuid,
 }
-impl<'a> ListSpaceMembers<'a> {
+impl ListSpaceMembers {
   pub const QUERY: &'static str = r"SELECT m.space_id, u.id, u.name, u.email, u.picture, m.role
 FROM space_members mine
 JOIN space_members m ON m.space_id = mine.space_id
@@ -5717,7 +13350,7 @@ WHERE mine.user_id = $1 ORDER BY m.joined_at, u.id";
     Self::QUERY
   }
 }
-impl<'a> ListSpaceMembers<'a> {
+impl ListSpaceMembers {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5744,8 +13377,8 @@ impl<'a> ListSpaceMembers<'a> {
     [&self.user_id]
   }
 }
-impl<'a> ListSpaceMembers<'a> {
-  pub const fn builder() -> ListSpaceMembersBuilder<'a, ((),)> {
+impl ListSpaceMembers {
+  pub const fn builder() -> ListSpaceMembersBuilder<'static, ((),)> {
     ListSpaceMembersBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
@@ -5757,7 +13390,7 @@ pub struct ListSpaceMembersBuilder<'a, Fields = ((),)> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a> ListSpaceMembersBuilder<'a, ((),)> {
-  pub fn user_id(self, user_id: &'a str) -> ListSpaceMembersBuilder<'a, (&'a str,)> {
+  pub fn user_id(self, user_id: uuid::Uuid) -> ListSpaceMembersBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
     ListSpaceMembersBuilder {
@@ -5766,34 +13399,111 @@ impl<'a> ListSpaceMembersBuilder<'a, ((),)> {
     }
   }
 }
-impl<'a> ListSpaceMembersBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> ListSpaceMembers<'a> {
+impl<'a> ListSpaceMembersBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListSpaceMembers {
     let (user_id,) = self.fields;
     ListSpaceMembers { user_id }
   }
 }
+pub struct GetUserIdentityRow {
+  pub issuer: String,
+  pub subject: String,
+}
+impl GetUserIdentityRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      issuer: row.try_get(0)?,
+      subject: row.try_get(1)?,
+    })
+  }
+}
+pub struct GetUserIdentity {
+  id: uuid::Uuid,
+}
+impl GetUserIdentity {
+  pub const QUERY: &'static str = r"SELECT issuer, subject FROM users WHERE id = $1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetUserIdentity {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetUserIdentityRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetUserIdentityRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetUserIdentityRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetUserIdentityRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.id]
+  }
+}
+impl GetUserIdentity {
+  pub const fn builder() -> GetUserIdentityBuilder<'static, ((),)> {
+    GetUserIdentityBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetUserIdentityBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetUserIdentityBuilder<'a, ((),)> {
+  pub fn id(self, id: uuid::Uuid) -> GetUserIdentityBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetUserIdentityBuilder { fields: (id,), _phantom }
+  }
+}
+impl<'a> GetUserIdentityBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetUserIdentity {
+    let (id,) = self.fields;
+    GetUserIdentity { id }
+  }
+}
 pub struct InsertBotThreadRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl InsertBotThreadRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
     Ok(Self { id: row.try_get(0)? })
   }
 }
-pub struct InsertBotThread<'a> {
-  id: &'a str,
-  organization_id: &'a str,
-  space_id: &'a str,
-  bot_id: Option<&'a str>,
+pub struct InsertBotThread {
+  id: uuid::Uuid,
+  bot_id: Option<uuid::Uuid>,
+  space_id: uuid::Uuid,
 }
-impl<'a> InsertBotThread<'a> {
+impl InsertBotThread {
   pub const QUERY: &'static str = r"
-INSERT INTO threads (id, organization_id, space_id, bot_id) VALUES ($1, $2, $3, $4) RETURNING id";
+INSERT INTO threads (id, organization_id, space_id, bot_id)
+SELECT $1::uuid, s.organization_id, s.id, $2::uuid FROM spaces s WHERE s.id = $3
+RETURNING id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> InsertBotThread<'a> {
+impl InsertBotThread {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -5819,85 +13529,70 @@ impl<'a> InsertBotThread<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 4] {
-    [&self.id, &self.organization_id, &self.space_id, &self.bot_id]
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.id, &self.bot_id, &self.space_id]
   }
 }
-impl<'a> InsertBotThread<'a> {
-  pub const fn builder() -> InsertBotThreadBuilder<'a, ((), (), (), ())> {
+impl InsertBotThread {
+  pub const fn builder() -> InsertBotThreadBuilder<'static, ((), (), ())> {
     InsertBotThreadBuilder {
-      fields: ((), (), (), ()),
+      fields: ((), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct InsertBotThreadBuilder<'a, Fields = ((), (), (), ())> {
+pub struct InsertBotThreadBuilder<'a, Fields = ((), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, OrganizationId, SpaceId, BotId> InsertBotThreadBuilder<'a, ((), OrganizationId, SpaceId, BotId)> {
-  pub fn id(self, id: &'a str) -> InsertBotThreadBuilder<'a, (&'a str, OrganizationId, SpaceId, BotId)> {
-    let ((), organization_id, space_id, bot_id) = self.fields;
+impl<'a, BotId, SpaceId> InsertBotThreadBuilder<'a, ((), BotId, SpaceId)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertBotThreadBuilder<'a, (uuid::Uuid, BotId, SpaceId)> {
+    let ((), bot_id, space_id) = self.fields;
     let _phantom = self._phantom;
     InsertBotThreadBuilder {
-      fields: (id, organization_id, space_id, bot_id),
+      fields: (id, bot_id, space_id),
       _phantom,
     }
   }
 }
-impl<'a, Id, SpaceId, BotId> InsertBotThreadBuilder<'a, (Id, (), SpaceId, BotId)> {
-  pub fn organization_id(self, organization_id: &'a str) -> InsertBotThreadBuilder<'a, (Id, &'a str, SpaceId, BotId)> {
-    let (id, (), space_id, bot_id) = self.fields;
+impl<'a, Id, SpaceId> InsertBotThreadBuilder<'a, (Id, (), SpaceId)> {
+  pub fn bot_id(self, bot_id: Option<uuid::Uuid>) -> InsertBotThreadBuilder<'a, (Id, Option<uuid::Uuid>, SpaceId)> {
+    let (id, (), space_id) = self.fields;
     let _phantom = self._phantom;
     InsertBotThreadBuilder {
-      fields: (id, organization_id, space_id, bot_id),
+      fields: (id, bot_id, space_id),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, BotId> InsertBotThreadBuilder<'a, (Id, OrganizationId, (), BotId)> {
-  pub fn space_id(self, space_id: &'a str) -> InsertBotThreadBuilder<'a, (Id, OrganizationId, &'a str, BotId)> {
-    let (id, organization_id, (), bot_id) = self.fields;
+impl<'a, Id, BotId> InsertBotThreadBuilder<'a, (Id, BotId, ())> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertBotThreadBuilder<'a, (Id, BotId, uuid::Uuid)> {
+    let (id, bot_id, ()) = self.fields;
     let _phantom = self._phantom;
     InsertBotThreadBuilder {
-      fields: (id, organization_id, space_id, bot_id),
+      fields: (id, bot_id, space_id),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId> InsertBotThreadBuilder<'a, (Id, OrganizationId, SpaceId, ())> {
-  pub fn bot_id(self, bot_id: Option<&'a str>) -> InsertBotThreadBuilder<'a, (Id, OrganizationId, SpaceId, Option<&'a str>)> {
-    let (id, organization_id, space_id, ()) = self.fields;
-    let _phantom = self._phantom;
-    InsertBotThreadBuilder {
-      fields: (id, organization_id, space_id, bot_id),
-      _phantom,
-    }
-  }
-}
-impl<'a> InsertBotThreadBuilder<'a, (&'a str, &'a str, &'a str, Option<&'a str>)> {
-  pub fn build(self) -> InsertBotThread<'a> {
-    let (id, organization_id, space_id, bot_id) = self.fields;
-    InsertBotThread {
-      id,
-      organization_id,
-      space_id,
-      bot_id,
-    }
+impl<'a> InsertBotThreadBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, uuid::Uuid)> {
+  pub fn build(self) -> InsertBotThread {
+    let (id, bot_id, space_id) = self.fields;
+    InsertBotThread { id, bot_id, space_id }
   }
 }
 pub struct ListChatsRow {
-  pub id: String,
-  pub space_id: String,
-  pub bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: Option<uuid::Uuid>,
   pub name: Option<String>,
   pub bot_definition: Option<serde_json::Value>,
   pub pinned: bool,
   pub archived: bool,
   pub unread: bool,
   pub unread_marker: Option<uuid::Uuid>,
-  pub snoozed_until: Option<std::time::SystemTime>,
-  pub section_id: Option<String>,
+  pub snoozed_until: Option<jiff::Timestamp>,
+  pub section_id: Option<uuid::Uuid>,
 }
 impl ListChatsRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6001,8 +13696,8 @@ impl<'a> ListChatsBuilder<'a, (&'a str, &'a str)> {
   }
 }
 pub struct ListGroupBotsRow {
-  pub thread_id: String,
-  pub bot_id: String,
+  pub thread_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
 }
 impl ListGroupBotsRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6093,12 +13788,12 @@ impl<'a> ListGroupBotsBuilder<'a, (&'a str, &'a str)> {
   }
 }
 pub struct GetThreadRow {
-  pub id: String,
-  pub organization_id: String,
-  pub space_id: String,
-  pub bot_id: Option<String>,
+  pub id: uuid::Uuid,
+  pub organization_id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: Option<uuid::Uuid>,
   pub name: Option<String>,
-  pub user_id: String,
+  pub user_id: uuid::Uuid,
   pub user_name: String,
 }
 impl GetThreadRow {
@@ -6117,7 +13812,7 @@ impl GetThreadRow {
 pub struct GetThread<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> GetThread<'a> {
   pub const QUERY: &'static str = r"SELECT t.id, t.organization_id, t.space_id, t.bot_id, t.name, u.id AS user_id, u.name AS user_name FROM threads t
@@ -6191,7 +13886,7 @@ impl<'a, Issuer, Id> GetThreadBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> GetThreadBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> GetThreadBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> GetThreadBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     GetThreadBuilder {
@@ -6200,14 +13895,14 @@ impl<'a, Issuer, Subject> GetThreadBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> GetThreadBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> GetThreadBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> GetThread<'a> {
     let (issuer, subject, id) = self.fields;
     GetThread { issuer, subject, id }
   }
 }
 pub struct InsertGroupRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl InsertGroupRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6215,11 +13910,11 @@ impl InsertGroupRow {
   }
 }
 pub struct InsertGroup<'a> {
-  id: &'a str,
+  id: uuid::Uuid,
   name: Option<&'a str>,
   issuer: &'a str,
   subject: &'a str,
-  space_id: &'a str,
+  space_id: uuid::Uuid,
 }
 impl<'a> InsertGroup<'a> {
   pub const QUERY: &'static str = r"INSERT INTO threads (id, organization_id, space_id, name)
@@ -6274,7 +13969,7 @@ pub struct InsertGroupBuilder<'a, Fields = ((), (), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Name, Issuer, Subject, SpaceId> InsertGroupBuilder<'a, ((), Name, Issuer, Subject, SpaceId)> {
-  pub fn id(self, id: &'a str) -> InsertGroupBuilder<'a, (&'a str, Name, Issuer, Subject, SpaceId)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertGroupBuilder<'a, (uuid::Uuid, Name, Issuer, Subject, SpaceId)> {
     let ((), name, issuer, subject, space_id) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBuilder {
@@ -6314,7 +14009,7 @@ impl<'a, Id, Name, Issuer, SpaceId> InsertGroupBuilder<'a, (Id, Name, Issuer, ()
   }
 }
 impl<'a, Id, Name, Issuer, Subject> InsertGroupBuilder<'a, (Id, Name, Issuer, Subject, ())> {
-  pub fn space_id(self, space_id: &'a str) -> InsertGroupBuilder<'a, (Id, Name, Issuer, Subject, &'a str)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertGroupBuilder<'a, (Id, Name, Issuer, Subject, uuid::Uuid)> {
     let (id, name, issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBuilder {
@@ -6323,7 +14018,7 @@ impl<'a, Id, Name, Issuer, Subject> InsertGroupBuilder<'a, (Id, Name, Issuer, Su
     }
   }
 }
-impl<'a> InsertGroupBuilder<'a, (&'a str, Option<&'a str>, &'a str, &'a str, &'a str)> {
+impl<'a> InsertGroupBuilder<'a, (uuid::Uuid, Option<&'a str>, &'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> InsertGroup<'a> {
     let (id, name, issuer, subject, space_id) = self.fields;
     InsertGroup {
@@ -6336,7 +14031,7 @@ impl<'a> InsertGroupBuilder<'a, (&'a str, Option<&'a str>, &'a str, &'a str, &'a
   }
 }
 pub struct InsertGroupBotsRow {
-  pub bot_id: String,
+  pub bot_id: uuid::Uuid,
 }
 impl InsertGroupBotsRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6344,14 +14039,14 @@ impl InsertGroupBotsRow {
   }
 }
 pub struct InsertGroupBots<'a> {
-  bot_ids: &'a [String],
-  thread_id: &'a str,
+  bot_ids: &'a [uuid::Uuid],
+  thread_id: uuid::Uuid,
 }
 impl<'a> InsertGroupBots<'a> {
   pub const QUERY: &'static str = r"INSERT INTO thread_bots (thread_id, space_id, bot_id, position)
 SELECT t.id, t.space_id, b.id, (o.position - 1)::int
 FROM threads t
-JOIN unnest($1::text[]) WITH ORDINALITY AS o(bot_id, position) ON true
+JOIN unnest($1::uuid[]) WITH ORDINALITY AS o(bot_id, position) ON true
 JOIN bots b ON b.id = o.bot_id AND b.space_id = t.space_id
 WHERE t.id = $2
 RETURNING bot_id";
@@ -6399,7 +14094,7 @@ pub struct InsertGroupBotsBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, ThreadId> InsertGroupBotsBuilder<'a, ((), ThreadId)> {
-  pub fn bot_ids(self, bot_ids: &'a [String]) -> InsertGroupBotsBuilder<'a, (&'a [String], ThreadId)> {
+  pub fn bot_ids(self, bot_ids: &'a [uuid::Uuid]) -> InsertGroupBotsBuilder<'a, (&'a [uuid::Uuid], ThreadId)> {
     let ((), thread_id) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBotsBuilder {
@@ -6409,7 +14104,7 @@ impl<'a, ThreadId> InsertGroupBotsBuilder<'a, ((), ThreadId)> {
   }
 }
 impl<'a, BotIds> InsertGroupBotsBuilder<'a, (BotIds, ())> {
-  pub fn thread_id(self, thread_id: &'a str) -> InsertGroupBotsBuilder<'a, (BotIds, &'a str)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> InsertGroupBotsBuilder<'a, (BotIds, uuid::Uuid)> {
     let (bot_ids, ()) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBotsBuilder {
@@ -6418,15 +14113,15 @@ impl<'a, BotIds> InsertGroupBotsBuilder<'a, (BotIds, ())> {
     }
   }
 }
-impl<'a> InsertGroupBotsBuilder<'a, (&'a [String], &'a str)> {
+impl<'a> InsertGroupBotsBuilder<'a, (&'a [uuid::Uuid], uuid::Uuid)> {
   pub fn build(self) -> InsertGroupBots<'a> {
     let (bot_ids, thread_id) = self.fields;
     InsertGroupBots { bot_ids, thread_id }
   }
 }
 pub struct LockGroupRow {
-  pub id: String,
-  pub space_id: String,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
 }
 impl LockGroupRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6439,7 +14134,7 @@ impl LockGroupRow {
 pub struct LockGroup<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> LockGroup<'a> {
   pub const QUERY: &'static str = r"SELECT t.id, t.space_id FROM threads t
@@ -6514,7 +14209,7 @@ impl<'a, Issuer, Id> LockGroupBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> LockGroupBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> LockGroupBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> LockGroupBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     LockGroupBuilder {
@@ -6523,97 +14218,25 @@ impl<'a, Issuer, Subject> LockGroupBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> LockGroupBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> LockGroupBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> LockGroup<'a> {
     let (issuer, subject, id) = self.fields;
     LockGroup { issuer, subject, id }
   }
 }
-pub struct ListGroupBotIdsRow {
-  pub bot_id: String,
-}
-impl ListGroupBotIdsRow {
-  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
-    Ok(Self { bot_id: row.try_get(0)? })
-  }
-}
-pub struct ListGroupBotIds<'a> {
-  thread_id: &'a str,
-}
-impl<'a> ListGroupBotIds<'a> {
-  pub const QUERY: &'static str = r"SELECT bot_id FROM thread_bots WHERE thread_id = $1 ORDER BY position";
-  pub fn query_str(&self) -> &str {
-    Self::QUERY
-  }
-}
-impl<'a> ListGroupBotIds<'a> {
-  pub async fn query_stream(
-    &self,
-    client: &impl deadpool_postgres::GenericClient,
-  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
-    let stmt = self.prepare(client).await?;
-    let st = client.query_raw(&stmt, self.as_params()).await?;
-    Ok(st)
-  }
-  pub async fn query_many(
-    &self,
-    client: &impl deadpool_postgres::GenericClient,
-  ) -> Result<Vec<ListGroupBotIdsRow>, deadpool_postgres::tokio_postgres::Error> {
-    let stmt = self.prepare(client).await?;
-    let rows = client.query(&stmt, &self.as_params()).await?;
-    rows.into_iter().map(|r| ListGroupBotIdsRow::from_row(&r)).collect()
-  }
-  pub async fn prepare(
-    &self,
-    client: &impl deadpool_postgres::GenericClient,
-  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
-    client.prepare_cached(self.query_str()).await
-  }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
-    [&self.thread_id]
-  }
-}
-impl<'a> ListGroupBotIds<'a> {
-  pub const fn builder() -> ListGroupBotIdsBuilder<'a, ((),)> {
-    ListGroupBotIdsBuilder {
-      fields: ((),),
-      _phantom: std::marker::PhantomData,
-    }
-  }
-}
-pub struct ListGroupBotIdsBuilder<'a, Fields = ((),)> {
-  fields: Fields,
-  _phantom: std::marker::PhantomData<&'a ()>,
-}
-impl<'a> ListGroupBotIdsBuilder<'a, ((),)> {
-  pub fn thread_id(self, thread_id: &'a str) -> ListGroupBotIdsBuilder<'a, (&'a str,)> {
-    let ((),) = self.fields;
-    let _phantom = self._phantom;
-    ListGroupBotIdsBuilder {
-      fields: (thread_id,),
-      _phantom,
-    }
-  }
-}
-impl<'a> ListGroupBotIdsBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> ListGroupBotIds<'a> {
-    let (thread_id,) = self.fields;
-    ListGroupBotIds { thread_id }
-  }
-}
 pub struct InsertGroupBotRow {
-  pub bot_id: String,
+  pub bot_id: uuid::Uuid,
 }
 impl InsertGroupBotRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
     Ok(Self { bot_id: row.try_get(0)? })
   }
 }
-pub struct InsertGroupBot<'a> {
-  bot_id: &'a str,
-  thread_id: &'a str,
+pub struct InsertGroupBot {
+  bot_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
 }
-impl<'a> InsertGroupBot<'a> {
+impl InsertGroupBot {
   pub const QUERY: &'static str = r"INSERT INTO thread_bots (thread_id, space_id, bot_id, position)
 SELECT t.id, t.space_id, b.id, (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id)::int
 FROM threads t JOIN bots b ON b.id = $1 AND b.space_id = t.space_id
@@ -6623,7 +14246,7 @@ RETURNING bot_id";
     Self::QUERY
   }
 }
-impl<'a> InsertGroupBot<'a> {
+impl InsertGroupBot {
   pub async fn query_one(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -6653,8 +14276,8 @@ impl<'a> InsertGroupBot<'a> {
     [&self.bot_id, &self.thread_id]
   }
 }
-impl<'a> InsertGroupBot<'a> {
-  pub const fn builder() -> InsertGroupBotBuilder<'a, ((), ())> {
+impl InsertGroupBot {
+  pub const fn builder() -> InsertGroupBotBuilder<'static, ((), ())> {
     InsertGroupBotBuilder {
       fields: ((), ()),
       _phantom: std::marker::PhantomData,
@@ -6666,7 +14289,7 @@ pub struct InsertGroupBotBuilder<'a, Fields = ((), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, ThreadId> InsertGroupBotBuilder<'a, ((), ThreadId)> {
-  pub fn bot_id(self, bot_id: &'a str) -> InsertGroupBotBuilder<'a, (&'a str, ThreadId)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> InsertGroupBotBuilder<'a, (uuid::Uuid, ThreadId)> {
     let ((), thread_id) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBotBuilder {
@@ -6676,7 +14299,7 @@ impl<'a, ThreadId> InsertGroupBotBuilder<'a, ((), ThreadId)> {
   }
 }
 impl<'a, BotId> InsertGroupBotBuilder<'a, (BotId, ())> {
-  pub fn thread_id(self, thread_id: &'a str) -> InsertGroupBotBuilder<'a, (BotId, &'a str)> {
+  pub fn thread_id(self, thread_id: uuid::Uuid) -> InsertGroupBotBuilder<'a, (BotId, uuid::Uuid)> {
     let (bot_id, ()) = self.fields;
     let _phantom = self._phantom;
     InsertGroupBotBuilder {
@@ -6685,14 +14308,14 @@ impl<'a, BotId> InsertGroupBotBuilder<'a, (BotId, ())> {
     }
   }
 }
-impl<'a> InsertGroupBotBuilder<'a, (&'a str, &'a str)> {
-  pub fn build(self) -> InsertGroupBot<'a> {
+impl<'a> InsertGroupBotBuilder<'a, (uuid::Uuid, uuid::Uuid)> {
+  pub fn build(self) -> InsertGroupBot {
     let (bot_id, thread_id) = self.fields;
     InsertGroupBot { bot_id, thread_id }
   }
 }
 pub struct DeleteGroupRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl DeleteGroupRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6702,7 +14325,7 @@ impl DeleteGroupRow {
 pub struct DeleteGroup<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> DeleteGroup<'a> {
   pub const QUERY: &'static str = r"DELETE FROM threads t
@@ -6777,7 +14400,7 @@ impl<'a, Issuer, Id> DeleteGroupBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> DeleteGroupBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> DeleteGroupBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteGroupBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteGroupBuilder {
@@ -6786,33 +14409,34 @@ impl<'a, Issuer, Subject> DeleteGroupBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> DeleteGroupBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> DeleteGroupBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> DeleteGroup<'a> {
     let (issuer, subject, id) = self.fields;
     DeleteGroup { issuer, subject, id }
   }
 }
-pub struct DissolveSmallGroupsRow {
-  pub id: String,
+pub struct DeleteGroupsLeftSmallRow {
+  pub id: uuid::Uuid,
 }
-impl DissolveSmallGroupsRow {
+impl DeleteGroupsLeftSmallRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
     Ok(Self { id: row.try_get(0)? })
   }
 }
-pub struct DissolveSmallGroups<'a> {
-  space_id: &'a str,
+pub struct DeleteGroupsLeftSmall {
+  bot_id: uuid::Uuid,
 }
-impl<'a> DissolveSmallGroups<'a> {
+impl DeleteGroupsLeftSmall {
   pub const QUERY: &'static str = r"DELETE FROM threads t
-WHERE t.space_id = $1 AND t.name IS NOT NULL
-  AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 2
+WHERE t.name IS NOT NULL
+  AND t.id IN (SELECT g.thread_id FROM thread_bots g WHERE g.bot_id = $1)
+  AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 3
 RETURNING t.id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
 }
-impl<'a> DissolveSmallGroups<'a> {
+impl DeleteGroupsLeftSmall {
   pub async fn query_stream(
     &self,
     client: &impl deadpool_postgres::GenericClient,
@@ -6824,10 +14448,10 @@ impl<'a> DissolveSmallGroups<'a> {
   pub async fn query_many(
     &self,
     client: &impl deadpool_postgres::GenericClient,
-  ) -> Result<Vec<DissolveSmallGroupsRow>, deadpool_postgres::tokio_postgres::Error> {
+  ) -> Result<Vec<DeleteGroupsLeftSmallRow>, deadpool_postgres::tokio_postgres::Error> {
     let stmt = self.prepare(client).await?;
     let rows = client.query(&stmt, &self.as_params()).await?;
-    rows.into_iter().map(|r| DissolveSmallGroupsRow::from_row(&r)).collect()
+    rows.into_iter().map(|r| DeleteGroupsLeftSmallRow::from_row(&r)).collect()
   }
   pub async fn prepare(
     &self,
@@ -6836,39 +14460,39 @@ impl<'a> DissolveSmallGroups<'a> {
     client.prepare_cached(self.query_str()).await
   }
   pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
-    [&self.space_id]
+    [&self.bot_id]
   }
 }
-impl<'a> DissolveSmallGroups<'a> {
-  pub const fn builder() -> DissolveSmallGroupsBuilder<'a, ((),)> {
-    DissolveSmallGroupsBuilder {
+impl DeleteGroupsLeftSmall {
+  pub const fn builder() -> DeleteGroupsLeftSmallBuilder<'static, ((),)> {
+    DeleteGroupsLeftSmallBuilder {
       fields: ((),),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct DissolveSmallGroupsBuilder<'a, Fields = ((),)> {
+pub struct DeleteGroupsLeftSmallBuilder<'a, Fields = ((),)> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a> DissolveSmallGroupsBuilder<'a, ((),)> {
-  pub fn space_id(self, space_id: &'a str) -> DissolveSmallGroupsBuilder<'a, (&'a str,)> {
+impl<'a> DeleteGroupsLeftSmallBuilder<'a, ((),)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> DeleteGroupsLeftSmallBuilder<'a, (uuid::Uuid,)> {
     let ((),) = self.fields;
     let _phantom = self._phantom;
-    DissolveSmallGroupsBuilder {
-      fields: (space_id,),
+    DeleteGroupsLeftSmallBuilder {
+      fields: (bot_id,),
       _phantom,
     }
   }
 }
-impl<'a> DissolveSmallGroupsBuilder<'a, (&'a str,)> {
-  pub fn build(self) -> DissolveSmallGroups<'a> {
-    let (space_id,) = self.fields;
-    DissolveSmallGroups { space_id }
+impl<'a> DeleteGroupsLeftSmallBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> DeleteGroupsLeftSmall {
+    let (bot_id,) = self.fields;
+    DeleteGroupsLeftSmall { bot_id }
   }
 }
 pub struct UpsertThreadStateRow {
-  pub thread_id: String,
+  pub thread_id: uuid::Uuid,
 }
 impl UpsertThreadStateRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -6882,11 +14506,11 @@ pub struct UpsertThreadState<'a> {
   archived: Option<bool>,
   unread: Option<bool>,
   unread_marker: Option<uuid::Uuid>,
-  snoozed_until: Option<&'a std::time::SystemTime>,
-  section_id: Option<&'a str>,
+  snoozed_until: Option<&'a jiff::Timestamp>,
+  section_id: Option<uuid::Uuid>,
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
   set_unread_marker: bool,
   set_snoozed_until: bool,
   set_section_id: bool,
@@ -6894,13 +14518,13 @@ pub struct UpsertThreadState<'a> {
 impl<'a> UpsertThreadState<'a> {
   pub const QUERY: &'static str = r"INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
 SELECT t.id, m.user_id, t.space_id, COALESCE($1, false) AS pinned, COALESCE($2, false) AS archived,
-  COALESCE($3, false) AS unread, $4::uuid, $5, $6::text
+  COALESCE($3, false) AS unread, $4::uuid, $5, $6::uuid
 FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
 WHERE u.issuer = $7 AND u.subject = $8 AND t.id = $9
-  AND ($6::text IS NULL OR EXISTS (
-    SELECT 1 FROM sections c WHERE c.id = $6::text AND c.space_id = t.space_id AND c.user_id = m.user_id))
+  AND ($6::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM sections c WHERE c.id = $6::uuid AND c.space_id = t.space_id AND c.user_id = m.user_id))
   AND ($4::uuid IS NULL OR EXISTS (
     SELECT 1 FROM messages x WHERE x.id = $4::uuid AND x.thread_id = t.id))
 ON CONFLICT (thread_id, user_id) DO UPDATE SET
@@ -7283,7 +14907,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id,
 {
   pub fn snoozed_until(
     self,
-    snoozed_until: Option<&'a std::time::SystemTime>,
+    snoozed_until: Option<&'a jiff::Timestamp>,
   ) -> UpsertThreadStateBuilder<
     'a,
     (
@@ -7291,7 +14915,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SectionId, Issuer, Subject, Id,
       Archived,
       Unread,
       UnreadMarker,
-      Option<&'a std::time::SystemTime>,
+      Option<&'a jiff::Timestamp>,
       SectionId,
       Issuer,
       Subject,
@@ -7356,7 +14980,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, 
 {
   pub fn section_id(
     self,
-    section_id: Option<&'a str>,
+    section_id: Option<uuid::Uuid>,
   ) -> UpsertThreadStateBuilder<
     'a,
     (
@@ -7365,7 +14989,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, Issuer, Subject, 
       Unread,
       UnreadMarker,
       SnoozedUntil,
-      Option<&'a str>,
+      Option<uuid::Uuid>,
       Issuer,
       Subject,
       Id,
@@ -7575,7 +15199,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer
 {
   pub fn id(
     self,
-    id: &'a str,
+    id: uuid::Uuid,
   ) -> UpsertThreadStateBuilder<
     'a,
     (
@@ -7587,7 +15211,7 @@ impl<'a, Pinned, Archived, Unread, UnreadMarker, SnoozedUntil, SectionId, Issuer
       SectionId,
       Issuer,
       Subject,
-      &'a str,
+      uuid::Uuid,
       SetUnreadMarker,
       SetSnoozedUntil,
       SetSectionId,
@@ -7818,11 +15442,11 @@ impl<'a>
       Option<bool>,
       Option<bool>,
       Option<uuid::Uuid>,
-      Option<&'a std::time::SystemTime>,
-      Option<&'a str>,
+      Option<&'a jiff::Timestamp>,
+      Option<uuid::Uuid>,
       &'a str,
       &'a str,
-      &'a str,
+      uuid::Uuid,
       bool,
       bool,
       bool,
@@ -7861,7 +15485,7 @@ impl<'a>
   }
 }
 pub struct SetThreadPositionsRow {
-  pub thread_id: String,
+  pub thread_id: uuid::Uuid,
 }
 impl SetThreadPositionsRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -7871,14 +15495,14 @@ impl SetThreadPositionsRow {
   }
 }
 pub struct SetThreadPositions<'a> {
-  chat_ids: &'a [String],
+  chat_ids: &'a [uuid::Uuid],
   issuer: &'a str,
   subject: &'a str,
 }
 impl<'a> SetThreadPositions<'a> {
   pub const QUERY: &'static str = r"INSERT INTO thread_states (thread_id, user_id, space_id, position)
 SELECT t.id, m.user_id, t.space_id, o.position
-FROM unnest($1::text[]) WITH ORDINALITY AS o(chat_id, position)
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(chat_id, position)
 JOIN threads t ON t.id = o.chat_id
 JOIN space_members m ON m.space_id = t.space_id
 JOIN users u ON u.id = m.user_id
@@ -7929,7 +15553,7 @@ pub struct SetThreadPositionsBuilder<'a, Fields = ((), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Issuer, Subject> SetThreadPositionsBuilder<'a, ((), Issuer, Subject)> {
-  pub fn chat_ids(self, chat_ids: &'a [String]) -> SetThreadPositionsBuilder<'a, (&'a [String], Issuer, Subject)> {
+  pub fn chat_ids(self, chat_ids: &'a [uuid::Uuid]) -> SetThreadPositionsBuilder<'a, (&'a [uuid::Uuid], Issuer, Subject)> {
     let ((), issuer, subject) = self.fields;
     let _phantom = self._phantom;
     SetThreadPositionsBuilder {
@@ -7958,15 +15582,15 @@ impl<'a, ChatIds, Issuer> SetThreadPositionsBuilder<'a, (ChatIds, Issuer, ())> {
     }
   }
 }
-impl<'a> SetThreadPositionsBuilder<'a, (&'a [String], &'a str, &'a str)> {
+impl<'a> SetThreadPositionsBuilder<'a, (&'a [uuid::Uuid], &'a str, &'a str)> {
   pub fn build(self) -> SetThreadPositions<'a> {
     let (chat_ids, issuer, subject) = self.fields;
     SetThreadPositions { chat_ids, issuer, subject }
   }
 }
 pub struct ListSectionsRow {
-  pub id: String,
-  pub space_id: String,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub name: String,
 }
 impl ListSectionsRow {
@@ -8057,8 +15681,8 @@ impl<'a> ListSectionsBuilder<'a, (&'a str, &'a str)> {
   }
 }
 pub struct InsertSectionRow {
-  pub id: String,
-  pub space_id: String,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub name: String,
 }
 impl InsertSectionRow {
@@ -8071,11 +15695,11 @@ impl InsertSectionRow {
   }
 }
 pub struct InsertSection<'a> {
-  id: &'a str,
+  id: uuid::Uuid,
   name: &'a str,
   issuer: &'a str,
   subject: &'a str,
-  space_id: &'a str,
+  space_id: uuid::Uuid,
 }
 impl<'a> InsertSection<'a> {
   pub const QUERY: &'static str = r"INSERT INTO sections (id, organization_id, space_id, user_id, name)
@@ -8130,7 +15754,7 @@ pub struct InsertSectionBuilder<'a, Fields = ((), (), (), (), ())> {
   _phantom: std::marker::PhantomData<&'a ()>,
 }
 impl<'a, Name, Issuer, Subject, SpaceId> InsertSectionBuilder<'a, ((), Name, Issuer, Subject, SpaceId)> {
-  pub fn id(self, id: &'a str) -> InsertSectionBuilder<'a, (&'a str, Name, Issuer, Subject, SpaceId)> {
+  pub fn id(self, id: uuid::Uuid) -> InsertSectionBuilder<'a, (uuid::Uuid, Name, Issuer, Subject, SpaceId)> {
     let ((), name, issuer, subject, space_id) = self.fields;
     let _phantom = self._phantom;
     InsertSectionBuilder {
@@ -8170,7 +15794,7 @@ impl<'a, Id, Name, Issuer, SpaceId> InsertSectionBuilder<'a, (Id, Name, Issuer, 
   }
 }
 impl<'a, Id, Name, Issuer, Subject> InsertSectionBuilder<'a, (Id, Name, Issuer, Subject, ())> {
-  pub fn space_id(self, space_id: &'a str) -> InsertSectionBuilder<'a, (Id, Name, Issuer, Subject, &'a str)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> InsertSectionBuilder<'a, (Id, Name, Issuer, Subject, uuid::Uuid)> {
     let (id, name, issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     InsertSectionBuilder {
@@ -8179,7 +15803,7 @@ impl<'a, Id, Name, Issuer, Subject> InsertSectionBuilder<'a, (Id, Name, Issuer, 
     }
   }
 }
-impl<'a> InsertSectionBuilder<'a, (&'a str, &'a str, &'a str, &'a str, &'a str)> {
+impl<'a> InsertSectionBuilder<'a, (uuid::Uuid, &'a str, &'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> InsertSection<'a> {
     let (id, name, issuer, subject, space_id) = self.fields;
     InsertSection {
@@ -8192,8 +15816,8 @@ impl<'a> InsertSectionBuilder<'a, (&'a str, &'a str, &'a str, &'a str, &'a str)>
   }
 }
 pub struct RenameSectionRow {
-  pub id: String,
-  pub space_id: String,
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
   pub name: String,
 }
 impl RenameSectionRow {
@@ -8209,7 +15833,7 @@ pub struct RenameSection<'a> {
   name: &'a str,
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> RenameSection<'a> {
   pub const QUERY: &'static str = r"UPDATE sections c SET name = $1
@@ -8293,7 +15917,7 @@ impl<'a, Name, Issuer, Id> RenameSectionBuilder<'a, (Name, Issuer, (), Id)> {
   }
 }
 impl<'a, Name, Issuer, Subject> RenameSectionBuilder<'a, (Name, Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> RenameSectionBuilder<'a, (Name, Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> RenameSectionBuilder<'a, (Name, Issuer, Subject, uuid::Uuid)> {
     let (name, issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     RenameSectionBuilder {
@@ -8302,14 +15926,14 @@ impl<'a, Name, Issuer, Subject> RenameSectionBuilder<'a, (Name, Issuer, Subject,
     }
   }
 }
-impl<'a> RenameSectionBuilder<'a, (&'a str, &'a str, &'a str, &'a str)> {
+impl<'a> RenameSectionBuilder<'a, (&'a str, &'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> RenameSection<'a> {
     let (name, issuer, subject, id) = self.fields;
     RenameSection { name, issuer, subject, id }
   }
 }
 pub struct DeleteSectionRow {
-  pub id: String,
+  pub id: uuid::Uuid,
 }
 impl DeleteSectionRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -8319,7 +15943,7 @@ impl DeleteSectionRow {
 pub struct DeleteSection<'a> {
   issuer: &'a str,
   subject: &'a str,
-  id: &'a str,
+  id: uuid::Uuid,
 }
 impl<'a> DeleteSection<'a> {
   pub const QUERY: &'static str = r"DELETE FROM sections c
@@ -8393,7 +16017,7 @@ impl<'a, Issuer, Id> DeleteSectionBuilder<'a, (Issuer, (), Id)> {
   }
 }
 impl<'a, Issuer, Subject> DeleteSectionBuilder<'a, (Issuer, Subject, ())> {
-  pub fn id(self, id: &'a str) -> DeleteSectionBuilder<'a, (Issuer, Subject, &'a str)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteSectionBuilder<'a, (Issuer, Subject, uuid::Uuid)> {
     let (issuer, subject, ()) = self.fields;
     let _phantom = self._phantom;
     DeleteSectionBuilder {
@@ -8402,7 +16026,7 @@ impl<'a, Issuer, Subject> DeleteSectionBuilder<'a, (Issuer, Subject, ())> {
     }
   }
 }
-impl<'a> DeleteSectionBuilder<'a, (&'a str, &'a str, &'a str)> {
+impl<'a> DeleteSectionBuilder<'a, (&'a str, &'a str, uuid::Uuid)> {
   pub fn build(self) -> DeleteSection<'a> {
     let (issuer, subject, id) = self.fields;
     DeleteSection { issuer, subject, id }

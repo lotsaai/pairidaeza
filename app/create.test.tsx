@@ -1,8 +1,10 @@
 import { test } from "nsh/test";
+import filterNone from "./testing/recordings/create-filter-none.recording.json";
+import group from "./testing/recordings/create-group.recording.json";
 import { open } from "./testing/test-app";
 
 test("a group needs a name and two bots", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: group });
   await app.press("role:button[Create]");
   await app.press("text:New group chat");
   await app.press("role:button[Create group]");
@@ -17,7 +19,7 @@ test("a group needs a name and two bots", async () => {
 });
 
 test("filtering bots can leave none", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: filterNone });
   await app.press("role:button[Create]");
   await app.press("text:New group chat");
   await app.type("text:Filter bots", "zzz");

@@ -14,6 +14,10 @@ pub struct Config {
   /// what the CSRF check compares `Origin` with.
   #[config(env = "PAIRIDAEZA_WEB_ORIGIN", default = "http://127.0.0.1:17800")]
   pub origin: String,
+  /// The NSH dev server that serves the browser application in development (`dev:web`), in place of `web_dist`: every path this
+  /// server does not answer itself goes there, its live-update WebSocket included.
+  #[config(env = "PAIRIDAEZA_WEB_DEV_SERVER")]
+  pub dev_server: Option<String>,
   /// Base URL of the bearer-token API.
   #[config(env = "PAIRIDAEZA_API_URL", default = "http://127.0.0.1:17810")]
   pub api_url: String,

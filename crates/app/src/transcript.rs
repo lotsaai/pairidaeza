@@ -353,7 +353,95 @@ pub struct ThreadMessage {
   pub created_at: String,
 }
 
-/// A page of a chat's transcript, newest message first.
+/// Where a run is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunState {
+  /// Waiting for a worker.
+  Queued,
+  /// Claimed by a worker that has not started it.
+  Leased,
+  /// The bot is working on it.
+  Running,
+  /// Waiting for the person to answer a question.
+  WaitingInput,
+  /// Waiting for the person to hand back a computer they took over.
+  WaitingTakeover,
+  /// Finished.
+  Completed,
+  /// Stopped by an error.
+  Failed,
+  /// Stopped by a person.
+  Cancelled,
+}
+
+/// Whose problem a failed run is: every kind but `output` is the person's provider account, key, plan or model choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunErrorKind {
+  /// The provider account is out of credit.
+  Credit,
+  /// The provider is rate limiting requests.
+  Rate,
+  /// The provider rejected the key.
+  Auth,
+  /// The provider cannot run this model.
+  Model,
+  /// The conversation or request is too large for the model.
+  Context,
+  /// The model returned nothing usable.
+  Output,
+}
+
+/// The one action that fixes a failed run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunErrorRecovery {
+  /// Open the model connections: connect a model or fix a key.
+  Connection,
+  /// Choose another model.
+  Model,
+}
+
+/// Why a run failed, as the chat shows it.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunError {
+  /// What went wrong, for the person.
+  pub summary: String,
+  /// Whose problem it is, when known.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub kind: Option<RunErrorKind>,
+  /// The action that fixes it, when one does.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub recovery: Option<RunErrorRecovery>,
+  /// Whether the chat offers to run the reply again.
+  pub retryable: bool,
+}
+
+/// A bot's run in a chat.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunUpdate {
+  /// The run's identity.
+  pub id: String,
+  /// The bot running it.
+  pub bot_id: String,
+  /// Where it is now.
+  pub status: RunState,
+  /// Whether the chat shows the bot working on it.
+  pub working: bool,
+  /// Whether it waits on its person.
+  pub waiting_on_user: bool,
+  /// Why it failed, for a failed run.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<RunError>,
+}
+
+/// A page of a chat's transcript, newest message first, read together with the chat's event cursor and its runs.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MessagePage {
@@ -363,6 +451,176 @@ pub struct MessagePage {
   #[prop(skip_none)]
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub next_cursor: Option<String>,
+  /// The chat's newest event cursor when the page was read: its events after this one are new.
+  pub cursor: u64,
+  /// The chat's runs that are working or waiting on a person.
+  pub runs: Vec<RunUpdate>,
+  /// The chat's newest run, when it failed.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub failed_run: Option<RunUpdate>,
+}
+
+/// The `type` of an event that a message was written or changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageEventType {
+  /// A message was written or changed.
+  Message,
+}
+
+/// The `type` of an event that a run changed status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunEventType {
+  /// A run changed status.
+  Run,
+}
+
+/// The `type` of an event that a run's reply grew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgressEventType {
+  /// A run's reply grew.
+  Progress,
+}
+
+/// The `type` of an event that a bot thinks before it replies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThinkingEventType {
+  /// The bot is thinking.
+  Thinking,
+}
+
+/// The `type` of an event that a chat was cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClearedEventType {
+  /// The chat was cleared.
+  Cleared,
+}
+
+/// A message was written or changed: it replaces the message with the same identity.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatMessageEvent {
+  /// The event's cursor in its chat.
+  pub cursor: u64,
+  /// Tells the event kinds apart.
+  #[serde(rename = "type")]
+  pub kind: MessageEventType,
+  /// The message as it is now.
+  pub message: ThreadMessage,
+}
+
+/// A run changed status.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatRunEvent {
+  /// The event's cursor in its chat.
+  pub cursor: u64,
+  /// Tells the event kinds apart.
+  #[serde(rename = "type")]
+  pub kind: RunEventType,
+  /// The run as it is now.
+  pub run: RunUpdate,
+}
+
+/// A run's reply grew: the chat shows the text as the reply until the reply's message arrives.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatProgressEvent {
+  /// The event's cursor in its chat.
+  pub cursor: u64,
+  /// Tells the event kinds apart.
+  #[serde(rename = "type")]
+  pub kind: ProgressEventType,
+  /// The run writing the reply.
+  pub run_id: String,
+  /// The bot writing it.
+  pub bot_id: String,
+  /// The text added.
+  pub delta: String,
+}
+
+/// The bot is thinking before it replies.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatThinkingEvent {
+  /// The event's cursor in its chat.
+  pub cursor: u64,
+  /// Tells the event kinds apart.
+  #[serde(rename = "type")]
+  pub kind: ThinkingEventType,
+  /// The run.
+  pub run_id: String,
+  /// The bot.
+  pub bot_id: String,
+}
+
+/// The chat was cleared: its messages are read again.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatClearedEvent {
+  /// The event's cursor in its chat.
+  pub cursor: u64,
+  /// Tells the event kinds apart.
+  #[serde(rename = "type")]
+  pub kind: ClearedEventType,
+}
+
+/// One event of a chat (`GET /api/v1/chats/{id}/events`), in cursor order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ChatEvent {
+  /// A message was written or changed.
+  Message(Box<ChatMessageEvent>),
+  /// A run changed status.
+  Run(ChatRunEvent),
+  /// A run's reply grew.
+  Progress(ChatProgressEvent),
+  /// The bot is thinking.
+  Thinking(ChatThinkingEvent),
+  /// The chat was cleared.
+  Cleared(ChatClearedEvent),
+}
+
+impl JsValue for ChatEvent {
+  fn ts_type(types: &mut TsTypes) -> String {
+    let variants = [
+      ChatMessageEvent::ts_type(types),
+      ChatRunEvent::ts_type(types),
+      ChatProgressEvent::ts_type(types),
+      ChatThinkingEvent::ts_type(types),
+      ChatClearedEvent::ts_type(types),
+    ];
+    declare(types, "ChatEvent", "One event of a chat, in cursor order.", &variants)
+  }
+
+  fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+    first(
+      value,
+      "ChatEvent",
+      &[
+        |v| ChatMessageEvent::from_js(v).map(|event| Self::Message(Box::new(event))),
+        |v| ChatRunEvent::from_js(v).map(Self::Run),
+        |v| ChatProgressEvent::from_js(v).map(Self::Progress),
+        |v| ChatThinkingEvent::from_js(v).map(Self::Thinking),
+        |v| ChatClearedEvent::from_js(v).map(Self::Cleared),
+      ],
+    )
+  }
+
+  fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+    match self {
+      Self::Message(event) => event.to_js(host),
+      Self::Run(event) => event.to_js(host),
+      Self::Progress(event) => event.to_js(host),
+      Self::Thinking(event) => event.to_js(host),
+      Self::Cleared(event) => event.to_js(host),
+    }
+  }
 }
 
 /// Decodes what the message endpoints answer with.
@@ -378,6 +636,11 @@ impl TranscriptDecoder {
 
   /// Decodes `text` as one message (`POST /api/v1/chats/{id}/messages`).
   pub fn message(text: String) -> Result<ThreadMessage, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as one event of a chat (the `data` of an event of `GET /api/v1/chats/{id}/events`).
+  pub fn event(text: String) -> Result<ChatEvent, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }
@@ -405,7 +668,10 @@ mod tests {
       { "kind": "progress", "text": "Working", "activity": true },
       { "kind": "meta", "text": "Joined" }
     ]);
-    let page = json!({ "messages": [message_json("m2", blocks), message_json("m1", json!([]))], "nextCursor": "m1" });
+    let page = json!({
+      "messages": [message_json("m2", blocks), message_json("m1", json!([]))], "nextCursor": "m1", "cursor": 7,
+      "runs": [{ "id": "r1", "botId": "chief", "status": "running", "working": true, "waitingOnUser": false }]
+    });
     let page = TranscriptDecoder::page(page.to_string()).unwrap();
     assert_eq!(page.next_cursor.as_deref(), Some("m1"));
     assert_eq!(page.messages.len(), 2);
@@ -444,5 +710,24 @@ mod tests {
     let mut extra = message_json("m1", json!([]));
     extra["extra"] = json!(1);
     TranscriptDecoder::message(extra.to_string()).unwrap_err();
+  }
+
+  #[test]
+  fn each_chat_event_decodes_as_its_kind() {
+    let message = json!({ "cursor": 8, "type": "message", "message": message_json("m4", json!([{ "kind": "text", "text": "Hi" }])) });
+    let progress = json!({ "cursor": 9, "type": "progress", "runId": "r1", "botId": "chief", "delta": "He" });
+    let run = json!({ "cursor": 10, "type": "run", "run": { "id": "r1", "botId": "chief", "status": "completed", "working": false, "waitingOnUser": false } });
+    let cleared = json!({ "cursor": 11, "type": "cleared" });
+    let kinds: Vec<&str> = [message, progress, run, cleared]
+      .iter()
+      .map(|event| match TranscriptDecoder::event(event.to_string()).unwrap() {
+        ChatEvent::Message(_) => "message",
+        ChatEvent::Run(_) => "run",
+        ChatEvent::Progress(_) => "progress",
+        ChatEvent::Thinking(_) => "thinking",
+        ChatEvent::Cleared(_) => "cleared",
+      })
+      .collect();
+    assert_eq!(kinds, ["message", "progress", "run", "cleared"]);
   }
 }

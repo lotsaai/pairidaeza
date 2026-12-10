@@ -1,0 +1,31 @@
+[package]
+name = "bot-runtime-rig"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "UNLICENSED"
+
+[dependencies]
+bot-runtime.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+protocol.workspace = true
+rig-agent.workspace = true
+rig-core = { workspace = true, features = ["reqwest"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+bot-runtime-testsupport.workspace = true
+http.workspace = true
+rig-core = { workspace = true, features = ["reqwest", "test-utils"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

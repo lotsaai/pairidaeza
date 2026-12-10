@@ -12,7 +12,7 @@ export function failureText<T>(error: T): string {
     case "unauthorized":
       return "Authentication failed. Try again.";
     default:
-      return "Couldn't save. Try again.";
+      return error.status === 422 ? "Connect a model in Settings to chat." : "Couldn't save. Try again.";
   }
 }
 

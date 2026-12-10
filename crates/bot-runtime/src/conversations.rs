@@ -36,34 +36,27 @@ impl Thread {
   }
 }
 
-/// What a bot run reads of conversations, implemented by the host; the implementation decides which threads are visible.
-pub trait ConversationState {
-  /// The host's failure type.
-  type Error;
-
-  /// The thread with its participants, or `None` when it does not exist or is not visible.
-  fn thread(&self, id: &ThreadId) -> impl Future<Output = Result<Option<Thread>, Self::Error>> + Send;
-}
-
 #[cfg(test)]
 mod tests {
+  use uuid::Uuid;
+
   use super::*;
 
   #[test]
   fn participants_are_the_direct_bot_or_the_groups_bots_in_order() {
-    let bot = |id: &str| BotId::from(id.to_owned());
+    let (a, b) = (BotId::from(Uuid::now_v7()), BotId::from(Uuid::now_v7()));
     let direct = Thread {
-      id: ThreadId::from("a".to_owned()),
-      kind: ThreadKind::Direct(bot("a")),
+      id: ThreadId::from(a),
+      kind: ThreadKind::Direct(a),
     };
-    assert_eq!(direct.participants(), [bot("a")]);
+    assert_eq!(direct.participants(), [a]);
     let group = Thread {
-      id: ThreadId::from("g".to_owned()),
+      id: ThreadId::from(Uuid::now_v7()),
       kind: ThreadKind::Group {
         name: "Launch".into(),
-        bots: vec![bot("b"), bot("a")],
+        bots: vec![b, a],
       },
     };
-    assert_eq!(group.participants(), [bot("b"), bot("a")]);
+    assert_eq!(group.participants(), [b, a]);
   }
 }

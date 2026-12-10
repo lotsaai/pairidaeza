@@ -1,5 +1,14 @@
 import { type App, expect, test } from "nsh/test";
-import { open, unique } from "./testing/test-app";
+import actions from "./testing/recordings/mobile-actions.recording.json";
+import approval from "./testing/recordings/mobile-approval.recording.json";
+import botCreation from "./testing/recordings/mobile-bot-creation.recording.json";
+import botDetails from "./testing/recordings/mobile-bot-details.recording.json";
+import freshActions from "./testing/recordings/mobile-fresh-actions.recording.json";
+import integrations from "./testing/recordings/mobile-integrations.recording.json";
+import relay from "./testing/recordings/mobile-relay.recording.json";
+import search from "./testing/recordings/mobile-search.recording.json";
+import settings from "./testing/recordings/mobile-settings.recording.json";
+import { open, openChat } from "./testing/test-app";
 
 /** Hovers where the app's platform has a mouse (a desktop, the web); the driver rejects on a phone, where the actions always show. */
 async function hoverWhereMouse(app: App, selector: string) {
@@ -10,7 +19,7 @@ async function hoverWhereMouse(app: App, selector: string) {
   }
 }
 
-/** Creates a bot named `name` the way the phone's picker does, and waits for its chat, which opens with the bot's greeting. */
+/** Creates a bot named `name` the way the phone's picker does, and waits for its chat, which opens once the bot is saved. */
 async function createBotOnPhone(app: App, name: string) {
   await app.press("role:button[Create]");
   await app.type("id:bot-create-picker >> text:Search", "new bot");
@@ -18,25 +27,26 @@ async function createBotOnPhone(app: App, name: string) {
   await app.waitFor("label:Bot name");
   await app.type("text:Name", name);
   await app.press("text:Create");
-  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
+  await app.waitFor(`text:Message ${name}`);
 }
 
-test("mobile chat sends a message and reopens it from the chat list", async () => {
-  const app = await open("./App.tsx");
-  await app.press("role:button[Writer]");
-  await app.type("text:Message Writer", "Tighten the intro");
+test("mobile chat sends a message, a reply arrives, and it reopens from the chat list", async () => {
+  const app = await open("./App.tsx", { recording: relay });
+  await openChat(app, "Pocket relay");
+  await app.type("text:Message Pocket relay", "Shorten the summary");
   await app.press("role:button[Send]");
-  await app.waitFor("Tighten the intro");
-  await app.waitFor("on it. I'll report back here when it's done.");
-  expect(app.value("text:Message Writer")).toBe("");
+  await app.waitFor("Shorten the summary");
+  expect(app.value("text:Message Pocket relay")).toBe("");
+  // The reply comes from the real test model.
+  await app.waitFor("id:bot-reply", { timeout: 30_000 });
   await app.press("role:button[Back]");
-  await app.press("role:button[Writer]");
-  await app.waitFor("Tighten the intro");
-});
+  await app.press("role:button[Pocket relay]");
+  await app.waitFor("Shorten the summary");
+}, 60_000);
 
 test("mobile approval answers once and answered options stay disabled", async () => {
-  const app = await open("./App.tsx");
-  await app.press("role:button[Chief of Staff]");
+  const app = await open("./App.tsx", { recording: approval });
+  await openChat(app, "Pocket approver");
   await app.press("role:button[Allow once]");
   await app.waitFor("Allowed once");
   await app.waitFor("role:button[Deny]", { state: "gone" });
@@ -45,34 +55,32 @@ test("mobile approval answers once and answered options stay disabled", async ()
 });
 
 test("mobile message actions quote a reply and retain a reaction", async () => {
-  const app = await open("./App.tsx");
-  await app.press("role:button[Chief of Staff]");
-  await app.scroll("id:chat-messages", -800);
-  await hoverWhereMouse(app, "text:what does this week look like?");
-  await app.press("id:message-019af000-0000-7000-8000-0000000000c2 >> role:button[React]");
+  const app = await open("./App.tsx", { recording: actions });
+  await openChat(app, "Pocket actions");
+  await hoverWhereMouse(app, "text:is the hiring loop on track?");
+  await app.press("id:message-019af000-0000-7000-8000-000000010301 >> role:button[React]");
   await app.waitFor("role:button[👍]");
   await app.press("role:button[👍]");
   await app.waitFor("role:button[👍]", { state: "gone" });
   await app.waitFor("👍");
-  await app.scroll("id:chat-messages", -800);
-  await hoverWhereMouse(app, "text:what does this week look like?");
-  await app.press("id:message-019af000-0000-7000-8000-0000000000c2 >> role:button[Reply]");
+  await hoverWhereMouse(app, "text:is the hiring loop on track?");
+  await app.press("id:message-019af000-0000-7000-8000-000000010301 >> role:button[Reply]");
   await app.waitFor("role:button[Cancel reply]");
-  await app.type("text:Message Chief of Staff", "move it to Friday");
+  await app.type("text:Message Pocket actions", "move it to Friday");
   await app.press("role:button[Send]");
   if (app.shows("role:button[Jump to latest]")) await app.press("role:button[Jump to latest]");
-  await app.waitFor("↩ You: what does this week look like?");
+  await app.waitFor("↩ You: is the hiring loop on track?");
   await app.waitFor("role:button[Cancel reply]", { state: "gone" });
   await app.press("role:button[Back]");
-  await app.press("role:button[Chief of Staff]");
+  await app.press("role:button[Pocket actions]");
   await app.waitFor("👍");
 });
 
 test("in a new bot's chat, mobile message actions quote a reply and retain a reaction", async () => {
-  const app = await open("./App.tsx");
-  const name = unique("Quoter");
+  const app = await open("./App.tsx", { recording: freshActions });
+  const name = "Pocket quoter";
   await createBotOnPhone(app, name);
-  const words = unique("what does this week look like?");
+  const words = "what does tomorrow look like?";
   // The rails above the message about to be sent: a phone and a narrow window show every message's, a wide one only the hovered message's.
   const above = app.count("role:button[React]");
   await app.type(`text:Message ${name}`, words);
@@ -100,8 +108,8 @@ test("in a new bot's chat, mobile message actions quote a reply and retain a rea
 });
 
 test("mobile bot creation validates its name and survives a fresh session", async () => {
-  const app = await open("./App.tsx");
-  const name = unique("Recruiter");
+  const app = await open("./App.tsx", { recording: botCreation });
+  const name = "Pocket scout";
   await app.press("role:button[Create]");
   await app.type("id:bot-create-picker >> text:Search", "new bot");
   await app.press("id:bot-create-picker >> text:New bot");
@@ -110,17 +118,17 @@ test("mobile bot creation validates its name and survives a fresh session", asyn
   await app.waitFor("role:button[Cancel]");
   await app.type("text:Name", name);
   await app.press("text:Create");
-  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
+  await app.waitFor(`text:Message ${name}`);
   await app.press("role:button[Back]");
   await app.waitFor(`role:button[${name}]`);
   app.dispose();
-  const fresh = await open("./App.tsx");
+  const fresh = await open("./App.tsx", { recording: botCreation });
   await fresh.press(`role:button[${name}]`);
   await fresh.waitFor(`text:Message ${name}`);
 });
 
 test("mobile settings sections return to the list and workspace", async () => {
-  const app = await open("./App.tsx");
+  const app = await open("./App.tsx", { recording: settings });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.press("role:button[Organization]");
@@ -132,7 +140,7 @@ test("mobile settings sections return to the list and workspace", async () => {
 });
 
 test("mobile bot details return to the conversation", async () => {
-  const app = await open("./App.tsx");
+  const app = await open("./App.tsx", { recording: botDetails });
   await app.press("role:button[Writer]");
   await app.press("role:button[Writer details]");
   await app.waitFor("role:tab[Settings]");
@@ -141,7 +149,7 @@ test("mobile bot details return to the conversation", async () => {
 });
 
 test("mobile sidebar search filters chats, handles no matches and opens Finance", async () => {
-  const app = await open("./App.tsx");
+  const app = await open("./App.tsx", { recording: search });
   await app.press("role:button[Search]");
   await app.type("label:Search chats", "no-such-chat-verification");
   await app.waitFor("role:button[Writer]", { state: "gone" });
@@ -154,7 +162,7 @@ test("mobile sidebar search filters chats, handles no matches and opens Finance"
 });
 
 test("mobile integrations install, remove and create a bot from a template", async () => {
-  const app = await open("./App.tsx");
+  const app = await open("./App.tsx", { recording: integrations });
   const connected = Number(
     app
       .texts()

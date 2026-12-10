@@ -23,21 +23,7 @@ worktrunk = { version = "latest", workflow = "release.yaml" }
 "http:chrome-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-linux64.zip" }
 "http:chromedriver-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chromedriver-linux64.zip" }
 pitchfork = { version = "latest", workflow = "release.yml@refs/heads/main" }
-# Built from the branch, which has no release for `nsh component add` to download. On Linux the install builds the branch's
-# Android runtime instead, where a distribution keeps it (`<install>/runtime/android/{dev,release}`, nsh-cli `component::distribution`).
-"cargo:https://github.com/casualjim/nsh" = { version = "branch:web-proxy-nightly", crate = "nsh-cli", bin = "nsh", postinstall = """
-{% if os() == "linux" %}
-set -eu
-src="$MISE_TOOL_INSTALL_PATH/src"
-rm -rf "$src" "$MISE_TOOL_INSTALL_PATH/runtime"
-git clone --depth 1 --branch "${MISE_TOOL_VERSION#branch:}" https://github.com/casualjim/nsh "$src"
-(cd "$src" && cargo xtask android --release --dev && cargo xtask android --release)
-mkdir -p "$MISE_TOOL_INSTALL_PATH/runtime/android"
-mv "$src/target/android/release-dev" "$MISE_TOOL_INSTALL_PATH/runtime/android/dev"
-mv "$src/target/android/release" "$MISE_TOOL_INSTALL_PATH/runtime/android/release"
-rm -rf "$src"
-{% endif %}
-""", depends = ["rust", "java", "android-sdk", "android-sdkmanager:build-tools", "android-sdkmanager:platforms", "android-sdkmanager:ndk"] }
+"github:longbridge/nsh" = "nightly"
 "cargo:cargo-sort" = "latest"
 hk = "latest"
 node = "24"
@@ -119,18 +105,14 @@ watch = [
 [daemons.webui]
 task = "dev:webui"
 depends = ["api"]
-ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_WEB_ADDR:-127.0.0.1:17815}/healthz"'
+ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_WEB_ADDR:-127.0.0.1:17811}/healthz"'
 watch = [
   "Cargo.toml",
   "Cargo.lock",
   "crates/webui/**",
   "crates/telemetry/**",
-  "crates/app/**",
-  "app/**",
-  "nsh.json",
   ".mise/tasks/dev/webui",
   ".mise/tasks/build/**",
-  ".mise/tasks/dist/web",
 ]
 
 [daemons.webdriver]
@@ -163,14 +145,20 @@ test -n "$(adb -H 127.0.0.1 -P 17813 -s emulator-5680 logcat -b system -d -v raw
 [env]
 PAIRIDAEZA_ADDR = "127.0.0.1:17810"
 PAIRIDAEZA_API_URL = "http://127.0.0.1:17810"
-# The browser opens the NSH dev server on PAIRIDAEZA_WEB_URL (dev:web, the registered callback's origin); it forwards /auth and
-# /api to webui on PAIRIDAEZA_WEB_ADDR, presenting that address as the Origin of writes.
-PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17815"
+# The browser opens webui on PAIRIDAEZA_WEB_URL, the registered callback's origin. In dev:web it answers /auth and /api and sends
+# every other path to the NSH dev server; elsewhere it serves the packaged app.
+PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17811"
 PAIRIDAEZA_WEB_URL = "http://127.0.0.1:17811"
-PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17815"
+PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17811"
 PAIRIDAEZA_DATABASE_URL = "postgres://postgres@localhost:5432/pairidaeza_dev"
 # Tests never touch the development database: they connect here only to create and drop a database of their own.
 PAIRIDAEZA_TEST_DATABASE_URL = "postgres://postgres@localhost:5432/postgres"
+# The model the tests talk to, and record their flows from: a provider the bot runtime serves, its address, its model, and the name
+# of the variable that holds its key. Nothing else names the vendor.
+PAIRIDAEZA_TEST_MODEL_PROVIDER = "ollama"
+PAIRIDAEZA_TEST_MODEL_BASE_URL = "https://ollama.com"
+PAIRIDAEZA_TEST_MODEL = "beam"
+PAIRIDAEZA_TEST_MODEL_KEY_VAR = "OLLAMA_API_KEY"
 PAIRIDAEZA_AUTH__ISSUER = "https://auth.lotsa.ai"
 PAIRIDAEZA_AUTH__CLIENT_ID = "399106586653524654"
 PAIRIDAEZA_AUTH__NATIVE_CLIENT_ID = "399234353625923915"

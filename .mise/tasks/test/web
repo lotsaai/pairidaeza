@@ -3,7 +3,7 @@
 #MISE description="Verify the browser UI against the real API"
 #MISE depends=["build:debug", "dist:web", "secrets:prepare"]
 #MISE daemons=["postgres", "webdriver"]
-#MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD"]
+#MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD", "OLLAMA_API_KEY"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail
@@ -22,13 +22,17 @@ test_session_sign_in
 seed_test_api
 start_test_webui
 test_web_session_sign_in
+record_api
+# A signed-in browser session hears a reply on a chat's open event stream, through the run's browser server.
+PAIRIDAEZA_WEB_ORIGIN=$test_web_url cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
+	-E 'test(a_reply_streams_through_the_browser_server)'
 
+# The UI journeys answer the app's API requests from the recordings record_api wrote (app/testing/replay.ts).
 shopt -s globstar
 for test_file in ./app/**/*.test.ts ./app/**/*.test.tsx; do
 	[[ -f "$test_file" ]] || continue
 	[[ "$test_file" != */auth.integration.test.tsx && "$test_file" != *.native.test.tsx && "$test_file" != *.headless.test.tsx ]] || continue
-	nsh test "$test_file" "$@" --target web --browser "$PAIRIDAEZA_TEST_CHROME" \
-		--proxy "/api=$test_web_url" --proxy "/auth=$test_web_url"
+	PAIRIDAEZA_TEST_REPLAY=1 nsh test "$test_file" "$@" --target web --browser "$PAIRIDAEZA_TEST_CHROME"
 done
 cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
 	-E 'test(provider_authorization_request_binds_pkce_state_and_nonce)'

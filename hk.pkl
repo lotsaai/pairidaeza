@@ -57,7 +57,7 @@ local linters = new Mapping<String, Step> {
     exclude = "**/.agents/skills/**"
   }
   ["yamllint"] = (Builtins.yamllint) {
-    exclude = List("**/.agents/skills/**", ".mise/locks/**")
+    exclude = List("**/.agents/skills/**", ".mise/locks/**", "crates/bot-runtime-rig/fixtures/**", "crates/bot-runtime-testsupport/fixtures/**")
   }
   ["taplo"] {
     glob = "*.toml"

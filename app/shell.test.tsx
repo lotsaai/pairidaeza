@@ -1,8 +1,12 @@
 import { expect, test } from "nsh/test";
-import { createBot, open, unique } from "./testing/test-app";
+import deleteOpenChat from "./testing/recordings/shell-delete-open-chat.recording.json";
+import detailsReplaceGroup from "./testing/recordings/shell-details-replace-group.recording.json";
+import panelBeside from "./testing/recordings/shell-panel-beside.recording.json";
+import panelPerChat from "./testing/recordings/shell-panel-per-chat.recording.json";
+import { open, openChat } from "./testing/test-app";
 
 test("the panel sits beside the chat at 1000pt", async () => {
-  const app = await open("./App.tsx", { width: 1000, height: 800 });
+  const app = await open("./App.tsx", { width: 1000, height: 800, recording: panelBeside });
   await app.press("role:button[Writer]");
   await app.press("role:button[Writer details]");
   await app.waitFor("role:tab[Settings]");
@@ -10,7 +14,7 @@ test("the panel sits beside the chat at 1000pt", async () => {
 });
 
 test("each chat keeps its own panel", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: panelPerChat });
   await app.press("role:button[Writer]");
   await app.press("role:button[Writer details]");
   await app.waitFor("role:tab[Settings]");
@@ -21,7 +25,7 @@ test("each chat keeps its own panel", async () => {
 });
 
 test("bot details replace New group", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: detailsReplaceGroup });
   await app.press("role:button[Chief of Staff]");
   await app.press("role:button[Create]");
   await app.press("text:New group chat");
@@ -32,9 +36,9 @@ test("bot details replace New group", async () => {
 });
 
 test("deleting the open chat closes its panel", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
-  const name = unique("Doomed");
-  await createBot(app, name);
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: deleteOpenChat });
+  const name = "Doomed panel";
+  await openChat(app, name);
   await app.press(`role:button[${name} details]`);
   await app.waitFor("role:tab[Settings]");
   app.onDialog(() => "Delete");

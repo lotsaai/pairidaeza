@@ -1,7 +1,7 @@
 {
   "bots": [
     {
-      "id": "chief",
+      "id": "019b0a00-0000-7000-8000-000000000001",
       "name": "Chief of Staff",
       "color": "#F2622A",
       "instructions": "Keep my week on track. Flag what needs a decision from me, handle the rest.",
@@ -10,7 +10,7 @@
       "computer": "team"
     },
     {
-      "id": "inbox",
+      "id": "019b0a00-0000-7000-8000-000000000002",
       "name": "Inbox",
       "color": "#9B5CF6",
       "instructions": "Triage my email. Archive noise, draft routine replies, never send without asking.",
@@ -19,7 +19,7 @@
       "computer": "team"
     },
     {
-      "id": "researcher",
+      "id": "019b0a00-0000-7000-8000-000000000003",
       "name": "Researcher",
       "color": "#3B82F6",
       "instructions": "Dig through support, sales calls and analytics. Cite sources.",
@@ -28,7 +28,7 @@
       "computer": "team"
     },
     {
-      "id": "writer",
+      "id": "019b0a00-0000-7000-8000-000000000004",
       "name": "Writer",
       "color": "#D9508A",
       "instructions": "Write short, plain copy in our voice. No buzzwords.",
@@ -37,7 +37,7 @@
       "computer": "team"
     },
     {
-      "id": "sales",
+      "id": "019b0a00-0000-7000-8000-000000000005",
       "name": "Sales",
       "color": "#3EC5A8",
       "instructions": "Research accounts and draft outreach. Keep the CRM current.",
@@ -46,7 +46,7 @@
       "computer": "team"
     },
     {
-      "id": "finance",
+      "id": "019b0a00-0000-7000-8000-000000000006",
       "name": "Finance",
       "color": "#F5A03C",
       "instructions": "File receipts, reconcile the card, flag anything over budget.",
@@ -55,7 +55,7 @@
       "computer": "team"
     },
     {
-      "id": "triage",
+      "id": "019b0a00-0000-7000-8000-000000000007",
       "name": "Bug Triage",
       "color": "#6A6BF5",
       "instructions": "Label new issues, close duplicates, reproduce what you can.",
@@ -67,7 +67,7 @@
   "routines": [
     {
       "id": "r1",
-      "botId": "inbox",
+      "botId": "019b0a00-0000-7000-8000-000000000002",
       "name": "Morning sweep",
       "instruction": "Archive newsletters and receipts, draft replies to anything routine, and send me a short summary of what needs me.",
       "schedule": "Weekdays at 7:00 AM",
@@ -76,7 +76,7 @@
     },
     {
       "id": "r2",
-      "botId": "chief",
+      "botId": "019b0a00-0000-7000-8000-000000000001",
       "name": "Monday plan",
       "instruction": "Look at my calendar and open threads, and tell me the three things that matter this week.",
       "schedule": "Mondays at 8:30 AM",
@@ -85,7 +85,7 @@
     },
     {
       "id": "r3",
-      "botId": "researcher",
+      "botId": "019b0a00-0000-7000-8000-000000000003",
       "name": "Weekly growth review",
       "instruction": "Refresh the growth review page from billing, analytics and the support queue.",
       "schedule": "Mondays at 9:00 AM",
@@ -96,28 +96,28 @@
   "pages": [
     {
       "id": "p1",
-      "botId": "researcher",
+      "botId": "019b0a00-0000-7000-8000-000000000003",
       "title": "Weekly growth review",
       "updated": "Monday",
       "markdown": "## Week of Nov 2\n\n| Metric | This week | Change |\n| --- | ---: | ---: |\n| New Team signups | 412 | +18% |\n| Annual share | 31% | +19 pts |\n| Churned seats | 37 | −6% |\n\nBest week since March. Annual pricing is doing the work."
     },
     {
       "id": "p2",
-      "botId": "researcher",
+      "botId": "019b0a00-0000-7000-8000-000000000003",
       "title": "Pricing feedback",
       "updated": "Today",
       "markdown": "## What customers say\n\n- Seat math is confusing: guests count or not?\n- Annual discount is clear and liked.\n- Teams over 40 think Business is cheap."
     },
     {
       "id": "p3",
-      "botId": "chief",
+      "botId": "019b0a00-0000-7000-8000-000000000001",
       "title": "Board deck outline",
       "updated": "Yesterday",
       "markdown": "1. Where we are\n2. Pricing changes and early results\n3. Hiring plan\n4. Asks"
     },
     {
       "id": "p4",
-      "botId": "sales",
+      "botId": "019b0a00-0000-7000-8000-000000000005",
       "title": "Accounts watch",
       "updated": "Fri",
       "markdown": "- **Orbit**: renewal in 30 days\n- **Northwind**: asked about guests"
@@ -164,8 +164,8 @@
   "runs": [
     {
       "id": "run1",
-      "chatId": "launch",
-      "botId": "sales",
+      "chatId": "019b0a00-0000-7000-8000-000000000008",
+      "botId": "019b0a00-0000-7000-8000-000000000005",
       "status": "running",
       "summary": "checking the Business tier notes",
       "time": "9:55 AM",
@@ -173,8 +173,8 @@
     },
     {
       "id": "run2",
-      "chatId": "chief",
-      "botId": "chief",
+      "chatId": "019b0a00-0000-7000-8000-000000000001",
+      "botId": "019b0a00-0000-7000-8000-000000000001",
       "status": "waiting_input",
       "summary": "needs your OK to reply to the vendor",
       "time": "8:32 AM",
@@ -182,8 +182,8 @@
     },
     {
       "id": "run3",
-      "chatId": "inbox",
-      "botId": "inbox",
+      "chatId": "019b0a00-0000-7000-8000-000000000002",
+      "botId": "019b0a00-0000-7000-8000-000000000002",
       "status": "completed",
       "summary": "drafted 8 replies",
       "time": "7:14 AM",
@@ -191,8 +191,8 @@
     },
     {
       "id": "run4",
-      "chatId": "researcher",
-      "botId": "researcher",
+      "chatId": "019b0a00-0000-7000-8000-000000000003",
+      "botId": "019b0a00-0000-7000-8000-000000000003",
       "status": "completed",
       "summary": "finished Daily metrics",
       "time": "7:00 AM",
@@ -200,8 +200,8 @@
     },
     {
       "id": "run5",
-      "chatId": "triage",
-      "botId": "triage",
+      "chatId": "019b0a00-0000-7000-8000-000000000007",
+      "botId": "019b0a00-0000-7000-8000-000000000007",
       "status": "failed",
       "summary": "couldn't reach the issue tracker",
       "time": "Fri",
@@ -209,8 +209,8 @@
     },
     {
       "id": "run6",
-      "chatId": "finance",
-      "botId": "finance",
+      "chatId": "019b0a00-0000-7000-8000-000000000006",
+      "botId": "019b0a00-0000-7000-8000-000000000006",
       "status": "cancelled",
       "summary": "stopped before filing",
       "time": "Yesterday",
@@ -241,7 +241,7 @@
       "mimeType": "text/markdown",
       "version": 3,
       "versionCount": 3,
-      "botId": "researcher",
+      "botId": "019b0a00-0000-7000-8000-000000000003",
       "createdAt": 1794243840000,
       "content": "## Week of Nov 2\n\n| Metric | This week | Change |\n| --- | ---: | ---: |\n| New Team signups | 412 | +18% |\n| Annual share | 31% | +19 pts |\n"
     },
@@ -252,7 +252,7 @@
       "mimeType": "text/markdown",
       "version": 1,
       "versionCount": 1,
-      "botId": "writer",
+      "botId": "019b0a00-0000-7000-8000-000000000004",
       "createdAt": 1794246600000,
       "content": "**Clearer seats, same prices.** Guests never count as seats, and the billing page now shows exactly who does."
     },
@@ -263,7 +263,7 @@
       "mimeType": "text/csv",
       "version": 1,
       "versionCount": 1,
-      "botId": "finance",
+      "botId": "019b0a00-0000-7000-8000-000000000006",
       "createdAt": 1794189600000,
       "content": "date,vendor,amount\n2026-10-03,Figma,45.00\n2026-10-07,AWS,812.40\n"
     }

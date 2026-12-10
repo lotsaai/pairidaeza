@@ -4,7 +4,7 @@ import { RequestError, send, sessionUser, type User } from "../../lib/auth";
 import { workspace } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
 import { changeChats, chats, takeCurrentChats } from "../../lib/sidebar";
-import { addStandIn, forgetTranscripts } from "../../lib/transcripts";
+import { forgetTranscripts } from "../../lib/transcripts";
 import { artifactsWithout, showArtifacts } from "../artifacts";
 import { currentSpaceId } from "../spaces";
 import { type Bot, type BotDefinition, definition, newDefinition } from "./definition";
@@ -111,7 +111,8 @@ export const allRuns = () => runs();
 /** Whether a bot's deletion is on its way (tracked where read). */
 export const isDeleting = (id: string) => deleting().has(id);
 
-/** Creates a bot on its own endpoint, which gives it its own chat, then writes the first greeting; resolves with the bot once both are saved. */
+/** Creates a bot on its own endpoint, which gives it its own chat; resolves with the bot once it is saved. When the caller has a model
+ * set up, the bot introduces itself in that chat, and the chat's events bring the introduction. */
 export async function createBot(spec: { name: string; color: string; instructions?: string }): Promise<Bot> {
   const name = spec.name.trim();
   const spaceId = currentSpaceId();
@@ -125,8 +126,6 @@ export async function createBot(spec: { name: string; color: string; instruction
   batch(() => {
     updateBots((all) => (all.some((b) => b.id === created.id) ? all : [...all, created]));
     changeChats((all) => (all.some((c) => c.id === chat.id) ? all : [chat, ...all]));
-    // No bot writes yet: the greeting is a line shown on this device, not a message the server holds.
-    addStandIn(created.id, created.id, `hi, I'm ${created.name}. tell me what you'd like me to take on.`);
   });
   return created;
 }
@@ -293,12 +292,11 @@ export async function removeRoutine(id: string): Promise<void> {
   routines.set(next);
 }
 
-/** Runs a routine now: the run is logged and its bot reports in its chat. */
+/** Runs a routine now: the run is logged. */
 export async function runRoutine(id: string): Promise<void> {
   const routine = routineById(id);
   if (!routine) return;
   const next = routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r));
   await workspace.patch({ routines: next });
   routines.set(next);
-  addStandIn(routine.botId, routine.botId, `ran **${routine.name}**. results are in the thread notes.`);
 }

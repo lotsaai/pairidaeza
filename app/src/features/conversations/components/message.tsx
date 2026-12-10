@@ -10,7 +10,7 @@ import { Icon } from "../../../components/Icon";
 import { MenuRow } from "../../../components/MenuRow";
 import { TextButton } from "../../../components/TextButton";
 import { failureText } from "../../../components/FailureNote";
-import { isStandIn } from "../../../lib/transcripts";
+import { isLive } from "../../../lib/transcripts";
 import { type Bot } from "../../bots";
 import { botById } from "../../bots";
 import { wide } from "../../shell";
@@ -74,8 +74,8 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
   const align = computed(() => (props.mine ? "end" : "start"));
   const button = computed(() => `${platform.desktop ? "size-7" : "size-11"} items-center justify-center rounded-md hover:bg-accent`);
   const isCopied = computed(() => !!copied()[props.message.id]);
-  // A line bots wrote on this device is not on the server: there is nothing to reply to, react to or mark as unread, only to copy.
-  const local = computed(() => isStandIn(props.chatId, props.message.id));
+  // A reply still being written is not on the server: there is nothing to reply to, react to or mark as unread, only to copy.
+  const local = computed(() => isLive(props.chatId, props.message.id));
   const copy = () => {
     const key = props.message.id;
     void Clipboard.writeText(spokenText(props.message));
@@ -164,7 +164,10 @@ function Frame(props: { chatId: string; message: ThreadMessage; mine?: boolean; 
   return (
     <View testID={`message-${props.message.id}`} class={`w-full flex-row ${props.mine ? "justify-end" : "justify-start"}`}>
       {/* Bubbles stop at 39rem, or at most 84% / 88% of the column, whichever is less; cards at 36rem. */}
-      <View class={`flex-row ${props.card ? "w-full max-w-xl" : props.mine ? "max-w-[84%] justify-end" : "max-w-[88%]"}`}>
+      <View
+        testID={props.message.role === "bot" && !isLive(props.chatId, props.message.id) ? "bot-reply" : undefined}
+        class={`flex-row ${props.card ? "w-full max-w-xl" : props.mine ? "max-w-[84%] justify-end" : "max-w-[88%]"}`}
+      >
         <View
           onMouseEnter={() => setFlag(hovered, props.message.id, true)}
           onMouseLeave={() => setFlag(hovered, props.message.id, false)}

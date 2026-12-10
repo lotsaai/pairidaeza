@@ -1,9 +1,9 @@
 [
   {
     "id": "019af000-0000-7000-8000-0000000000c0",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "bot",
-    "botId": "chief",
+    "botId": "019b0a00-0000-7000-8000-000000000001",
     "minutesAgo": 960,
     "blocks": [
       {
@@ -22,16 +22,16 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000c2",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "user",
     "minutesAgo": 60,
     "blocks": [{ "kind": "text", "text": "what does this week look like?" }]
   },
   {
     "id": "019af000-0000-7000-8000-0000000000c3",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "bot",
-    "botId": "chief",
+    "botId": "019b0a00-0000-7000-8000-000000000001",
     "minutesAgo": 59,
     "blocks": [
       {
@@ -42,17 +42,17 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000c4",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "bot",
-    "botId": "chief",
+    "botId": "019b0a00-0000-7000-8000-000000000001",
     "minutesAgo": 59,
     "blocks": [{ "kind": "steps", "steps": [{ "label": "Moved “Vendor sync” to Tue, Nov 17", "count": 1 }] }]
   },
   {
     "id": "019af000-0000-7000-8000-0000000000c5",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "bot",
-    "botId": "chief",
+    "botId": "019b0a00-0000-7000-8000-000000000001",
     "minutesAgo": 59,
     "blocks": [
       {
@@ -70,9 +70,9 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000c6",
-    "threadId": "chief",
+    "threadId": "019b0a00-0000-7000-8000-000000000001",
     "role": "bot",
-    "botId": "chief",
+    "botId": "019b0a00-0000-7000-8000-000000000001",
     "minutesAgo": 59,
     "blocks": [
       {
@@ -80,7 +80,7 @@
         "text": "Update instructions?",
         "status": "pending",
         "instructionUpdate": {
-          "botId": "chief",
+          "botId": "019b0a00-0000-7000-8000-000000000001",
           "before": "Keep my week on track. Flag what needs a decision from me, handle the rest.",
           "after": "Keep my week to three priorities. Ask before sending anything outside the team.",
           "reason": ""
@@ -95,7 +95,7 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000a2",
-    "threadId": "launch",
+    "threadId": "019b0a00-0000-7000-8000-000000000008",
     "role": "user",
     "minutesAgo": 40,
     "blocks": [
@@ -107,9 +107,9 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000a3",
-    "threadId": "launch",
+    "threadId": "019b0a00-0000-7000-8000-000000000008",
     "role": "bot",
-    "botId": "researcher",
+    "botId": "019b0a00-0000-7000-8000-000000000003",
     "minutesAgo": 39,
     "blocks": [
       {
@@ -120,9 +120,9 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000a4",
-    "threadId": "launch",
+    "threadId": "019b0a00-0000-7000-8000-000000000008",
     "role": "bot",
-    "botId": "writer",
+    "botId": "019b0a00-0000-7000-8000-000000000004",
     "minutesAgo": 38,
     "blocks": [
       {
@@ -133,21 +133,147 @@
   },
   {
     "id": "019af000-0000-7000-8000-0000000000a5",
-    "threadId": "launch",
+    "threadId": "019b0a00-0000-7000-8000-000000000008",
     "role": "user",
     "minutesAgo": 37,
     "blocks": [{ "kind": "text", "text": "looks good. @Sales sanity check the business tier bit" }]
   },
   {
     "id": "019af000-0000-7000-8000-0000000000a6",
-    "threadId": "launch",
+    "threadId": "019b0a00-0000-7000-8000-000000000008",
     "role": "bot",
-    "botId": "sales",
+    "botId": "019b0a00-0000-7000-8000-000000000005",
     "minutesAgo": 36,
     "blocks": [
       {
         "kind": "text",
         "text": "checked. nothing in the note contradicts what we quote on calls. Orbit and Northwind both asked about guests, so this answers them too."
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010201",
+    "threadId": "019b0a00-0000-7000-8000-000000000102",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000102",
+    "minutesAgo": 30,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "What would you like Pocket approver to help with?",
+        "status": "answered",
+        "answer": "plan",
+        "actions": [
+          { "id": "plan", "label": "Plan and prioritize" },
+          { "id": "research", "label": "Research and explain" },
+          { "id": "draft", "label": "Draft and review" },
+          { "id": "other", "label": "Something else" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010202",
+    "threadId": "019b0a00-0000-7000-8000-000000000102",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000102",
+    "minutesAgo": 29,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "Send email",
+        "status": "pending",
+        "detail": "To: design-team@example.com\n“The review moves to Thursday, same time.”",
+        "actions": [
+          { "id": "allow", "label": "Allow once" },
+          { "id": "always", "label": "Always allow this tool" },
+          { "id": "deny", "label": "Deny" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010301",
+    "threadId": "019b0a00-0000-7000-8000-000000000103",
+    "role": "user",
+    "minutesAgo": 30,
+    "blocks": [{ "kind": "text", "text": "is the hiring loop on track?" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010302",
+    "threadId": "019b0a00-0000-7000-8000-000000000103",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000103",
+    "minutesAgo": 29,
+    "blocks": [{ "kind": "text", "text": "both finalists are booked, one on Tuesday and one on Friday." }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010501",
+    "threadId": "019b0a00-0000-7000-8000-000000000105",
+    "role": "user",
+    "minutesAgo": 30,
+    "blocks": [{ "kind": "text", "text": "can the offsite move a day?" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010502",
+    "threadId": "019b0a00-0000-7000-8000-000000000105",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000105",
+    "minutesAgo": 29,
+    "blocks": [{ "kind": "text", "text": "the venue has Thursday and Friday open." }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010601",
+    "threadId": "019b0a00-0000-7000-8000-000000000106",
+    "role": "user",
+    "minutesAgo": 30,
+    "blocks": [{ "kind": "text", "text": "did the board deck go out?" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000010602",
+    "threadId": "019b0a00-0000-7000-8000-000000000106",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000106",
+    "minutesAgo": 29,
+    "blocks": [{ "kind": "text", "text": "it went to the board this morning." }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000011201",
+    "threadId": "019b0a00-0000-7000-8000-000000000112",
+    "role": "user",
+    "minutesAgo": 30,
+    "blocks": [{ "kind": "text", "text": "which launch date did we pick?" }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000011202",
+    "threadId": "019b0a00-0000-7000-8000-000000000112",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000112",
+    "minutesAgo": 29,
+    "blocks": [{ "kind": "text", "text": "the fourteenth, a Monday." }]
+  },
+  {
+    "id": "019af000-0000-7000-8000-000000011601",
+    "threadId": "019b0a00-0000-7000-8000-000000000116",
+    "role": "bot",
+    "botId": "019b0a00-0000-7000-8000-000000000116",
+    "minutesAgo": 30,
+    "blocks": [
+      {
+        "kind": "ask",
+        "text": "Update instructions?",
+        "status": "pending",
+        "instructionUpdate": {
+          "botId": "019b0a00-0000-7000-8000-000000000116",
+          "before": "Keep notes short.",
+          "after": "Keep notes short. Ask before sharing them.",
+          "reason": ""
+        },
+        "actions": [
+          { "id": "allow", "label": "Apply" },
+          { "id": "edit", "label": "Edit" },
+          { "id": "deny", "label": "Dismiss" }
+        ]
       }
     ]
   }

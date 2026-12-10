@@ -1,42 +1,65 @@
 import { expect, test } from "nsh/test";
-import { createBot, open, unique } from "./testing/test-app";
+import activity from "./testing/recordings/app-activity.recording.json";
+import freshQuoter from "./testing/recordings/app-fresh-quoter.recording.json";
+import freshReactor from "./testing/recordings/app-fresh-reactor.recording.json";
+import integrationsCount from "./testing/recordings/app-integrations-count.recording.json";
+import newBotName from "./testing/recordings/app-new-bot-name.recording.json";
+import optionQuestion from "./testing/recordings/app-option-question.recording.json";
+import phoneBotDetails from "./testing/recordings/app-phone-bot-details.recording.json";
+import phoneSettings from "./testing/recordings/app-phone-settings.recording.json";
+import quoted from "./testing/recordings/app-quoted.recording.json";
+import reacted from "./testing/recordings/app-reacted.recording.json";
+import recruiter from "./testing/recordings/app-recruiter.recording.json";
+import routineLifecycle from "./testing/recordings/app-routine-lifecycle.recording.json";
+import routineRun from "./testing/recordings/app-routine-run.recording.json";
+import searchOpens from "./testing/recordings/app-search-opens.recording.json";
+import sender from "./testing/recordings/app-sender.recording.json";
+import settingsDialog from "./testing/recordings/app-settings-dialog.recording.json";
+import template from "./testing/recordings/app-template.recording.json";
+import { createBot, open, openChat } from "./testing/test-app";
 
-test("sending a message shows it and a reply arrives", async () => {
-  const app = await open("./App.tsx");
-  await app.press("role:button[Writer]");
-  await app.type("text:Message Writer", "tighten the intro");
+// A bot's reply comes from the real test model, so waiting for it allows the model's time.
+const REPLY = { timeout: 30_000 };
+
+test("sending a message shows it, a reply arrives, and both are there in a fresh session", async () => {
+  const app = await open("./App.tsx", { recording: sender });
+  await openChat(app, "Sender");
+  await app.type("text:Message Sender", "tighten the intro");
   await app.press("role:button[Send]");
   await app.waitFor("tighten the intro");
-  await app.waitFor("on it. I'll report back here when it's done.");
-  expect(app.value("text:Message Writer")).toBe("");
-});
+  expect(app.value("text:Message Sender")).toBe("");
+  await app.waitFor("id:bot-reply", REPLY);
+  app.dispose();
+  const fresh = await open("./App.tsx", { recording: sender });
+  await openChat(fresh, "Sender");
+  await fresh.waitFor("tighten the intro");
+  await fresh.waitFor("id:bot-reply");
+}, 90_000);
 
 test("an option question keeps its options once answered", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: optionQuestion });
   await app.press("role:button[Chief of Staff]");
   await app.waitFor("role:button[Plan and prioritize]");
   expect(app.enabled("role:button[Research and explain]")).toBe(false);
 });
 
 test("a reply is quoted above the message it sends", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
-  await app.press("role:button[Chief of Staff]");
-  await app.waitFor("text:Message Chief of Staff");
-  await app.hover("text:what does this week look like?");
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: quoted });
+  await openChat(app, "Quoted");
+  await app.hover("text:can the offsite move a day?");
   await app.waitFor("role:button[Reply]");
   await app.press("role:button[Reply]");
   await app.waitFor("role:button[Cancel reply]");
-  await app.type("text:Message Chief of Staff", "move it to Friday");
+  await app.type("text:Message Quoted", "move it to Friday");
   await app.press("role:button[Send]");
-  await app.waitFor("↩ You: what does this week look like?");
+  await app.waitFor("↩ You: can the offsite move a day?");
   await app.waitFor("role:button[Cancel reply]", { state: "gone" });
 });
 
 test("a reaction shows under its message", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
-  await app.press("role:button[Chief of Staff]");
-  await app.waitFor("text:Message Chief of Staff");
-  await app.hover("text:what does this week look like?");
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: reacted });
+  await openChat(app, "Reacted");
+  await app.hover("text:did the board deck go out?");
   await app.waitFor("role:button[React]");
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");
@@ -44,12 +67,12 @@ test("a reaction shows under its message", async () => {
   await app.waitFor("🎉");
 });
 
-// Each of these makes its own bot, so its chat starts empty and finds only the messages it sent.
+// Each of these makes a bot, so its chat starts empty and holds only the messages the test sent.
 test("in a new bot's chat, a reply is quoted above the message it sends", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
-  const name = unique("Quoter");
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: freshQuoter });
+  const name = "Fresh quoter";
   await createBot(app, name);
-  const words = unique("what does this week look like?");
+  const words = "what does next week look like?";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
@@ -64,10 +87,10 @@ test("in a new bot's chat, a reply is quoted above the message it sends", async 
 });
 
 test("in a new bot's chat, a reaction shows under its message", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos" });
-  const name = unique("Reactor");
+  const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: freshReactor });
+  const name = "Fresh reactor";
   await createBot(app, name);
-  const words = unique("what does this week look like?");
+  const words = "what does next month look like?";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
@@ -79,19 +102,19 @@ test("in a new bot's chat, a reaction shows under its message", async () => {
   await app.waitFor("🎉");
 });
 
-test("a new bot gets its own chat", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
-  const name = unique("Recruiter");
+test("a new bot gets its own chat, where it introduces itself", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: recruiter });
+  const name = "Recruiter";
   await app.press("role:button[Create]");
   await app.press("id:bot-create-picker >> text:New bot");
   await app.type("label:Bot name", name);
   await app.press("role:button[Create bot]");
-  await app.waitFor(`hi, I'm ${name}. tell me what you'd like me to take on.`);
   await app.waitFor(`role:button[${name}]`);
-});
+  await app.waitFor("id:bot-reply", REPLY);
+}, 60_000);
 
 test("a new bot needs a name", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: newBotName });
   await app.press("role:button[Create]");
   await app.press("id:bot-create-picker >> text:New bot");
   expect(app.enabled("role:button[Create bot]")).toBe(false);
@@ -99,7 +122,7 @@ test("a new bot needs a name", async () => {
 });
 
 test("search opens a chat", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: searchOpens });
   await app.keyboard.press("mod+k");
   await app.type("text:Search chats, bots and pages", "finance");
   await app.keyboard.press("enter");
@@ -107,7 +130,7 @@ test("search opens a chat", async () => {
 });
 
 test("a routine is created, edited and deleted from the bot panel", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: routineLifecycle });
   await app.press("role:button[Researcher]");
   await app.press("role:button[Researcher details]");
   await app.press("role:tab[Routines]");
@@ -121,7 +144,7 @@ test("a routine is created, edited and deleted from the bot panel", async () => 
 });
 
 test("on a phone, bot details are a page with a way back", async () => {
-  const app = await open("./App.tsx", { width: 390, height: 844 });
+  const app = await open("./App.tsx", { width: 390, height: 844, recording: phoneBotDetails });
   await app.press("role:button[Writer]");
   await app.press("role:button[Writer details]");
   await app.waitFor("role:tab[Settings]");
@@ -130,7 +153,7 @@ test("on a phone, bot details are a page with a way back", async () => {
 });
 
 test("settings open as a dialog with sections beside the page", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: settingsDialog });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.waitFor("text:Send with Enter");
@@ -141,7 +164,7 @@ test("settings open as a dialog with sections beside the page", async () => {
 });
 
 test("on a phone, settings sections are pages with a way back", async () => {
-  const app = await open("./App.tsx", { width: 390, height: 844 });
+  const app = await open("./App.tsx", { width: 390, height: 844, recording: phoneSettings });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
   await app.press("role:button[Organization]");
@@ -153,7 +176,7 @@ test("on a phone, settings sections are pages with a way back", async () => {
 });
 
 test("connecting and removing an app updates the sidebar count", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: integrationsCount });
   const connected = Number(
     app
       .texts()
@@ -177,7 +200,7 @@ test("connecting and removing an app updates the sidebar count", async () => {
 });
 
 test("a template makes a bot with its prompt and opens its chat", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: template });
   await app.press("text:Connect apps");
   await app.press("role:button[Templates]");
   await app.press("role:button[Productivity]");
@@ -188,7 +211,7 @@ test("a template makes a bot with its prompt and opens its chat", async () => {
 });
 
 test("activity lists what needs an answer and opens its chat", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 800 });
+  const app = await open("./App.tsx", { width: 1280, height: 800, recording: activity });
   await app.press("role:button[Activity]");
   await app.waitFor("text:Needs attention");
   await app.press("role:button[Chief of Staff, Needs input]");
@@ -197,13 +220,12 @@ test("activity lists what needs an answer and opens its chat", async () => {
   await app.waitFor("text:Needs attention", { state: "gone" });
 });
 
-test("running a routine logs the run and reports in the chat", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900 });
+test("running a routine logs the run", async () => {
+  const app = await open("./App.tsx", { width: 1400, height: 900, recording: routineRun });
   await app.press("role:button[Researcher]");
   await app.press("role:button[Researcher details]");
   await app.press("role:tab[Routines]");
   await app.press("text:Weekly growth review");
   await app.press("role:button[Run now]");
   await app.waitFor("Just now");
-  await app.waitFor("ran Weekly growth review. results are in the thread notes.");
 });

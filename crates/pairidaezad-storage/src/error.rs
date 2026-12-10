@@ -63,6 +63,9 @@ pub enum Error {
   /// Deadpool could not build the connection pool.
   #[error(transparent)]
   Pool(#[from] deadpool_postgres::BuildError),
+  /// A connection outside the pool failed to open or to run a statement.
+  #[error(transparent)]
+  Postgres(#[from] tokio_postgres::Error),
 }
 
 /// Result of configuring a PostgreSQL pool.

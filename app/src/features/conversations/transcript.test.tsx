@@ -1,6 +1,9 @@
 import type { ThreadMessage } from "pairidaeza/native";
 import { type App, expect, test } from "nsh/test";
-import { createBot, open, unique } from "../../../testing/test-app";
+import divider from "../../../testing/recordings/transcript-divider.recording.json";
+import olderPages from "../../../testing/recordings/transcript-older-pages.recording.json";
+import reaction from "../../../testing/recordings/transcript-reaction.recording.json";
+import { open, openChat } from "../../../testing/test-app";
 import { buildRows, dividerLabel } from "./transcript";
 
 const wide = { width: 1280, height: 800 };
@@ -26,15 +29,14 @@ async function scrollUpTo(app: App, selector: string) {
 
 test("older messages load as the reader scrolls up, one page at a time", async () => {
   // One device fills a chat; another opens it, as a second device of the same user would.
-  const seeder = await open("../../../testing/transcript-app.tsx", wide);
-  const name = unique("Archive");
-  await createBot(seeder, name);
+  const seeder = await open("../../../testing/transcript-app.tsx", { ...wide, recording: olderPages });
+  const name = "Long history";
   await seeder.host.send("seed", { title: name, count: 120, label: "Note" });
   await seeder.waitUntil(() => seeder.requests().some((r) => r.url.endsWith("/messages?limit=1")), { timeout: 60_000 });
 
-  const reader = await open("../../../App.tsx", wide);
-  // The app opens the newest chat by itself, and this chat is the newest: its newest page is read before the press, which may change nothing.
-  await reader.press(`role:button[${name}]`);
+  const reader = await open("../../../App.tsx", { ...wide, recording: olderPages });
+  // When this chat is the one the app opened by itself, its newest page is read before the press, which then changes nothing.
+  await openChat(reader, name);
   // The sidebar's preview already reads "Note 120": wait for the transcript itself.
   await reader.waitFor(`${transcript} >> text:Note 120`);
   const older = () => reads(reader).filter((url) => url.includes("before="));
@@ -47,9 +49,9 @@ test("older messages load as the reader scrolls up, one page at a time", async (
 });
 
 test("a divider opens the transcript, and messages sent together share it", async () => {
-  const app = await open("../../../App.tsx", wide);
-  const name = unique("Dated");
-  await createBot(app, name);
+  const app = await open("../../../App.tsx", { ...wide, recording: divider });
+  const name = "Dated";
+  await openChat(app, name);
   for (const words of ["first line", "second line"]) {
     await app.type(`text:Message ${name}`, words);
     await app.press("role:button[Send]");
@@ -61,14 +63,11 @@ test("a divider opens the transcript, and messages sent together share it", asyn
 
 test("a reaction shows under its message, not as a message of its own, and survives a fresh session", async () => {
   const mac = { ...wide, platform: "macos" } as const;
-  const app = await open("../../../App.tsx", mac);
-  const name = unique("Reactor");
-  await createBot(app, name);
-  const words = unique("what does this week look like?");
-  await app.type(`text:Message ${name}`, words);
-  await app.press("role:button[Send]");
-  await app.waitFor("text:Sending…", { state: "gone" });
-  await app.hover(`text:${words}`);
+  const app = await open("../../../App.tsx", { ...mac, recording: reaction });
+  const name = "Reaction keeper";
+  await openChat(app, name);
+  const words = "which launch date did we pick?";
+  await app.hover(`${transcript} >> text:${words}`);
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");
   await app.waitFor("role:button[🎉]", { state: "gone" });
@@ -76,8 +75,8 @@ test("a reaction shows under its message, not as a message of its own, and survi
   // A reaction that was a bubble too would show its emoji twice in the transcript.
   expect(app.count(`${transcript} >> text:🎉`)).toBe(1);
 
-  const fresh = await open("../../../App.tsx", mac);
-  await fresh.press(`role:button[${name}]`);
+  const fresh = await open("../../../App.tsx", { ...mac, recording: reaction });
+  await openChat(fresh, name);
   await fresh.waitFor(`${transcript} >> text:${words}`);
   await fresh.waitFor(`${transcript} >> text:🎉`);
   // The chat's own row in the sidebar now previews its newest message, the reaction: that is not the transcript.
