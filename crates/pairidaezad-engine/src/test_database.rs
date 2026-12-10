@@ -50,7 +50,7 @@ pub(crate) struct Database {
 
 impl AsyncTestContext for Database {
   async fn setup() -> Self {
-    let url = env::var("PAIRIDAEZA_DATABASE_URL").expect("database URL");
+    let url = env::var("PAIRIDAEZA_TEST_DATABASE_URL").expect("test database URL");
     let admin = postgres_pool(&url).expect("admin pool");
     let client = admin.get().await.expect("admin connection");
     let name = format!("bot_test_{}", Uuid::now_v7().simple());

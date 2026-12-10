@@ -328,13 +328,13 @@ impl Transcripts {
       let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
       let role = Role::from(message.role);
       InsertMessage::builder()
-        .id(*id.as_uuid())
+        .id(*id.as_ref())
         .role(role.as_str())
         .blocks(&sealed)
         .block_kinds(&kinds)
         .bot_id(message.bot_id.as_deref())
         .author_user_id((role == Role::User).then_some(user_id.as_str()))
-        .reply_to_message_id(reply_to.map(|id| *id.as_uuid()))
+        .reply_to_message_id(reply_to.map(|id| *id.as_ref()))
         .created_at(Some(&written))
         .search_tokens(&tokens.tokens)
         .analyzer_version(tokens.version)
@@ -342,7 +342,7 @@ impl Transcripts {
         .build()
         .query_opt(&client)
         .await?;
-      if GetMessage::builder().id(*id.as_uuid()).build().query_opt(&client).await?.is_none() {
+      if GetMessage::builder().id(*id.as_ref()).build().query_opt(&client).await?.is_none() {
         return Err(Error::InvalidRelationship);
       }
     }
@@ -446,10 +446,10 @@ impl Transcripts {
 
   async fn open_rows(&self, caller: &Identity, thread_id: &ThreadId, page: Page) -> Result<impl Stream<Item = Result<Stored>> + Send + '_> {
     let client = self.pool.get().await?;
-    let reach = self.reach(&client, caller, thread_id.as_str()).await?;
+    let reach = self.reach(&client, caller, thread_id.as_ref()).await?;
     let rows = ListMessages::builder()
-      .thread_id(thread_id.as_str())
-      .before(page.before.map(|id| *id.as_uuid()))
+      .thread_id(thread_id.as_ref())
+      .before(page.before.map(|id| *id.as_ref()))
       .page_limit(i64::from(page.limit))
       .build()
       .query_stream(&client)
@@ -514,13 +514,13 @@ impl Transcripts {
     let tokens = self.index.tokens(&reach.space_id, spoken(&request.blocks)).await?;
     let kinds: Vec<String> = request.blocks.iter().map(|block| block.kind().to_owned()).collect();
     let stored = InsertMessage::builder()
-      .id(*id.as_uuid())
+      .id(*id.as_ref())
       .role(Role::User.as_str())
       .blocks(&sealed)
       .block_kinds(&kinds)
       .bot_id(None)
       .author_user_id(Some(reach.user_id.as_str()))
-      .reply_to_message_id(reply_to.map(|id| *id.as_uuid()))
+      .reply_to_message_id(reply_to.map(|id| *id.as_ref()))
       .created_at(None)
       .search_tokens(&tokens.tokens)
       .analyzer_version(tokens.version)
@@ -543,7 +543,7 @@ impl Transcripts {
 
   /// The message already stored under `id`, when it is this caller's in this thread; another message's identifier is taken.
   async fn earlier(&self, client: &impl GenericClient, reach: &Reach, thread_id: &str, id: &MessageId) -> Result<Option<Stored>> {
-    let Some(row) = GetMessage::builder().id(*id.as_uuid()).build().query_opt(client).await? else {
+    let Some(row) = GetMessage::builder().id(*id.as_ref()).build().query_opt(client).await? else {
       return Ok(None);
     };
     if row.thread_id != thread_id || row.author_user_id.as_deref() != Some(reach.user_id.as_str()) {
@@ -562,7 +562,7 @@ impl Transcripts {
     let reach = self.reach(&client, caller, thread_id).await?;
     let id = MessageId::parse(message_id).ok().ok_or(Error::NotFound)?;
     let deleted = DeleteMessage::builder()
-      .id(*id.as_uuid())
+      .id(*id.as_ref())
       .thread_id(thread_id)
       .user_id(Some(reach.user_id.as_str()))
       .build()
@@ -571,7 +571,7 @@ impl Transcripts {
     if deleted.is_some() {
       return Ok(());
     }
-    match GetMessage::builder().id(*id.as_uuid()).build().query_opt(&client).await? {
+    match GetMessage::builder().id(*id.as_ref()).build().query_opt(&client).await? {
       Some(row) if row.thread_id == thread_id => Err(Error::Forbidden),
       _ => Err(Error::NotFound),
     }
@@ -606,7 +606,7 @@ impl Transcripts {
     let reach = self.reach(&client, caller, thread_id).await?;
     let id = MessageId::parse(message_id).ok().ok_or(Error::NotFound)?;
     let row = GetMessage::builder()
-      .id(*id.as_uuid())
+      .id(*id.as_ref())
       .build()
       .query_opt(&client)
       .await?
@@ -637,7 +637,7 @@ impl Transcripts {
       .await?;
     UpdateMessageBlocks::builder()
       .blocks(&sealed)
-      .id(*id.as_uuid())
+      .id(*id.as_ref())
       .thread_id(thread_id)
       .build()
       .query_opt(&client)

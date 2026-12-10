@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 #MISE description="Run the Rust tests for this project"
-#MISE depends=["build:debug", "database:prepare", "secrets:prepare"]
+#MISE depends=["build:debug", "secrets:prepare"]
+#MISE daemons=["postgres"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail

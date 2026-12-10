@@ -79,7 +79,7 @@ struct Database {
 
 impl AsyncTestContext for Database {
   async fn setup() -> Self {
-    let url = env::var("PAIRIDAEZA_DATABASE_URL").unwrap();
+    let url = env::var("PAIRIDAEZA_TEST_DATABASE_URL").unwrap();
     let admin = postgres_pool(&url).unwrap();
     let client = admin.get().await.unwrap();
     let name = format!("route_test_{}", Uuid::now_v7().simple());

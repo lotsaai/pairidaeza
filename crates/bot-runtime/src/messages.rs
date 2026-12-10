@@ -31,12 +31,6 @@ impl MessageId {
     }
   }
 
-  /// The identifier as a UUID.
-  #[must_use]
-  pub fn as_uuid(&self) -> &Uuid {
-    &self.0
-  }
-
   /// The time the identifier was made, in milliseconds since the Unix epoch.
   #[must_use]
   pub fn unix_millis(&self) -> u64 {
@@ -49,6 +43,12 @@ impl From<Uuid> for MessageId {
   /// Wraps a UUID the storage layer holds as a UUIDv7.
   fn from(uuid: Uuid) -> Self {
     Self(uuid)
+  }
+}
+
+impl AsRef<Uuid> for MessageId {
+  fn as_ref(&self) -> &Uuid {
+    &self.0
   }
 }
 

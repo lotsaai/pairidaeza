@@ -200,7 +200,7 @@ impl BotState for BotReader<'_> {
     let row = GetBot::builder()
       .issuer(&self.caller.issuer)
       .subject(&self.caller.subject)
-      .id(id.as_str())
+      .id(id.as_ref())
       .build()
       .query_opt(&self.bots.pool.get().await?)
       .await?;
@@ -357,8 +357,8 @@ mod tests {
       .await
       .expect("read")
       .expect("ada reaches her bot");
-    assert_eq!(read.id.as_str(), child.id);
-    assert_eq!(read.parent_bot_id.as_ref().map(BotId::as_str), Some(parent.id.as_str()));
+    assert_eq!(read.id.as_ref(), child.id);
+    assert_eq!(read.parent_bot_id.as_ref().map(AsRef::<str>::as_ref), Some(parent.id.as_str()));
     assert_eq!(read.definition.name, "Child");
     assert!(bots.reader(&bob).bot(&BotId::from(child.id)).await.expect("read").is_none());
   }

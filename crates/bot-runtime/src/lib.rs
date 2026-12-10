@@ -8,9 +8,11 @@ mod conversations;
 mod error;
 mod ids;
 mod messages;
+mod runs;
 
 pub use bots::{Bot, BotState, default_bot};
 pub use conversations::{ConversationState, Thread, ThreadKind};
 pub use error::{Error, Result};
 pub use ids::{BotId, ThreadId};
 pub use messages::{Message, MessageId, MessageState, Page, Role};
+pub use runs::{Cancelled, Completed, Failed, FailureKind, Fence, Lease, Queued, Run, RunId, Running, WaitingInput, WorkerId};

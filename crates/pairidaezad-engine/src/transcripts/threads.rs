@@ -29,7 +29,7 @@ impl ConversationState for TranscriptReader<'_> {
 
   async fn thread(&self, id: &ThreadId) -> Result<Option<Thread>> {
     let client = self.transcripts.pool.get().await?;
-    let Some(row) = self.transcripts.thread(&client, self.caller, id.as_str()).await? else {
+    let Some(row) = self.transcripts.thread(&client, self.caller, id.as_ref()).await? else {
       return Ok(None);
     };
     let kind = match (row.bot_id, row.name) {
@@ -131,7 +131,7 @@ impl Transcripts {
           kind,
         };
         Ok(Chat {
-          bot_ids: thread.participants().iter().map(|bot| bot.as_str().to_owned()).collect(),
+          bot_ids: thread.participants().iter().map(|bot| bot.as_ref().to_owned()).collect(),
           id: thread.id.into_string(),
           title,
           preview,
@@ -269,7 +269,7 @@ impl Transcripts {
       .pinned(state.pinned)
       .archived(state.archived)
       .unread(state.unread)
-      .unread_marker(unread_marker.map(|marker| *marker.as_uuid()))
+      .unread_marker(unread_marker.map(|marker| *marker.as_ref()))
       .snoozed_until(snoozed_until.as_ref())
       .section_id(state.section_id.as_deref())
       .issuer(&caller.issuer)

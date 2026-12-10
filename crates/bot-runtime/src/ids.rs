@@ -1,3 +1,5 @@
+use std::fmt::{self, Display, Formatter};
+
 macro_rules! id {
   ($(#[$meta:meta])* $name:ident) => {
     $(#[$meta])*
@@ -5,12 +7,6 @@ macro_rules! id {
     pub struct $name(String);
 
     impl $name {
-      /// The identifier as text.
-      #[must_use]
-      pub fn as_str(&self) -> &str {
-        &self.0
-      }
-
       /// The identifier's text.
       #[must_use]
       pub fn into_string(self) -> String {
@@ -21,6 +17,18 @@ macro_rules! id {
     impl From<String> for $name {
       fn from(id: String) -> Self {
         Self(id)
+      }
+    }
+
+    impl AsRef<str> for $name {
+      fn as_ref(&self) -> &str {
+        &self.0
+      }
+    }
+
+    impl Display for $name {
+      fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
       }
     }
   };

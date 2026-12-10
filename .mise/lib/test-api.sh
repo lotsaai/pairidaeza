@@ -14,7 +14,7 @@ test_web_url="http://$test_web_addr"
 
 # Starts one fresh API and database for the whole test run. A task traps EXIT with stop_test_api first.
 start_test_api() {
-	test_api_database_url="${PAIRIDAEZA_DATABASE_URL%/*}/pairidaeza_test_$$_$RANDOM"
+	test_api_database_url="${PAIRIDAEZA_TEST_DATABASE_URL%/*}/pairidaeza_test_$$_$RANDOM"
 	DATABASE_URL=$test_api_database_url sqlx database create
 	DATABASE_URL=$test_api_database_url sqlx migrate run --source crates/pairidaezad-storage/postgres/migrations
 	RUST_LOG=warn PAIRIDAEZA_DATABASE_URL=$test_api_database_url PAIRIDAEZA_ADDR=$test_api_addr target/debug/pairidaezad &

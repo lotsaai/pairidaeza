@@ -169,6 +169,8 @@ PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17815"
 PAIRIDAEZA_WEB_URL = "http://127.0.0.1:17811"
 PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17815"
 PAIRIDAEZA_DATABASE_URL = "postgres://postgres@localhost:5432/pairidaeza_dev"
+# Tests never touch the development database: they connect here only to create and drop a database of their own.
+PAIRIDAEZA_TEST_DATABASE_URL = "postgres://postgres@localhost:5432/postgres"
 PAIRIDAEZA_AUTH__ISSUER = "https://auth.lotsa.ai"
 PAIRIDAEZA_AUTH__CLIENT_ID = "399106586653524654"
 PAIRIDAEZA_AUTH__NATIVE_CLIENT_ID = "399234353625923915"
