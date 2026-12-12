@@ -958,3 +958,161 @@ async fn another_spaces_models_are_not_found(database: &mut Database) {
 
   assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// A routine's settings as a request sends them, at `revision` when it is a save.
+fn routine_body(name: &str, crons: &[&str], timezone: &str, revision: Option<u64>) -> Value {
+  let mut body = json!({ "name": name, "instruction": "Summarize the news", "crons": crons, "timezone": timezone, "active": true });
+  if let Some(revision) = revision {
+    body["revision"] = json!(revision);
+  }
+  body
+}
+
+/// Ada, signed in with a model, and her default bot. Answers the router and the bot's routines path.
+async fn ada_routines(database: &Database) -> (Router, String) {
+  let app = ada_app(database).await;
+  let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
+  let bot = bots[0]["id"].as_str().unwrap().to_owned();
+  (app, format!("/api/v1/bots/{bot}/routines"))
+}
+
+/// Ada's router and the path of a routine she created on her default bot.
+async fn ada_routine(database: &Database) -> (Router, String) {
+  let (app, routines) = ada_routines(database).await;
+  let (status, routine) = call(
+    &app,
+    "POST",
+    &routines,
+    Some("ada"),
+    Some(routine_body("Morning news", &["0 8 * * *"], "Europe/Berlin", None)),
+  )
+  .await;
+  assert_eq!(status, StatusCode::CREATED);
+  let id = routine["id"].as_str().unwrap().to_owned();
+  (app, format!("/api/v1/routines/{id}"))
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_routine_with_a_bad_cron_is_a_bad_request(database: &mut Database) {
+  let (app, routines) = ada_routines(database).await;
+
+  let status = call(
+    &app,
+    "POST",
+    &routines,
+    Some("ada"),
+    Some(routine_body("Morning news", &["every morning"], "Europe/Berlin", None)),
+  )
+  .await
+  .0;
+
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_routine_in_an_unknown_time_zone_is_a_bad_request(database: &mut Database) {
+  let (app, routines) = ada_routines(database).await;
+
+  let status = call(
+    &app,
+    "POST",
+    &routines,
+    Some("ada"),
+    Some(routine_body("Morning news", &["0 8 * * *"], "Europe/Atlantis", None)),
+  )
+  .await
+  .0;
+
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn listing_routines_without_a_bearer_token_is_unauthorized(database: &mut Database) {
+  let (app, routines) = ada_routines(database).await;
+
+  let status = call(&app, "GET", &routines, None, None).await.0;
+
+  assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn another_spaces_routine_is_not_found(database: &mut Database) {
+  let api = api(database).await;
+  sign_in(&api, "bob").await;
+  let app = api.router();
+  let (_, routine) = ada_routine(database).await;
+
+  let status = call(&app, "GET", &routine, Some("bob"), None).await.0;
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_routine_id_that_is_no_uuid_is_not_found(database: &mut Database) {
+  let app = ada_app(database).await;
+
+  let status = call(&app, "GET", "/api/v1/routines/morning-news", Some("ada"), None).await.0;
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn saving_a_routine_at_a_stale_revision_answers_the_routine_as_it_is_now(database: &mut Database) {
+  let (app, routine) = ada_routine(database).await;
+  let first = routine_body("Evening news", &["0 18 * * *"], "Europe/Berlin", Some(0));
+  assert_eq!(call(&app, "PUT", &routine, Some("ada"), Some(first)).await.0, StatusCode::OK);
+
+  let stale = routine_body("Noon news", &["0 12 * * *"], "Europe/Berlin", Some(0));
+  let (status, current) = call(&app, "PUT", &routine, Some("ada"), Some(stale)).await;
+
+  assert_eq!(
+    (status, current["name"].clone(), current["revision"].clone()),
+    (StatusCode::CONFLICT, json!("Evening news"), json!(1))
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn running_a_routine_now_twice_with_one_id_makes_one_run(database: &mut Database) {
+  let (app, routine) = ada_routine(database).await;
+  let run = json!({ "id": Uuid::now_v7().to_string() });
+
+  let first = call(&app, "POST", &format!("{routine}/runs"), Some("ada"), Some(run.clone()))
+    .await
+    .0;
+  let again = call(&app, "POST", &format!("{routine}/runs"), Some("ada"), Some(run)).await.0;
+
+  let (_, history) = call(&app, "GET", &format!("{routine}/runs"), Some("ada"), None).await;
+  assert_eq!(
+    (first, again, history.as_array().map(Vec::len)),
+    (StatusCode::CREATED, StatusCode::OK, Some(1))
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_routines_history_pages_newest_first_before_a_run(database: &mut Database) {
+  let (app, routine) = ada_routine(database).await;
+  let runs = [made_in(-3), made_in(-2), made_in(-1)];
+  for run in &runs {
+    let status = call(&app, "POST", &format!("{routine}/runs"), Some("ada"), Some(json!({ "id": run })))
+      .await
+      .0;
+    assert_eq!(status, StatusCode::CREATED);
+  }
+
+  let (_, newest) = call(&app, "GET", &format!("{routine}/runs?limit=2"), Some("ada"), None).await;
+  let (_, older) = call(&app, "GET", &format!("{routine}/runs?before={}", runs[1]), Some("ada"), None).await;
+
+  let ids = |page: &Value| page.as_array().unwrap().iter().map(|run| run["id"].clone()).collect::<Vec<_>>();
+  assert_eq!(
+    (ids(&newest), ids(&older)),
+    (vec![json!(runs[2]), json!(runs[1])], vec![json!(runs[0])])
+  );
+}

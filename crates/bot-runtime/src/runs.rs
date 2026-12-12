@@ -9,7 +9,7 @@ use std::{
   str::FromStr,
 };
 
-use protocol::{RunErrorKind, RunErrorRecovery, RunState};
+use protocol::{RunError, RunErrorKind, RunErrorRecovery, RunState};
 use uuid::Uuid;
 
 use crate::{BotId, Error, Result, ThreadId};
@@ -571,6 +571,17 @@ impl RunFailure {
   #[must_use]
   pub fn offers_retry(self) -> bool {
     self.recovery().is_none() || self == Self::Output
+  }
+
+  /// The failure as a chat or a routine's history shows it, for a run started by `trigger`, which decides whether it may be retried.
+  #[must_use]
+  pub fn error(self, trigger: RunTrigger) -> RunError {
+    RunError {
+      summary: self.summary().to_owned(),
+      kind: self.kind(),
+      recovery: self.recovery(),
+      retryable: trigger.is_retryable() && self.offers_retry(),
+    }
   }
 
   /// Whether the worker tries again by itself after a pause: the provider was busy, slow or out of reach, or the server failed.

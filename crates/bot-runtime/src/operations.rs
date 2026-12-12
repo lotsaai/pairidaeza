@@ -156,6 +156,9 @@ pub trait Routines: Runtime {
   /// The routines of a bot of a space the caller is a member of, oldest first.
   fn routines(&self, caller: &<Self::Host as Host>::Caller, bot: &BotId) -> impl Future<Output = Result<Vec<Routine>>> + Send;
 
+  /// The routine `routine`, when the caller is a member of its space.
+  fn routine(&self, caller: &<Self::Host as Host>::Caller, routine: &RoutineId) -> impl Future<Output = Result<Routine>> + Send;
+
   /// Queues a run of a routine the caller reaches now, as `run`, leaving its next slot alone. Repeating a `run` already queued answers
   /// `false` and queues nothing.
   fn run_routine_now(

@@ -81,6 +81,8 @@ Status, 2026-12-12: written. `routines` table and `runs.routine_id` (uuid, `ON D
 
 ## R3: routes
 
+Status, 2026-12-12: written, waiting for review. Differences from the list below: `Routines` gains `routine` (read one), which `GET /routines/{id}` and the stale-revision answer need; a stale `PUT` answers 409 with the routine as it is now, as bots do; the routine limit and a creator who left the space answer 409 with a plain-text reason; a schedule the runtime refuses answers 400 with the runtime's message; `POST /routines/{id}/runs` answers 201 when it queued a run and 200 for a repeated id. The `api-acceptance` scenarios move with R4, because the app writes routines to the mock document until then. `mise verify` passes.
+
 - [ ] **Depends on:** R2.
 - [ ] **Change:** `GET` and `POST /bots/{id}/routines`, `GET`, revisioned `PUT` and `DELETE /routines/{id}`, `POST /routines/{id}/runs` (Run now), and `GET /routines/{id}/runs` (keyset pages, newest first; each run has its status, failure, lateness and the first message it posted). OpenAPI entries for each. `routine_lifecycle` and `routine_run` in `api-acceptance` call these routes in place of the document save.
 - [ ] **Unit:** route tests for 400 (bad cron, unknown zone), 401, 404 for a non-member, and 409 on a stale revision.

@@ -159,6 +159,11 @@ impl<H: Host> Routines for RigRuntime<H> {
     session.routines(bot).await.hosted()
   }
 
+  async fn routine(&self, caller: &H::Caller, routine: &RoutineId) -> Result<Routine> {
+    let session = self.host.session().await.hosted()?;
+    Self::reached(&session, caller, routine).await
+  }
+
   async fn run_routine_now(&self, caller: &H::Caller, routine: &RoutineId, run: RunId) -> Result<bool> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;

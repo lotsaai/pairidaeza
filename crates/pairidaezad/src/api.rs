@@ -1,6 +1,6 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, runs, search, tenancy, threads, workspace};
+use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, routines, runs, search, tenancy, threads, workspace};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
 use bot_runtime_rig::RigRuntime;
 use pairidaezad_engine::{Engine as HostedEngine, Identity, PostgresHost};
@@ -61,6 +61,7 @@ impl Api {
       .merge(bots::router())
       .merge(credentials::router())
       .merge(messages::router())
+      .merge(routines::router())
       .merge(runs::router())
       .merge(search::router())
       .merge(tenancy::router())
@@ -237,5 +238,31 @@ mod tests {
         .unwrap();
       assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
+  }
+
+  #[tokio::test]
+  async fn documentation_lists_every_routine_route_and_schema() {
+    let response = router()
+      .await
+      .oneshot(Request::builder().uri("/api/v1/openapi.json").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let listed = |path: &str, method: &str| document["paths"][path][method].is_object();
+    let routes = [
+      ("/api/v1/bots/{id}/routines", "get"),
+      ("/api/v1/bots/{id}/routines", "post"),
+      ("/api/v1/routines/{id}", "get"),
+      ("/api/v1/routines/{id}", "put"),
+      ("/api/v1/routines/{id}", "delete"),
+      ("/api/v1/routines/{id}/runs", "get"),
+      ("/api/v1/routines/{id}/runs", "post"),
+    ];
+    let schemas = ["Routine", "CreateRoutine", "SaveRoutine", "RunRoutine", "RoutineRun"];
+    assert!(routes.iter().all(|(path, method)| listed(path, method)), "{routes:?}");
+    assert!(
+      schemas.iter().all(|schema| document["components"]["schemas"][schema].is_object()),
+      "{schemas:?}"
+    );
   }
 }

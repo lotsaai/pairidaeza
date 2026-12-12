@@ -9,7 +9,7 @@ use std::{
 };
 
 use bot_runtime::{BotId, Error, PersonId, Result, Role, RunFailure, RunId, RunStatus, RunSummary, RunTrigger, TranscriptEntry};
-use protocol::{MessageAuthor, MessageBlock, ReplyPreview, RunError, RunState, RunUpdate, ThreadMessage};
+use protocol::{MessageAuthor, MessageBlock, ReplyPreview, RunState, RunUpdate, ThreadMessage};
 
 use crate::turn::Heard;
 
@@ -155,15 +155,7 @@ impl From<Shown> for RunUpdate {
       status: RunState::from(run.status),
       working: run.status.is_working(),
       waiting_on_user: run.status.is_waiting_on_user(),
-      error: (run.status == RunStatus::Failed).then(|| {
-        let failure = run.failure.unwrap_or(RunFailure::Internal);
-        RunError {
-          summary: failure.summary().to_owned(),
-          kind: failure.kind(),
-          recovery: failure.recovery(),
-          retryable: run.trigger.is_retryable() && failure.offers_retry(),
-        }
-      }),
+      error: (run.status == RunStatus::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(run.trigger)),
     }
   }
 }

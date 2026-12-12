@@ -1,8 +1,8 @@
 use axum::{
-  Json,
   extract::rejection::{JsonRejection, QueryRejection},
   http::StatusCode,
   response::{IntoResponse, Response},
+  Json,
 };
 use pairidaeza_cipher::Error as CipherError;
 use pairidaeza_search::Error as SearchError;
@@ -132,8 +132,26 @@ impl IntoResponse for Error {
         | EngineError::InvalidMessageId(_)
         | EngineError::MessageIdClock
         | EngineError::NotAsked
-        | EngineError::MissingKey,
+        | EngineError::MissingKey
+        | EngineError::InvalidRunId { .. }
+        | EngineError::RunIdVersion { .. },
       ) => (StatusCode::BAD_REQUEST, "Invalid request").into_response(),
+      Error::Engine(EngineError::Schedule(schedule)) => {
+        // The runtime's own words name the pattern or zone the caller sent, and nothing of the server.
+        let message = schedule.to_string();
+        (StatusCode::BAD_REQUEST, message).into_response()
+      }
+      Error::Engine(EngineError::RoutineConflict(routine)) => (StatusCode::CONFLICT, Json(*routine)).into_response(),
+      Error::Engine(EngineError::RoutineLimit { max }) => (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("A bot may have at most {max} active routines"),
+      )
+        .into_response(),
+      Error::Engine(EngineError::CreatorNotMember) => (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "The routine's creator is no longer a member of its space",
+      )
+        .into_response(),
       Error::Engine(EngineError::ModelRequired) => (StatusCode::UNPROCESSABLE_ENTITY, "Connect a model to chat").into_response(),
       Error::Engine(EngineError::NotFound | EngineError::UnknownId(_)) => StatusCode::NOT_FOUND.into_response(),
       Error::Engine(EngineError::Forbidden | EngineError::NotYours) => StatusCode::FORBIDDEN.into_response(),

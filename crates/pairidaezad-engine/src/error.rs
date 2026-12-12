@@ -1,6 +1,6 @@
 use bot_runtime::Error as RuntimeError;
-use protocol::{Organization, Space, StoredBot};
-use uuid::Uuid;
+use protocol::{Organization, Routine, Space, StoredBot};
+use uuid::{Error as UuidError, Uuid};
 
 /// Application operation failure.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +41,36 @@ pub enum Error {
   /// A different writer updated this bot.
   #[error("bot revision conflict")]
   Conflict(Box<StoredBot>),
+  /// A different writer updated this routine; it carries the routine as it is now.
+  #[error("routine revision conflict")]
+  RoutineConflict(Box<Routine>),
+  /// A routine's cron patterns or time zone cannot be read.
+  #[error("invalid schedule")]
+  Schedule(#[source] RuntimeError),
+  /// The bot already has as many active routines as a bot may.
+  #[error("a bot may have at most {max} active routines")]
+  RoutineLimit {
+    /// The most active routines a bot may have.
+    max: usize,
+  },
+  /// The routine's creator is no longer a member of its space, so it cannot be turned on.
+  #[error("the routine's creator is no longer a member of its space")]
+  CreatorNotMember,
+  /// A run identifier is not a UUID.
+  #[error("run identifier {id:?} is not a UUID")]
+  InvalidRunId {
+    /// The rejected text.
+    id: String,
+    /// The parse failure.
+    #[source]
+    source: UuidError,
+  },
+  /// A run identifier is a UUID of another version than 7.
+  #[error("run identifier {id:?} is not a UUIDv7")]
+  RunIdVersion {
+    /// The rejected text.
+    id: String,
+  },
   /// A stored membership role this version does not know.
   #[error(transparent)]
   UnknownRole(#[from] protocol::Error),
@@ -137,6 +167,13 @@ impl From<RuntimeError> for Error {
       RuntimeError::InvalidRelationship => Self::InvalidRelationship,
       RuntimeError::BotThread => Self::BotThread,
       RuntimeError::LeaseLost => Self::LeaseLost,
+      RuntimeError::RoutineLimit { max } => Self::RoutineLimit { max },
+      RuntimeError::CreatorNotMember => Self::CreatorNotMember,
+      RuntimeError::ScheduleEmpty
+      | RuntimeError::ScheduleZone { .. }
+      | RuntimeError::ScheduleSeconds { .. }
+      | RuntimeError::ScheduleCron { .. }
+      | RuntimeError::ScheduleNext { .. } => Self::Schedule(error),
       RuntimeError::IdSyntax { .. } => Self::UnknownId(error),
       RuntimeError::MessageIdSyntax { .. } | RuntimeError::MessageIdVersion { .. } => Self::InvalidMessageId(error),
       RuntimeError::Host(host) => match host.downcast::<Self>() {

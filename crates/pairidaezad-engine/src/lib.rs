@@ -10,6 +10,7 @@ mod error;
 mod host;
 mod ids;
 mod keys;
+mod routines;
 mod runs;
 mod tenancy;
 #[cfg(test)]
