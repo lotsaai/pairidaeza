@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, NewRun, PersonId, Queued, RetryableRun, Run,
-  RunFailure, RunId, RunStatus, RunStore, RunSummary, RunTrigger, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput, WorkerId,
+  BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, NewRun, PersonId, Queued, RetryableRun,
+  RoutineId, Run, RunFailure, RunId, RunStatus, RunStore, RunSummary, RunTrigger, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput,
+  WorkerId,
 };
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
@@ -173,6 +174,8 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .source_message_id(run.source.map(|id| *id.as_ref()))
       .reply_optional(run.may_stay_silent)
       .retry_of_run_id(run.retry_of.map(|id| *id.as_ref()))
+      .routine_id(run.fired.map(|fired| *fired.routine().as_ref()))
+      .slot_at(run.fired.and_then(|fired| fired.slot()).as_ref())
       .build()
       .query_opt(&self.client)
       .await?;
@@ -212,6 +215,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       trigger: row.trigger.parse().map_err(Error::UnknownRunValue)?,
       source: row.source_message_id.map(MessageId::from),
       may_stay_silent: row.reply_optional,
+      routine: row.routine_id.map(RoutineId::from),
     }))
   }
 

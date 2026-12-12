@@ -152,7 +152,8 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
   );
 }
 
-/** A message's box: the width bubbles stop at, and its actions. */
+/** A message's box: the width bubbles stop at, and its actions. A group, so a screen reader (and a test) finds a message's actions by the
+ * message they act on, named by its words. */
 function Frame(props: { chatId: string; message: ThreadMessage; mine?: boolean; card?: boolean; children: JSX.Element }) {
   // Each Frame reruns this cheap lookup when any message's flag changes, but only a change of this message's result reaches its bindings.
   const shown = computed(() => {
@@ -162,7 +163,7 @@ function Frame(props: { chatId: string; message: ThreadMessage; mine?: boolean; 
     return !beside() || !!hovered()[id] || !!reactOpen()[id] || !!moreOpen()[id] || !!copied()[id];
   });
   return (
-    <View testID={`message-${props.message.id}`} class={`w-full flex-row ${props.mine ? "justify-end" : "justify-start"}`}>
+    <View testID={`message-${props.message.id}`} role="group" class={`w-full flex-row ${props.mine ? "justify-end" : "justify-start"}`}>
       {/* Bubbles stop at 39rem, or at most 84% / 88% of the column, whichever is less; cards at 36rem. */}
       <View
         testID={props.message.role === "bot" && !isLive(props.chatId, props.message.id) ? "bot-reply" : undefined}

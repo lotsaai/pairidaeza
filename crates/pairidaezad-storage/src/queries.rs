@@ -6498,6 +6498,3121 @@ impl<'a> MarkThreadUnreadBuilder<'a, (Option<uuid::Uuid>, uuid::Uuid, Option<uui
     }
   }
 }
+pub struct InsertRoutineRow {
+  pub id: uuid::Uuid,
+}
+impl InsertRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct InsertRoutine<'a> {
+  id: uuid::Uuid,
+  bot_id: uuid::Uuid,
+  thread_id: uuid::Uuid,
+  created_by: uuid::Uuid,
+  name: &'a str,
+  instruction: &'a [u8],
+  crons: &'a [String],
+  timezone: &'a str,
+  active: bool,
+  next_run_at: Option<&'a jiff::Timestamp>,
+  last_run_at: Option<&'a jiff::Timestamp>,
+  failures: i32,
+  paused_at: Option<&'a jiff::Timestamp>,
+  revision: i64,
+  space_id: uuid::Uuid,
+}
+impl<'a> InsertRoutine<'a> {
+  pub const QUERY: &'static str = r"
+INSERT INTO routines (id, organization_id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active,
+  next_run_at, last_run_at, failures, paused_at, revision)
+SELECT $1::uuid, s.organization_id, s.id, $2::uuid, $3::uuid, $4::uuid,
+  $5, $6::bytea, $7::text[], $8, $9::boolean,
+  $10::timestamptz, $11::timestamptz, $12::int, $13::timestamptz,
+  $14::bigint
+FROM spaces s
+WHERE s.id = $15::uuid
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> InsertRoutine<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<InsertRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    InsertRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<InsertRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(InsertRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 15] {
+    [
+      &self.id,
+      &self.bot_id,
+      &self.thread_id,
+      &self.created_by,
+      &self.name,
+      &self.instruction,
+      &self.crons,
+      &self.timezone,
+      &self.active,
+      &self.next_run_at,
+      &self.last_run_at,
+      &self.failures,
+      &self.paused_at,
+      &self.revision,
+      &self.space_id,
+    ]
+  }
+}
+impl<'a> InsertRoutine<'a> {
+  pub const fn builder() -> InsertRoutineBuilder<'a, ((), (), (), (), (), (), (), (), (), (), (), (), (), (), ())> {
+    InsertRoutineBuilder {
+      fields: ((), (), (), (), (), (), (), (), (), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct InsertRoutineBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<
+  'a,
+  BotId,
+  ThreadId,
+  CreatedBy,
+  Name,
+  Instruction,
+  Crons,
+  Timezone,
+  Active,
+  NextRunAt,
+  LastRunAt,
+  Failures,
+  PausedAt,
+  Revision,
+  SpaceId,
+>
+  InsertRoutineBuilder<
+    'a,
+    (
+      (),
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn id(
+    self,
+    id: uuid::Uuid,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      (),
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      (),
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn bot_id(
+    self,
+    bot_id: uuid::Uuid,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      uuid::Uuid,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      (),
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      (),
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn thread_id(
+    self,
+    thread_id: uuid::Uuid,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      uuid::Uuid,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      (),
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      (),
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn created_by(
+    self,
+    created_by: uuid::Uuid,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      uuid::Uuid,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      (),
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      (),
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn name(
+    self,
+    name: &'a str,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      &'a str,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      (),
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      (),
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn instruction(
+    self,
+    instruction: &'a [u8],
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      &'a [u8],
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      (),
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      (),
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn crons(
+    self,
+    crons: &'a [String],
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      &'a [String],
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      (),
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      (),
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn timezone(
+    self,
+    timezone: &'a str,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      &'a str,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      (),
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, NextRunAt, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      (),
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn active(
+    self,
+    active: bool,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      bool,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      (),
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, LastRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      (),
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn next_run_at(
+    self,
+    next_run_at: Option<&'a jiff::Timestamp>,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      Option<&'a jiff::Timestamp>,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      (),
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      (),
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn last_run_at(
+    self,
+    last_run_at: Option<&'a jiff::Timestamp>,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Option<&'a jiff::Timestamp>,
+      Failures,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      (),
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, PausedAt, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      (),
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn failures(
+    self,
+    failures: i32,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      i32,
+      PausedAt,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      (),
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, Revision, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      (),
+      Revision,
+      SpaceId,
+    ),
+  >
+{
+  pub fn paused_at(
+    self,
+    paused_at: Option<&'a jiff::Timestamp>,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      Option<&'a jiff::Timestamp>,
+      Revision,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      (),
+      revision,
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, SpaceId>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      (),
+      SpaceId,
+    ),
+  >
+{
+  pub fn revision(
+    self,
+    revision: i64,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      i64,
+      SpaceId,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      (),
+      space_id,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, BotId, ThreadId, CreatedBy, Name, Instruction, Crons, Timezone, Active, NextRunAt, LastRunAt, Failures, PausedAt, Revision>
+  InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      (),
+    ),
+  >
+{
+  pub fn space_id(
+    self,
+    space_id: uuid::Uuid,
+  ) -> InsertRoutineBuilder<
+    'a,
+    (
+      Id,
+      BotId,
+      ThreadId,
+      CreatedBy,
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      LastRunAt,
+      Failures,
+      PausedAt,
+      Revision,
+      uuid::Uuid,
+    ),
+  > {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      (),
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRoutineBuilder {
+      fields: (
+        id,
+        bot_id,
+        thread_id,
+        created_by,
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        last_run_at,
+        failures,
+        paused_at,
+        revision,
+        space_id,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  InsertRoutineBuilder<
+    'a,
+    (
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      uuid::Uuid,
+      &'a str,
+      &'a [u8],
+      &'a [String],
+      &'a str,
+      bool,
+      Option<&'a jiff::Timestamp>,
+      Option<&'a jiff::Timestamp>,
+      i32,
+      Option<&'a jiff::Timestamp>,
+      i64,
+      uuid::Uuid,
+    ),
+  >
+{
+  pub fn build(self) -> InsertRoutine<'a> {
+    let (
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    ) = self.fields;
+    InsertRoutine {
+      id,
+      bot_id,
+      thread_id,
+      created_by,
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      last_run_at,
+      failures,
+      paused_at,
+      revision,
+      space_id,
+    }
+  }
+}
+pub struct UpdateRoutineRow {
+  pub revision: i64,
+}
+impl UpdateRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { revision: row.try_get(0)? })
+  }
+}
+pub struct UpdateRoutine<'a> {
+  name: &'a str,
+  instruction: &'a [u8],
+  crons: &'a [String],
+  timezone: &'a str,
+  active: bool,
+  next_run_at: Option<&'a jiff::Timestamp>,
+  failures: i32,
+  paused_at: Option<&'a jiff::Timestamp>,
+  id: uuid::Uuid,
+  revision: i64,
+}
+impl<'a> UpdateRoutine<'a> {
+  pub const QUERY: &'static str = r"UPDATE routines SET name = $1, instruction = $2::bytea, crons = $3::text[],
+  timezone = $4, active = $5::boolean, next_run_at = $6::timestamptz,
+  failures = $7::int, last_failure = CASE WHEN $7::int = 0 THEN NULL ELSE last_failure END,
+  paused_at = $8::timestamptz, revision = revision + 1, updated_at = now()
+WHERE id = $9::uuid AND revision = $10::bigint
+RETURNING revision";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> UpdateRoutine<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<UpdateRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    UpdateRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<UpdateRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(UpdateRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 10] {
+    [
+      &self.name,
+      &self.instruction,
+      &self.crons,
+      &self.timezone,
+      &self.active,
+      &self.next_run_at,
+      &self.failures,
+      &self.paused_at,
+      &self.id,
+      &self.revision,
+    ]
+  }
+}
+impl<'a> UpdateRoutine<'a> {
+  pub const fn builder() -> UpdateRoutineBuilder<'a, ((), (), (), (), (), (), (), (), (), ())> {
+    UpdateRoutineBuilder {
+      fields: ((), (), (), (), (), (), (), (), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct UpdateRoutineBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<
+    'a,
+    (
+      (),
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  >
+{
+  pub fn name(
+    self,
+    name: &'a str,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      &'a str,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  > {
+    let ((), instruction, crons, timezone, active, next_run_at, failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, (), Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision)>
+{
+  pub fn instruction(
+    self,
+    instruction: &'a [u8],
+  ) -> UpdateRoutineBuilder<'a, (Name, &'a [u8], Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision)> {
+    let (name, (), crons, timezone, active, next_run_at, failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, (), Timezone, Active, NextRunAt, Failures, PausedAt, Id, Revision)>
+{
+  pub fn crons(
+    self,
+    crons: &'a [String],
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      &'a [String],
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  > {
+    let (name, instruction, (), timezone, active, next_run_at, failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Active, NextRunAt, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, (), Active, NextRunAt, Failures, PausedAt, Id, Revision)>
+{
+  pub fn timezone(
+    self,
+    timezone: &'a str,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      &'a str,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  > {
+    let (name, instruction, crons, (), active, next_run_at, failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, NextRunAt, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, (), NextRunAt, Failures, PausedAt, Id, Revision)>
+{
+  pub fn active(
+    self,
+    active: bool,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      bool,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  > {
+    let (name, instruction, crons, timezone, (), next_run_at, failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, Active, Failures, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, (), Failures, PausedAt, Id, Revision)>
+{
+  pub fn next_run_at(
+    self,
+    next_run_at: Option<&'a jiff::Timestamp>,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      Option<&'a jiff::Timestamp>,
+      Failures,
+      PausedAt,
+      Id,
+      Revision,
+    ),
+  > {
+    let (name, instruction, crons, timezone, active, (), failures, paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, Active, NextRunAt, PausedAt, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, NextRunAt, (), PausedAt, Id, Revision)>
+{
+  pub fn failures(
+    self,
+    failures: i32,
+  ) -> UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, NextRunAt, i32, PausedAt, Id, Revision)> {
+    let (name, instruction, crons, timezone, active, next_run_at, (), paused_at, id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, Id, Revision>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, (), Id, Revision)>
+{
+  pub fn paused_at(
+    self,
+    paused_at: Option<&'a jiff::Timestamp>,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      Option<&'a jiff::Timestamp>,
+      Id,
+      Revision,
+    ),
+  > {
+    let (name, instruction, crons, timezone, active, next_run_at, failures, (), id, revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Revision>
+  UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      (),
+      Revision,
+    ),
+  >
+{
+  pub fn id(
+    self,
+    id: uuid::Uuid,
+  ) -> UpdateRoutineBuilder<
+    'a,
+    (
+      Name,
+      Instruction,
+      Crons,
+      Timezone,
+      Active,
+      NextRunAt,
+      Failures,
+      PausedAt,
+      uuid::Uuid,
+      Revision,
+    ),
+  > {
+    let (name, instruction, crons, timezone, active, next_run_at, failures, paused_at, (), revision) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id>
+  UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, ())>
+{
+  pub fn revision(
+    self,
+    revision: i64,
+  ) -> UpdateRoutineBuilder<'a, (Name, Instruction, Crons, Timezone, Active, NextRunAt, Failures, PausedAt, Id, i64)> {
+    let (name, instruction, crons, timezone, active, next_run_at, failures, paused_at, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    UpdateRoutineBuilder {
+      fields: (
+        name,
+        instruction,
+        crons,
+        timezone,
+        active,
+        next_run_at,
+        failures,
+        paused_at,
+        id,
+        revision,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a>
+  UpdateRoutineBuilder<
+    'a,
+    (
+      &'a str,
+      &'a [u8],
+      &'a [String],
+      &'a str,
+      bool,
+      Option<&'a jiff::Timestamp>,
+      i32,
+      Option<&'a jiff::Timestamp>,
+      uuid::Uuid,
+      i64,
+    ),
+  >
+{
+  pub fn build(self) -> UpdateRoutine<'a> {
+    let (name, instruction, crons, timezone, active, next_run_at, failures, paused_at, id, revision) = self.fields;
+    UpdateRoutine {
+      name,
+      instruction,
+      crons,
+      timezone,
+      active,
+      next_run_at,
+      failures,
+      paused_at,
+      id,
+      revision,
+    }
+  }
+}
+pub struct DeleteRoutineRow {
+  pub id: uuid::Uuid,
+}
+impl DeleteRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct DeleteRoutine {
+  id: uuid::Uuid,
+}
+impl DeleteRoutine {
+  pub const QUERY: &'static str = r"DELETE FROM routines WHERE id = $1::uuid
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl DeleteRoutine {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<DeleteRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    DeleteRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<DeleteRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(DeleteRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.id]
+  }
+}
+impl DeleteRoutine {
+  pub const fn builder() -> DeleteRoutineBuilder<'static, ((),)> {
+    DeleteRoutineBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct DeleteRoutineBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> DeleteRoutineBuilder<'a, ((),)> {
+  pub fn id(self, id: uuid::Uuid) -> DeleteRoutineBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    DeleteRoutineBuilder { fields: (id,), _phantom }
+  }
+}
+impl<'a> DeleteRoutineBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> DeleteRoutine {
+    let (id,) = self.fields;
+    DeleteRoutine { id }
+  }
+}
+pub struct GetRoutineRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
+  pub name: String,
+  pub instruction: Vec<u8>,
+  pub crons: Vec<String>,
+  pub timezone: String,
+  pub active: bool,
+  pub next_run_at: Option<jiff::Timestamp>,
+  pub last_run_at: Option<jiff::Timestamp>,
+  pub failures: i32,
+  pub paused_at: Option<jiff::Timestamp>,
+  pub revision: i64,
+}
+impl GetRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      bot_id: row.try_get(2)?,
+      thread_id: row.try_get(3)?,
+      created_by: row.try_get(4)?,
+      name: row.try_get(5)?,
+      instruction: row.try_get(6)?,
+      crons: row.try_get(7)?,
+      timezone: row.try_get(8)?,
+      active: row.try_get(9)?,
+      next_run_at: row.try_get(10)?,
+      last_run_at: row.try_get(11)?,
+      failures: row.try_get(12)?,
+      paused_at: row.try_get(13)?,
+      revision: row.try_get(14)?,
+    })
+  }
+}
+pub struct GetRoutine {
+  id: uuid::Uuid,
+}
+impl GetRoutine {
+  pub const QUERY: &'static str = r"SELECT id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active, next_run_at, last_run_at, failures,
+  paused_at, revision
+FROM routines
+WHERE id = $1::uuid";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl GetRoutine {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.id]
+  }
+}
+impl GetRoutine {
+  pub const fn builder() -> GetRoutineBuilder<'static, ((),)> {
+    GetRoutineBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetRoutineBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetRoutineBuilder<'a, ((),)> {
+  pub fn id(self, id: uuid::Uuid) -> GetRoutineBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    GetRoutineBuilder { fields: (id,), _phantom }
+  }
+}
+impl<'a> GetRoutineBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> GetRoutine {
+    let (id,) = self.fields;
+    GetRoutine { id }
+  }
+}
+pub struct ListBotRoutinesRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
+  pub name: String,
+  pub instruction: Vec<u8>,
+  pub crons: Vec<String>,
+  pub timezone: String,
+  pub active: bool,
+  pub next_run_at: Option<jiff::Timestamp>,
+  pub last_run_at: Option<jiff::Timestamp>,
+  pub failures: i32,
+  pub paused_at: Option<jiff::Timestamp>,
+  pub revision: i64,
+}
+impl ListBotRoutinesRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      bot_id: row.try_get(2)?,
+      thread_id: row.try_get(3)?,
+      created_by: row.try_get(4)?,
+      name: row.try_get(5)?,
+      instruction: row.try_get(6)?,
+      crons: row.try_get(7)?,
+      timezone: row.try_get(8)?,
+      active: row.try_get(9)?,
+      next_run_at: row.try_get(10)?,
+      last_run_at: row.try_get(11)?,
+      failures: row.try_get(12)?,
+      paused_at: row.try_get(13)?,
+      revision: row.try_get(14)?,
+    })
+  }
+}
+pub struct ListBotRoutines {
+  bot_id: uuid::Uuid,
+}
+impl ListBotRoutines {
+  pub const QUERY: &'static str = r"SELECT id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active, next_run_at, last_run_at, failures,
+  paused_at, revision
+FROM routines
+WHERE bot_id = $1::uuid
+ORDER BY created_at, id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListBotRoutines {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListBotRoutinesRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListBotRoutinesRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.bot_id]
+  }
+}
+impl ListBotRoutines {
+  pub const fn builder() -> ListBotRoutinesBuilder<'static, ((),)> {
+    ListBotRoutinesBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListBotRoutinesBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ListBotRoutinesBuilder<'a, ((),)> {
+  pub fn bot_id(self, bot_id: uuid::Uuid) -> ListBotRoutinesBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    ListBotRoutinesBuilder {
+      fields: (bot_id,),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListBotRoutinesBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ListBotRoutines {
+    let (bot_id,) = self.fields;
+    ListBotRoutines { bot_id }
+  }
+}
+pub struct ClaimDueRoutineRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub created_by: uuid::Uuid,
+  pub name: String,
+  pub instruction: Vec<u8>,
+  pub crons: Vec<String>,
+  pub timezone: String,
+  pub active: bool,
+  pub next_run_at: Option<jiff::Timestamp>,
+  pub last_run_at: Option<jiff::Timestamp>,
+  pub failures: i32,
+  pub paused_at: Option<jiff::Timestamp>,
+  pub revision: i64,
+}
+impl ClaimDueRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      bot_id: row.try_get(2)?,
+      thread_id: row.try_get(3)?,
+      created_by: row.try_get(4)?,
+      name: row.try_get(5)?,
+      instruction: row.try_get(6)?,
+      crons: row.try_get(7)?,
+      timezone: row.try_get(8)?,
+      active: row.try_get(9)?,
+      next_run_at: row.try_get(10)?,
+      last_run_at: row.try_get(11)?,
+      failures: row.try_get(12)?,
+      paused_at: row.try_get(13)?,
+      revision: row.try_get(14)?,
+    })
+  }
+}
+pub struct ClaimDueRoutine<'a> {
+  now: &'a jiff::Timestamp,
+  statuses: &'a [String],
+}
+impl<'a> ClaimDueRoutine<'a> {
+  pub const QUERY: &'static str = r"SELECT r.id, r.space_id, r.bot_id, r.thread_id, r.created_by, r.name, r.instruction, r.crons, r.timezone, r.active, r.next_run_at,
+  r.last_run_at, r.failures, r.paused_at, r.revision
+FROM routines r
+JOIN threads t ON t.id = r.thread_id
+WHERE r.active AND r.next_run_at <= $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM runs x WHERE x.routine_id = r.id AND x.status = ANY($2::text[]))
+ORDER BY r.next_run_at
+LIMIT 1
+FOR UPDATE OF r, t SKIP LOCKED";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ClaimDueRoutine<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ClaimDueRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ClaimDueRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ClaimDueRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ClaimDueRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.now, &self.statuses]
+  }
+}
+impl<'a> ClaimDueRoutine<'a> {
+  pub const fn builder() -> ClaimDueRoutineBuilder<'a, ((), ())> {
+    ClaimDueRoutineBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ClaimDueRoutineBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> ClaimDueRoutineBuilder<'a, ((), Statuses)> {
+  pub fn now(self, now: &'a jiff::Timestamp) -> ClaimDueRoutineBuilder<'a, (&'a jiff::Timestamp, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    ClaimDueRoutineBuilder {
+      fields: (now, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, Now> ClaimDueRoutineBuilder<'a, (Now, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> ClaimDueRoutineBuilder<'a, (Now, &'a [String])> {
+    let (now, ()) = self.fields;
+    let _phantom = self._phantom;
+    ClaimDueRoutineBuilder {
+      fields: (now, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> ClaimDueRoutineBuilder<'a, (&'a jiff::Timestamp, &'a [String])> {
+  pub fn build(self) -> ClaimDueRoutine<'a> {
+    let (now, statuses) = self.fields;
+    ClaimDueRoutine { now, statuses }
+  }
+}
+pub struct RecordRoutineFireRow {
+  pub id: uuid::Uuid,
+}
+impl RecordRoutineFireRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct RecordRoutineFire<'a> {
+  slot: &'a jiff::Timestamp,
+  next_run_at: &'a jiff::Timestamp,
+  id: uuid::Uuid,
+}
+impl<'a> RecordRoutineFire<'a> {
+  pub const QUERY: &'static str = r"UPDATE routines SET last_run_at = $1::timestamptz, next_run_at = $2::timestamptz, updated_at = now()
+WHERE id = $3::uuid AND active AND next_run_at = $1::timestamptz
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> RecordRoutineFire<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<RecordRoutineFireRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    RecordRoutineFireRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<RecordRoutineFireRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(RecordRoutineFireRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.slot, &self.next_run_at, &self.id]
+  }
+}
+impl<'a> RecordRoutineFire<'a> {
+  pub const fn builder() -> RecordRoutineFireBuilder<'a, ((), (), ())> {
+    RecordRoutineFireBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct RecordRoutineFireBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, NextRunAt, Id> RecordRoutineFireBuilder<'a, ((), NextRunAt, Id)> {
+  pub fn slot(self, slot: &'a jiff::Timestamp) -> RecordRoutineFireBuilder<'a, (&'a jiff::Timestamp, NextRunAt, Id)> {
+    let ((), next_run_at, id) = self.fields;
+    let _phantom = self._phantom;
+    RecordRoutineFireBuilder {
+      fields: (slot, next_run_at, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Slot, Id> RecordRoutineFireBuilder<'a, (Slot, (), Id)> {
+  pub fn next_run_at(self, next_run_at: &'a jiff::Timestamp) -> RecordRoutineFireBuilder<'a, (Slot, &'a jiff::Timestamp, Id)> {
+    let (slot, (), id) = self.fields;
+    let _phantom = self._phantom;
+    RecordRoutineFireBuilder {
+      fields: (slot, next_run_at, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Slot, NextRunAt> RecordRoutineFireBuilder<'a, (Slot, NextRunAt, ())> {
+  pub fn id(self, id: uuid::Uuid) -> RecordRoutineFireBuilder<'a, (Slot, NextRunAt, uuid::Uuid)> {
+    let (slot, next_run_at, ()) = self.fields;
+    let _phantom = self._phantom;
+    RecordRoutineFireBuilder {
+      fields: (slot, next_run_at, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> RecordRoutineFireBuilder<'a, (&'a jiff::Timestamp, &'a jiff::Timestamp, uuid::Uuid)> {
+  pub fn build(self) -> RecordRoutineFire<'a> {
+    let (slot, next_run_at, id) = self.fields;
+    RecordRoutineFire { slot, next_run_at, id }
+  }
+}
+pub struct RecordRoutineFailureRow {
+  pub failures: i32,
+}
+impl RecordRoutineFailureRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { failures: row.try_get(0)? })
+  }
+}
+pub struct RecordRoutineFailure<'a> {
+  failure: Option<&'a str>,
+  id: uuid::Uuid,
+}
+impl<'a> RecordRoutineFailure<'a> {
+  pub const QUERY: &'static str = r"UPDATE routines SET failures = CASE WHEN last_failure = $1 THEN failures + 1 ELSE 1 END, last_failure = $1,
+  updated_at = now()
+WHERE id = $2::uuid
+RETURNING failures";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> RecordRoutineFailure<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<RecordRoutineFailureRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    RecordRoutineFailureRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<RecordRoutineFailureRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(RecordRoutineFailureRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.failure, &self.id]
+  }
+}
+impl<'a> RecordRoutineFailure<'a> {
+  pub const fn builder() -> RecordRoutineFailureBuilder<'a, ((), ())> {
+    RecordRoutineFailureBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct RecordRoutineFailureBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id> RecordRoutineFailureBuilder<'a, ((), Id)> {
+  pub fn failure(self, failure: Option<&'a str>) -> RecordRoutineFailureBuilder<'a, (Option<&'a str>, Id)> {
+    let ((), id) = self.fields;
+    let _phantom = self._phantom;
+    RecordRoutineFailureBuilder {
+      fields: (failure, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, Failure> RecordRoutineFailureBuilder<'a, (Failure, ())> {
+  pub fn id(self, id: uuid::Uuid) -> RecordRoutineFailureBuilder<'a, (Failure, uuid::Uuid)> {
+    let (failure, ()) = self.fields;
+    let _phantom = self._phantom;
+    RecordRoutineFailureBuilder {
+      fields: (failure, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> RecordRoutineFailureBuilder<'a, (Option<&'a str>, uuid::Uuid)> {
+  pub fn build(self) -> RecordRoutineFailure<'a> {
+    let (failure, id) = self.fields;
+    RecordRoutineFailure { failure, id }
+  }
+}
+pub struct ResetRoutineFailuresRow {
+  pub id: uuid::Uuid,
+}
+impl ResetRoutineFailuresRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct ResetRoutineFailures {
+  id: uuid::Uuid,
+}
+impl ResetRoutineFailures {
+  pub const QUERY: &'static str = r"UPDATE routines SET failures = 0, last_failure = NULL, paused_at = NULL, updated_at = now()
+WHERE id = $1::uuid
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ResetRoutineFailures {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ResetRoutineFailuresRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ResetRoutineFailuresRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ResetRoutineFailuresRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ResetRoutineFailuresRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 1] {
+    [&self.id]
+  }
+}
+impl ResetRoutineFailures {
+  pub const fn builder() -> ResetRoutineFailuresBuilder<'static, ((),)> {
+    ResetRoutineFailuresBuilder {
+      fields: ((),),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ResetRoutineFailuresBuilder<'a, Fields = ((),)> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ResetRoutineFailuresBuilder<'a, ((),)> {
+  pub fn id(self, id: uuid::Uuid) -> ResetRoutineFailuresBuilder<'a, (uuid::Uuid,)> {
+    let ((),) = self.fields;
+    let _phantom = self._phantom;
+    ResetRoutineFailuresBuilder { fields: (id,), _phantom }
+  }
+}
+impl<'a> ResetRoutineFailuresBuilder<'a, (uuid::Uuid,)> {
+  pub fn build(self) -> ResetRoutineFailures {
+    let (id,) = self.fields;
+    ResetRoutineFailures { id }
+  }
+}
+pub struct PauseRoutineRow {
+  pub id: uuid::Uuid,
+}
+impl PauseRoutineRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct PauseRoutine<'a> {
+  paused_at: &'a jiff::Timestamp,
+  id: uuid::Uuid,
+}
+impl<'a> PauseRoutine<'a> {
+  pub const QUERY: &'static str = r"UPDATE routines SET active = false, next_run_at = NULL, paused_at = $1::timestamptz, updated_at = now()
+WHERE id = $2::uuid
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> PauseRoutine<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<PauseRoutineRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    PauseRoutineRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<PauseRoutineRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(PauseRoutineRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.paused_at, &self.id]
+  }
+}
+impl<'a> PauseRoutine<'a> {
+  pub const fn builder() -> PauseRoutineBuilder<'a, ((), ())> {
+    PauseRoutineBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct PauseRoutineBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id> PauseRoutineBuilder<'a, ((), Id)> {
+  pub fn paused_at(self, paused_at: &'a jiff::Timestamp) -> PauseRoutineBuilder<'a, (&'a jiff::Timestamp, Id)> {
+    let ((), id) = self.fields;
+    let _phantom = self._phantom;
+    PauseRoutineBuilder {
+      fields: (paused_at, id),
+      _phantom,
+    }
+  }
+}
+impl<'a, PausedAt> PauseRoutineBuilder<'a, (PausedAt, ())> {
+  pub fn id(self, id: uuid::Uuid) -> PauseRoutineBuilder<'a, (PausedAt, uuid::Uuid)> {
+    let (paused_at, ()) = self.fields;
+    let _phantom = self._phantom;
+    PauseRoutineBuilder {
+      fields: (paused_at, id),
+      _phantom,
+    }
+  }
+}
+impl<'a> PauseRoutineBuilder<'a, (&'a jiff::Timestamp, uuid::Uuid)> {
+  pub fn build(self) -> PauseRoutine<'a> {
+    let (paused_at, id) = self.fields;
+    PauseRoutine { paused_at, id }
+  }
+}
+pub struct CancelRoutineRunsRow {
+  pub id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+}
+impl CancelRoutineRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      bot_id: row.try_get(1)?,
+    })
+  }
+}
+pub struct CancelRoutineRuns<'a> {
+  routine_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> CancelRoutineRuns<'a> {
+  pub const QUERY: &'static str = r"WITH cancelled AS (
+  UPDATE runs r SET status = 'cancelled', completed_at = now(), lease_owner = NULL, lease_expires_at = NULL, wake_at = NULL,
+    updated_at = now()
+  WHERE r.routine_id = $1::uuid AND r.status = ANY($2::text[])
+  RETURNING r.id, r.bot_id, r.task_id
+), attempts AS (
+  UPDATE run_attempts SET status = 'cancelled', finished_at = now()
+  WHERE run_id IN (SELECT id FROM cancelled) AND status = 'running'
+), tasks AS (
+  UPDATE tasks SET status = 'cancelled', updated_at = now() WHERE id IN (SELECT task_id FROM cancelled)
+)
+SELECT id, bot_id FROM cancelled";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> CancelRoutineRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<CancelRoutineRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| CancelRoutineRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.routine_id, &self.statuses]
+  }
+}
+impl<'a> CancelRoutineRuns<'a> {
+  pub const fn builder() -> CancelRoutineRunsBuilder<'a, ((), ())> {
+    CancelRoutineRunsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct CancelRoutineRunsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> CancelRoutineRunsBuilder<'a, ((), Statuses)> {
+  pub fn routine_id(self, routine_id: uuid::Uuid) -> CancelRoutineRunsBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    CancelRoutineRunsBuilder {
+      fields: (routine_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, RoutineId> CancelRoutineRunsBuilder<'a, (RoutineId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> CancelRoutineRunsBuilder<'a, (RoutineId, &'a [String])> {
+    let (routine_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    CancelRoutineRunsBuilder {
+      fields: (routine_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> CancelRoutineRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> CancelRoutineRuns<'a> {
+    let (routine_id, statuses) = self.fields;
+    CancelRoutineRuns { routine_id, statuses }
+  }
+}
+pub struct ListRoutineRunsRow {
+  pub id: uuid::Uuid,
+  pub status: String,
+  pub error_kind: Option<String>,
+  pub slot_at: Option<jiff::Timestamp>,
+  pub late: bool,
+  pub first_message_id: Option<uuid::Uuid>,
+}
+impl ListRoutineRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      status: row.try_get(1)?,
+      error_kind: row.try_get(2)?,
+      slot_at: row.try_get(3)?,
+      late: row.try_get(4)?,
+      first_message_id: row.try_get(5)?,
+    })
+  }
+}
+pub struct ListRoutineRuns {
+  routine_id: uuid::Uuid,
+  before: Option<uuid::Uuid>,
+  page_limit: i64,
+}
+impl ListRoutineRuns {
+  pub const QUERY: &'static str = r"SELECT DISTINCT ON (r.id) r.id, r.status, r.error_kind, r.slot_at,
+  (r.slot_at IS NOT NULL AND r.created_at > r.slot_at + interval '1 minute')::boolean AS late, m.id AS first_message_id
+FROM runs r
+LEFT JOIN messages m ON m.run_id = r.id
+WHERE r.routine_id = $1::uuid AND ($2::uuid IS NULL OR r.id < $2::uuid)
+ORDER BY r.id DESC, m.id
+LIMIT $3::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListRoutineRuns {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListRoutineRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListRoutineRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.routine_id, &self.before, &self.page_limit]
+  }
+}
+impl ListRoutineRuns {
+  pub const fn builder() -> ListRoutineRunsBuilder<'static, ((), (), ())> {
+    ListRoutineRunsBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListRoutineRunsBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Before, PageLimit> ListRoutineRunsBuilder<'a, ((), Before, PageLimit)> {
+  pub fn routine_id(self, routine_id: uuid::Uuid) -> ListRoutineRunsBuilder<'a, (uuid::Uuid, Before, PageLimit)> {
+    let ((), before, page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListRoutineRunsBuilder {
+      fields: (routine_id, before, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, RoutineId, PageLimit> ListRoutineRunsBuilder<'a, (RoutineId, (), PageLimit)> {
+  pub fn before(self, before: Option<uuid::Uuid>) -> ListRoutineRunsBuilder<'a, (RoutineId, Option<uuid::Uuid>, PageLimit)> {
+    let (routine_id, (), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListRoutineRunsBuilder {
+      fields: (routine_id, before, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, RoutineId, Before> ListRoutineRunsBuilder<'a, (RoutineId, Before, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListRoutineRunsBuilder<'a, (RoutineId, Before, i64)> {
+    let (routine_id, before, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListRoutineRunsBuilder {
+      fields: (routine_id, before, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListRoutineRunsBuilder<'a, (uuid::Uuid, Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListRoutineRuns {
+    let (routine_id, before, page_limit) = self.fields;
+    ListRoutineRuns {
+      routine_id,
+      before,
+      page_limit,
+    }
+  }
+}
+pub struct ListSealedRoutineInstructionsRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub instruction: Vec<u8>,
+}
+impl ListSealedRoutineInstructionsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      thread_id: row.try_get(2)?,
+      instruction: row.try_get(3)?,
+    })
+  }
+}
+pub struct ListSealedRoutineInstructions {
+  after: Option<uuid::Uuid>,
+  page_limit: i64,
+}
+impl ListSealedRoutineInstructions {
+  pub const QUERY: &'static str = r"SELECT id, space_id, thread_id, instruction FROM routines
+WHERE $1::uuid IS NULL OR id > $1::uuid
+ORDER BY id
+LIMIT $2::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl ListSealedRoutineInstructions {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListSealedRoutineInstructionsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListSealedRoutineInstructionsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.after, &self.page_limit]
+  }
+}
+impl ListSealedRoutineInstructions {
+  pub const fn builder() -> ListSealedRoutineInstructionsBuilder<'static, ((), ())> {
+    ListSealedRoutineInstructionsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListSealedRoutineInstructionsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, PageLimit> ListSealedRoutineInstructionsBuilder<'a, ((), PageLimit)> {
+  pub fn after(self, after: Option<uuid::Uuid>) -> ListSealedRoutineInstructionsBuilder<'a, (Option<uuid::Uuid>, PageLimit)> {
+    let ((), page_limit) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedRoutineInstructionsBuilder {
+      fields: (after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a, After> ListSealedRoutineInstructionsBuilder<'a, (After, ())> {
+  pub fn page_limit(self, page_limit: i64) -> ListSealedRoutineInstructionsBuilder<'a, (After, i64)> {
+    let (after, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListSealedRoutineInstructionsBuilder {
+      fields: (after, page_limit),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListSealedRoutineInstructionsBuilder<'a, (Option<uuid::Uuid>, i64)> {
+  pub fn build(self) -> ListSealedRoutineInstructions {
+    let (after, page_limit) = self.fields;
+    ListSealedRoutineInstructions { after, page_limit }
+  }
+}
+pub struct ResealRoutineInstructionRow {
+  pub id: uuid::Uuid,
+}
+impl ResealRoutineInstructionRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self { id: row.try_get(0)? })
+  }
+}
+pub struct ResealRoutineInstruction<'a> {
+  instruction: &'a [u8],
+  id: uuid::Uuid,
+  previous: &'a [u8],
+}
+impl<'a> ResealRoutineInstruction<'a> {
+  pub const QUERY: &'static str = r"UPDATE routines SET instruction = $1::bytea WHERE id = $2::uuid AND instruction = $3::bytea
+RETURNING id";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ResealRoutineInstruction<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<ResealRoutineInstructionRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    ResealRoutineInstructionRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<ResealRoutineInstructionRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(ResealRoutineInstructionRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.instruction, &self.id, &self.previous]
+  }
+}
+impl<'a> ResealRoutineInstruction<'a> {
+  pub const fn builder() -> ResealRoutineInstructionBuilder<'a, ((), (), ())> {
+    ResealRoutineInstructionBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ResealRoutineInstructionBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Id, Previous> ResealRoutineInstructionBuilder<'a, ((), Id, Previous)> {
+  pub fn instruction(self, instruction: &'a [u8]) -> ResealRoutineInstructionBuilder<'a, (&'a [u8], Id, Previous)> {
+    let ((), id, previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealRoutineInstructionBuilder {
+      fields: (instruction, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, Instruction, Previous> ResealRoutineInstructionBuilder<'a, (Instruction, (), Previous)> {
+  pub fn id(self, id: uuid::Uuid) -> ResealRoutineInstructionBuilder<'a, (Instruction, uuid::Uuid, Previous)> {
+    let (instruction, (), previous) = self.fields;
+    let _phantom = self._phantom;
+    ResealRoutineInstructionBuilder {
+      fields: (instruction, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a, Instruction, Id> ResealRoutineInstructionBuilder<'a, (Instruction, Id, ())> {
+  pub fn previous(self, previous: &'a [u8]) -> ResealRoutineInstructionBuilder<'a, (Instruction, Id, &'a [u8])> {
+    let (instruction, id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ResealRoutineInstructionBuilder {
+      fields: (instruction, id, previous),
+      _phantom,
+    }
+  }
+}
+impl<'a> ResealRoutineInstructionBuilder<'a, (&'a [u8], uuid::Uuid, &'a [u8])> {
+  pub fn build(self) -> ResealRoutineInstruction<'a> {
+    let (instruction, id, previous) = self.fields;
+    ResealRoutineInstruction { instruction, id, previous }
+  }
+}
 pub struct LockThreadRow {
   pub id: uuid::Uuid,
   pub organization_id: uuid::Uuid,
@@ -7134,13 +10249,15 @@ pub struct InsertRun<'a> {
   source_message_id: Option<uuid::Uuid>,
   reply_optional: bool,
   retry_of_run_id: Option<uuid::Uuid>,
+  routine_id: Option<uuid::Uuid>,
+  slot_at: Option<&'a jiff::Timestamp>,
 }
 impl<'a> InsertRun<'a> {
   pub const QUERY: &'static str = r"INSERT INTO runs (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, status, trigger, source_message_id, reply_optional,
-  retry_of_run_id)
+  retry_of_run_id, routine_id, slot_at)
 VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid,
   $7, 'queued', $8, $9::uuid, $10::boolean,
-  $11::uuid)
+  $11::uuid, $12::uuid, $13::timestamptz)
 ON CONFLICT DO NOTHING
 RETURNING id";
   pub fn query_str(&self) -> &str {
@@ -7173,7 +10290,7 @@ impl<'a> InsertRun<'a> {
   ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
     client.prepare_cached(self.query_str()).await
   }
-  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 11] {
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 13] {
     [
       &self.id,
       &self.organization_id,
@@ -7186,22 +10303,24 @@ impl<'a> InsertRun<'a> {
       &self.source_message_id,
       &self.reply_optional,
       &self.retry_of_run_id,
+      &self.routine_id,
+      &self.slot_at,
     ]
   }
 }
 impl<'a> InsertRun<'a> {
-  pub const fn builder() -> InsertRunBuilder<'a, ((), (), (), (), (), (), (), (), (), (), ())> {
+  pub const fn builder() -> InsertRunBuilder<'a, ((), (), (), (), (), (), (), (), (), (), (), (), ())> {
     InsertRunBuilder {
-      fields: ((), (), (), (), (), (), (), (), (), (), ()),
+      fields: ((), (), (), (), (), (), (), (), (), (), (), (), ()),
       _phantom: std::marker::PhantomData,
     }
   }
 }
-pub struct InsertRunBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), ())> {
+pub struct InsertRunBuilder<'a, Fields = ((), (), (), (), (), (), (), (), (), (), (), (), ())> {
   fields: Fields,
   _phantom: std::marker::PhantomData<&'a ()>,
 }
-impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7216,6 +10335,8 @@ impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, Sour
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7236,10 +10357,25 @@ impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, Sour
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let ((), organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      (),
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7254,12 +10390,14 @@ impl<'a, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, Sour
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7274,6 +10412,8 @@ impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId,
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7294,9 +10434,25 @@ impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId,
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, (), space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) = self.fields;
+    let (
+      id,
+      (),
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7311,12 +10467,14 @@ impl<'a, Id, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId,
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7331,6 +10489,8 @@ impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMes
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7351,10 +10511,25 @@ impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMes
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, (), thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      (),
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7369,12 +10544,14 @@ impl<'a, Id, OrganizationId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMes
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7389,6 +10566,8 @@ impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMess
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7409,10 +10588,25 @@ impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMess
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, (), bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      (),
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7427,12 +10621,14 @@ impl<'a, Id, OrganizationId, SpaceId, BotId, TaskId, UserId, Trigger, SourceMess
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7447,6 +10643,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceM
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7467,10 +10665,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceM
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, (), task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      (),
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7485,12 +10698,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, TaskId, UserId, Trigger, SourceM
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7505,6 +10720,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMe
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7525,10 +10742,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMe
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, (), user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      (),
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7543,12 +10775,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, UserId, Trigger, SourceMe
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7563,6 +10797,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMe
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7583,10 +10819,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMe
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, (), trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      (),
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7601,12 +10852,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, Trigger, SourceMe
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMessageId, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7621,6 +10874,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMes
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7641,10 +10896,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMes
       SourceMessageId,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, (), source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      (),
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7659,12 +10929,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, SourceMes
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, ReplyOptional, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, ReplyOptional, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7679,6 +10951,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       (),
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7699,9 +10973,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       Option<uuid::Uuid>,
       ReplyOptional,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, (), reply_optional, retry_of_run_id) = self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      (),
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7716,12 +11006,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, RetryOfRunId>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, RetryOfRunId, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7736,6 +11028,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       SourceMessageId,
       (),
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7756,9 +11050,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       SourceMessageId,
       bool,
       RetryOfRunId,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, (), retry_of_run_id) = self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      (),
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7773,12 +11083,14 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
   }
 }
-impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional>
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RoutineId, SlotAt>
   InsertRunBuilder<
     'a,
     (
@@ -7793,6 +11105,8 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       SourceMessageId,
       ReplyOptional,
       (),
+      RoutineId,
+      SlotAt,
     ),
   >
 {
@@ -7813,9 +11127,25 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
       SourceMessageId,
       ReplyOptional,
       Option<uuid::Uuid>,
+      RoutineId,
+      SlotAt,
     ),
   > {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, ()) = self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      (),
+      routine_id,
+      slot_at,
+    ) = self.fields;
     let _phantom = self._phantom;
     InsertRunBuilder {
       fields: (
@@ -7830,6 +11160,162 @@ impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, 
         source_message_id,
         reply_optional,
         retry_of_run_id,
+        routine_id,
+        slot_at,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, SlotAt>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+      (),
+      SlotAt,
+    ),
+  >
+{
+  pub fn routine_id(
+    self,
+    routine_id: Option<uuid::Uuid>,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+      Option<uuid::Uuid>,
+      SlotAt,
+    ),
+  > {
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      (),
+      slot_at,
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+        routine_id,
+        slot_at,
+      ),
+      _phantom,
+    }
+  }
+}
+impl<'a, Id, OrganizationId, SpaceId, ThreadId, BotId, TaskId, UserId, Trigger, SourceMessageId, ReplyOptional, RetryOfRunId, RoutineId>
+  InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+      RoutineId,
+      (),
+    ),
+  >
+{
+  pub fn slot_at(
+    self,
+    slot_at: Option<&'a jiff::Timestamp>,
+  ) -> InsertRunBuilder<
+    'a,
+    (
+      Id,
+      OrganizationId,
+      SpaceId,
+      ThreadId,
+      BotId,
+      TaskId,
+      UserId,
+      Trigger,
+      SourceMessageId,
+      ReplyOptional,
+      RetryOfRunId,
+      RoutineId,
+      Option<&'a jiff::Timestamp>,
+    ),
+  > {
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      (),
+    ) = self.fields;
+    let _phantom = self._phantom;
+    InsertRunBuilder {
+      fields: (
+        id,
+        organization_id,
+        space_id,
+        thread_id,
+        bot_id,
+        task_id,
+        user_id,
+        trigger,
+        source_message_id,
+        reply_optional,
+        retry_of_run_id,
+        routine_id,
+        slot_at,
       ),
       _phantom,
     }
@@ -7850,12 +11336,27 @@ impl<'a>
       Option<uuid::Uuid>,
       bool,
       Option<uuid::Uuid>,
+      Option<uuid::Uuid>,
+      Option<&'a jiff::Timestamp>,
     ),
   >
 {
   pub fn build(self) -> InsertRun<'a> {
-    let (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, trigger, source_message_id, reply_optional, retry_of_run_id) =
-      self.fields;
+    let (
+      id,
+      organization_id,
+      space_id,
+      thread_id,
+      bot_id,
+      task_id,
+      user_id,
+      trigger,
+      source_message_id,
+      reply_optional,
+      retry_of_run_id,
+      routine_id,
+      slot_at,
+    ) = self.fields;
     InsertRun {
       id,
       organization_id,
@@ -7868,6 +11369,8 @@ impl<'a>
       source_message_id,
       reply_optional,
       retry_of_run_id,
+      routine_id,
+      slot_at,
     }
   }
 }
@@ -8001,6 +11504,7 @@ pub struct ClaimRunRow {
   pub lease_fence: i64,
   pub source_message_id: Option<uuid::Uuid>,
   pub reply_optional: bool,
+  pub routine_id: Option<uuid::Uuid>,
 }
 impl ClaimRunRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
@@ -8016,6 +11520,7 @@ impl ClaimRunRow {
       lease_fence: row.try_get(8)?,
       source_message_id: row.try_get(9)?,
       reply_optional: row.try_get(10)?,
+      routine_id: row.try_get(11)?,
     })
   }
 }
@@ -8041,7 +11546,7 @@ WHERE r.id = (
   FOR UPDATE OF t, c SKIP LOCKED
 )
 RETURNING r.id, r.organization_id, r.space_id, r.thread_id, r.bot_id, r.task_id, r.user_id, r.trigger, r.lease_fence, r.source_message_id,
-  r.reply_optional";
+  r.reply_optional, r.routine_id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }

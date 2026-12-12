@@ -8,8 +8,8 @@ use std::{
 };
 
 use bot_runtime::{
-  Error, Host, MessageId, MessageStore, ModelConnection, Page, Role, RunStatus, RunStore, RunSummary, RunTrigger, Runtime, SteeringStore,
-  ThreadId, TranscriptEntry,
+  BotId, Claimed, Error, Host, MessageId, MessageStore, ModelConnection, Page, Role, Routine, RoutineDraft, RoutineId, RoutineRun,
+  Routines, RunId, RunStatus, RunStore, RunSummary, RunTrigger, Runtime, Schedule, SteeringStore, ThreadId, TranscriptEntry,
 };
 use bot_runtime_rig::{Reply, RigRuntime, RunEnd};
 use futures_util::{StreamExt, TryStreamExt};
@@ -37,6 +37,12 @@ const SIGNALLED: Duration = Duration::from_secs(5);
 
 /// How long the probe waits for one signal to reach the runtime's followers before it signals again.
 const PROBE: Duration = Duration::from_millis(200);
+
+/// The schedule of every routine a verification makes: each minute.
+const EVERY_MINUTE: &str = "* * * * *";
+
+/// How many active routines a bot may have.
+const ROUTINES_MAX: usize = 50;
 
 /// The verifications of the runtime over the host a workbench holds.
 pub struct Verifications<'a, W> {
@@ -403,5 +409,246 @@ impl<'a, W: Workbench> Verifications<'a, W> {
         .any(|kind| matches!(kind, ChatEventKind::Message { message } if message.role == MessageRole::Bot))
     );
     recorded.finish().await;
+  }
+
+  /// What a person sets on a routine of theirs that fires each minute.
+  fn draft(active: bool) -> RoutineDraft {
+    RoutineDraft {
+      name: "Greeting".into(),
+      instruction: HELLO.into(),
+      schedule: Schedule::new([EVERY_MINUTE], "UTC").expect("schedule"),
+      active,
+    }
+  }
+
+  /// An active routine of the bot whose own thread is `thread`, made by `person`, replying there.
+  async fn routine(&self, person: &Member<W::Host>, thread: &ThreadId) -> Routine {
+    let bot = BotId::from(*thread.as_ref());
+    self
+      .runtime()
+      .create_routine(&person.caller, &bot, thread, Self::draft(true))
+      .await
+      .expect("create routine")
+  }
+
+  /// A new person, their bot, and an active routine of the bot; no model is set up for the person.
+  async fn routine_without_model(&self, name: &str) -> (Member<W::Host>, ThreadId, Routine) {
+    let person = self.bench.person(name).await;
+    let thread = ThreadId::from(self.bench.bot(&person).await);
+    let routine = self.routine(&person, &thread).await;
+    (person, thread, routine)
+  }
+
+  /// The routine `routine` as `person` reads it.
+  async fn reread(&self, person: &Member<W::Host>, routine: &Routine) -> Routine {
+    self
+      .runtime()
+      .routines(&person.caller, &routine.bot)
+      .await
+      .expect("routines")
+      .into_iter()
+      .find(|found| found.id == routine.id)
+      .expect("the routine")
+  }
+
+  /// Every run of `routine`, newest first.
+  async fn history(&self, person: &Member<W::Host>, routine: &RoutineId) -> Vec<RoutineRun> {
+    self
+      .runtime()
+      .routine_history(&person.caller, routine, None, u32::MAX)
+      .await
+      .expect("history")
+  }
+
+  /// Runs `routine` by hand as `person`, as a new run.
+  async fn run_now(&self, person: &Member<W::Host>, routine: &Routine) -> bool {
+    self
+      .runtime()
+      .run_routine_now(&person.caller, &routine.id, RunId::from(Uuid::now_v7()))
+      .await
+      .expect("run now")
+  }
+
+  /// Runs `routine` by hand as `person`, and claims its run.
+  async fn routine_run_working(&self, person: &Member<W::Host>, routine: &Routine) -> Claimed {
+    assert!(self.run_now(person, routine).await, "run now queued nothing");
+    self.runtime().claim().await.expect("claim").expect("the routine's run")
+  }
+
+  /// Runs `routine` by hand as `person` five times, each to its end; with no model set up, each fails the same way.
+  async fn fail_five_times(&self, person: &Member<W::Host>, routine: &Routine) {
+    for _ in 0..5 {
+      self.run_now(person, routine).await;
+      self.drain().await;
+    }
+  }
+
+  /// A reply a test writes for a run whose model it does not call.
+  fn written_reply() -> RunEnd {
+    RunEnd::Completed(Reply {
+      blocks: vec![MessageBlock::Text(TextBlock { text: "done".into() })],
+      tools: Vec::new(),
+    })
+  }
+
+  /// A routine whose slot came fires a run of its bot, and the bot's reply lands in the routine's chat.
+  pub async fn a_due_routine_fires_and_its_reply_lands_in_its_chat(&self) {
+    let recorded = Self::recorded("a_due_routine_fires_and_its_reply_lands_in_its_chat").await;
+    let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
+    let routine = self.routine(&ada, &thread).await;
+    self.bench.overdue(&routine.id, Duration::from_secs(60)).await;
+
+    self.drain().await;
+
+    let reply = self.newest(&ada, &thread).await;
+    let firsts: Vec<Option<String>> = self
+      .history(&ada, &routine.id)
+      .await
+      .iter()
+      .map(|run| run.first_message.map(|id| id.to_string()))
+      .collect();
+    assert_eq!((reply.role, firsts), (MessageRole::Bot, vec![Some(reply.id.clone())]));
+    recorded.finish().await;
+  }
+
+  /// Two workers that reach the same due slot of a routine fire one run.
+  pub async fn two_workers_on_one_due_slot_fire_one_run(&self) {
+    let (ada, _, routine) = self.routine_without_model("ada").await;
+    self.bench.overdue(&routine.id, Duration::from_secs(60)).await;
+
+    let (first, second) = tokio::join!(self.runtime().fire_due(), self.runtime().fire_due());
+    first.expect("fire");
+    second.expect("fire");
+
+    assert_eq!(self.history(&ada, &routine.id).await.len(), 1);
+  }
+
+  /// A routine whose slots passed while no worker ran fires once, late.
+  pub async fn three_missed_slots_fire_one_late_run(&self) {
+    let (ada, _, routine) = self.routine_without_model("ada").await;
+    self.bench.overdue(&routine.id, Duration::from_secs(3 * 60)).await;
+
+    while self.runtime().fire_due().await.expect("fire") {}
+
+    let late: Vec<bool> = self.history(&ada, &routine.id).await.iter().map(|run| run.late).collect();
+    assert_eq!(late, [true]);
+  }
+
+  /// The fifth run of a routine in a row that fails the same way pauses the routine and leaves a note in its chat.
+  pub async fn five_identical_failures_pause_a_routine_with_a_note_in_its_chat(&self) {
+    let (ada, thread, routine) = self.routine_without_model("ada").await;
+
+    self.fail_five_times(&ada, &routine).await;
+
+    let paused = self.reread(&ada, &routine).await;
+    let note = self.newest(&ada, &thread).await;
+    assert!(
+      !paused.active
+        && paused.paused_at.is_some()
+        && note.role == MessageRole::Bot
+        && matches!(note.blocks.as_slice(), [MessageBlock::Text(_)]),
+      "{paused:?} {note:?}"
+    );
+  }
+
+  /// Turning a paused routine on again clears its pause and its failures.
+  pub async fn turning_a_paused_routine_on_clears_its_pause(&self) {
+    let (ada, _, routine) = self.routine_without_model("ada").await;
+    self.fail_five_times(&ada, &routine).await;
+    let paused = self.reread(&ada, &routine).await;
+
+    self
+      .runtime()
+      .update_routine(&ada.caller, &routine.id, paused.revision, Self::draft(true))
+      .await
+      .expect("turn on");
+
+    let resumed = self.reread(&ada, &routine).await;
+    assert_eq!((resumed.active, resumed.paused_at, resumed.failures), (true, None, 0));
+  }
+
+  /// Running a routine by hand leaves its next slot as it was.
+  pub async fn run_now_leaves_the_next_slot_alone(&self) {
+    let (ada, _, routine) = self.routine_without_model("ada").await;
+
+    self.run_now(&ada, &routine).await;
+
+    assert_eq!(self.reread(&ada, &routine).await.next_run_at, routine.next_run_at);
+  }
+
+  /// Running a routine by hand again with the same run identifier queues no second run.
+  pub async fn a_resent_run_now_queues_no_second_run(&self) {
+    let (ada, _, routine) = self.routine_without_model("ada").await;
+    let run = RunId::from(Uuid::now_v7());
+    self
+      .runtime()
+      .run_routine_now(&ada.caller, &routine.id, run)
+      .await
+      .expect("run now");
+
+    let resent = self.runtime().run_routine_now(&ada.caller, &routine.id, run).await.expect("resend");
+
+    assert_eq!((resent, self.history(&ada, &routine.id).await.len()), (false, 1));
+  }
+
+  /// Deleting a routine stops its run that works.
+  pub async fn deleting_a_routine_stops_its_working_run(&self) {
+    let (ada, thread, routine) = self.routine_without_model("ada").await;
+    self.routine_run_working(&ada, &routine).await;
+
+    self.runtime().delete_routine(&ada.caller, &routine.id).await.expect("delete");
+
+    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Cancelled);
+  }
+
+  /// Pausing a routine lets its run that works finish.
+  pub async fn pausing_a_routine_lets_its_working_run_finish(&self) {
+    let (ada, thread, routine) = self.routine_without_model("ada").await;
+    let working = self.routine_run_working(&ada, &routine).await;
+    self
+      .runtime()
+      .update_routine(&ada.caller, &routine.id, routine.revision, Self::draft(false))
+      .await
+      .expect("pause");
+
+    self.runtime().finish(&working, Self::written_reply()).await.expect("finish");
+
+    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Completed);
+  }
+
+  /// A person's message sent while a routine's run works is not steered into it: it gets a run of its own once the routine's ends.
+  pub async fn a_message_sent_during_a_routine_run_waits_for_its_own_run(&self) {
+    let (ada, thread) = self.idle_chat("ada", &Recorded::uncalled()).await;
+    let routine = self.routine(&ada, &thread).await;
+    let working = self.routine_run_working(&ada, &routine).await;
+    self.say(&ada, &thread, HELLO).await;
+
+    self.runtime().finish(&working, Self::written_reply()).await.expect("finish");
+
+    let session = self.bench.host().session().await.expect("session");
+    let queued: Vec<RunTrigger> = session
+      .runs(&thread, &[RunStatus::Queued])
+      .await
+      .expect("runs")
+      .iter()
+      .map(|run| run.trigger)
+      .collect();
+    assert_eq!(queued, [RunTrigger::Resume]);
+  }
+
+  /// A bot with as many active routines as a bot may have gets no more.
+  pub async fn the_fifty_first_active_routine_of_a_bot_is_refused(&self) {
+    let ada = self.bench.person("ada").await;
+    let thread = ThreadId::from(self.bench.bot(&ada).await);
+    for _ in 0..ROUTINES_MAX {
+      self.routine(&ada, &thread).await;
+    }
+
+    let refused = self
+      .runtime()
+      .create_routine(&ada.caller, &BotId::from(*thread.as_ref()), &thread, Self::draft(true))
+      .await;
+
+    assert!(matches!(refused, Err(Error::RoutineLimit { .. })), "{refused:?}");
   }
 }

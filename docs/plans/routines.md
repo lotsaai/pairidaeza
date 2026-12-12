@@ -61,6 +61,8 @@ Status, 2026-12-12: written, waiting for review. jiff 1.1.1, croner 5.0.2 (`Fixe
 
 ## R2: store and scheduler
 
+Status, 2026-12-12: written. `routines` table and `runs.routine_id` (uuid, `ON DELETE SET NULL`), `runs.slot_at`, unique `(routine_id, slot_at)`, and checks that a run with a routine or a slot has trigger `routine`. Differences from the list below: a routine counts a failure only when the same failure repeats (`last_failure`), so "five identical failures" is stored, not derived; a fire is skipped by `claim_due` while a run of the routine is active, so it fires late once that run ends; history marks a run late when it was queued more than a minute after its slot; routine instructions are resealed with task prompts. The recorded flow `a_due_routine_fires_and_its_reply_lands_in_its_chat` still needs `mise run record:model-flows`. The perf box is not done.
+
 - [ ] **Depends on:** R1.
 - [ ] **Change:**
   - A `routines` table: id, organization, space, bot, thread, creator, name, sealed instruction, crons, timezone, active, next and last run, failure count and the time it paused, revision, timestamps. It has composite foreign keys to the space, bot and thread, and an index on `(active, next_run_at)`. `runs.routine_id` becomes a `uuid` foreign key with `ON DELETE SET NULL`, plus `runs.slot_at` and the unique `(routine_id, slot_at)`.

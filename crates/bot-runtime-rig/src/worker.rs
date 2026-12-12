@@ -36,8 +36,9 @@ const HISTORY_LIMIT: u32 = 50;
 /// How often a turn renews its run's lease while the model works.
 const HEARTBEAT: Duration = Duration::from_secs(60);
 
-/// How long an idle worker waits for a wake before it looks for due runs again; a signal lost meanwhile only delays it this long.
-const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How long an idle worker waits for a wake before it looks for due runs and routines again; a signal lost meanwhile only delays it
+/// this long.
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How long a worker waits after a failure to claim before trying again.
 const RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -56,7 +57,7 @@ const RETRY_PAUSE_MAX: Duration = Duration::from_secs(60);
 
 /// How a claimed run's turn ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Settle {
+pub(crate) enum Settle {
   /// The reply is whole.
   Completed,
   /// The reply asked its person a question.
@@ -192,9 +193,14 @@ impl<H: Host> RigRuntime<H> {
   }
 
   /// How a run that failed with `failure` settles: a passing failure is tried again after a pause that grows with each try, up to
-  /// `RETRIES_MAX` times; any other fails the run for good.
+  /// `RETRIES_MAX` times; any other fails the run for good. A routine's run follows its routine's rule, unless the server failed.
   async fn settle_failure<S: StoreOf<H>>(store: &S, run: &Claimed, failure: RunFailure) -> Result<Settle> {
     tracing::warn!(run = %run.run.id(), failure = failure.as_ref(), "a run failed");
+    if let Some(routine) = &run.routine
+      && failure != RunFailure::Internal
+    {
+      return Self::settle_routine_failure(store, run, routine, failure).await;
+    }
     let retried = store.retried(run.run.id()).await.hosted()?;
     if !failure.is_transient() || retried >= RETRIES_MAX {
       return Ok(Settle::Failed(failure));
@@ -263,6 +269,11 @@ impl<H: Host> RigRuntime<H> {
       failure,
     };
     Self::log(store, thread, Some(id), &changed).await?;
+    match (settle, &run.routine) {
+      (Settle::Completed, Some(routine)) => Self::clear_routine_failures(store, routine).await?,
+      (Settle::Failed(failure), Some(routine)) => Self::count_routine_failure(store, run, routine, failure).await?,
+      _ => {}
+    }
     match settle {
       Settle::Completed => store.forget_answered(id).await.hosted()?,
       // The messages the failed run took after its own go back to the run that follows.
@@ -273,7 +284,7 @@ impl<H: Host> RigRuntime<H> {
   }
 
   /// Starts the run that answers the messages held for a thread's bot, one sender's at a time, oldest first, unless the bot is busy.
-  async fn continue_held<S: StoreOf<H>>(store: &S, thread: &ThreadId, bot: &BotId) -> Result<()> {
+  pub(crate) async fn continue_held<S: StoreOf<H>>(store: &S, thread: &ThreadId, bot: &BotId) -> Result<()> {
     if store.busy(thread, bot, &Self::statuses(RunStatus::holds_queue)).await.hosted()? {
       return Ok(());
     }
@@ -289,8 +300,7 @@ impl<H: Host> RigRuntime<H> {
       prompt: None,
       may_stay_silent: false,
       retry_of: None,
-      routine: None,
-      slot: None,
+      fired: None,
     };
     if Self::queue(store, &next).await? {
       store.assign_held(next.run.id(), thread, bot, &held.person).await.hosted()?;
@@ -318,13 +328,13 @@ impl<H: Host> RigRuntime<H> {
     work.commit().await.hosted()
   }
 
-  /// Runs due runs as one worker, until the future is dropped.
+  /// Fires due routines and runs due runs as one worker, until the future is dropped.
   pub(crate) async fn worker(&self) {
     let owner = WorkerId::from(Uuid::now_v7());
     loop {
       let pause = match self.work_once(owner).await {
         Ok(true) => continue,
-        Ok(false) => POLL_INTERVAL,
+        Ok(false) => self.idle_pause(),
         Err(error) => {
           tracing::error!(%error, "claiming a run failed");
           RETRY_DELAY
@@ -334,18 +344,19 @@ impl<H: Host> RigRuntime<H> {
     }
   }
 
-  /// Claims one due run for a new worker and runs its turn. Answers whether there was one.
+  /// Fires one due routine, then claims one due run for a new worker and runs its turn. Answers whether there was either.
   ///
   /// # Errors
-  /// Returns the host's failure to claim the run or to fail it.
+  /// Returns the host's failure to fire the routine, to claim the run or to fail it.
   pub async fn run_due(&self) -> Result<bool> {
     self.work_once(WorkerId::from(Uuid::now_v7())).await
   }
 
-  /// Claims one due run for the worker `owner` and runs its turn. Answers whether there was one.
+  /// Fires one due routine, then claims one due run for the worker `owner` and runs its turn. Answers whether there was either.
   async fn work_once(&self, owner: WorkerId) -> Result<bool> {
+    let fired = self.fire_due().await?;
     let Some(run) = self.claim_for(owner).await? else {
-      return Ok(false);
+      return Ok(fired);
     };
     match self.turn(&run).await {
       Ok(()) | Err(Error::LeaseLost) => {}
@@ -379,7 +390,10 @@ impl<H: Host> RigRuntime<H> {
     for model in &mut models {
       model.thinking = bot.definition.thinking_level.or(model.thinking);
     }
-    session.take_held(&run.run).await.hosted()?;
+    // A routine's turn takes no message held for its bot; those wait for a run of their own.
+    if run.trigger != RunTrigger::Routine {
+      session.take_held(&run.run).await.hosted()?;
+    }
     let members = session.members(thread).await.hosted()?;
     let group = !members.is_empty();
     // A conversational turn reads its thread; a routine's or an introduction's reads only its own prompt.

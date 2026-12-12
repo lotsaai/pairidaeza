@@ -38,13 +38,14 @@ VALUES (sqlc.arg(id)::uuid, sqlc.arg(organization_id), sqlc.arg(space_id), sqlc.
   'open', sqlc.narg(prompt)::bytea)
 RETURNING id;
 
--- Queues a run of a task. No row comes back when its source message already started a run, or the run it retries was retried.
+-- Queues a run of a task. No row comes back when its source message already started a run, the run it retries was retried, or a run
+-- already fires its routine's slot.
 -- name: InsertRun :one
 INSERT INTO runs (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, status, trigger, source_message_id, reply_optional,
-  retry_of_run_id)
+  retry_of_run_id, routine_id, slot_at)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(organization_id), sqlc.arg(space_id), sqlc.arg(thread_id), sqlc.arg(bot_id), sqlc.arg(task_id)::uuid,
   sqlc.arg(user_id), 'queued', sqlc.arg(trigger), sqlc.narg(source_message_id)::uuid, sqlc.arg(reply_optional)::boolean,
-  sqlc.narg(retry_of_run_id)::uuid)
+  sqlc.narg(retry_of_run_id)::uuid, sqlc.narg(routine_id)::uuid, sqlc.narg(slot_at)::timestamptz)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -74,7 +75,7 @@ WHERE r.id = (
   FOR UPDATE OF t, c SKIP LOCKED
 )
 RETURNING r.id, r.organization_id, r.space_id, r.thread_id, r.bot_id, r.task_id, r.user_id, r.trigger, r.lease_fence, r.source_message_id,
-  r.reply_optional;
+  r.reply_optional, r.routine_id;
 
 -- Records a claim's attempt, and marks the attempts of earlier fences that never finished as lost.
 -- name: InsertAttempt :one

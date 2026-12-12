@@ -81,21 +81,21 @@ test("in a new bot's chat, mobile message actions quote a reply and retain a rea
   const name = "Pocket quoter";
   await createBotOnPhone(app, name);
   const words = "what does tomorrow look like?";
-  // The rails above the message about to be sent: a phone and a narrow window show every message's, a wide one only the hovered message's.
-  const above = app.count("role:button[React]");
+  // The message just sent, by its words: the bot's introduction comes from the real model and may land above or below it at any moment.
+  const sent = "role:group[/^what does tomorrow look like\\?/]";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
   await hoverWhereMouse(app, `text:${words}`);
-  await app.waitFor(`role:button[React] >> nth=${above}`);
-  await app.press(`role:button[React] >> nth=${above}`);
+  await app.waitFor(`${sent} >> role:button[React]`);
+  await app.press(`${sent} >> role:button[React]`);
   await app.waitFor("role:button[👍]");
   await app.press("role:button[👍]");
   await app.waitFor("role:button[👍]", { state: "gone" });
   await app.waitFor("text:👍");
   await hoverWhereMouse(app, `text:${words}`);
-  await app.waitFor(`role:button[Reply] >> nth=${above}`);
-  await app.press(`role:button[Reply] >> nth=${above}`);
+  await app.waitFor(`${sent} >> role:button[Reply]`);
+  await app.press(`${sent} >> role:button[Reply]`);
   await app.waitFor("role:button[Cancel reply]");
   await app.type(`text:Message ${name}`, "move it to Friday");
   await app.press("role:button[Send]");

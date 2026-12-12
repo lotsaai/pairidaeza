@@ -1,9 +1,12 @@
 //! What a host's tests give the verifications: the runtime over an isolated copy of the host's data, and the people, bots and
 //! conditions the verifications start from.
 
-use std::fmt::{self, Debug, Formatter};
+use std::{
+  fmt::{self, Debug, Formatter},
+  time::Duration,
+};
 
-use bot_runtime::{BotId, Host, ModelConnection, SpaceId, ThreadId};
+use bot_runtime::{BotId, Host, ModelConnection, RoutineId, SpaceId, ThreadId};
 use bot_runtime_rig::RigRuntime;
 
 /// A person of the host under test, in the space the host gave them.
@@ -49,6 +52,9 @@ pub trait Workbench: Sync {
 
   /// Makes the lease of every claimed run expire now.
   fn expire_leases(&self) -> impl Future<Output = ()>;
+
+  /// Moves the next slot of `routine` back by `by`, as if the server had been down since that slot passed.
+  fn overdue(&self, routine: &RoutineId, by: Duration) -> impl Future<Output = ()>;
 
   /// Signals, as a committed event does, that the log of `thread` gained an event.
   fn signal(&self, thread: &ThreadId) -> impl Future<Output = ()>;

@@ -132,6 +132,15 @@ pub enum Error {
   /// The routine changed since the caller read it.
   #[error("the routine changed since it was read")]
   StaleRevision,
+  /// The bot already has as many active routines as a bot may.
+  #[error("a bot may have at most {max} active routines")]
+  RoutineLimit {
+    /// The most active routines a bot may have.
+    max: usize,
+  },
+  /// The routine's creator, whose models its runs use, is no longer a member of its space, so it cannot be turned on.
+  #[error("the routine's creator is no longer a member of its space")]
+  CreatorNotMember,
   /// The host failed.
   #[error("the host failed")]
   Host(#[source] Box<dyn StdError + Send + Sync + 'static>),

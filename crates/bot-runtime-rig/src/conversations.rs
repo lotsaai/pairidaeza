@@ -95,8 +95,7 @@ impl<H: Host> RigRuntime<H> {
       prompt: None,
       may_stay_silent: false,
       retry_of: None,
-      routine: None,
-      slot: None,
+      fired: None,
     }
   }
 

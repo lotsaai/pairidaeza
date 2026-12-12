@@ -5,8 +5,8 @@ use protocol::ThinkingLevel;
 
 use super::HostTypes;
 use crate::{
-  BotId, Cancelled, Completed, Failed, Lease, MessageId, PersonId, Queued, RoutineId, Run, RunFailure, RunId, RunStatus, RunTrigger,
-  Running, SpaceId, ThreadId, WaitingInput, WorkerId,
+  BotId, Cancelled, Completed, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId, RunStatus,
+  RunTrigger, Running, SpaceId, ThreadId, WaitingInput, WorkerId,
 };
 
 /// A run to queue, with the task it belongs to.
@@ -26,10 +26,46 @@ pub struct NewRun<'a> {
   pub may_stay_silent: bool,
   /// The run it tries again; at most one run tries a run again.
   pub retry_of: Option<RunId>,
-  /// The routine it fires.
-  pub routine: Option<RoutineId>,
-  /// The slot of the routine it fires; at most one run fires a routine's slot. `None` for a routine run started by hand.
-  pub slot: Option<Timestamp>,
+  /// The routine it fires, with the slot; only [`NewRun::routine`] sets it, so a run with a routine is always a routine's run.
+  pub fired: Option<FiredRoutine>,
+}
+
+impl<'a> NewRun<'a> {
+  /// The run `id` of `routine`, as its creator, told the routine's instruction, for the slot `slot`; `None` for a run started by hand.
+  #[must_use]
+  pub fn routine(id: RunId, routine: &'a Routine, slot: Option<Timestamp>) -> Self {
+    Self {
+      run: Run::new(id, routine.thread, routine.bot),
+      person: &routine.creator,
+      trigger: RunTrigger::Routine,
+      source: None,
+      prompt: Some(&routine.instruction),
+      may_stay_silent: false,
+      retry_of: None,
+      fired: Some(FiredRoutine { routine: routine.id, slot }),
+    }
+  }
+}
+
+/// The routine a queued run fires, and its slot. Built only by [`NewRun::routine`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FiredRoutine {
+  routine: RoutineId,
+  slot: Option<Timestamp>,
+}
+
+impl FiredRoutine {
+  /// The routine.
+  #[must_use]
+  pub fn routine(&self) -> RoutineId {
+    self.routine
+  }
+
+  /// The slot it fires for; at most one run fires a routine's slot. `None` for a run started by hand.
+  #[must_use]
+  pub fn slot(&self) -> Option<Timestamp> {
+    self.slot
+  }
 }
 
 /// A run a worker claimed, with what its turn reads.
@@ -47,6 +83,8 @@ pub struct Claimed {
   pub source: Option<MessageId>,
   /// Whether a reply that says nothing is not a failure.
   pub may_stay_silent: bool,
+  /// The routine it fires, for a routine's run.
+  pub routine: Option<RoutineId>,
 }
 
 /// A run as a chat shows it.

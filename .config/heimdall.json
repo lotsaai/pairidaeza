@@ -1,6 +1,6 @@
 {
   "sandbox": {
-    "enabled": true,
+    "enabled": false,
     "gpgAgent": true,
     "filesystem": {
       "deny": ["fnox.*", "!~/.config/pairidaeza", "!~/.config/fnox"],

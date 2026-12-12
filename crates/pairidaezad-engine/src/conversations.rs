@@ -256,4 +256,78 @@ mod tests {
       .events_after_a_cursor_arrive_in_order_and_a_signal_wakes_a_follower()
       .await;
   }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_due_routine_fires_and_its_reply_lands_in_its_chat(database: &mut Database) {
+    Verifications::new(database)
+      .a_due_routine_fires_and_its_reply_lands_in_its_chat()
+      .await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn two_workers_on_one_due_slot_fire_one_run(database: &mut Database) {
+    Verifications::new(database).two_workers_on_one_due_slot_fire_one_run().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn three_missed_slots_fire_one_late_run(database: &mut Database) {
+    Verifications::new(database).three_missed_slots_fire_one_late_run().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn five_identical_failures_pause_a_routine_with_a_note_in_its_chat(database: &mut Database) {
+    Verifications::new(database)
+      .five_identical_failures_pause_a_routine_with_a_note_in_its_chat()
+      .await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn turning_a_paused_routine_on_clears_its_pause(database: &mut Database) {
+    Verifications::new(database).turning_a_paused_routine_on_clears_its_pause().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn run_now_leaves_the_next_slot_alone(database: &mut Database) {
+    Verifications::new(database).run_now_leaves_the_next_slot_alone().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_resent_run_now_queues_no_second_run(database: &mut Database) {
+    Verifications::new(database).a_resent_run_now_queues_no_second_run().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn deleting_a_routine_stops_its_working_run(database: &mut Database) {
+    Verifications::new(database).deleting_a_routine_stops_its_working_run().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn pausing_a_routine_lets_its_working_run_finish(database: &mut Database) {
+    Verifications::new(database).pausing_a_routine_lets_its_working_run_finish().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_message_sent_during_a_routine_run_waits_for_its_own_run(database: &mut Database) {
+    Verifications::new(database)
+      .a_message_sent_during_a_routine_run_waits_for_its_own_run()
+      .await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn the_fifty_first_active_routine_of_a_bot_is_refused(database: &mut Database) {
+    Verifications::new(database)
+      .the_fifty_first_active_routine_of_a_bot_is_refused()
+      .await;
+  }
 }

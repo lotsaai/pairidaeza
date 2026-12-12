@@ -18,7 +18,7 @@ pub use self::{
   events::EventStore,
   messages::{BotMessage, MessageStore, PersonMessage, Quoted, TranscriptEntry, Writer},
   routines::RoutineStore,
-  runs::{BotRun, Claimed, MessageRun, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
+  runs::{BotRun, Claimed, FiredRoutine, MessageRun, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
   settings::{Member, ModelConnection, Settings},
   steering::{Held, SteeringStore},
   threads::{LockedThread, ThreadStore},
@@ -67,6 +67,6 @@ pub trait Work: Store {
 }
 
 /// Everything a runtime reads and writes, on a session or inside a unit of work.
-pub trait Store: Access + Settings + ThreadStore + MessageStore + RunStore + SteeringStore + EventStore {}
+pub trait Store: Access + Settings + ThreadStore + MessageStore + RunStore + SteeringStore + EventStore + RoutineStore {}
 
-impl<T> Store for T where T: Access + Settings + ThreadStore + MessageStore + RunStore + SteeringStore + EventStore {}
+impl<T> Store for T where T: Access + Settings + ThreadStore + MessageStore + RunStore + SteeringStore + EventStore + RoutineStore {}

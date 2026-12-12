@@ -13,6 +13,7 @@ mod reasoning;
 #[cfg(test)]
 mod recorded;
 mod reply;
+mod routines;
 mod run;
 mod runtime;
 mod transcript;

@@ -3,7 +3,7 @@
 use std::{
   collections::VecDeque,
   fmt::{self, Debug, Formatter},
-  sync::Arc,
+  sync::{Arc, Mutex},
 };
 
 use bot_runtime::{
@@ -11,6 +11,7 @@ use bot_runtime::{
   Runtime, Sent, Session, Settings, SpaceId, ThreadEvent, ThreadId, ThreadStore, Work,
 };
 use futures_util::{Stream, future::join_all, stream};
+use jiff::Timestamp;
 use protocol::{
   AnswerAsk, Chat, ChatActivity, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, MessagePage, MessagesQuery, RunUpdate, SendMessage,
   ThreadMessage,
@@ -48,6 +49,8 @@ pub struct RigRuntime<H> {
   pub(crate) wake: Arc<Notify>,
   /// The threads whose logs gained an event, for this process's followers.
   pub(crate) signals: Sender<ThreadId>,
+  /// The earliest next slot of a routine this process knows of, which an idle worker wakes for when it comes before its poll.
+  pub(crate) due: Arc<Mutex<Option<Timestamp>>>,
 }
 
 impl<H> RigRuntime<H> {
@@ -58,6 +61,7 @@ impl<H> RigRuntime<H> {
       host: Arc::new(host),
       wake: Arc::new(Notify::new()),
       signals,
+      due: Arc::new(Mutex::new(None)),
     }
   }
 }
@@ -68,6 +72,7 @@ impl<H> Clone for RigRuntime<H> {
       host: Arc::clone(&self.host),
       wake: Arc::clone(&self.wake),
       signals: self.signals.clone(),
+      due: Arc::clone(&self.due),
     }
   }
 }
@@ -346,8 +351,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
       prompt: Some(INTRO_PROMPT),
       may_stay_silent: false,
       retry_of: None,
-      routine: None,
-      slot: None,
+      fired: None,
     };
     Self::queue(&*work, &intro).await?;
     Ok(())

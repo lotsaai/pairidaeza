@@ -1,9 +1,9 @@
 //! A migrated PostgreSQL database per test, dropped at teardown, with a content cipher over a fixed development master key and the
 //! database's keyrings, a search index over Lindera's installed dictionaries, and the people, spaces and bots tests start from.
 
-use std::{env, num::NonZeroU32, process::Command, sync::Arc};
+use std::{env, num::NonZeroU32, process::Command, sync::Arc, time::Duration};
 
-use bot_runtime::{BotId, ModelConnection, ThreadId};
+use bot_runtime::{BotId, ModelConnection, RoutineId, ThreadId};
 use bot_runtime_rig::RigRuntime;
 use bot_runtime_testsupport::{Member, Recorded, Workbench};
 use deadpool_postgres::Pool;
@@ -315,6 +315,17 @@ impl Workbench for Database {
       .execute("UPDATE runs SET lease_expires_at = now() - interval '1 second'", &[])
       .await
       .expect("expire");
+  }
+
+  async fn overdue(&self, routine: &RoutineId, by: Duration) {
+    let client = self.pool.get().await.expect("connection");
+    client
+      .execute(
+        "UPDATE routines SET next_run_at = next_run_at - make_interval(secs => $2) WHERE id = $1",
+        &[routine.as_ref(), &by.as_secs_f64()],
+      )
+      .await
+      .expect("overdue");
   }
 
   async fn signal(&self, thread: &ThreadId) {

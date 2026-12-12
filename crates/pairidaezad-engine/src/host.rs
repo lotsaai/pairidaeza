@@ -4,6 +4,7 @@
 mod access;
 mod events;
 mod messages;
+mod routines;
 mod runs;
 mod settings;
 mod steering;
@@ -20,6 +21,7 @@ use pairidaezad_storage::{Listener, Notifications};
 
 pub(crate) use self::{
   messages::{MessageRow, SealedBlocks, SealedTools, Spoken},
+  routines::RoutineRow,
   runs::{SealedText, TaskRow},
 };
 use crate::{Credentials, Error, Identity, Result};
