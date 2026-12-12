@@ -1,8 +1,10 @@
-//! The `workspace` namespace document (chats, spaces, routines, bots and the rest) and the answers of the bot endpoints,
+//! The `workspace` namespace document (chats, spaces, bots and the rest) and the answers of the bot and routine endpoints,
 //! decoded from the server's JSON.
 
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
+
+use crate::transcript::{RunError, RunState};
 
 /// A conversation with one bot, or a group chat of several.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
@@ -186,7 +188,7 @@ pub struct Artifact {
   pub content: String,
 }
 
-/// A task a bot repeats on a schedule.
+/// A bot's routine as `/api/v1/bots/{id}/routines` and `/api/v1/routines/{id}` answer: an instruction the bot runs on a schedule.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Routine {
@@ -194,16 +196,60 @@ pub struct Routine {
   pub id: String,
   /// The bot that runs it.
   pub bot_id: String,
-  /// The routine's name.
+  /// The chat its runs reply in: the bot's own, or a group the bot is in.
+  pub thread_id: String,
+  /// The person who created it, whose models and keys its runs use.
+  pub creator_id: String,
+  /// Its name.
   pub name: String,
-  /// What the bot does each time.
+  /// What the bot is told to do on each run.
   pub instruction: String,
-  /// When it runs, as the user reads it.
-  pub schedule: String,
-  /// Runs on its schedule; paused when false.
+  /// When it runs: cron patterns of minute granularity.
+  pub crons: Vec<String>,
+  /// The IANA time zone its patterns are read in.
+  pub timezone: String,
+  /// Whether it runs on its schedule.
   pub active: bool,
-  /// When it ran, newest first, as the user reads it.
-  pub runs: Vec<String>,
+  /// Its next slot, RFC 3339; absent while it is not active.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub next_run_at: Option<String>,
+  /// Its last slot that ran, RFC 3339; absent before its first.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub last_run_at: Option<String>,
+  /// How many of its runs failed the same way in a row.
+  pub failures: u32,
+  /// When it was paused after failing, RFC 3339; absent while it is not paused.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub paused_at: Option<String>,
+  /// The revision its next write carries.
+  pub revision: u64,
+}
+
+/// One run of a routine, as `/api/v1/routines/{id}/runs` answers it.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoutineRun {
+  /// The run's identity.
+  pub id: String,
+  /// Where it is now.
+  pub status: RunState,
+  /// Why it failed, for a failed run.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<RunError>,
+  /// The slot it ran for, RFC 3339; absent for a run started by hand.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub slot_at: Option<String>,
+  /// Whether it ran after its slot had passed, as after downtime.
+  pub late: bool,
+  /// The first message it wrote; absent before it wrote one.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub first_message_id: Option<String>,
 }
 
 /// A page a bot keeps up to date.
@@ -455,8 +501,6 @@ pub struct WorkspaceState {
   pub bots: Vec<Bot>,
   /// Every chat, in the sidebar's order.
   pub chats: Vec<Chat>,
-  /// Every routine.
-  pub routines: Vec<Routine>,
   /// Every page.
   pub pages: Vec<Page>,
   /// Every section.
@@ -499,7 +543,7 @@ impl WorkspaceDecoder {
   }
 }
 
-/// Decodes what the bot endpoints answer with.
+/// Decodes what the bot and routine endpoints answer with.
 #[module]
 pub struct BotDecoder;
 
@@ -512,6 +556,21 @@ impl BotDecoder {
 
   /// Decodes `text` as the list of bots (`/api/v1/bots`).
   pub fn bots(text: String) -> Result<Vec<Bot>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as one routine (`/api/v1/routines/{id}`, a created or saved routine, the routine a stale save met).
+  pub fn routine(text: String) -> Result<Routine, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as a bot's routines (`/api/v1/bots/{id}/routines`).
+  pub fn routines(text: String) -> Result<Vec<Routine>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// Decodes `text` as a page of a routine's runs, newest first (`/api/v1/routines/{id}/runs`).
+  pub fn routine_runs(text: String) -> Result<Vec<RoutineRun>, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }
@@ -751,6 +810,30 @@ mod tests {
     let mut bot = bot_json("chief");
     bot["extra"] = json!(1);
     BotDecoder::bot(bot.to_string()).unwrap_err();
+  }
+
+  #[test]
+  fn a_paused_routine_decodes_without_the_slots_the_api_leaves_out() {
+    let wire = json!({
+      "id": "r", "botId": "b", "threadId": "b", "creatorId": "u", "name": "Digest", "instruction": "Sum up the day.",
+      "crons": ["0 9 * * 1-5"], "timezone": "Europe/Berlin", "active": false, "failures": 0, "revision": 2
+    });
+    let routines = BotDecoder::routines(json!([wire]).to_string()).unwrap();
+    assert_eq!(routines[0].next_run_at, None);
+  }
+
+  #[test]
+  fn a_routine_history_page_decodes_a_failed_run_with_its_reason() {
+    let page = json!([
+      { "id": "r2", "status": "completed", "late": false, "firstMessageId": "m1" },
+      { "id": "r1", "status": "failed", "slotAt": "2026-12-12T08:00:00Z", "late": true,
+        "error": { "summary": "The provider rejected the key.", "kind": "auth", "recovery": "connection", "retryable": false } }
+    ]);
+    let runs = BotDecoder::routine_runs(page.to_string()).unwrap();
+    assert_eq!(
+      runs[1].error.as_ref().map(|e| e.summary.as_str()),
+      Some("The provider rejected the key.")
+    );
   }
 
   #[test]

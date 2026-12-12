@@ -49,7 +49,8 @@ Each fact has one owner. Everything else reads it.
 - Escape inside the panel closes it on the bot's Settings view, and the focus goes back to the chat header's bot button.
   Other views keep the panel open, because they may hold unsaved input.
 - Each chat keeps its own panel. Switching chats shows the panel that chat was left with, closed unless it was left
-  open there. Routines, Pages and Computer reopen on Settings; a routine left open in Routines reopens while it exists.
+  open there. Pages and Computer reopen on Settings; a routine left open in Routines reopens, and the Routines list shows
+  in its place once the routine is gone.
 
 ### Operations
 
@@ -80,3 +81,8 @@ Feature stores own domain state in private signals and expose reads and async co
 | A page is being read (a chat opens, or the reader nears the top) | A `Spinner` in the empty list or above the first message while the request is on its way | The spinner holds still |
 | A day or time divider joins the transcript | None: it arrives with its message | None |
 | A reply of tool steps expands or folds | The chevron turns, 200ms (`Disclosure`) | Instant |
+| A routine's schedule changes preset (Repeats) | The preset's own fields swap in place: none, it is the person's choice and the fields are read where they appear | Same |
+| Save, Create routine or Run now is pending | The control's pending state above ("Saving…", "Starting…") | As above |
+| A run of a routine works or waits in its history | A `Spinner` in the run's icon slot until its status changes; the history reads again as the chat hears of the run | The spinner holds still |
+| The Active switch moves | The thumb moves at once; a refusal moves it back and shows the server's reason under it | Same |
+| Open message on a routine's run | The chat's list scrolls to the message, animated (`scrollToIndex`); on a phone the chat comes forward as navigating back does | The list jumps |

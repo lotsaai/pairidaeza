@@ -38,6 +38,12 @@ const live = signal<Readonly<Record<string, Readonly<Record<string, LiveReply>>>
 /** Each chat's newest run, when it failed, until the person dismisses it or a run starts again. */
 const failedRuns = signal<Readonly<Record<string, RunUpdate>>>({});
 
+/** Each chat's run its events reported last, so what lists runs (a routine's history) reads them again as they change. */
+const lastRuns = signal<Readonly<Record<string, RunUpdate>>>({});
+
+/** The run a chat's events reported last (tracked where read). */
+export const lastRunOf = (chatId: string): RunUpdate | undefined => lastRuns()[chatId];
+
 /** Where a chat's reads stand, by chat id: the newest page or an older one on its way, or the last one failed. A chat with no entry
  * has nothing on its way. */
 export type TranscriptLoad = "loading" | "older" | "failed" | "olderFailed";
@@ -64,6 +70,7 @@ export function clearTranscripts(): void {
     transcripts.set({});
     live.set({});
     failedRuns.set({});
+    lastRuns.set({});
     loads.set({});
   });
 }
@@ -131,6 +138,7 @@ export function forgetTranscripts(chatIds: ReadonlySet<string>): void {
     transcripts.update(kept);
     live.update(kept);
     failedRuns.update(kept);
+    lastRuns.update(kept);
   });
 }
 
@@ -163,6 +171,7 @@ function showRun(chatId: string, run: RunUpdate): void {
       endReplies(chatId, (runId) => runId === run.id);
     }
     if (run.status === "failed" && run.error) failedRuns.update((all) => ({ ...all, [chatId]: run }));
+    lastRuns.update((all) => ({ ...all, [chatId]: run }));
   });
 }
 

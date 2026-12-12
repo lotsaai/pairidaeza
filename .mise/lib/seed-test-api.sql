@@ -53,7 +53,13 @@ CROSS JOIN (VALUES
   (123, '019b0a00-0000-7000-8000-000000000123', 'Drag upper', '#6A6BF5', ''),         -- dragging a bot row above another reorders them
   (124, '019b0a00-0000-7000-8000-000000000124', 'Drag lower', '#6A6BF5', ''),         -- the same test
   -- crates/webui/tests/browser_session_events.rs
-  (125, '019b0a00-0000-7000-8000-000000000125', 'Streamed', '#6A6BF5', '')            -- a reply streams through the browser server
+  (125, '019b0a00-0000-7000-8000-000000000125', 'Streamed', '#6A6BF5', ''),           -- a reply streams through the browser server
+  -- app/App.test.tsx (routines: seed_test_api in test-api.sh adds the routines these bots start with)
+  (126, '019b0a00-0000-7000-8000-000000000126', 'Routine keeper', '#6A6BF5', ''),     -- a routine is created, edited and deleted from the bot panel
+  (127, '019b0a00-0000-7000-8000-000000000127', 'Routine runner', '#6A6BF5', ''),     -- running a routine logs the run (routine "Morning digest")
+  -- app/mobile.test.tsx
+  (128, '019b0a00-0000-7000-8000-000000000128', 'Pocket routines', '#6A6BF5', ''),    -- mobile routine is created, changed, paused, run and deleted
+  (129, '019b0a00-0000-7000-8000-000000000129', 'Pocket crowd', '#6A6BF5', '')        -- mobile routine past the bot's limit (50 active routines and "Overflow digest")
 ) AS bot (position, id, name, color, instructions);
 
 -- Every seeded bot's own chat; the default bot got its chat at sign-in.
@@ -124,7 +130,11 @@ CROSS JOIN (VALUES
   ('019b0a00-0000-7000-8000-000000000115', true, false, NULL, 115),
   ('019b0a00-0000-7000-8000-000000000116', false, false, NULL, 116),
   ('019b0a00-0000-7000-8000-000000000117', false, false, NULL, 117),
-  ('019b0a00-0000-7000-8000-000000000118', false, false, NULL, 118)
+  ('019b0a00-0000-7000-8000-000000000118', false, false, NULL, 118),
+  ('019b0a00-0000-7000-8000-000000000126', false, false, NULL, 126),
+  ('019b0a00-0000-7000-8000-000000000127', false, false, NULL, 127),
+  ('019b0a00-0000-7000-8000-000000000128', false, false, NULL, 128),
+  ('019b0a00-0000-7000-8000-000000000129', false, false, NULL, 129)
 ) AS state (thread_id, pinned, unread, section_id, position);
 
 -- The default bot's chat stays after the workspace's chats, as it did.

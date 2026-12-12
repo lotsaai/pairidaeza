@@ -6,9 +6,11 @@ import botDetails from "./testing/recordings/mobile-bot-details.recording.json";
 import freshActions from "./testing/recordings/mobile-fresh-actions.recording.json";
 import integrations from "./testing/recordings/mobile-integrations.recording.json";
 import relay from "./testing/recordings/mobile-relay.recording.json";
+import routineLimit from "./testing/recordings/mobile-routine-limit.recording.json";
+import routines from "./testing/recordings/mobile-routines.recording.json";
 import search from "./testing/recordings/mobile-search.recording.json";
 import settings from "./testing/recordings/mobile-settings.recording.json";
-import { open, openChat } from "./testing/test-app";
+import { open, openChat, routineZone } from "./testing/test-app";
 
 /** Hovers where the app's platform has a mouse (a desktop, the web); the driver rejects on a phone, where the actions always show. */
 async function hoverWhereMouse(app: App, selector: string) {
@@ -192,4 +194,49 @@ test("mobile integrations install, remove and create a bot from a template", asy
   await app.waitFor("text:It becomes the bot's instructions.");
   await app.press("role:button[Create bot]");
   await app.waitFor("text:Message Claude Proxy");
+});
+
+test("mobile routine is created, changed, paused and run, its run opens its message, and it is deleted", async () => {
+  const app = await open("./App.tsx", { ...routineZone, recording: routines });
+  await openChat(app, "Pocket routines");
+  await app.press("role:button[Pocket routines details]");
+  await app.press("role:tab[Routines]");
+  await app.press("role:button[New routine]");
+  await app.type("label:Routine name", "Pocket digest");
+  await app.type("label:Routine instruction", "Write a one-line greeting for the week ahead.");
+  await app.press("role:button[Create routine]");
+  await app.waitFor("text:Not run yet");
+  await app.press("label:Repeats");
+  await app.press("Weekdays");
+  await app.press("role:button[Save]");
+  await app.press("role:button[Routines]");
+  await app.waitFor("text:Weekdays at 09:00");
+  await app.press("text:Pocket digest");
+  await app.press("label:Active");
+  await app.press("role:button[Routines]");
+  await app.waitFor("text:Paused");
+  await app.press("text:Pocket digest");
+  await app.press("role:button[Run now]");
+  // The run's reply comes from the real test model.
+  await app.waitFor("text:Completed", { timeout: 30_000 });
+  await app.press("role:button[Open message]");
+  await app.waitFor("text:Message Pocket routines");
+  await app.waitFor("id:bot-reply");
+  await app.press("role:button[Pocket routines details]");
+  await app.press("role:tab[Routines]");
+  await app.press("text:Pocket digest");
+  app.onDialog(() => "Delete");
+  await app.press("role:button[Delete routine]");
+  await app.waitFor("text:No routines yet. A routine runs an instruction on a schedule.");
+}, 120_000);
+
+test("mobile routine turned on past its bot's limit shows the server's reason and stays off", async () => {
+  const app = await open("./App.tsx", { ...routineZone, recording: routineLimit });
+  await openChat(app, "Pocket crowd");
+  await app.press("role:button[Pocket crowd details]");
+  await app.press("role:tab[Routines]");
+  await app.press("text:Overflow digest");
+  await app.press("label:Active");
+  await app.waitFor("text:A bot may have at most 50 active routines");
+  expect(app.accessibility("label:Active")?.checked).toBe("false");
 });

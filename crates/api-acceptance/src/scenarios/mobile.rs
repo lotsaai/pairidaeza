@@ -7,7 +7,10 @@ use serde_json::json;
 use super::{Scenario, notion, open_chat, open_only};
 use crate::{
   Result,
-  journeys::{Opened, Session, bot_reply, no_such, send_message},
+  journeys::{
+    Opened, Session, bot_reply, create_routine, delete_routine, no_such, open_routines, refused_routine_save, routine, routine_history,
+    run_end, run_routine, save_routine, send_message,
+  },
   recorder::Api,
 };
 
@@ -57,7 +60,59 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(integrations(api)),
   },
+  Scenario {
+    name: "mobile-routines",
+    seeded: true,
+    run: |api| Box::pin(routines(api)),
+  },
+  Scenario {
+    name: "mobile-routine-limit",
+    seeded: true,
+    run: |api| Box::pin(routine_limit(api)),
+  },
 ];
+
+/// On the phone: creates a routine of "Pocket routines" (daily at 09:00, active), moves it to weekdays, pauses it and runs it now; its
+/// history reads again as the run is queued, replies and ends. The run's message opens in the chat, then the bot's details open
+/// again, read the routines and the routine's history, and the routine is deleted.
+async fn routines(api: &mut Api) -> Result<()> {
+  let session = Session::open(api).await?;
+  let mut opened = session.open_chat(api, "Pocket routines").await?;
+  let bot = session.bot("Pocket routines")?.id.clone();
+  open_routines(api, &bot).await?;
+  let created = create_routine(
+    api,
+    &bot,
+    "Pocket digest",
+    "Write a one-line greeting for the week ahead.",
+    "0 9 * * *",
+  )
+  .await?;
+  routine_history(api, &created.id).await?;
+  let weekdays = save_routine(api, &created, |r| r.crons = vec!["0 9 * * 1-5".to_owned()]).await?;
+  save_routine(api, &weekdays, |r| r.active = false).await?;
+  run_routine(api, &created.id).await?;
+  routine_history(api, &created.id).await?;
+  bot_reply(api, &mut opened.events).await?;
+  routine_history(api, &created.id).await?;
+  run_end(api, &mut opened.events).await?;
+  routine_history(api, &created.id).await?;
+  open_routines(api, &bot).await?;
+  routine_history(api, &created.id).await?;
+  delete_routine(api, &created.id).await
+}
+
+/// On the phone: opens "Overflow digest" of "Pocket crowd", which already has as many active routines as a bot may, and turns it on;
+/// the API refuses, in words the app shows.
+async fn routine_limit(api: &mut Api) -> Result<()> {
+  let session = Session::open(api).await?;
+  session.open_chat(api, "Pocket crowd").await?;
+  let bot = session.bot("Pocket crowd")?.id.clone();
+  let routines = open_routines(api, &bot).await?;
+  let overflow = routine(&routines, "Overflow digest")?;
+  routine_history(api, &overflow.id).await?;
+  refused_routine_save(api, overflow, 422, |r| r.active = true).await
+}
 
 /// Sends a message, its reply arrives, then the chat is opened again from the list.
 async fn relay(api: &mut Api) -> Result<()> {

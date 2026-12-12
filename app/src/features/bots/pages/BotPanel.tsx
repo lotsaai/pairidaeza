@@ -1,37 +1,70 @@
 // A bot's details: settings, routines, pages and computer, in tabs.
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, locale, localeSettings, resource, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
 import { Input } from "../../../components/Input";
 import { BotFace } from "../components/BotFace";
 import { Choices } from "../components/Choices";
 import { FailureNote } from "../../../components/FailureNote";
 import { Field } from "../../../components/Field";
+import { FilterChip } from "../../../components/FilterChip";
 import { Icon } from "../../../components/Icon";
+import type { IconName } from "../../../components/icons";
 import { IconButton } from "../../../components/IconButton";
 import { SectionTitle } from "../../../components/SectionTitle";
+import { SelectField } from "../../../components/SelectField";
 import { Spinner } from "../../../components/Spinner";
 import { NavRow } from "../../../components/NavRow";
 import { SwitchRow } from "../../../components/SwitchRow";
 import { TextButton } from "../../../components/TextButton";
+import { TimeInput } from "../../../components/TimeInput";
 import { failureText } from "../../../components/FailureNote";
+import { RequestError } from "../../../lib/auth";
+import { newId } from "../../../lib/id";
+import { lastRunOf, messagesOf } from "../../../lib/transcripts";
 import { closePanel, wide } from "../../shell";
 import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../panel";
 import {
-  addRoutine,
+  HOUR_STEPS,
+  isHourStep,
+  isMinuteStep,
+  MINUTE_STEPS,
+  type Schedule,
+  SCHEDULE_KINDS,
+  describeCrons,
+  fromCrons,
+  switchKind,
+  toCron,
+  type Weekday,
+  WEEKDAYS,
+} from "../schedule";
+import {
   botById,
   botSaveFailure,
+  createRoutine,
+  deleteRoutine,
   dismissBotSaveFailure,
   pagesOf,
-  removeRoutine,
+  reloadRoutines,
+  ROUTINE_RUNS_PAGE,
   type Routine,
   routineById,
+  type RoutineDraft,
+  RoutineRefusal,
+  type RoutineRun,
+  routineRuns,
+  routinesFailed,
   routinesOf,
   runRoutine,
   saveBotAgain,
+  saveRoutine,
+  setRoutineActive,
   updateBot,
-  updateRoutine,
+  useRoutines,
 } from "../state";
 import type { Bot, ComputerMode } from "../definition";
+
+/** Opens the chat `chatId` at its message `messageId`. */
+type OpenMessage = (chatId: string, messageId: string) => void;
 
 const tabs: { value: PanelTab; label: string }[] = [
   { value: "settings", label: "Settings" },
@@ -157,141 +190,447 @@ async function confirmDeleteRoutine(routine: Routine) {
   return action === "delete";
 }
 
-function RoutineEditor(props: { routine: Routine }) {
-  const r = () => props.routine;
-  const running = signal<"remove" | "run" | null>(null);
-  const error = signal<string | null>(null);
-  const change = async (patch: Partial<Omit<Routine, "id" | "botId">>) => {
-    error.set(null);
-    try {
-      await updateRoutine(r().id, patch);
-    } catch (failure) {
-      error.set(failureText(failure));
-    }
-  };
-  const remove = async () => {
-    if (!(await confirmDeleteRoutine(r()))) return;
-    running.set("remove");
-    error.set(null);
-    try {
-      await removeRoutine(r().id);
-    } catch (failure) {
-      error.set(failureText(failure));
-    } finally {
-      running.set(null);
-    }
-  };
-  const runNow = async () => {
-    running.set("run");
-    error.set(null);
-    try {
-      await runRoutine(r().id);
-    } catch (failure) {
-      error.set(failureText(failure));
-    } finally {
-      running.set(null);
-    }
-  };
+/** The line a refused routine write shows: the server's own words when it refused the change, the conflict when another device saved
+ * first, else the request's failure. */
+function routineFailureText(error: Error | string): string {
+  if (error instanceof RoutineRefusal) return error.message;
+  if (error instanceof RequestError && error.code === "conflict") {
+    return "This routine changed on another device. Your edits are still here; Try again saves them over it.";
+  }
+  return failureText(error);
+}
+
+/** A read that failed, with the way to read again. */
+function LoadFailure(props: { message: string; onRetry: () => void }) {
   return (
-    <View class="gap-5">
-      <BackTo label="Routines" onPress={() => panelRoutineId.set(null)} />
-      <Field label="Name">
-        <Input value={r().name} onChange={({ value }) => void change({ name: value })} />
-      </Field>
-      <Field label="Instruction">
-        <Input
-          value={r().instruction}
-          onChange={({ value }) => void change({ instruction: value })}
-          multiline
-          placeholder="What to do each time it runs"
-          class="min-h-24"
-        />
-      </Field>
-      <Field label="Schedule">
-        <Input value={r().schedule} onChange={({ value }) => void change({ schedule: value })} />
-      </Field>
-      <SwitchRow label="Active" checked={r().active} onChange={(active) => void change({ active })} />
-      <View class="gap-2">
-        <SectionTitle>Recent runs</SectionTitle>
-        <If when={r().runs.length > 0} else={<Text class="px-1 text-sm text-muted-foreground">Not run yet</Text>}>
-          <Each of={r().runs} key={(run, i) => `${i}-${run}`}>
-            {(run) => (
-              <View class="flex-row items-center gap-2 px-1">
-                <Icon name="check" size={14} tone="muted-foreground" />
-                <Text class="text-sm text-foreground">{run()}</Text>
-              </View>
-            )}
-          </Each>
-        </If>
-      </View>
-      <FailureNote message={error()} onDismiss={() => error.set(null)} />
-      <View class="flex-row justify-between">
-        <TextButton
-          variant="danger"
-          icon="trash"
-          label="Delete…"
-          accessibilityLabel="Delete routine"
-          loading={running() === "remove"}
-          onPress={() => void remove()}
-        />
-        <TextButton label="Run now" loading={running() === "run"} busyLabel="Running…" onPress={() => void runNow()} />
-      </View>
+    <View class="flex-row flex-wrap items-center gap-2">
+      <Text role="alert" class="text-sm text-destructive">
+        {props.message}
+      </Text>
+      <TextButton label="Try again" variant="ghost" onPress={props.onRetry} />
     </View>
   );
 }
 
-function RoutineList(props: { bot: Bot }) {
-  const adding = signal(false);
-  const error = signal<string | null>(null);
-  /** A new routine opens in the editor once it is saved. */
-  const add = async () => {
-    adding.set(true);
-    error.set(null);
+/** The preset's own fields under Repeats: how often, which days, what time. */
+function ScheduleFields(props: { schedule: Schedule; onChange: (schedule: Schedule) => void }) {
+  const kind = computed(() => props.schedule.kind);
+  const time = () => ("time" in props.schedule ? props.schedule.time : null);
+  const days = () => (props.schedule.kind === "weekly" ? props.schedule.days : null);
+  const steps = () => {
+    const s = props.schedule;
+    if (s.kind === "everyMinutes")
+      return { n: s.n, items: MINUTE_STEPS.map((n) => ({ value: String(n), title: n === 1 ? "1 minute" : `${n} minutes` })) };
+    if (s.kind === "everyHours")
+      return { n: s.n, items: HOUR_STEPS.map((n) => ({ value: String(n), title: n === 1 ? "1 hour" : `${n} hours` })) };
+    return null;
+  };
+  const setStep = (value: string) => {
+    const s = props.schedule;
+    const n = Number(value);
+    if (s.kind === "everyMinutes" && isMinuteStep(n)) props.onChange({ kind: s.kind, n });
+    if (s.kind === "everyHours" && isHourStep(n)) props.onChange({ kind: s.kind, n });
+  };
+  const setTime = (value: string) => {
+    const s = props.schedule;
+    if ("time" in s) props.onChange({ ...s, time: value });
+  };
+  const toggleDay = (day: Weekday) => {
+    const s = props.schedule;
+    if (s.kind !== "weekly") return;
+    const next = s.days.includes(day) ? s.days.filter((d) => d !== day) : [...s.days, day];
+    // A weekly routine runs on one day at least: the last chosen day stays.
+    if (next.length > 0) props.onChange({ ...s, days: next });
+  };
+  return (
+    <View class="gap-3">
+      <SelectField
+        label="Repeats"
+        items={[...SCHEDULE_KINDS]}
+        value={kind()}
+        onChange={(value) => {
+          const next = SCHEDULE_KINDS.find((k) => k.value === value)?.value;
+          if (next) props.onChange(switchKind(props.schedule, next));
+        }}
+      />
+      <If when={steps()}>{(step) => <SelectField label="Every" items={step().items} value={String(step().n)} onChange={setStep} />}</If>
+      <If when={days()}>
+        {(chosen) => (
+          <View class="flex-row flex-wrap gap-1.5">
+            <Each of={WEEKDAYS} key={(w) => w.day}>
+              {(w) => <FilterChip label={w().label} selected={chosen().includes(w().day)} onPress={() => toggleDay(w().day)} />}
+            </Each>
+          </View>
+        )}
+      </If>
+      <If when={props.schedule.kind === "monthly" ? props.schedule.day : null}>
+        {(day) => (
+          <SelectField
+            label="Day of the month"
+            items={Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), title: `Day ${i + 1}` }))}
+            value={String(day())}
+            onChange={(value) => {
+              const s = props.schedule;
+              if (s.kind === "monthly") props.onChange({ ...s, day: Number(value) });
+            }}
+          />
+        )}
+      </If>
+      <If when={time()}>{(at) => <TimeInput label="Time" value={at()} onChange={setTime} />}</If>
+    </View>
+  );
+}
+
+/** How each status of a routine's run reads in its history. */
+const runStatuses: Record<RoutineRun["status"], { label: string; icon: IconName | null }> = {
+  queued: { label: "Queued", icon: null },
+  leased: { label: "Starting", icon: null },
+  running: { label: "Running", icon: null },
+  waitingInput: { label: "Waiting for your answer", icon: "message-square-dot" },
+  waitingTakeover: { label: "Waiting for you to hand back the computer", icon: "monitor" },
+  completed: { label: "Completed", icon: "check" },
+  failed: { label: "Failed", icon: "triangle-alert" },
+  cancelled: { label: "Cancelled", icon: "x" },
+};
+
+/** When a run ran, in the reader's own time (as every time the app shows; a routine's zone may be one the app cannot format in): its
+ * slot, or for a run started by hand the time its UUIDv7 identifier holds. */
+function runWhen(run: RoutineRun): string {
+  const at = run.slotAt ? new Date(run.slotAt) : new Date(Number.parseInt(run.id.replaceAll("-", "").slice(0, 12), 16));
+  const when = at.toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return `${run.slotAt ? "Scheduled" : "Run now"} · ${when}${run.late ? " · Ran late" : ""}`;
+}
+
+/** One run in a routine's history: how it went, when, why it failed, and the message it posted. */
+function RoutineRunRow(props: { run: RoutineRun; onOpen: (messageId: string) => void }) {
+  const status = () => runStatuses[props.run.status];
+  return (
+    <View class="flex-row items-center gap-3 rounded-(--radius) border border-border px-3 py-2.5">
+      <View class="size-4 items-center justify-center">
+        <If when={status().icon} else={<Spinner size={14} tone="muted-foreground" />}>
+          {(icon) => <Icon name={icon()} size={16} tone={props.run.status === "failed" ? "destructive" : "muted-foreground"} />}
+        </If>
+      </View>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-sm font-medium text-foreground">{status().label}</Text>
+        <Text class="text-sm text-muted-foreground">{runWhen(props.run)}</Text>
+        <If when={props.run.error}>{(error) => <Text class="text-sm text-destructive">{error().summary}</Text>}</If>
+      </View>
+      <If when={props.run.firstMessageId}>
+        {(messageId) => <TextButton variant="ghost" icon="arrow-up-right" label="Open message" onPress={() => props.onOpen(messageId())} />}
+      </If>
+    </View>
+  );
+}
+
+/** A routine's runs, newest first, a page at a time. The newest page is read again as the routine's chat hears of its runs and
+ * messages, and when `ran` changes (Run now). */
+function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: OpenMessage }) {
+  const chat = () => props.routine.threadId;
+  const heard = () => {
+    const run = lastRunOf(chat());
+    return `${props.routine.id}|${props.ran}|${run?.id ?? ""}:${run?.status ?? ""}|${messagesOf(chat()).at(-1)?.id ?? ""}`;
+  };
+  const newest = resource(heard, (_heard, { signal: abort }) => routineRuns(props.routine.id, null, abort));
+  const older = signal<RoutineRun[]>([]);
+  const olderRead = signal<"idle" | "loading" | "failed" | "done">("idle");
+  const runs = computed(() => {
+    const first = newest() ?? [];
+    const shown = new Set(first.map((r) => r.id));
+    return [...first, ...older().filter((r) => !shown.has(r.id))];
+  });
+  const more = () => olderRead() !== "done" && (older().length > 0 || (newest()?.length ?? 0) >= ROUTINE_RUNS_PAGE);
+  const showOlder = async () => {
+    const last = runs().at(-1);
+    if (!last) return;
+    olderRead.set("loading");
     try {
-      panelRoutineId.set((await addRoutine(props.bot.id)).id);
-    } catch (failure) {
-      error.set(failureText(failure));
-    } finally {
-      adding.set(false);
+      const page = await routineRuns(props.routine.id, last.id);
+      older.update((all) => [...all, ...page]);
+      olderRead.set(page.length < ROUTINE_RUNS_PAGE ? "done" : "idle");
+    } catch {
+      olderRead.set("failed");
     }
   };
   return (
     <View class="gap-2">
-      <Each of={routinesOf(props.bot.id)} key={(r) => r.id}>
-        {(r) => (
-          <NavRow
-            variant="card"
-            icon="clock"
-            iconTone={r().active ? "foreground" : "muted-foreground"}
-            label={r().name}
-            detail={r().active ? r().schedule : "Paused"}
-            onPress={() => panelRoutineId.set(r().id)}
-          />
-        )}
-      </Each>
-      <If when={routinesOf(props.bot.id).length === 0}>
-        <Text class="px-1 py-2 text-sm text-muted-foreground">No routines yet. A routine runs an instruction on a schedule.</Text>
+      <SectionTitle>Runs</SectionTitle>
+      <If when={newest.state() === "errored" && !newest()}>
+        <LoadFailure message="Couldn't load the runs." onRetry={() => newest.refetch()} />
       </If>
-      <Button
-        onPress={() => void add()}
-        disabled={adding()}
-        busy={adding()}
-        class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent disabled:opacity-40"
-      >
-        <If when={adding()} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
-          <Spinner />
+      <If when={newest()} else={<Spinner />}>
+        <If when={runs().length > 0} else={<Text class="px-1 text-sm text-muted-foreground">Not run yet</Text>}>
+          <Each of={runs()} key={(run) => run.id}>
+            {(run) => <RoutineRunRow run={run()} onOpen={(messageId) => props.onOpenMessage(chat(), messageId)} />}
+          </Each>
         </If>
-        <Text class="text-sm text-muted-foreground">New routine</Text>
-      </Button>
-      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void add()} />
+      </If>
+      <If when={more()}>
+        <TextButton
+          variant="ghost"
+          label="Show older runs"
+          loading={olderRead() === "loading"}
+          busyLabel="Loading…"
+          onPress={() => void showOlder()}
+        />
+      </If>
+      <FailureNote
+        message={olderRead() === "failed" ? "Couldn't load older runs." : null}
+        onDismiss={() => olderRead.set("idle")}
+        onRetry={() => void showOlder()}
+      />
     </View>
   );
 }
 
-function RoutinesTab(props: { bot: Bot }) {
+/** What the editor is doing: one write at a time, so a save and a switch never race for the routine's revision. */
+type RoutinePending = "save" | "active" | "run" | "delete";
+
+/** A routine's editor; with no `routine`, a new one that `onCreated` hears once saved. */
+function RoutineEditor(props: {
+  botId: string;
+  routine?: Routine;
+  onBack: () => void;
+  onCreated: (routine: Routine) => void;
+  onOpenMessage: OpenMessage;
+}) {
+  // The draft starts from the routine as it is now; later saves and other devices' changes leave what the person typed.
+  const start = props.routine;
+  const name = signal(start?.name ?? "");
+  const instruction = signal(start?.instruction ?? "");
+  const schedule = signal<Schedule | null>(start ? fromCrons(start.crons) : { kind: "daily", time: "09:00" });
+  const timezone = start?.timezone ?? localeSettings().timeZone;
+  const activeDraft = signal(true);
+  const tried = signal(false);
+  const pending = signal<RoutinePending | null>(null);
+  const failure = signal<{ message: string; retry?: () => void } | null>(null);
+  /** The id of a Run now that has not been answered: trying again sends the same run, which the server runs once. */
+  const runId = signal<string | null>(null);
+  const ran = signal(0);
+  const nameError = () => (tried() && !name().trim() ? "Enter a name." : null);
+  const instructionError = () => (tried() && !instruction().trim() ? "Enter what the bot should do." : null);
+  const active = () => props.routine?.active ?? activeDraft();
+
+  /** Runs one write, showing it pending and its failure line, which offers `retry` when given. */
+  const write = async (kind: RoutinePending, work: () => Promise<void>, retry?: () => void) => {
+    pending.set(kind);
+    failure.set(null);
+    try {
+      await work();
+    } catch (error) {
+      failure.set({ message: routineFailureText(error instanceof Error ? error : String(error)), retry });
+    } finally {
+      pending.set(null);
+    }
+  };
+  const save = async () => {
+    tried.set(true);
+    if (nameError() || instructionError()) return;
+    const current = schedule();
+    const draft: RoutineDraft = {
+      name: name().trim(),
+      instruction: instruction().trim(),
+      crons: current ? [toCron(current)] : (props.routine?.crons ?? []),
+      timezone,
+      active: active(),
+    };
+    const routine = props.routine;
+    await write(
+      "save",
+      async () => {
+        if (routine) await saveRoutine(routine.id, draft);
+        else props.onCreated(await createRoutine(props.botId, draft));
+      },
+      () => void save(),
+    );
+  };
+  const toggle = async (on: boolean) => {
+    const routine = props.routine;
+    if (!routine) {
+      activeDraft.set(on);
+      return;
+    }
+    await write("active", () => setRoutineActive(routine.id, on));
+  };
+  const runNow = async () => {
+    const routine = props.routine;
+    if (!routine) return;
+    const id = runId() ?? newId();
+    runId.set(id);
+    await write(
+      "run",
+      async () => {
+        await runRoutine(routine.id, id);
+        runId.set(null);
+        ran.update((n) => n + 1);
+      },
+      () => void runNow(),
+    );
+  };
+  const remove = async () => {
+    const routine = props.routine;
+    if (!routine || !(await confirmDeleteRoutine(routine))) return;
+    await write("delete", async () => {
+      await deleteRoutine(routine.id);
+      props.onBack();
+    });
+  };
   return (
-    <If when={routineById(panelRoutineId() ?? "")} else={<RoutineList bot={props.bot} />}>
-      {(routine) => <RoutineEditor routine={routine()} />}
+    <View class="gap-5">
+      <BackTo label="Routines" onPress={props.onBack} />
+      <Field label="Name">
+        <Input
+          accessibilityLabel="Routine name"
+          maxLength={200}
+          value={name()}
+          onChange={({ value }) => name.set(value)}
+          placeholder="Daily summary"
+        />
+        <If when={nameError()}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
+      </Field>
+      <Field label="Instruction">
+        <Input
+          accessibilityLabel="Routine instruction"
+          value={instruction()}
+          onChange={({ value }) => instruction.set(value)}
+          multiline
+          placeholder="What to do each time it runs"
+          class="min-h-24"
+        />
+        <If when={instructionError()}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
+      </Field>
+      <Field label="Schedule">
+        <If
+          when={schedule()}
+          else={
+            <Text class="text-sm text-foreground">{`Runs on ${props.routine?.crons.join(", ") ?? ""}. This schedule was set elsewhere and can't be changed here.`}</Text>
+          }
+        >
+          {(current) => <ScheduleFields schedule={current()} onChange={(next) => schedule.set(next)} />}
+        </If>
+        <Text class="text-sm text-muted-foreground">{`Times are in ${timezone}.`}</Text>
+      </Field>
+      <SwitchRow label="Active" checked={active()} disabled={pending() !== null} onChange={(on) => void toggle(on)} />
+      <If when={props.routine?.pausedAt}>
+        <Text class="text-sm text-muted-foreground">
+          Paused after its runs failed the same way five times in a row. Turn it on to try again.
+        </Text>
+      </If>
+      <FailureNote message={failure()?.message} onDismiss={() => failure.set(null)} onRetry={failure()?.retry} />
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <If when={props.routine}>
+          <TextButton
+            variant="danger"
+            icon="trash"
+            label="Delete…"
+            accessibilityLabel="Delete routine"
+            disabled={pending() !== null && pending() !== "delete"}
+            loading={pending() === "delete"}
+            onPress={() => void remove()}
+          />
+        </If>
+        <View class="ms-auto flex-row gap-2">
+          <If when={props.routine}>
+            <TextButton
+              icon="play"
+              label="Run now"
+              disabled={pending() !== null && pending() !== "run"}
+              loading={pending() === "run"}
+              busyLabel="Starting…"
+              onPress={() => void runNow()}
+            />
+          </If>
+          <TextButton
+            variant="primary"
+            label={props.routine ? "Save" : "Create routine"}
+            disabled={pending() !== null && pending() !== "save"}
+            loading={pending() === "save"}
+            busyLabel="Saving…"
+            onPress={() => void save()}
+          />
+        </View>
+      </View>
+      <If when={props.routine}>{(routine) => <RoutineHistory routine={routine()} ran={ran()} onOpenMessage={props.onOpenMessage} />}</If>
+    </View>
+  );
+}
+
+function RoutineList(props: { botId: string; onNew: () => void }) {
+  return (
+    <View class="gap-2">
+      <If
+        when={routinesOf(props.botId)}
+        else={
+          <If when={routinesFailed(props.botId)} else={<Spinner />}>
+            <LoadFailure message="Couldn't load the routines." onRetry={() => reloadRoutines()} />
+          </If>
+        }
+      >
+        {(routines) => (
+          <>
+            <Each of={[...routines()]} key={(r) => r.id}>
+              {(r) => (
+                <NavRow
+                  variant="card"
+                  icon="clock"
+                  iconTone={r().active ? "foreground" : "muted-foreground"}
+                  label={r().name}
+                  detail={r().active ? describeCrons(r().crons) : r().pausedAt ? "Paused after failing" : "Paused"}
+                  onPress={() => panelRoutineId.set(r().id)}
+                />
+              )}
+            </Each>
+            <If when={routines().length === 0}>
+              <Text class="px-1 py-2 text-sm text-muted-foreground">No routines yet. A routine runs an instruction on a schedule.</Text>
+            </If>
+          </>
+        )}
+      </If>
+      <Button
+        onPress={props.onNew}
+        class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent"
+      >
+        <Icon name="plus" size={16} tone="muted-foreground" />
+        <Text class="text-sm text-muted-foreground">New routine</Text>
+      </Button>
+    </View>
+  );
+}
+
+function RoutinesTab(props: { botId: string; onOpenMessage: OpenMessage }) {
+  useRoutines(props.botId);
+  const creating = signal(false);
+  const open = () => routineById(panelRoutineId() ?? "");
+  return (
+    <If
+      when={creating()}
+      else={
+        <If when={open()} else={<RoutineList botId={props.botId} onNew={() => creating.set(true)} />}>
+          {(routine) => (
+            <Each of={[routine()]} key={(r) => r.id}>
+              {(r) => (
+                <RoutineEditor
+                  botId={props.botId}
+                  routine={r()}
+                  onBack={() => panelRoutineId.set(null)}
+                  onCreated={() => {}}
+                  onOpenMessage={props.onOpenMessage}
+                />
+              )}
+            </Each>
+          )}
+        </If>
+      }
+    >
+      <RoutineEditor
+        botId={props.botId}
+        onBack={() => creating.set(false)}
+        onCreated={(created) => {
+          panelRoutineId.set(created.id);
+          creating.set(false);
+        }}
+        onOpenMessage={props.onOpenMessage}
+      />
     </If>
   );
 }
@@ -363,8 +702,8 @@ function ComputerTab(props: { bot: Bot }) {
   );
 }
 
-/** The panel's content for one bot; `onClose` hides it (or pops the phone's page). */
-export function BotDetails(props: { botId: string; onClose: () => void }) {
+/** The panel's content for one bot; `onClose` hides it (or pops the phone's page), `onOpenMessage` opens a message a routine posted. */
+export function BotDetails(props: { botId: string; onClose: () => void; onOpenMessage: OpenMessage }) {
   return (
     <If when={botById(props.botId)}>
       {(bot) => (
@@ -398,7 +737,7 @@ export function BotDetails(props: { botId: string; onClose: () => void }) {
               )}
             </Each>
           </Tabs>
-          <Scroll class="flex-1" contentClass="p-4">
+          <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="p-4">
             {(() => {
               switch (panelTab()) {
                 case "settings":
@@ -408,7 +747,7 @@ export function BotDetails(props: { botId: string; onClose: () => void }) {
                     </Each>
                   );
                 case "routines":
-                  return <RoutinesTab bot={bot()} />;
+                  return <RoutinesTab botId={props.botId} onOpenMessage={props.onOpenMessage} />;
                 case "pages":
                   return <PagesTab bot={bot()} />;
                 case "computer":
@@ -423,6 +762,6 @@ export function BotDetails(props: { botId: string; onClose: () => void }) {
 }
 
 /** The phone's page for a bot. */
-export function BotPage(props: { botId: string }) {
-  return <BotDetails botId={props.botId} onClose={closePanel} />;
+export function BotPage(props: { botId: string; onOpenMessage: OpenMessage }) {
+  return <BotDetails botId={props.botId} onClose={closePanel} onOpenMessage={props.onOpenMessage} />;
 }

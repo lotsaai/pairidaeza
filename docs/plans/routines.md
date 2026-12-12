@@ -89,6 +89,8 @@ Status, 2026-12-12: written, waiting for review. Differences from the list below
 
 ## R4: client
 
+Status, 2026-12-12: written, waiting for operator review. Differences from the list below: run times in history show in the reader's own time, not the routine's zone, because the app formats only zones `nsh.json` lists and a routine's zone can be any IANA zone; Run now is offered on a paused routine, as in the reference product; the bot panel lets a tap through while the phone's keyboard is up, so Create routine works on the first tap; the seeded and tested routine instructions need nothing from the chat, because a run asked to sum up an empty chat asks the person a question and waits instead of completing. Light and dark checked on desktop and phone sizes (`target/verification/routines/`). The Live box is not done. `mise verify` passes.
+
 - [ ] **Depends on:** R3.
 - [ ] **Change:** the routines store reads and writes through the routes, following the signals rule (`AGENTS.md`, Client State). The schedule editor offers the presets of "Needs approval". History is a paged list in which each entry opens the message its run posted. `Routine` and `routines` leave `WorkspaceState` and the fixture.
 - [ ] **Unit:** NSH tests against the real API: create, edit, pause, run now and delete, each with its failure line. Web tests replay the R3 scenarios.
@@ -98,7 +100,13 @@ Status, 2026-12-12: written, waiting for review. Differences from the list below
 ## R5: routines a bot makes
 
 - [ ] **Depends on:** R2, and a host tool contract that lets the runtime expose tools other than `ask_user`.
-- [ ] **Design to settle:** the tools (create, list, update, cancel), whether a bot may create routines for other bots, one-shot schedules (created from chat only, never mixed with recurring ones), and how the person sees and undoes what a bot scheduled.
+- [ ] **Decided, following the reference product:**
+  - Tools: `schedule_create`, `schedule_list`, `schedule_update` (edit, pause, resume), `schedule_cancel` (by id or exact name), and `create_child_routine` for another bot of the same space.
+  - A routine a bot makes is created at once, with the person whose message the run answers as its creator. The chat shows the tool step; the bot panel lists the routine, where the person edits or deletes it.
+  - One-shot routines: a single instant, created from chat only, never mixed with recurring schedules; the routine turns itself off after it fires.
+  - The limit of 50 active routines per bot applies to bot-made routines too.
+- [ ] **Change:** the tool contract in `bot-runtime` (`tools.rs`) grows from `ask_user` to host-registered tools; `bot-runtime-rig` bridges each to a Rig tool; the schedule tools call the `Routines` operations as the run's person, so authorization stays where it is.
+- [ ] **Unit:** verifications over recorded flows: a bot creates a recurring routine from a request; a one-shot fires once and turns off; list, update and cancel act on the bot's routines only; `create_child_routine` refuses a bot of another space; the 51st is refused with the model told why.
 
 ## R6: history in Activity
 

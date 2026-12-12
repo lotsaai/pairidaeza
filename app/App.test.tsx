@@ -16,7 +16,7 @@ import searchOpens from "./testing/recordings/app-search-opens.recording.json";
 import sender from "./testing/recordings/app-sender.recording.json";
 import settingsDialog from "./testing/recordings/app-settings-dialog.recording.json";
 import template from "./testing/recordings/app-template.recording.json";
-import { createBot, open, openChat } from "./testing/test-app";
+import { createBot, open, openChat, routineZone } from "./testing/test-app";
 
 // A bot's reply comes from the real test model, so waiting for it allows the model's time.
 const REPLY = { timeout: 30_000 };
@@ -130,17 +130,29 @@ test("search opens a chat", async () => {
 });
 
 test("a routine is created, edited and deleted from the bot panel", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900, recording: routineLifecycle });
-  await app.press("role:button[Researcher]");
-  await app.press("role:button[Researcher details]");
+  const app = await open("./App.tsx", { width: 1400, height: 900, ...routineZone, recording: routineLifecycle });
+  await openChat(app, "Routine keeper");
+  await app.press("role:button[Routine keeper details]");
   await app.press("role:tab[Routines]");
-  await app.waitFor("Weekly growth review");
+  await app.waitFor("text:No routines yet. A routine runs an instruction on a schedule.");
   await app.press("role:button[New routine]");
-  await app.waitFor("Not run yet");
+  await app.type("label:Routine name", "Weekly review");
+  await app.type("label:Routine instruction", "Sum up what this chat decided this week.");
+  await app.press("role:button[Create routine]");
+  await app.waitFor("text:Not run yet");
+  await app.press("label:Repeats");
+  await app.press("Weekdays");
+  await app.press("role:button[Save]");
+  await app.press("role:button[Routines]");
+  await app.waitFor("text:Weekdays at 09:00");
+  await app.press("text:Weekly review");
+  await app.press("label:Active");
+  await app.press("role:button[Routines]");
+  await app.waitFor("text:Paused");
+  await app.press("text:Weekly review");
   app.onDialog(() => "Delete");
   await app.press("role:button[Delete routine]");
-  await app.waitFor("role:button[New routine]");
-  await app.waitFor("Not run yet", { state: "gone" });
+  await app.waitFor("text:No routines yet. A routine runs an instruction on a schedule.");
 });
 
 test("on a phone, bot details are a page with a way back", async () => {
@@ -220,12 +232,16 @@ test("activity lists what needs an answer and opens its chat", async () => {
   await app.waitFor("text:Needs attention", { state: "gone" });
 });
 
-test("running a routine logs the run", async () => {
-  const app = await open("./App.tsx", { width: 1400, height: 900, recording: routineRun });
-  await app.press("role:button[Researcher]");
-  await app.press("role:button[Researcher details]");
+test("running a routine logs the run, which opens the message it posted", async () => {
+  const app = await open("./App.tsx", { width: 1400, height: 900, ...routineZone, recording: routineRun });
+  await openChat(app, "Routine runner");
+  await app.press("role:button[Routine runner details]");
   await app.press("role:tab[Routines]");
-  await app.press("text:Weekly growth review");
+  await app.press("text:Morning digest");
+  await app.waitFor("text:Not run yet");
   await app.press("role:button[Run now]");
-  await app.waitFor("Just now");
-});
+  await app.waitFor("text:Completed", REPLY);
+  await app.press("role:button[Open message]");
+  await app.waitFor("text:Message Routine runner");
+  await app.waitFor("id:bot-reply");
+}, 90_000);

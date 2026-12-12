@@ -45,7 +45,8 @@ test_session_sign_in() {
 # records the user. psql runs in the postgres daemon's container, which mise labels with the daemon's id. The transcripts are sealed
 # like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs). Then gives the test user the
 # main model their messages run on: the test model mise.toml names (PAIRIDAEZA_TEST_MODEL_*), saved through the API as the Models
-# page saves a connection.
+# page saves a connection. Then the routines the routine tests start from, created through the API as the routine editor creates
+# them (their instructions are sealed, so SQL cannot write them), in the zone the routine tests give the app (Europe/Berlin).
 seed_test_api() {
 	local daemon token
 	daemon=$(mise daemons ls --json | jq --raw-output '.[] | select(.name == "postgres") | .id')
@@ -65,6 +66,27 @@ seed_test_api() {
 		'{primary: {provider: $provider, modelId: $model, credentialId: $connection}, backups: []}' |
 		curl --fail --silent --show-error --request PUT --header "Authorization: Bearer $token" \
 			--header 'Content-Type: application/json' --data @- "$PAIRIDAEZA_API_URL/api/v1/me/models/main"
+	# A run's instruction needs nothing from the chat (which is empty), so the model answers rather than asking what to sum up.
+	seed_routine 127 "Morning digest" "Write a one-line good-morning greeting for the team." "0 9 * * *" false
+	# Pocket crowd holds a paused routine, listed first, and as many active routines as a bot may (50), yearly so none fires during a
+	# run.
+	seed_routine 129 "Overflow digest" "Sum up the week." "0 9 * * 1" false
+	local n
+	for n in $(seq -w 1 50); do
+		seed_routine 129 "Yearly note $n" "Write one line about the year." "0 3 1 1 *" true
+	done
+}
+
+# Creates a routine of the seeded bot whose id ends in <bot> (the first argument) through the API, as the test user: then its name,
+# instruction, cron and whether it is active.
+seed_routine() {
+	local token
+	token=$(jq --raw-output .accessToken target/test-session/tokens.json)
+	jq --null-input --arg name "$2" --arg instruction "$3" --arg cron "$4" --argjson active "$5" \
+		'{name: $name, instruction: $instruction, crons: [$cron], timezone: "Europe/Berlin", active: $active}' |
+		curl --fail --silent --show-error --output /dev/null --request POST --header "Authorization: Bearer $token" \
+			--header 'Content-Type: application/json' --data @- \
+			"$PAIRIDAEZA_API_URL/api/v1/bots/019b0a00-0000-7000-8000-000000000$1/routines"
 }
 
 # Runs every acceptance scenario against the run's API, seeded ones included, and writes their exchanges to app/testing/recordings,

@@ -145,7 +145,7 @@ impl Api {
 
   /// Reads `path` as JSON of the contract's `T`.
   pub(crate) async fn get<T: DeserializeOwned>(&mut self, path: &str) -> Result<T> {
-    let body = self.exchange(Method::GET, path, None, false).await?;
+    let body = self.exchange(Method::GET, path, None, None).await?;
     serde_json::from_str(&body).map_err(|source| Error::Decode {
       path: path.to_owned(),
       source,
@@ -155,13 +155,20 @@ impl Api {
   /// Sends `request` to `path` as JSON with `method` (a write: POST, PUT, PATCH or DELETE without a body); answers the response body.
   pub(crate) async fn write<B: Serialize>(&mut self, method: Method, path: &str, request: Option<&B>) -> Result<String> {
     let request = Self::json(path, request)?;
-    self.exchange(method, path, request, false).await
+    self.exchange(method, path, request, None).await
   }
 
-  /// Sends a write another device's save made stale: the API must refuse it with 409 Conflict; answers the response body.
-  pub(crate) async fn stale_write<B: Serialize>(&mut self, method: Method, path: &str, request: Option<&B>) -> Result<String> {
+  /// Sends a write the API must refuse with `status` (409 for one another device's save made stale, 422 for one it will not make);
+  /// answers the response body.
+  pub(crate) async fn refused_write<B: Serialize>(
+    &mut self,
+    method: Method,
+    path: &str,
+    request: Option<&B>,
+    status: u16,
+  ) -> Result<String> {
     let request = Self::json(path, request)?;
-    self.exchange(method, path, request, true).await
+    self.exchange(method, path, request, Some(status)).await
   }
 
   fn json<B: Serialize>(path: &str, request: Option<&B>) -> Result<Option<Value>> {
@@ -271,12 +278,12 @@ impl Api {
       .map_err(|source| Error::Write { path, source })
   }
 
-  async fn exchange(&mut self, method: Method, path: &str, request: Option<Value>, conflict: bool) -> Result<String> {
+  async fn exchange(&mut self, method: Method, path: &str, request: Option<Value>, refused: Option<u16>) -> Result<String> {
     let response = self.send(method.clone(), path, request.as_ref()).await?;
     let status = response.status().as_u16();
     let content_type = content_type(&response);
     let body = Self::text(method.clone(), path, response).await?;
-    let expected = if conflict { status == 409 } else { (200..300).contains(&status) };
+    let expected = refused.map_or((200..300).contains(&status), |refused| status == refused);
     if !expected {
       return Err(Error::Status {
         method,

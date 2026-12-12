@@ -1,12 +1,12 @@
 //! The journeys of `app/App.test.tsx`.
 
-use serde_json::{Value, json};
-use uuid::Uuid;
-
 use super::{Scenario, notion, open_chat, open_only};
 use crate::{
   Result,
-  journeys::{Session, bot_reply, no_such, send_message},
+  journeys::{
+    Session, bot_reply, create_routine, delete_routine, open_routines, routine, routine_history, run_end, run_routine, save_routine,
+    send_message,
+  },
   recorder::Api,
 };
 
@@ -105,8 +105,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The bot whose routines the routine journeys change.
-const RESEARCHER: &str = "Researcher";
+/// The bot whose routine `routine_lifecycle` creates, changes and deletes.
+const KEEPER: &str = "Routine keeper";
+
+/// The bot whose seeded routine `routine_run` runs.
+const RUNNER: &str = "Routine runner";
 
 /// Sends a message, the bot replies on the open chat, and a fresh session opens the chat again.
 async fn sender(api: &mut Api) -> Result<()> {
@@ -140,39 +143,35 @@ async fn recruiter(api: &mut Api) -> Result<()> {
   bot_reply(api, &mut opened.events).await
 }
 
-/// Adds a paused routine to the researcher (`addRoutine`), then deletes it (`removeRoutine`).
+/// Opens the keeper's Routines tab, creates a routine (daily at 09:00, active), opens it, moves it to weekdays, pauses it and deletes
+/// it, as the bot panel does.
 async fn routine_lifecycle(api: &mut Api) -> Result<()> {
-  let mut session = Session::open(api).await?;
-  session.open_chat(api, RESEARCHER).await?;
-  let researcher = session.bot(RESEARCHER)?.id.clone();
-  let before = session.list("workspace", "routines")?;
-  let mut added = before.clone();
-  added.push(json!({
-    "id": Uuid::now_v7().to_string(),
-    "botId": researcher,
-    "name": "New routine",
-    "instruction": "",
-    "schedule": "Weekdays at 9:00 AM",
-    "active": false,
-    "runs": [],
-  }));
-  session.save_document(api, "workspace", json!({ "routines": added })).await?;
-  session.save_document(api, "workspace", json!({ "routines": before })).await
+  let session = Session::open(api).await?;
+  session.open_chat(api, KEEPER).await?;
+  let bot = session.bot(KEEPER)?.id.clone();
+  open_routines(api, &bot).await?;
+  let created = create_routine(api, &bot, "Weekly review", "Sum up what this chat decided this week.", "0 9 * * *").await?;
+  routine_history(api, &created.id).await?;
+  let weekdays = save_routine(api, &created, |r| r.crons = vec!["0 9 * * 1-5".to_owned()]).await?;
+  save_routine(api, &weekdays, |r| r.active = false).await?;
+  delete_routine(api, &created.id).await
 }
 
-/// Runs the researcher's "Weekly growth review" now (`runRoutine`): the run is logged first.
+/// Opens the runner's seeded "Morning digest" and runs it now: its history reads again after the run is queued, when its reply
+/// arrives, and when the run ends.
 async fn routine_run(api: &mut Api) -> Result<()> {
-  let mut session = Session::open(api).await?;
-  session.open_chat(api, RESEARCHER).await?;
-  let mut next = session.list("workspace", "routines")?;
-  let routine = next
-    .iter_mut()
-    .find(|r| r.get("name").and_then(Value::as_str) == Some("Weekly growth review"))
-    .ok_or_else(|| no_such("routine", "Weekly growth review"))?;
-  let mut runs = vec![json!("Just now")];
-  runs.extend(routine.get("runs").and_then(Value::as_array).cloned().unwrap_or_default());
-  routine["runs"] = Value::Array(runs);
-  session.save_document(api, "workspace", json!({ "routines": next })).await
+  let session = Session::open(api).await?;
+  let mut opened = session.open_chat(api, RUNNER).await?;
+  let bot = session.bot(RUNNER)?.id.clone();
+  let routines = open_routines(api, &bot).await?;
+  let digest = routine(&routines, "Morning digest")?.id.clone();
+  routine_history(api, &digest).await?;
+  run_routine(api, &digest).await?;
+  routine_history(api, &digest).await?;
+  bot_reply(api, &mut opened.events).await?;
+  routine_history(api, &digest).await?;
+  run_end(api, &mut opened.events).await?;
+  routine_history(api, &digest).await.map(drop)
 }
 
 async fn integrations_count(api: &mut Api) -> Result<()> {

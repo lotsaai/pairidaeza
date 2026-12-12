@@ -1,15 +1,14 @@
-import { batch, cleanup, type InitializedResource, resource, signal } from "nsh";
-import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type Run } from "pairidaeza/native";
+import { batch, cleanup, type InitializedResource, type Resource, resource, signal } from "nsh";
+import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type RoutineRun, type Run } from "pairidaeza/native";
 import { RequestError, send, sessionUser, type User } from "../../lib/auth";
 import { workspace } from "../../lib/fixtures";
-import { newId } from "../../lib/id";
 import { changeChats, chats, takeCurrentChats } from "../../lib/sidebar";
 import { forgetTranscripts } from "../../lib/transcripts";
 import { artifactsWithout, showArtifacts } from "../artifacts";
 import { currentSpaceId } from "../spaces";
 import { type Bot, type BotDefinition, definition, newDefinition } from "./definition";
 
-export type { Page, Routine, Run } from "pairidaeza/native";
+export type { Page, Routine, RoutineRun, Run } from "pairidaeza/native";
 export type { Bot, BotDefinition, ComputerMode } from "./definition";
 
 /** Group chats hold this many bots. */
@@ -31,12 +30,11 @@ interface BotWrite {
 }
 const botWrites = new Map<string, BotWrite>();
 
-// Routines, pages and runs remain in the fixture document.
+// Pages and runs remain in the fixture document.
 /** The bot read while someone is signed in (`useBots`); none while signed out. */
 const botsRead = signal<InitializedResource<Bot[]> | null>(null);
 const bots = (): Bot[] => botsRead()?.() ?? [];
 const updateBots = (update: (all: Bot[]) => Bot[]) => botsRead()?.mutate(update(bots()));
-const routines = signal<Routine[]>([]);
 const pages = signal<Page[]>([]);
 const runs = signal<Run[]>([]);
 /** Bots whose deletion is on its way: their rows dim until the server answers. */
@@ -82,19 +80,12 @@ export const refreshBots = () => botsRead()?.refetch();
 export function loadBotDocuments(bootstrap: Bootstrap): void {
   const state = bootstrap.documents.workspace.state;
   if (!workspace.load(bootstrap.user.id, bootstrap.documents.workspace)) return;
-  routines.set(state.routines);
   pages.set(state.pages);
   runs.set(state.runs);
 }
 
 /** One bot, or undefined (tracked where read). */
 export const botById = (id: string) => bots().find((b) => b.id === id);
-
-/** A bot's routines (tracked where read). */
-export const routinesOf = (botId: string) => routines().filter((r) => r.botId === botId);
-
-/** One routine, or undefined (tracked where read). */
-export const routineById = (id: string) => routines().find((r) => r.id === id);
 
 /** A bot's pages (tracked where read). */
 export const pagesOf = (botId: string) => pages().filter((p) => p.botId === botId);
@@ -208,9 +199,9 @@ export function saveBotAgain(id: string): Promise<void> {
   return write ? startBotWrite(id, write) : Promise.resolve();
 }
 
-/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, routines, pages and files. The server takes
- * the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot cannot be deleted. Its row
- * dims until the server answers. */
+/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, pages and files; the server deletes its
+ * routines. The server takes the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot
+ * cannot be deleted. Its row dims until the server answers. */
 export async function deleteBot(id: string): Promise<void> {
   const bot = botById(id);
   if (!bot || bot.isDefault) return;
@@ -230,14 +221,12 @@ export async function deleteBot(id: string): Promise<void> {
     forgetTranscripts(gone);
     const next = {
       runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
-      routines: routines().filter((r) => r.botId !== id),
       pages: pages().filter((p) => p.botId !== id),
       artifacts: artifactsWithout(id),
     };
     await workspace.patch(next);
     batch(() => {
       runs.set(next.runs);
-      routines.set(next.routines);
       pages.set(next.pages);
       showArtifacts(next.artifacts);
     });
@@ -253,50 +242,144 @@ export async function forgetRunsOfChat(chatId: string): Promise<void> {
   runs.set(next);
 }
 
-/** Changes a routine: it shows at once and goes back when the server refuses it, unless it was changed again meanwhile. */
-export async function updateRoutine(id: string, patch: Partial<Omit<Routine, "id" | "botId">>): Promise<void> {
+/** What a person sets on a routine: the body of its create and of its revisioned save. */
+export interface RoutineDraft {
+  name: string;
+  instruction: string;
+  crons: readonly string[];
+  timezone: string;
+  active: boolean;
+}
+
+/** A routine write the server refused, in its own words: a schedule it cannot read (400), or a routine it will not turn on, the
+ * bot having as many active routines as it may or its creator having left the space (422). */
+export class RoutineRefusal extends Error {
+  readonly name = "RoutineRefusal";
+}
+
+/** The routines of the bot whose Routines tab shows (`useRoutines`); none while no tab shows them. */
+const routinesRead = signal<{ botId: string; read: Resource<Routine[]> } | null>(null);
+
+const routinePath = (id: string) => `/api/v1/routines/${encodeURIComponent(id)}`;
+
+/** Reads a bot's routines from its endpoint for as long as the calling component (the bot's Routines tab) lives. */
+export function useRoutines(botId: string): void {
+  const read = resource(async ({ signal: abort }) => {
+    const response = await send(`/api/v1/bots/${encodeURIComponent(botId)}/routines`, "GET", undefined, abort);
+    if (!response.ok) throw new RequestError("http", response.status);
+    return BotDecoder.routines(await response.text());
+  });
+  routinesRead.set({ botId, read });
+  cleanup(() => {
+    if (routinesRead()?.read === read) routinesRead.set(null);
+  });
+}
+
+/** A bot's routines, undefined until the first read answers (tracked where read). */
+export function routinesOf(botId: string): readonly Routine[] | undefined {
+  const current = routinesRead();
+  return current?.botId === botId ? current.read() : undefined;
+}
+
+/** Whether the last read of a bot's routines failed (tracked where read). */
+export function routinesFailed(botId: string): boolean {
+  const current = routinesRead();
+  return current?.botId === botId && current.read.state() === "errored";
+}
+
+/** Reads the shown bot's routines again. */
+export const reloadRoutines = () => routinesRead()?.read.refetch();
+
+/** One routine of the shown bot, or undefined (tracked where read). */
+export const routineById = (id: string): Routine | undefined =>
+  routinesRead()
+    ?.read()
+    ?.find((r) => r.id === id);
+
+/** Changes the shown routines when they are `botId`'s: a write that answers after the tab closed changes nothing. */
+function changeRoutines(botId: string, change: (all: readonly Routine[]) => Routine[]): void {
+  const current = routinesRead();
+  const all = current?.botId === botId ? current.read() : undefined;
+  if (current && all) current.read.mutate(change(all));
+}
+
+const replaced = (routine: Routine) => (all: readonly Routine[]) => all.map((r) => (r.id === routine.id ? routine : r));
+
+/** What a refused routine write rejects with: the server's words for a schedule or a turn-on it refuses, else the status. */
+async function refusal(response: Response): Promise<Error> {
+  return response.status === 400 || response.status === 422
+    ? new RoutineRefusal(await response.text())
+    : new RequestError("http", response.status);
+}
+
+/** Creates a routine of a bot, replying in the bot's own chat; resolves with it once saved. */
+export async function createRoutine(botId: string, draft: RoutineDraft): Promise<Routine> {
+  const response = await send(`/api/v1/bots/${encodeURIComponent(botId)}/routines`, "POST", draft);
+  if (!response.ok) throw await refusal(response);
+  const created = BotDecoder.routine(await response.text());
+  changeRoutines(botId, (all) => [...all, created]);
+  return created;
+}
+
+/** Writes `draft` over the routine at the revision this device read. When another device saved it since, the routine shows as the
+ * server holds it, and the save rejects with a conflict: saving again writes over it. */
+async function putRoutine(routine: Routine, draft: RoutineDraft): Promise<Routine> {
+  const response = await send(routinePath(routine.id), "PUT", { revision: routine.revision, ...draft });
+  if (response.status === 409) {
+    changeRoutines(routine.botId, replaced(BotDecoder.routine(await response.text())));
+    throw new RequestError("conflict", 409);
+  }
+  if (!response.ok) throw await refusal(response);
+  const saved = BotDecoder.routine(await response.text());
+  changeRoutines(routine.botId, replaced(saved));
+  return saved;
+}
+
+/** Saves what a person set on a routine. */
+export async function saveRoutine(id: string, draft: RoutineDraft): Promise<Routine> {
+  const routine = routineById(id);
+  if (!routine) throw new RequestError("http", 404);
+  return putRoutine(routine, draft);
+}
+
+/** Turns a routine on or off: the switch moves at once and goes back when the server refuses, unless the routine changed meanwhile. */
+export async function setRoutineActive(id: string, active: boolean): Promise<void> {
   const before = routineById(id);
   if (!before) return;
-  const shown = { ...before, ...patch };
-  const next = routines().map((r) => (r.id === id ? shown : r));
-  routines.set(next);
+  const shown = { ...before, active };
+  changeRoutines(before.botId, replaced(shown));
   try {
-    await workspace.patch({ routines: next });
+    const { name, instruction, crons, timezone } = before;
+    await putRoutine(before, { name, instruction, crons, timezone, active });
   } catch (error) {
-    if (routineById(id) === shown) routines.update((all) => all.map((r) => (r.id === id ? before : r)));
+    if (routineById(id) === shown) changeRoutines(before.botId, replaced(before));
     throw error;
   }
 }
 
-/** Adds a paused routine to a bot; resolves with it once saved. */
-export async function addRoutine(botId: string): Promise<Routine> {
-  const routine: Routine = {
-    id: newId(),
-    botId,
-    name: "New routine",
-    instruction: "",
-    schedule: "Weekdays at 9:00 AM",
-    active: false,
-    runs: [],
-  };
-  const next = [...routines(), routine];
-  await workspace.patch({ routines: next });
-  routines.set(next);
-  return routine;
+/** Runs a routine now, leaving its schedule alone. `runId` names the run, so sending it again runs nothing more. */
+export async function runRoutine(id: string, runId: string): Promise<void> {
+  const response = await send(`${routinePath(id)}/runs`, "POST", { id: runId });
+  if (!response.ok) throw await refusal(response);
 }
 
-/** Removes a routine once the server has it. */
-export async function removeRoutine(id: string): Promise<void> {
-  const next = routines().filter((r) => r.id !== id);
-  await workspace.patch({ routines: next });
-  routines.set(next);
-}
-
-/** Runs a routine now: the run is logged. */
-export async function runRoutine(id: string): Promise<void> {
+/** Deletes a routine and stops its run that works or waits; its past runs keep their history. It leaves the list once the server
+ * has deleted it. */
+export async function deleteRoutine(id: string): Promise<void> {
   const routine = routineById(id);
   if (!routine) return;
-  const next = routines().map((r) => (r.id === id ? { ...r, runs: ["Just now", ...r.runs] } : r));
-  await workspace.patch({ routines: next });
-  routines.set(next);
+  const response = await send(routinePath(id), "DELETE");
+  if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
+  changeRoutines(routine.botId, (all) => all.filter((r) => r.id !== id));
 }
+
+/** A page of a routine's runs, newest first: the newest, or those older than the run `before`. */
+export async function routineRuns(id: string, before: string | null, abort?: AbortSignal): Promise<RoutineRun[]> {
+  const query = `limit=${ROUTINE_RUNS_PAGE}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  const response = await send(`${routinePath(id)}/runs?${query}`, "GET", undefined, abort);
+  if (!response.ok) throw new RequestError("http", response.status);
+  return BotDecoder.routineRuns(await response.text());
+}
+
+/** How many runs a page of a routine's history holds. */
+export const ROUTINE_RUNS_PAGE = 20;

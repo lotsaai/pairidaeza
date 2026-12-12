@@ -14,6 +14,10 @@ const GROUP: &str =
 /// What the bot is told of a thread with its person.
 const DIRECT: &str = "Each person's message starts with their name.";
 
+/// What the bot is told of a scheduled run of one of its routines, as the reference product tells it: nobody is waiting on a reply.
+const ROUTINE: &str = "This is one scheduled run of your routine: do the work now, and do not schedule it again. If only the person can \
+                       unblock you, ask for the specific action you need.";
+
 /// Who the bot is and how it works, as its system prompt says. The profile is what teammates see; the instructions are private.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SystemPrompt<'a> {
@@ -64,7 +68,11 @@ impl Display for SystemPrompt<'_> {
     write!(
       f,
       "\n\n{room} Use {ASK_USER} when you need a decision from the person before you can go on."
-    )
+    )?;
+    if self.trigger == RunTrigger::Routine {
+      write!(f, "\n\n{ROUTINE}")?;
+    }
+    Ok(())
   }
 }
 
@@ -128,5 +136,11 @@ mod tests {
   fn the_prompt_ends_by_offering_ask_user_for_a_decision() {
     let written = prompt(&definition("", ""), RunTrigger::User, false);
     assert!(written.ends_with("Use ask_user when you need a decision from the person before you can go on."));
+  }
+
+  #[test]
+  fn a_routine_run_is_told_to_do_the_work_now() {
+    let written = prompt(&definition("", ""), RunTrigger::Routine, false);
+    assert!(written.ends_with(ROUTINE));
   }
 }

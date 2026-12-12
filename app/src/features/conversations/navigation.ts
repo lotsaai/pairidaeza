@@ -5,7 +5,6 @@ import { glide, go, lastRoute, leave, liveRoutes, nav, openPanel, panel, topOf, 
 import { sessionUser } from "../../lib/auth";
 import { keep, readKept, userKey } from "../../lib/persisted";
 import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../bots";
-import { routineById } from "../bots";
 import { botsOfChat, chatById, listedChats, markOpened, setChatArchived, snoozeChat } from "./state";
 
 declare module "../shell/nav" {
@@ -63,11 +62,12 @@ export function useChatNavigation() {
   });
 }
 
-/** Sets up the panel a chat reopens with and returns its route: bot details on Settings, or on the routine left open while it exists. */
+/** Sets up the panel a chat reopens with and returns its route: bot details on Settings, or on the routine left open in Routines (the
+ * Routines list once it shows the routine is gone). */
 function restorePanel(chatId: string): Route | null {
   const kept = chatPanels()[chatId];
   if (!kept || !botsOfChat(chatId).some((b) => b.id === kept.botId)) return null;
-  const routine = kept.tab === "routines" && kept.routineId && routineById(kept.routineId) ? kept.routineId : null;
+  const routine = kept.tab === "routines" ? (kept.routineId ?? null) : null;
   panelTab.set(routine ? "routines" : "settings");
   panelRoutineId.set(routine);
   panelPageId.set(null);
@@ -87,6 +87,30 @@ export function openChat(id: string) {
     go([{ name: "home" }, { name: "chat", id }, ...(next ? [next] : [])]);
   });
   markOpened(id).catch(shownUnderRow);
+}
+
+/** The message a chat was opened at, until the chat shows it. */
+const messageTarget = signal<{ chatId: string; messageId: string } | null>(null);
+
+/** The message the chat `chatId` was opened at and has not shown yet (tracked where read). */
+export const messageTargetOf = (chatId: string): string | null => {
+  const target = messageTarget();
+  return target?.chatId === chatId ? target.messageId : null;
+};
+
+/** The chat showed the message it was opened at. */
+export const messageTargetShown = () => messageTarget.set(null);
+
+/** Opens a chat at one of its messages. A wide window opens it as `openChat` does; on a phone the chat comes forward over the page
+ * that asked, so the message is in view. */
+export function openChatAt(chatId: string, messageId: string) {
+  messageTarget.set({ chatId, messageId });
+  if (wide()) {
+    openChat(chatId);
+    return;
+  }
+  go([{ name: "home" }, { name: "chat", id: chatId }]);
+  markOpened(chatId).catch(shownUnderRow);
 }
 
 /** Archives a chat and leaves it. The route cannot be derived from "archived or snoozed": the Archived and Snoozed shelves open such chats on purpose. */

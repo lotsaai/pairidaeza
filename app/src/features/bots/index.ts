@@ -20,7 +20,6 @@ export {
   loadBotDocuments,
   useBots,
   refreshBots,
-  routineById,
   updateBot,
 } from "./state";
 export type { Run } from "./state";

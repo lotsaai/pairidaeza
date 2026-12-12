@@ -7,7 +7,7 @@ import { ChatList } from "./pages/ChatList";
 import { ChatView, focusDetailsButton } from "./pages/ChatView";
 import { NewGroupForm, NewGroupPage } from "./pages/NewGroup";
 import { SectionDialog } from "./pages/SectionDialog";
-import { openBotDetails, openChat, openChatId } from "./navigation";
+import { openBotDetails, openChat, openChatAt, openChatId } from "./navigation";
 import { allChats, chatById } from "./state";
 import { foundMessages, messageSearchStatus, retryMessageSearch } from "./search";
 
@@ -26,8 +26,8 @@ export const conversationsRoutes: RouteDefs = {
   bot: {
     panel: true,
     title: (route) => botById(route.id)?.name ?? "",
-    page: (route) => <BotPage botId={route.id} />,
-    wide: (route) => <BotDetails botId={route.id} onClose={closePanel} />,
+    page: (route) => <BotPage botId={route.id} onOpenMessage={openChatAt} />,
+    wide: (route) => <BotDetails botId={route.id} onClose={closePanel} onOpenMessage={openChatAt} />,
     exists: (route) => Boolean(botById(route.id)),
     onEscape: () => {
       if (panelTab() !== "settings") return;

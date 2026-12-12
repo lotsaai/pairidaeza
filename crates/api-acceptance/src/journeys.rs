@@ -1,5 +1,5 @@
 //! What the app does as a person uses it, as requests in the app's order: opening the workspace and chats, sending, creating and
-//! editing bots and chats, and saving the fixture documents. Each body is built the way the app builds it.
+//! editing bots, chats and routines, and saving the fixture documents. Each body is built the way the app builds it.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -7,8 +7,8 @@ use std::{
 };
 
 use protocol::{
-  BotDefinition, Chat, ChatEventKind, CreateBot, CreateGroup, CreateSection, MessageBlock, MessagePage, MessageRole, Organization, SaveBot,
-  Section, SendMessage, StoredBot, TextBlock,
+  BotDefinition, Chat, ChatEventKind, CreateBot, CreateGroup, CreateRoutine, CreateSection, MessageBlock, MessagePage, MessageRole,
+  Organization, Routine, RoutineRun, RunRoutine, RunState, SaveBot, SaveRoutine, Section, SendMessage, StoredBot, TextBlock,
 };
 use reqwest::Method;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -27,6 +27,13 @@ const REPLY_WITHIN: Duration = Duration::from_secs(60);
 /// takes the one of its place in the catalog.
 const BOT_COLORS: [&str; 7] = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
 const NEW_BOT_COLOR: &str = "#3EC5A8";
+
+/// The time zone the routine tests give the app (`localeSettings` in `app/App.test.tsx` and `app/mobile.test.tsx`): the zone a new
+/// routine's schedule is read in. The seeded routines have it too (`seed_routine`, .mise/lib/test-api.sh).
+const ROUTINE_TIME_ZONE: &str = "Europe/Berlin";
+
+/// How many runs a page of a routine's history holds as the app reads it (`ROUTINE_RUNS_PAGE`, app/src/features/bots/state.ts).
+const ROUTINE_RUNS_PAGE: u32 = 20;
 
 /// A fixture document as the API answers a save of it.
 #[derive(Debug, Deserialize)]
@@ -195,7 +202,7 @@ impl Session {
     let path = format!("/api/v1/data/documents/{name}");
     let request = json!({ "revision": revision, "changes": changes });
     let body = if stale {
-      api.stale_write(Method::PATCH, &path, Some(&request)).await?
+      api.refused_write(Method::PATCH, &path, Some(&request), 409).await?
     } else {
       api.write(Method::PATCH, &path, Some(&request)).await?
     };
@@ -262,7 +269,7 @@ impl Session {
     };
     let path = format!("/api/v1/bots/{}", bot.id);
     if stale {
-      api.stale_write(Method::PUT, &path, Some(&request)).await?;
+      api.refused_write(Method::PUT, &path, Some(&request), 409).await?;
     } else {
       *bot = decode(&path, &api.write(Method::PUT, &path, Some(&request)).await?)?;
     }
@@ -270,7 +277,7 @@ impl Session {
   }
 
   /// Deletes the bot `name` (`deleteBot`, app/src/features/bots/state.ts): the bot, the lists read again, then what belongs to it taken
-  /// out of the workspace document: its runs and those of chats that went with it, its routines, pages and files.
+  /// out of the workspace document: its runs and those of chats that went with it, its pages and files.
   pub(crate) async fn delete_bot(&mut self, api: &mut Api, name: &str) -> Result<()> {
     let id = self.bot(name)?.id.clone();
     api.write::<Value>(Method::DELETE, &format!("/api/v1/bots/{id}"), None).await?;
@@ -291,7 +298,7 @@ impl Session {
       .collect();
     let keep =
       |field: &str| -> Result<Vec<Value>> { Ok(self.list("workspace", field)?.into_iter().filter(|i| !owned(i, "botId")).collect()) };
-    let changes = json!({ "runs": runs, "routines": keep("routines")?, "pages": keep("pages")?, "artifacts": keep("artifacts")? });
+    let changes = json!({ "runs": runs, "pages": keep("pages")?, "artifacts": keep("artifacts")? });
     self.chats = current;
     self.save_document(api, "workspace", changes).await
   }
@@ -428,6 +435,91 @@ pub(crate) async fn bot_reply(api: &mut Api, events: &mut Stream) -> Result<()> 
       |event| matches!(&event.kind, ChatEventKind::Message { message } if message.role == MessageRole::Bot),
     )
     .await
+}
+
+/// Waits on a chat's events for a bot's run to end: completed, failed or cancelled.
+pub(crate) async fn run_end(api: &mut Api, events: &mut Stream) -> Result<()> {
+  api
+    .until(events, "a run's end", REPLY_WITHIN, |event| {
+      matches!(&event.kind, ChatEventKind::Run { run } if matches!(run.status, RunState::Completed | RunState::Failed | RunState::Cancelled))
+    })
+    .await
+}
+
+/// Opening a bot's Routines tab (`useRoutines`): the bot's routines.
+pub(crate) async fn open_routines(api: &mut Api, bot: &str) -> Result<Vec<Routine>> {
+  api.get(&format!("/api/v1/bots/{bot}/routines")).await
+}
+
+/// The routine `name` among `routines`.
+pub(crate) fn routine<'a>(routines: &'a [Routine], name: &str) -> Result<&'a Routine> {
+  routines.iter().find(|r| r.name == name).ok_or_else(|| no_such("routine", name))
+}
+
+/// Opening a routine's editor, and each time it hears of the routine's runs (`RoutineHistory`): the newest page of its history.
+pub(crate) async fn routine_history(api: &mut Api, routine: &str) -> Result<Vec<RoutineRun>> {
+  api.get(&format!("/api/v1/routines/{routine}/runs?limit={ROUTINE_RUNS_PAGE}")).await
+}
+
+/// Creates a routine of the bot `bot` replying in its own chat, active, in the routine tests' zone, as the editor's Create routine does.
+pub(crate) async fn create_routine(api: &mut Api, bot: &str, name: &str, instruction: &str, cron: &str) -> Result<Routine> {
+  let request = CreateRoutine {
+    name: name.to_owned(),
+    instruction: instruction.to_owned(),
+    crons: vec![cron.to_owned()],
+    timezone: ROUTINE_TIME_ZONE.to_owned(),
+    active: true,
+    thread_id: None,
+  };
+  let path = format!("/api/v1/bots/{bot}/routines");
+  decode(&path, &api.write(Method::POST, &path, Some(&request)).await?)
+}
+
+/// What the editor's Save and its Active switch send for `routine` after `edit`: everything a person sets, under the revision read.
+fn save_request(routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> SaveRoutine {
+  let mut request = SaveRoutine {
+    revision: routine.revision,
+    name: routine.name.clone(),
+    instruction: routine.instruction.clone(),
+    crons: routine.crons.clone(),
+    timezone: routine.timezone.clone(),
+    active: routine.active,
+  };
+  edit(&mut request);
+  request
+}
+
+/// Saves one change of `routine` as the editor's Save or its Active switch does; answers the routine as saved.
+pub(crate) async fn save_routine(api: &mut Api, routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> Result<Routine> {
+  let path = format!("/api/v1/routines/{}", routine.id);
+  let request = save_request(routine, edit);
+  decode(&path, &api.write(Method::PUT, &path, Some(&request)).await?)
+}
+
+/// A change of `routine` the API refuses with `status` (422: the bot has as many active routines as it may).
+pub(crate) async fn refused_routine_save(api: &mut Api, routine: &Routine, status: u16, edit: impl FnOnce(&mut SaveRoutine)) -> Result<()> {
+  let path = format!("/api/v1/routines/{}", routine.id);
+  let request = save_request(routine, edit);
+  api.refused_write(Method::PUT, &path, Some(&request), status).await.map(drop)
+}
+
+/// Runs the routine `routine` now as Run now does, under a new run id.
+pub(crate) async fn run_routine(api: &mut Api, routine: &str) -> Result<()> {
+  let request = RunRoutine {
+    id: Uuid::now_v7().to_string(),
+  };
+  api
+    .write(Method::POST, &format!("/api/v1/routines/{routine}/runs"), Some(&request))
+    .await
+    .map(drop)
+}
+
+/// Deletes the routine `routine` as the editor's Delete does, once confirmed.
+pub(crate) async fn delete_routine(api: &mut Api, routine: &str) -> Result<()> {
+  api
+    .write::<Value>(Method::DELETE, &format!("/api/v1/routines/{routine}"), None)
+    .await
+    .map(drop)
 }
 
 /// The text a person types, as the field holds it after each key.

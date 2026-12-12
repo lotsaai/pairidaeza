@@ -59,6 +59,10 @@ export async function open(entry: string, options?: TestOpenOptions | null) {
   return app;
 }
 
+/** The time zone the routine tests give the app: a new routine's schedule is read in it, and the acceptance run records its routines
+ * in the same one (`ROUTINE_TIME_ZONE`, crates/api-acceptance/src/journeys.rs), as the seeded routines are (.mise/lib/test-api.sh). */
+export const routineZone: TestOpenOptions = { localeSettings: { timeZone: "Europe/Berlin" } };
+
 /** Scrolls the chat list down until `selector` shows: the list draws only the rows near the ones in view, and a run's list is long. */
 export async function showInChats(app: App, selector: string) {
   for (let step = 0; step < 20 && !app.shows(selector); step += 1) await app.scroll("id:chat-list", 480);

@@ -64,35 +64,6 @@
       "computer": "team"
     }
   ],
-  "routines": [
-    {
-      "id": "r1",
-      "botId": "019b0a00-0000-7000-8000-000000000002",
-      "name": "Morning sweep",
-      "instruction": "Archive newsletters and receipts, draft replies to anything routine, and send me a short summary of what needs me.",
-      "schedule": "Weekdays at 7:00 AM",
-      "active": true,
-      "runs": ["Nov 6, 7:00 AM", "Nov 5, 7:00 AM", "Nov 4, 7:00 AM"]
-    },
-    {
-      "id": "r2",
-      "botId": "019b0a00-0000-7000-8000-000000000001",
-      "name": "Monday plan",
-      "instruction": "Look at my calendar and open threads, and tell me the three things that matter this week.",
-      "schedule": "Mondays at 8:30 AM",
-      "active": true,
-      "runs": ["Nov 2, 8:30 AM", "Oct 26, 8:30 AM"]
-    },
-    {
-      "id": "r3",
-      "botId": "019b0a00-0000-7000-8000-000000000003",
-      "name": "Weekly growth review",
-      "instruction": "Refresh the growth review page from billing, analytics and the support queue.",
-      "schedule": "Mondays at 9:00 AM",
-      "active": false,
-      "runs": ["Nov 2, 9:00 AM"]
-    }
-  ],
   "pages": [
     {
       "id": "p1",

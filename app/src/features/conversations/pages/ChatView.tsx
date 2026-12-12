@@ -1,5 +1,5 @@
 // One chat: its header floating over the transcript, and the composer.
-import { computed, effect, type ListRef, List, platform, signal, Text, untracked, type ViewRef, View } from "nsh";
+import { computed, effect, type ListRef, List, platform, reduceMotion, signal, Text, untracked, type ViewRef, View } from "nsh";
 import { Button } from "nsh/base";
 import { userBubbleColors } from "../../bots";
 import { ChatAvatar } from "../components/ChatAvatar";
@@ -19,7 +19,7 @@ import {
   retryRun,
 } from "../../../lib/transcripts";
 import { nav, wide } from "../../shell";
-import { openBotDetails } from "../navigation";
+import { messageTargetOf, messageTargetShown, openBotDetails } from "../navigation";
 import { botById } from "../../bots";
 import { botsOfChat, chatById } from "../state";
 import { currentPreferences } from "../../preferences";
@@ -110,6 +110,16 @@ export function ChatView(props: { chatId: string }) {
   const failedRun = computed(() => failedRunOf(props.chatId));
   const showTools = () => currentPreferences().showToolActivity;
   const rows = computed(() => buildRows(messagesOf(props.chatId), showTools()));
+  // Opened at a message (a routine's run): once its row is held, the list brings it to the middle of the view.
+  effect(() => {
+    const target = messageTargetOf(props.chatId);
+    const index = target ? rows().findIndex((row) => row.id === target) : -1;
+    if (index < 0) return;
+    untracked(() => {
+      list?.scrollToIndex({ index, animated: !reduceMotion(), viewPosition: 0.5 });
+      messageTargetShown();
+    });
+  });
   return (
     <View class="flex-1 bg-background" style={{ paddingBottom: platform.os === "ios" ? "env(keyboard-inset-height)" : 0 }}>
       <View class="flex-1">
