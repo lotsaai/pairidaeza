@@ -14,13 +14,10 @@ then:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: a182851a-8c3f-484b-b098-45f35d150541
+    value: 794519fc-2215-40b2-90e5-8bbb24725c60
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to say"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" hello in one short sentence."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello there"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" —"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" nice"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants a short hello"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello there — great","thinking":" sentence. Simple."},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" to meet you!"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":707781912,"prompt_eval_count":143,"prompt_eval_cached_count":0,"eval_count":30}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1056268324,"prompt_eval_count":143,"prompt_eval_cached_count":0,"eval_count":28}

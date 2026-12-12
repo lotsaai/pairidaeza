@@ -35,6 +35,10 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
       None => ThreadId::from(bot),
     };
     let draft = draft(request.name, request.instruction, &request.crons, &request.timezone, request.active)?;
+    // A person's routines repeat: a single date is set from chat, by a bot; the person may still edit or pause it here.
+    if draft.schedule.is_once() {
+      return Err(RuntimeError::ScheduleOnce.into());
+    }
     Ok(wire(self.runtime.create_routine(caller, &bot, &thread, draft).await?))
   }
 

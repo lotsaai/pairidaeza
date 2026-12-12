@@ -330,4 +330,40 @@ mod tests {
       .the_fifty_first_active_routine_of_a_bot_is_refused()
       .await;
   }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_bot_schedules_a_repeating_routine_when_asked(database: &mut Database) {
+    Verifications::new(database).a_bot_schedules_a_repeating_routine_when_asked().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_one_time_reminder_fires_once_and_turns_itself_off(database: &mut Database) {
+    Verifications::new(database)
+      .a_one_time_reminder_fires_once_and_turns_itself_off()
+      .await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_bot_cannot_cancel_another_bots_routine(database: &mut Database) {
+    Verifications::new(database).a_bot_cannot_cancel_another_bots_routine().await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_bot_cannot_schedule_work_for_a_bot_of_another_space(database: &mut Database) {
+    Verifications::new(database)
+      .a_bot_cannot_schedule_work_for_a_bot_of_another_space()
+      .await;
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn a_bot_at_its_routine_limit_schedules_no_more_from_chat(database: &mut Database) {
+    Verifications::new(database)
+      .a_bot_at_its_routine_limit_schedules_no_more_from_chat()
+      .await;
+  }
 }

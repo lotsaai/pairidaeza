@@ -213,10 +213,10 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
     Ok(Some(Fire { routine, slot }))
   }
 
-  async fn record_fire(&self, fire: &Fire, next: Timestamp) -> Result<bool> {
+  async fn record_fire(&self, fire: &Fire, next: Option<Timestamp>) -> Result<bool> {
     let recorded = RecordRoutineFire::builder()
       .slot(&fire.slot)
-      .next_run_at(&next)
+      .next_run_at(next.as_ref())
       .id(*fire.routine.id.as_ref())
       .build()
       .query_opt(&self.client)

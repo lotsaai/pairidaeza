@@ -129,6 +129,27 @@ pub enum Error {
     #[source]
     source: CronError,
   },
+  /// A one-shot pattern comes with other patterns; a one-shot schedule holds only its date.
+  #[error("{cron:?} names a single date and cannot be combined with other patterns")]
+  ScheduleOnceMixed {
+    /// The one-shot pattern.
+    cron: String,
+  },
+  /// A one-shot schedule's date is not a time in its zone.
+  #[error("{cron:?} is not a time in its zone")]
+  ScheduleLocal {
+    /// The one-shot pattern.
+    cron: String,
+    /// The conversion failure.
+    #[source]
+    source: JiffError,
+  },
+  /// A one-shot schedule is set from chat, by a bot; a person's routines repeat.
+  #[error("a single date is set from chat")]
+  ScheduleOnce,
+  /// A one-shot schedule's date has already passed.
+  #[error("that time has already passed")]
+  SchedulePassed,
   /// The routine changed since the caller read it.
   #[error("the routine changed since it was read")]
   StaleRevision,

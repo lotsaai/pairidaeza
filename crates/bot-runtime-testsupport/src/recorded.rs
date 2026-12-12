@@ -8,7 +8,7 @@ use std::{
 };
 
 use bot_runtime::ModelConnection;
-use rig_cassette::http::{ProviderCassette, recorded_interaction_bodies};
+use rig_cassette::http::{CassetteSpec, ProviderCassette, recorded_interaction_bodies};
 use secrecy::SecretString;
 
 /// The directory of the recordings, under a crate's fixtures.
@@ -35,6 +35,18 @@ impl Recorded {
     let provider = Self::setting("PAIRIDAEZA_TEST_MODEL_BASE_URL");
     Self {
       cassette: ProviderCassette::start(fixtures, FLOWS, scenario, &provider).await,
+    }
+  }
+
+  /// The flow of `scenario`, as [`Recorded::start`], replayed by the coarse shape of each request rather than its exact body: for a
+  /// flow whose requests carry what differs on every run, such as the identifiers and times the schedule tools answer.
+  ///
+  /// # Panics
+  /// Panics when the test configuration names no provider, or the flow has no recording to replay.
+  pub async fn start_shaped(fixtures: &Path, scenario: &'static str) -> Self {
+    let provider = Self::setting("PAIRIDAEZA_TEST_MODEL_BASE_URL");
+    Self {
+      cassette: ProviderCassette::start(fixtures, FLOWS, CassetteSpec::new(scenario).shape_matched(), &provider).await,
     }
   }
 

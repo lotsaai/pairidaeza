@@ -14,12 +14,12 @@ then:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: c76c7296-e209-4d7d-bcd1-11c59dc3947b
+    value: 4579596c-9624-4316-b7f0-fc2e231f4d58
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to say"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" hello in one short sentence. Simple"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello","thinking":"."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"! How can I help you today"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"?"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"Easy"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":", just"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" say hello in"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" one short sentence."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello!"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":627264923,"prompt_eval_count":143,"prompt_eval_cached_count":0,"eval_count":33}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":725567792,"prompt_eval_count":143,"prompt_eval_cached_count":128,"eval_count":22}

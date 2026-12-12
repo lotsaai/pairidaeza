@@ -173,7 +173,11 @@ impl From<RuntimeError> for Error {
       | RuntimeError::ScheduleZone { .. }
       | RuntimeError::ScheduleSeconds { .. }
       | RuntimeError::ScheduleCron { .. }
-      | RuntimeError::ScheduleNext { .. } => Self::Schedule(error),
+      | RuntimeError::ScheduleNext { .. }
+      | RuntimeError::ScheduleOnceMixed { .. }
+      | RuntimeError::ScheduleLocal { .. }
+      | RuntimeError::ScheduleOnce
+      | RuntimeError::SchedulePassed => Self::Schedule(error),
       RuntimeError::IdSyntax { .. } => Self::UnknownId(error),
       RuntimeError::MessageIdSyntax { .. } | RuntimeError::MessageIdVersion { .. } => Self::InvalidMessageId(error),
       RuntimeError::Host(host) => match host.downcast::<Self>() {

@@ -8867,11 +8867,12 @@ impl RecordRoutineFireRow {
 }
 pub struct RecordRoutineFire<'a> {
   slot: &'a jiff::Timestamp,
-  next_run_at: &'a jiff::Timestamp,
+  next_run_at: Option<&'a jiff::Timestamp>,
   id: uuid::Uuid,
 }
 impl<'a> RecordRoutineFire<'a> {
-  pub const QUERY: &'static str = r"UPDATE routines SET last_run_at = $1::timestamptz, next_run_at = $2::timestamptz, updated_at = now()
+  pub const QUERY: &'static str = r"UPDATE routines SET last_run_at = $1::timestamptz, next_run_at = $2::timestamptz,
+  active = $2::timestamptz IS NOT NULL, updated_at = now()
 WHERE id = $3::uuid AND active AND next_run_at = $1::timestamptz
 RETURNING id";
   pub fn query_str(&self) -> &str {
@@ -8931,7 +8932,10 @@ impl<'a, NextRunAt, Id> RecordRoutineFireBuilder<'a, ((), NextRunAt, Id)> {
   }
 }
 impl<'a, Slot, Id> RecordRoutineFireBuilder<'a, (Slot, (), Id)> {
-  pub fn next_run_at(self, next_run_at: &'a jiff::Timestamp) -> RecordRoutineFireBuilder<'a, (Slot, &'a jiff::Timestamp, Id)> {
+  pub fn next_run_at(
+    self,
+    next_run_at: Option<&'a jiff::Timestamp>,
+  ) -> RecordRoutineFireBuilder<'a, (Slot, Option<&'a jiff::Timestamp>, Id)> {
     let (slot, (), id) = self.fields;
     let _phantom = self._phantom;
     RecordRoutineFireBuilder {
@@ -8950,7 +8954,7 @@ impl<'a, Slot, NextRunAt> RecordRoutineFireBuilder<'a, (Slot, NextRunAt, ())> {
     }
   }
 }
-impl<'a> RecordRoutineFireBuilder<'a, (&'a jiff::Timestamp, &'a jiff::Timestamp, uuid::Uuid)> {
+impl<'a> RecordRoutineFireBuilder<'a, (&'a jiff::Timestamp, Option<&'a jiff::Timestamp>, uuid::Uuid)> {
   pub fn build(self) -> RecordRoutineFire<'a> {
     let (slot, next_run_at, id) = self.fields;
     RecordRoutineFire { slot, next_run_at, id }

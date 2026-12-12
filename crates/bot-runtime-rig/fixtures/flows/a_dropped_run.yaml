@@ -14,5 +14,5 @@ then:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 75399e28-4d36-4280-97a7-77b5874281f7
+    value: c6e5b68d-ccb7-496e-870e-bd815f5df072
   body: '{"created_at":"1970-01-01T00:00:00Z","done":false,"message":{"content":"","role":"assistant","thinking":"The user wants me to call"},"model":"beam"}'

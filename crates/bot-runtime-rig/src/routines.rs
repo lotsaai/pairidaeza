@@ -7,7 +7,7 @@ use std::{sync::PoisonError, time::Duration};
 
 use bot_runtime::{
   Access, BotId, BotMessage, Claimed, Error, Host, MessageId, NewRun, Result, Routine, RoutineDraft, RoutineId, RoutineRun, RoutineStore,
-  Routines, RunFailure, RunId, RunStatus, RunTrigger, Session, Settings, ThreadEvent, ThreadId, ThreadStore, Work,
+  Routines, RunFailure, RunId, RunStatus, RunTrigger, Schedule, Session, Settings, ThreadEvent, ThreadId, ThreadStore, Work,
 };
 use jiff::Timestamp;
 use protocol::{MessageBlock, TextBlock};
@@ -46,7 +46,11 @@ impl<H: Host> Routines for RigRuntime<H> {
     if draft.active {
       Self::within_limit(&work, bot, None).await?;
     }
-    let next_run_at = draft.active.then(|| draft.schedule.next_after(Timestamp::now())).transpose()?;
+    let next_run_at = if draft.active {
+      Some(Self::first_slot(&draft.schedule)?)
+    } else {
+      None
+    };
     let routine = Routine {
       id: RoutineId::from(Uuid::now_v7()),
       space: reach.space,
@@ -97,7 +101,7 @@ impl<H: Host> Routines for RigRuntime<H> {
     let next_run_at = match (draft.active, current.active && same_schedule) {
       (false, _) => None,
       (true, true) => current.next_run_at,
-      (true, false) => Some(draft.schedule.next_after(Timestamp::now())?),
+      (true, false) => Some(Self::first_slot(&draft.schedule)?),
     };
     // Turning a routine on again clears the failures that paused it.
     let (failures, paused_at) = if turning_on {
@@ -194,6 +198,11 @@ impl<H: Host> RigRuntime<H> {
     Ok(found)
   }
 
+  /// The first slot of a schedule turned on now; a one-shot schedule whose slot has passed is refused.
+  fn first_slot(schedule: &Schedule) -> Result<Timestamp> {
+    schedule.next_after(Timestamp::now())?.ok_or(Error::SchedulePassed)
+  }
+
   /// Refuses one more active routine of `bot`, besides `except`, once the bot has as many as it may.
   async fn within_limit<S: StoreOf<H>>(store: &S, bot: &BotId, except: Option<RoutineId>) -> Result<()> {
     let active = store
@@ -225,12 +234,17 @@ impl<H: Host> RigRuntime<H> {
     work.lock_thread(&routine.thread).await.hosted()?.ok_or(Error::NotFound)?;
     let run = NewRun::routine(RunId::from(Uuid::now_v7()), routine, Some(fire.slot));
     Self::queue(&work, &run).await?;
-    let next = routine.schedule.next_after(fire.slot.max(now))?;
+    // A one-shot schedule has fired its only slot; a recurring one counts on from the later of that slot and now.
+    let next = if routine.schedule.is_once() {
+      None
+    } else {
+      routine.schedule.next_after(fire.slot.max(now))?
+    };
     if !work.record_fire(&fire, next).await.hosted()? {
       return Ok(false);
     }
     work.commit().await.hosted()?;
-    self.expect_due(Some(next));
+    self.expect_due(next);
     Ok(true)
   }
 

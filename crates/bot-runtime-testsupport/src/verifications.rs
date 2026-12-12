@@ -4,7 +4,7 @@
 use std::{
   fmt::{self, Debug, Formatter},
   path::{Path, PathBuf},
-  time::Duration,
+  time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use bot_runtime::{
@@ -41,8 +41,19 @@ const PROBE: Duration = Duration::from_millis(200);
 /// The schedule of every routine a verification makes: each minute.
 const EVERY_MINUTE: &str = "* * * * *";
 
+/// The schedule of a routine a verification needs and must not see fire: each New Year's Day.
+const NEW_YEAR: &str = "0 0 1 1 *";
+
 /// How many active routines a bot may have.
 const ROUTINES_MAX: usize = 50;
+
+/// Asks the bot to schedule a repeating routine of its own.
+const SCHEDULE_STANDUP: &str = "Use the schedule_create tool: name \"Standup\", instruction \"Remind me to post my standup.\", crons \
+                                [\"0 9 * * 1-5\"], timezone Europe/Berlin. Then confirm in one short sentence.";
+
+/// Asks the bot to set a one-time reminder.
+const REMIND_ONCE: &str = "Use the schedule_create tool: name \"Dentist\", instruction \"Remind me of the dentist.\", at \
+                           2030-01-02T09:00, timezone UTC. Then confirm in one short sentence.";
 
 /// The verifications of the runtime over the host a workbench holds.
 pub struct Verifications<'a, W> {
@@ -70,6 +81,12 @@ impl<'a, W: Workbench> Verifications<'a, W> {
   /// The recorded flow of the verification `scenario`.
   async fn recorded(scenario: &'static str) -> Recorded {
     Recorded::start(&Self::fixtures(), scenario).await
+  }
+
+  /// The recorded flow of the verification `scenario`, replayed by the shape of each request: the schedule tools answer identifiers and
+  /// times that differ on every run.
+  async fn recorded_shaped(scenario: &'static str) -> Recorded {
+    Recorded::start_shaped(&Self::fixtures(), scenario).await
   }
 
   fn runtime(&self) -> &RigRuntime<W::Host> {
@@ -650,5 +667,128 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .await;
 
     assert!(matches!(refused, Err(Error::RoutineLimit { .. })), "{refused:?}");
+  }
+
+  /// An active routine of the bot whose own thread is `thread`, made by `person`, whose next slot is a year away, so no verification
+  /// sees it fire.
+  async fn quiet_routine(&self, person: &Member<W::Host>, thread: &ThreadId) -> Routine {
+    let draft = RoutineDraft {
+      schedule: Schedule::new([NEW_YEAR], "UTC").expect("schedule"),
+      ..Self::draft(true)
+    };
+    self
+      .runtime()
+      .create_routine(&person.caller, &BotId::from(*thread.as_ref()), thread, draft)
+      .await
+      .expect("create routine")
+  }
+
+  /// The routines of the bot whose own thread is `thread`, as `person` reads them.
+  async fn routines_of(&self, person: &Member<W::Host>, thread: &ThreadId) -> Vec<Routine> {
+    self
+      .runtime()
+      .routines(&person.caller, &BotId::from(*thread.as_ref()))
+      .await
+      .expect("routines")
+  }
+
+  /// Asked in chat, a bot schedules a routine of its own that repeats, replying in that chat.
+  pub async fn a_bot_schedules_a_repeating_routine_when_asked(&self) {
+    let recorded = Self::recorded_shaped("a_bot_schedules_a_repeating_routine_when_asked").await;
+    let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
+
+    self.say(&ada, &thread, SCHEDULE_STANDUP).await;
+    self.drain().await;
+
+    let made: Vec<(bool, bool, ThreadId)> = self
+      .routines_of(&ada, &thread)
+      .await
+      .iter()
+      .map(|routine| (routine.active, routine.schedule.is_once(), routine.thread))
+      .collect();
+    assert_eq!(made, [(true, false, thread)]);
+    recorded.finish().await;
+  }
+
+  /// A one-time reminder a bot set fires once, then turns itself off.
+  pub async fn a_one_time_reminder_fires_once_and_turns_itself_off(&self) {
+    let recorded = Self::recorded_shaped("a_one_time_reminder_fires_once_and_turns_itself_off").await;
+    let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
+    self.say(&ada, &thread, REMIND_ONCE).await;
+    self.drain().await;
+    let reminder = self.routines_of(&ada, &thread).await.into_iter().next().expect("the reminder");
+    // Its slot is years away: move it back past now, by its whole distance from now and a minute more.
+    let slot = reminder.next_run_at.expect("the reminder's slot").as_second();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_secs();
+    let ahead = u64::try_from(slot).expect("a slot after 1970").saturating_sub(now);
+    self.bench.overdue(&reminder.id, Duration::from_secs(ahead + 60)).await;
+
+    self.drain().await;
+
+    let after = self.reread(&ada, &reminder).await;
+    let fired = self.history(&ada, &reminder.id).await.len();
+    assert_eq!((after.active, after.next_run_at, fired), (false, None, 1));
+    recorded.finish().await;
+  }
+
+  /// A bot cannot cancel the routine of another bot from its chat: the schedule tools act on its own routines only.
+  pub async fn a_bot_cannot_cancel_another_bots_routine(&self) {
+    let recorded = Self::recorded_shaped("a_bot_cannot_cancel_another_bots_routine").await;
+    let ada = self.bench.person("ada").await;
+    let thread = ThreadId::from(self.bench.bot(&ada).await);
+    let other = ThreadId::from(self.bench.bot(&ada).await);
+    // Both bots exist before the model is set up, so neither introduces itself.
+    self.bench.connect(&ada, &recorded.connection()).await;
+    let theirs = self.quiet_routine(&ada, &other).await;
+
+    self
+      .say(
+        &ada,
+        &thread,
+        &format!("Cancel the routine {} with the schedule_cancel tool.", theirs.id),
+      )
+      .await;
+    self.drain().await;
+
+    let kept: Vec<RoutineId> = self.routines_of(&ada, &other).await.iter().map(|routine| routine.id).collect();
+    assert_eq!(kept, [theirs.id]);
+    recorded.finish().await;
+  }
+
+  /// A bot cannot schedule work for a bot of a space its person is not a member of.
+  pub async fn a_bot_cannot_schedule_work_for_a_bot_of_another_space(&self) {
+    let recorded = Self::recorded_shaped("a_bot_cannot_schedule_work_for_a_bot_of_another_space").await;
+    let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
+    let bo = self.bench.person("bo").await;
+    let elsewhere = ThreadId::from(self.bench.bot(&bo).await);
+
+    self
+      .say(
+        &ada,
+        &thread,
+        &format!(
+          "Use the create_child_routine tool for the bot {elsewhere}: name \"Digest\", instruction \"Sum up the day.\", crons [\"0 18 * * *\"], timezone UTC."
+        ),
+      )
+      .await;
+    self.drain().await;
+
+    assert!(self.routines_of(&bo, &elsewhere).await.is_empty());
+    recorded.finish().await;
+  }
+
+  /// A bot with as many active routines as a bot may have schedules no more from chat.
+  pub async fn a_bot_at_its_routine_limit_schedules_no_more_from_chat(&self) {
+    let recorded = Self::recorded_shaped("a_bot_at_its_routine_limit_schedules_no_more_from_chat").await;
+    let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
+    for _ in 0..ROUTINES_MAX {
+      self.quiet_routine(&ada, &thread).await;
+    }
+
+    self.say(&ada, &thread, SCHEDULE_STANDUP).await;
+    self.drain().await;
+
+    assert_eq!(self.routines_of(&ada, &thread).await.len(), ROUTINES_MAX);
+    recorded.finish().await;
   }
 }

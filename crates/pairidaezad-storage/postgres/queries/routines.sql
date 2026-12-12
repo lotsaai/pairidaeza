@@ -57,10 +57,12 @@ ORDER BY r.next_run_at
 LIMIT 1
 FOR UPDATE OF r, t SKIP LOCKED;
 
--- Records the fire of a routine's slot `slot`: the slot becomes its last, and `next_run_at` its next. No row comes back when the
--- routine is gone, no longer active or no longer due at that slot.
+-- Records the fire of a routine's slot `slot`: the slot becomes its last, and `next_run_at` its next; with no next slot, as after a
+-- one-shot schedule's only slot, the routine turns off. No row comes back when the routine is gone, no longer active or no longer due
+-- at that slot.
 -- name: RecordRoutineFire :one
-UPDATE routines SET last_run_at = sqlc.arg(slot)::timestamptz, next_run_at = sqlc.arg(next_run_at)::timestamptz, updated_at = now()
+UPDATE routines SET last_run_at = sqlc.arg(slot)::timestamptz, next_run_at = sqlc.narg(next_run_at)::timestamptz,
+  active = sqlc.narg(next_run_at)::timestamptz IS NOT NULL, updated_at = now()
 WHERE id = sqlc.arg(id)::uuid AND active AND next_run_at = sqlc.arg(slot)::timestamptz
 RETURNING id;
 

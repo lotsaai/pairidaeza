@@ -23,6 +23,7 @@ use crate::{
   provider::Providers,
   run::Run as ModelRun,
   runtime::RigRuntime,
+  schedule::ScheduleTools,
   turn::{Reply, RunEnd, RunEvent, RunInput, RunRequest, RunStream},
   wire::{Hosted, Said},
 };
@@ -423,7 +424,15 @@ impl<H: Host> RigRuntime<H> {
       models,
       may_stay_silent: run.may_stay_silent,
     };
-    self.pass_on(run, ModelRun::new(request, Providers).stream()).await
+    let model_run = ModelRun::new(request, Providers);
+    // A conversational turn may schedule work; a routine's run does not schedule itself again, and an introduction first learns
+    // what the bot is for, as in the reference product.
+    let model_run = if run.trigger.is_conversational() {
+      model_run.with_tools(ScheduleTools::new(self.clone(), caller, *run.run.bot(), *thread))
+    } else {
+      model_run
+    };
+    self.pass_on(run, model_run.stream()).await
   }
 
   /// Passes what happens in a run on to its chat until the run ends, then finishes it, renewing the lease while the model works;

@@ -36,6 +36,19 @@ pub(crate) trait Connect {
   fn connect(&mut self, connection: &ModelConnection) -> Result<DynModel<Completion>>;
 }
 
+/// The tools a run offers its bot besides `ask_user`.
+pub(crate) trait Tools: Send + Sync {
+  /// `agent` with the tools added.
+  fn add(&self, agent: AgentBuilder) -> AgentBuilder;
+}
+
+/// No tools besides `ask_user`.
+impl Tools for () {
+  fn add(&self, agent: AgentBuilder) -> AgentBuilder {
+    agent
+  }
+}
+
 /// Where a run is.
 enum Step {
   /// The next model is to be called.
@@ -60,6 +73,8 @@ pub(crate) struct Run<C> {
   step: Step,
   /// The reply of the model being called.
   draft: Draft,
+  /// The tools the bot may call besides `ask_user`.
+  tools: Box<dyn Tools>,
 }
 
 impl<C: Connect + Send + 'static> Run<C> {
@@ -72,7 +87,14 @@ impl<C: Connect + Send + 'static> Run<C> {
       connections,
       step: Step::Next,
       draft: Draft::default(),
+      tools: Box::new(()),
     }
+  }
+
+  /// The run, offering its bot `tools` besides `ask_user`.
+  pub(crate) fn with_tools(mut self, tools: impl Tools + 'static) -> Self {
+    self.tools = Box::new(tools);
+    self
   }
 
   /// The run's events; `RunEvent::Ended` is the last. Nothing runs until the stream is polled, and dropping it stops the run.
@@ -139,12 +161,13 @@ impl<C: Connect + Send + 'static> Run<C> {
   fn agent(&mut self, connection: &ModelConnection) -> Result<StreamingResult> {
     let model = self.connect.connect(connection)?;
     let transcript = Transcript::try_from(&self.request)?;
-    let mut agent = AgentBuilder::new(model)
+    let agent = AgentBuilder::new(model)
       .preamble(SystemPrompt::from(&self.request).to_string())
       .tool(AskUser)
       .add_hook(StopAtQuestion)
       .default_max_turns(MODEL_CALLS)
       .on_unsupported(OnUnsupported::Ignore);
+    let mut agent = self.tools.add(agent);
     if let Some(max_tokens) = connection.max_tokens {
       agent = agent.max_tokens(max_tokens);
     }

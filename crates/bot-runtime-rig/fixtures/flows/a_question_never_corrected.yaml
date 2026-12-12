@@ -14,23 +14,36 @@ then:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 0b1e7e21-4635-4718-95b7-89197ca550b1
+    value: 4929bf8e-608f-43d8-9ee9-27ebc144dafb
   body: |
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to call"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" ask_user with"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" question \"Which day?\" and"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" exactly one option \"Monday\". If"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" exactly one option \"Monday\". Every time"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" it"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" errors"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":", call again"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" errors, call"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" again"},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with same args"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". Never offer second"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" option, never reply with words.\n\nLet"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me start"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_e3z0e179","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". Never offer second option,"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" never reply with words. So I should just"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" keep calling until"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"..."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" presumably"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" it"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" won't error"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"? But the test"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" is"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" error"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" handling. Let me call.\n\nI"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" need to not"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" reply with words,"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" only"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" tool calls."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Let me call ask"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"_user."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_fqd3krlq","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":655277448,"prompt_eval_count":196,"prompt_eval_cached_count":0,"eval_count":77}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":3194550598,"prompt_eval_count":196,"prompt_eval_cached_count":128,"eval_count":117}
 ---
 when:
   path: /api/chat
@@ -41,27 +54,22 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"This is a test of a tool''s error handling. Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Every time the tool reports an error, call it again with exactly the same arguments. Never offer a second option, and never reply with words.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to call ask_user with question \"Which day?\" and exactly one option \"Monday\". If it errors, call again with same args. Never offer second option, never reply with words.\n\nLet me start.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_e3z0e179"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_e3z0e179","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"This is a test of a tool''s error handling. Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Every time the tool reports an error, call it again with exactly the same arguments. Never offer a second option, and never reply with words.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to call ask_user with question \"Which day?\" and exactly one option \"Monday\". Every time it errors, call again with same args. Never offer second option, never reply with words. So I should just keep calling until... presumably it won''t error? But the test is error handling. Let me call.\n\nI need to not reply with words, only tool calls. Let me call ask_user.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_fqd3krlq"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_fqd3krlq","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 353df77e-60d7-4e86-90ba-0dc543e7416d
+    value: 62b63b7e-8afa-4d3c-82bf-9b3a36477b07
   body: |
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"Error"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" reported"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". Need to"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" retry"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with exactly same arguments. Never offer"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" second option,"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" never reply words"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". I"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'ll call again."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_ni8y9zoo","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". Call"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" again same"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" args."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_p6ax1teh","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1056379865,"prompt_eval_count":294,"prompt_eval_cached_count":128,"eval_count":57}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":580370499,"prompt_eval_count":334,"prompt_eval_cached_count":128,"eval_count":39}
 ---
 when:
   path: /api/chat
@@ -72,19 +80,21 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"This is a test of a tool''s error handling. Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Every time the tool reports an error, call it again with exactly the same arguments. Never offer a second option, and never reply with words.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to call ask_user with question \"Which day?\" and exactly one option \"Monday\". If it errors, call again with same args. Never offer second option, never reply with words.\n\nLet me start.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_e3z0e179"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_e3z0e179","tool_name":"ask_user"},{"content":"","role":"assistant","thinking":"Error reported. Need to retry with exactly same arguments. Never offer second option, never reply words. I''ll call again.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_ni8y9zoo"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_ni8y9zoo","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"This is a test of a tool''s error handling. Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Every time the tool reports an error, call it again with exactly the same arguments. Never offer a second option, and never reply with words.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to call ask_user with question \"Which day?\" and exactly one option \"Monday\". Every time it errors, call again with same args. Never offer second option, never reply with words. So I should just keep calling until... presumably it won''t error? But the test is error handling. Let me call.\n\nI need to not reply with words, only tool calls. Let me call ask_user.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_fqd3krlq"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_fqd3krlq","tool_name":"ask_user"},{"content":"","role":"assistant","thinking":"Error. Call again same args.","tool_calls":[{"function":{"arguments":{"options":["Monday"],"question":"Which day?"},"index":0,"name":"ask_user"},"id":"call_p6ax1teh"}]},{"content":"Offer from 2 to 4 options.","role":"tool","tool_call_id":"call_p6ax1teh","tool_name":"ask_user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: d1b177ee-b99f-4a19-85f2-709a1231cb53
+    value: 45fddc83-d4e3-4fd1-8ec4-7e122a4ceed6
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"Error. Retry same"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" args"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". No"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" words."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_vvs4kco4","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"Keep"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" calling same. Never"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" offer second"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". Never"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" reply words"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_alqrm2zc","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday"],"question":"Which day?"}}}]},"done":false}
     {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1226562817,"prompt_eval_count":372,"prompt_eval_cached_count":256,"eval_count":41}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":708675732,"prompt_eval_count":394,"prompt_eval_cached_count":192,"eval_count":44}

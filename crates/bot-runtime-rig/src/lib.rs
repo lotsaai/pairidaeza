@@ -16,6 +16,7 @@ mod reply;
 mod routines;
 mod run;
 mod runtime;
+mod schedule;
 mod transcript;
 mod turn;
 mod wire;

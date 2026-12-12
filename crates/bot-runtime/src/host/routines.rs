@@ -28,8 +28,9 @@ pub trait RoutineStore: HostTypes {
   fn claim_due(&self, now: Timestamp, active: &[RunStatus]) -> impl Future<Output = Result<Option<Fire>, Self::Error>> + Send;
 
   /// Records a claimed fire, in the unit of work that queued its run through `RunStore::queue`: its slot becomes `last_run_at`, and
-  /// `next` becomes `next_run_at`. `false` when the routine is gone or its `next_run_at` is no longer the fire's slot.
-  fn record_fire(&self, fire: &Fire, next: Timestamp) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+  /// `next` becomes `next_run_at`; with no `next`, as after a one-shot schedule's only slot, the routine turns off. `false` when the
+  /// routine is gone or its `next_run_at` is no longer the fire's slot.
+  fn record_fire(&self, fire: &Fire, next: Option<Timestamp>) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// Counts one more failed fire of `routine` in a row, failing with `failure`: the count grows while the same failure repeats and
   /// starts again at one with another. Answers the count. `None` when the routine is gone.

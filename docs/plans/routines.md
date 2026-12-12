@@ -99,6 +99,8 @@ Status, 2026-12-12: written, waiting for operator review. Differences from the l
 
 ## R5: routines a bot makes
 
+Status, 2026-12-12: built. A one-shot is stored as one dated pattern (`30 15 12 12 * 2026`) in the same `crons` column, so the schema is unchanged; a fired one-shot turns itself off. People cannot create a one-shot through the routes (400), but may edit or pause one. Conversational turns get the five tools; a routine's run and an introduction get none, as in the reference product. The tool verifications replay by request shape (`CassetteSpec::shape_matched`), because the tools answer identifiers and times that differ on every run. `mise verify` passes.
+
 - [ ] **Depends on:** R2, and a host tool contract that lets the runtime expose tools other than `ask_user`.
 - [ ] **Decided, following the reference product:**
   - Tools: `schedule_create`, `schedule_list`, `schedule_update` (edit, pause, resume), `schedule_cancel` (by id or exact name), and `create_child_routine` for another bot of the same space.

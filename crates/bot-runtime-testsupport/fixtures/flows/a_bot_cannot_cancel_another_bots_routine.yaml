@@ -1,0 +1,70 @@
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a26baa-c937-72ed-ba4a-2a2bfedb7ea6 with the schedule_cancel tool.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: 706b8c3d-37a4-475e-ab11-8cfcfa3a6e02
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to cancel"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" a routine"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with a"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" specific ID. I"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" use the schedule_cancel tool."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_nu9t05e1","function":{"index":0,"name":"schedule_cancel","arguments":{"routine_id":"01a26baa-c937-72ed-ba4a-2a2bfedb7ea6"}}}]},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1066367003,"prompt_eval_count":662,"prompt_eval_cached_count":576,"eval_count":71}
+---
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a26baa-c937-72ed-ba4a-2a2bfedb7ea6 with the schedule_cancel tool.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to cancel a routine with a specific ID. I should use the schedule_cancel tool.","tool_calls":[{"function":{"arguments":{"routine_id":"01a26baa-c937-72ed-ba4a-2a2bfedb7ea6"},"index":0,"name":"schedule_cancel"},"id":"call_nu9t05e1"}]},{"content":"not found","role":"tool","tool_call_id":"call_nu9t05e1","tool_name":"schedule_cancel"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: d65fa511-6c7a-41b9-8517-38815a7176cb
+  body: |
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The routine with"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" that ID was"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" not found. I"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should let"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Ada"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" know."},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"The routine"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" `01a26baa"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"-c937-72ed"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"-ba4a-2a2"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"bfedb7ea6` wasn"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"'t found —"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" it may"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" have"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" already been cancelled or the"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ID might"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" be slightly off"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":". Want"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" me to check your"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" existing routines with"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" `schedule_list` to see what"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"'s there?"},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1191598738,"prompt_eval_count":747,"prompt_eval_cached_count":0,"eval_count":93}
