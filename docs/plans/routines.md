@@ -38,7 +38,7 @@ flowchart LR
   R2 --> R3[R3 routes]
   R3 --> R4[R4 client]
   R2 --> R5[R5 bot-made routines]
-  R4 --> R6[R6 history in Activity]
+  R4 --> R6[R6 Activity on the server]
 ```
 
 | PR | Depends on | Touches |
@@ -48,7 +48,7 @@ flowchart LR
 | R3 | R2 | `crates/protocol/src/routines.rs`, `crates/pairidaezad/src/` routes and OpenAPI, `crates/api-acceptance/src/scenarios/app.rs` |
 | R4 | R3 | `crates/app/src/documents/workspace.rs` (`Routine` leaves `WorkspaceState`), `app/src/features/bots/`, the fixture's `routines`, the NSH tests |
 | R5 | R2, a host tool contract beyond `ask_user` | `crates/bot-runtime/src/tools.rs`, `crates/bot-runtime-rig/` |
-| R6 | R4, the Activity plan | the Activity view |
+| R6 | R4 | `crates/protocol/src/events.rs`, a new runs list route in `crates/pairidaezad/src/runs.rs` and OpenAPI, `crates/bot-runtime{,-rig}/` activity, `crates/pairidaezad-engine/src/host/runs.rs`, `crates/pairidaezad-storage/postgres/` (query, index), `crates/app/src/documents/workspace.rs` (`Run` leaves), the fixture's `runs`, `app/src/features/conversations/`, `app/src/features/bots/pages/BotPanel.tsx`, the NSH tests and recordings |
 
 ## R1: contract
 
@@ -110,9 +110,34 @@ Status, 2026-12-12: built. A one-shot is stored as one dated pattern (`30 15 12 
 - [ ] **Change:** the tool contract in `bot-runtime` (`tools.rs`) grows from `ask_user` to host-registered tools; `bot-runtime-rig` bridges each to a Rig tool; the schedule tools call the `Routines` operations as the run's person, so authorization stays where it is.
 - [ ] **Unit:** verifications over recorded flows: a bot creates a recurring routine from a request; a one-shot fires once and turns off; list, update and cancel act on the bot's routines only; `create_child_routine` refuses a bot of another space; the 51st is refused with the model told why.
 
-## R6: history in Activity
+## R6: Activity on the server, as the reference product has it
 
-- [ ] **Depends on:** R4 and the Activity plan. Routine runs appear in the Activity view with their late and failed states.
+Status, 2026-12-12: built, waiting for operator review. `GET /spaces/{id}/runs` and the space change stream replace `ChatActivity` and `GET /spaces/{id}/activity`; Activity, the roster's work line and a chat's Stop read the server's runs; Run history has the reference's copy and its 5-then-20 paging. The composer's Stop follows the reference web composer (`composer-parts.tsx:346-355`, `use-composer-actions.ts:750-803`): a round outline button with a filled square after Send, the two in one row 8 px apart (`gap-2`, `composer-parts.tsx:326-329`), while any run of the chat works or waits, disabled while stopping, "Failed to stop" on failure, the runs dropped at once and read again on success; phones have none, as the native app (`thread-composer.tsx`). Deviations, not yet ruled on: Run history has no "Details" with the raw error, because our `RunError` carries no provider or server diagnostics; lateness counts from the run's queue time (its UUIDv7 id), because our history carries no `startedAt`; "another person's direct chats" is tested as a non-member's 404, because every member of a space reads every chat in it; wire statuses are camelCase (`waitingInput`) as on our other routes; the runs list reads while the chat list shows, not only in Activity, because the roster's work line reads it; on a phone Search leaves Activity for the chat search, because we have no search page; archived chats stay out of Activity on every target; "Try again keeps filters" has no test, because a failed read cannot be produced against the real API without a mock; the verification that checks the host's unread chats also checks the recent run row, because splitting it needs a new recorded model flow.
+
+Evidence: the reference app at `apps/api/src/threads/runs.ts`, `packages/contracts/src/runs/runs.ts:108-157`, `packages/core/src/runs/{activity-sections,activity-filters,run-state,stuck-work}.ts`, `apps/web/src/pages/space/ActivityList.tsx`, `apps/web/src/pages/shell/sidebar/shell-sidebar.tsx`, `apps/mobile/components/inbox/inbox-activity.tsx`, `apps/web/src/pages/routines/RoutineRunHistory.tsx`, `packages/i18n/src/{activity,activity-preview,run-status}.ts`. Paths below without a crate are the reference's.
+
+**The premise of the old R6 line was wrong.** The reference shows nothing routine-specific in Activity: no routine name, icon, lateness, pause or failure text, and no link to the routine (`runs.ts:127-152` has no routine field). A routine run is a row like any other, its preview the routine's prompt (`run-routines.ts:285-288`). Lateness, failure details and paging live only in the routine's Run history. So R6 is two things: Activity leaves the fixture for the server with the reference's behaviour, and R4's Run history takes the reference's copy and rules.
+
+Today our Activity reads six hard-coded runs from `crates/pairidaezad/fixtures/workspace.json:135-190` (`app/src/features/bots/state.ts:33,76-81`). The server's `GET /spaces/{id}/activity` and `/activity/events` return chat-shaped `ChatActivity` with active runs only, and no client calls them.
+
+- [ ] **Depends on:** R4.
+- [ ] **Server, `GET /spaces/{id}/runs?filter=active|recent&status=`** (the reference's `runs.list`, `content.ts:295-304`):
+  - `active`: queued, leased, running, waiting_input, waiting_takeover; `updated_at DESC, id DESC`, no limit. `recent`: completed, failed, cancelled; one latest finished run per chat (`DISTINCT ON` the chat), `completed_at DESC, updated_at DESC, id DESC`, at most 20 chats (`runs.ts:21,165-190`). A `status` outside the section answers an empty list (`:88-90`). Every trigger we have shows; the reference hides only triggers we lack (`tickets`, `helper`, `helper_result`).
+  - Visible runs only: the caller's own chats and the space's groups, in the space, bot not deleted (`runs.ts:91-118`, narrowed to what our model has).
+  - Row: `runId`, `botId`, `botName`, `groupId?`, `groupName?`, `threadId`, `status`, `trigger`, `promptSnippet`, `updatedAt` (`completed_at` for recent). `promptSnippet` is the run's prompt, the starting message or the routine's instruction, unsealed, on one line, at most 120 characters with `…`; empty for `created` (`runs.ts:29-72`). Not carried: `browserEgressRoute`, `agentMessage` and `notificationsEnabled`, for features we do not have.
+  - An index for the recent query on `runs (space_id, completed_at DESC)` restricted to finished runs, as `20261026230000_recent_activity_idx_concurrent` does.
+  - Live: the reference sends no rows live. It signals "runs changed" per space and the client reads both lists again (`space-changes.ts:22-36`, `events.ts:825`, web `space-changes.ts:51-56`). Ours: `/spaces/{id}/activity/events` becomes that signal, sent when any run of the space changes status. `ChatActivity`, `GET /spaces/{id}/activity` and their code are deleted.
+- [ ] **Client** (signals rule; the list loads when Activity is shown and stops reading when it is hidden, as `use-space-activity.ts:55-59`):
+  - Sections and rules from `activity-sections.ts:11-82`: one run per chat, chosen needs-attention active, then active, then recent; snoozed chats out until they wake; stuck means queued or waiting_takeover for 4 hours or more (`stuck-work.ts:6,43,76-83`; ours counts queued only); failed and unread is needs-attention. Sections Needs attention (open), Working (folded), Unread (folded; chat rows, groups first), Recent (open; detailed rows of settled runs whose chat is read). With a filter on, Recent lists every settled run and Unread hides. Each header shows a count.
+  - Row: label `"{bot}[, {group}], {Status}"`; 28 px avatar with the working ring; line one the bot and the group muted; line two the preview. Detailed rows add the relative time and the status in its tone (failed destructive, cancelled muted, completed success, waiting warning). Time: "just now", "{n}m ago", "{n}h ago", "{n}d ago" up to 7 days, then short month and day, with the year if it differs (`activity.ts:9-21`, `time.ts:4-10`). Status labels as `run-status.ts:3-12`, which adds "Starting" for leased.
+  - Tap opens the chat (the group or the bot's thread), as today.
+  - Filters: status options in the order running, queued, leased, waiting_input, waiting_takeover, completed, failed, cancelled, sent to the server; From and To dates bound to each other, swapped when From is after To, on `updatedAt` by local day (`activity-filters.ts:3-12,58-91`); search over bot, group and rendered preview, NFC lowercased. Search is hidden until its button is pressed and Escape clears and closes it; the Filters dot counts status and dates, not the query; chips are labelled `"Clear filter {label}"`; leaving Activity mode resets search and filters (`shell-sidebar.tsx:236-272`, `use-sidebar-search.ts:33-42`). The mode is remembered across launches (`activity-mode.ts:4-10`).
+  - States: "Loading activity…", "No runs match these filters.", "No runs yet", and "Could not load activity" with "Try again", which reads both lists again and keeps the filters (`ActivityList.tsx:149-235`).
+  - `runs` and `Run` leave `WorkspaceState` and the fixture; the roster's work line (`roster.tsx:303-308`) reads the same server list.
+- [x] **Phone: follows the native app (approved 2026-12-12).** As the reference's native app (`inbox-activity.tsx:55-100,249-259`): no search or filters, only chats in the inbox, rows take the inbox swipe actions, and detailed rows read `"{Status}: {preview}"` with the time top right.
+- [ ] **Run history matches `RoutineRunHistory.tsx`:** "Started {n}m late" (also h and d, from `routine-runs.ts:29-38`) in place of "Ran late"; the status shows only when the run did not complete, and a completed run without a message reads "No reply"; a failed run shows its summary and a "Details" disclosure with the full error; first page 5, then 20 (`runs.ts:108-116`); "Load older runs"; "Could not load run history" with "Try again"; the run opens its message in the chat.
+- [ ] **Unit:** Postgres tests after `runs.postgres.test.ts` and `runs-list.postgres.test.ts`: active and recent split; one run per chat; the chat limit applied after visibility; another space's and another person's direct chats not shown; `status=failed` finds an older failure; a routine run's preview is its instruction. NSH tests after `activity-sections.test.ts`, `activity-list-filters.test.ts` and `activity-list.spec.ts`, against the real API: fold defaults, compact rows without status text, Stop puts the run in Recent as "Cancelled", filter-empty copy, Try again keeps filters, "just now" against a dated label. The `api-acceptance` scenarios `app-activity` and `sidebar-activity-filters` replay over the new route.
+- [ ] **Gate:** changes interactions; waits for operator review. Design Guides read in full first. Light and dark checked, desktop and phone.
 
 ## Unproven
 

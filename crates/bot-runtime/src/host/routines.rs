@@ -1,7 +1,8 @@
 use jiff::Timestamp;
+use protocol::RunState;
 
 use super::{BotRun, HostTypes};
-use crate::{BotId, Fire, Routine, RoutineId, RoutineRun, RunFailure, RunId, RunStatus};
+use crate::{BotId, Fire, Routine, RoutineId, RoutineRun, RunFailure, RunId};
 
 /// The host's routines. A routine row is its own timer: a worker claims a due routine by its `next_run_at`, queues its run and writes
 /// its next slot in one unit of work.
@@ -25,7 +26,7 @@ pub trait RoutineStore: HostTypes {
   /// Claims one active routine whose `next_run_at` is at or before `now` and that has no run in one of `active`, by a compare-and-set
   /// on that `next_run_at`; a SQL host locks the row and its thread `FOR UPDATE SKIP LOCKED`, so a routine another unit of work holds
   /// is skipped, not waited for. Answers the routine and its slot. `None` when no routine is due.
-  fn claim_due(&self, now: Timestamp, active: &[RunStatus]) -> impl Future<Output = Result<Option<Fire>, Self::Error>> + Send;
+  fn claim_due(&self, now: Timestamp, active: &[RunState]) -> impl Future<Output = Result<Option<Fire>, Self::Error>> + Send;
 
   /// Records a claimed fire, in the unit of work that queued its run through `RunStore::queue`: its slot becomes `last_run_at`, and
   /// `next` becomes `next_run_at`; with no `next`, as after a one-shot schedule's only slot, the routine turns off. `false` when the
@@ -44,7 +45,7 @@ pub trait RoutineStore: HostTypes {
 
   /// Stops every run of `routine` whose status is one of `statuses`, with their running attempts and their tasks, releasing their
   /// leases and wake times, under no lease, in a unit of work that locked their thread. Answers the runs it stopped.
-  fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunStatus]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
+  fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
 
   /// A page of the runs of `routine`, newest first: at most `limit`, those before the run `before` when it is given.
   fn history(

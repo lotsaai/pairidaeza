@@ -1,9 +1,17 @@
 //! The journeys of `app/src/features/conversations/sidebar.test.tsx`.
 
+use std::time::Duration;
+
+use protocol::RunState;
+use reqwest::Method;
 use serde_json::json;
 
 use super::{Scenario, open_chat, open_only};
-use crate::{Result, journeys::Session, recorder::Api};
+use crate::{
+  Result,
+  journeys::{Session, no_such},
+  recorder::Api,
+};
 
 pub(super) const SCENARIOS: &[Scenario] = &[
   Scenario {
@@ -25,6 +33,16 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     name: "sidebar-activity-filters",
     seeded: true,
     run: |api| Box::pin(open_only(api)),
+  },
+  Scenario {
+    name: "sidebar-activity-folds",
+    seeded: true,
+    run: |api| Box::pin(open_only(api)),
+  },
+  Scenario {
+    name: "sidebar-activity-stop",
+    seeded: true,
+    run: |api| Box::pin(stop(api)),
   },
   Scenario {
     name: "sidebar-alt-up",
@@ -137,4 +155,24 @@ async fn spaces(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let space = session.create_space(api, "Support").await?;
   session.delete_space(api, &space).await
+}
+
+/// The seeded bot whose running run `stop` stops (.mise/lib/seed-test-runs.sql).
+const STOPPER: &str = "Stopper";
+
+/// Opens "Stopper", whose run works, and presses Stop (`stopChat`): the space's change stream says its runs changed, and the app reads
+/// them again, the run now cancelled.
+async fn stop(api: &mut Api) -> Result<()> {
+  let session = Session::open(api).await?;
+  session.open_chat(api, STOPPER).await?;
+  let chat = session.chat(STOPPER)?.id.clone();
+  let mut changes = api.follow(&format!("/api/v1/spaces/{}/activity/events", session.space)).await?;
+  api.write::<()>(Method::POST, &format!("/api/v1/chats/{chat}/stop"), None).await?;
+  api.until_change(&mut changes, "the stopped run", Duration::from_secs(10)).await?;
+  let runs = session.runs(api).await?;
+  if runs.iter().any(|run| run.thread_id == chat && run.status == RunState::Cancelled) {
+    Ok(())
+  } else {
+    Err(no_such("cancelled run", STOPPER))
+  }
 }

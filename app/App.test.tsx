@@ -139,7 +139,7 @@ test("a routine is created, edited and deleted from the bot panel", async () => 
   await app.type("label:Routine name", "Weekly review");
   await app.type("label:Routine instruction", "Sum up what this chat decided this week.");
   await app.press("role:button[Create routine]");
-  await app.waitFor("text:Not run yet");
+  await app.waitFor("role:button[Run now]");
   await app.press("label:Repeats");
   await app.press("Weekdays");
   await app.press("role:button[Save]");
@@ -237,11 +237,11 @@ test("running a routine logs the run, which opens the message it posted", async 
   await openChat(app, "Routine runner");
   await app.press("role:button[Routine runner details]");
   await app.press("role:tab[Routines]");
+  await app.waitFor("text:Morning digest");
   await app.press("text:Morning digest");
-  await app.waitFor("text:Not run yet");
   await app.press("role:button[Run now]");
-  await app.waitFor("text:Completed", REPLY);
-  await app.press("role:button[Open message]");
+  await app.waitFor("role:button[/^Open message/]", REPLY);
+  await app.press("role:button[/^Open message/]");
   await app.waitFor("text:Message Routine runner");
   await app.waitFor("id:bot-reply");
 }, 90_000);

@@ -10,6 +10,7 @@ type Json = ApiJson;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const EVENTS = /^\/api\/v1\/chats\/([^/?]+)\/events\?after=(-?\d+)$/u;
+const SPACE_CHANGES = /^\/api\/v1\/spaces\/[^/?]+\/activity\/events$/u;
 
 /** The app's answers for one test: writes match the recording's in order, reads answer with the state as of the last write, and a
  * chat's events come once the writes before them were sent. */
@@ -33,11 +34,20 @@ export class Replay {
     return { "GET *": answer, "POST *": answer, "PUT *": answer, "PATCH *": answer, "DELETE *": answer };
   }
 
+  /** Throws when the app did not send every write the recording holds: the journey stopped short of the one recorded. */
+  finished() {
+    if (this.#sent < this.#writes.length) {
+      const next = this.#exchanges[this.#writes[this.#sent] ?? -1];
+      throw new Error(`the app sent ${this.#sent} of the recording's ${this.#writes.length} writes; next: ${next?.method} ${next?.path}`);
+    }
+  }
+
   #answer(request: StubRequest): StubResponse {
     const path = request.url.replace(/^[a-z]+:\/\/[^/]+/u, "");
     if (request.method !== "GET") return this.#write(request.method, path, request.body ? (JSON.parse(request.body) as Json) : null);
     const events = EVENTS.exec(path);
     if (events) return this.#events(events[1] ?? "", Number(events[2]));
+    if (SPACE_CHANGES.test(path)) return this.#spaceChanges(path);
     const before = this.#writes[this.#sent] ?? this.#exchanges.length;
     for (let i = before - 1; i >= 0; i -= 1) {
       const e = this.#exchanges[i];
@@ -69,6 +79,20 @@ export class Replay {
       body: "",
       parts: due.map(([, frame]) => ({ body: this.#mapped(frame.body) })),
       open: waiting === -1,
+    };
+  }
+
+  /** A space's change stream: the changes the app's last write made, from every stream of the space the recording followed (the
+   * reads answer as of the last write, so earlier changes have nothing new to say). While changes of writes still to come are
+   * recorded the response ends, and the app follows again, as it does when a connection drops. */
+  #spaceChanges(path: string): StubResponse {
+    const parts = this.#exchanges.filter((e) => e.method === "GET" && this.#paths(e.path, path)).flatMap((e) => e.parts ?? []);
+    return {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: "",
+      parts: parts.filter((part) => part.after === this.#sent).map((part) => ({ body: part.body })),
+      open: !parts.some((part) => part.after > this.#sent),
     };
   }
 

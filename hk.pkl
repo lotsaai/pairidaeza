@@ -36,7 +36,7 @@ local linters = new Mapping<String, Step> {
   }
   ["oxfmt"] = new Step {
     glob = List("**/*.ts", "**/*.tsx", "**/*.json")
-    exclude = List(".nsh/**", "target/**", "**/.agents/skills/**")
+    exclude = List(".nsh/**", "target/**", "**/.agents/skills/**", "app/testing/recordings/**")
     check = "oxfmt --check {{files}}"
     fix = "oxfmt {{files}}"
   }
@@ -125,6 +125,10 @@ local linters = new Mapping<String, Step> {
           raise SystemExit("Hold a response with a gate the test releases, not a delay or sleep:\\n" + "\\n".join(errors))
       ' {{files}}
       """
+  }
+  ["api-recordings"] = new Step {
+    glob = List("crates/**", ".mise/lib/**", "app/**/*.test.ts", "app/**/*.test.tsx", "app/testing/recordings/**")
+    check = "python .mise/lib/recordings.py check"
   }
   ["pkl"] {
     glob = "*.pkl"

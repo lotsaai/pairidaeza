@@ -877,29 +877,228 @@ async fn retrying_a_run_the_chat_does_not_have_is_not_found(database: &mut Datab
   assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Sends `text` to `chat` as Ada, then stops the chat, so its run settles as cancelled.
+async fn send_and_stop(app: &Router, chat: &str, text: &str) {
+  let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": text }] });
+  let sent = call(app, "POST", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), Some(message)).await;
+  assert_eq!(sent.0, StatusCode::CREATED);
+  let stopped = call(app, "POST", &format!("/api/v1/chats/{chat}/stop"), Some("ada"), None).await;
+  assert_eq!(stopped.0, StatusCode::NO_CONTENT);
+}
+
+/// The threads of a runs list, in its order.
+fn listed_threads(runs: &Value) -> Vec<String> {
+  runs
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|run| run["threadId"].as_str().unwrap().to_owned())
+    .collect()
+}
+
+/// Ada's router, space and two chats of hers: the default bot's, and a second bot's.
+async fn ada_two_chats(database: &Database) -> (Router, String, String, String) {
+  let api = api(database).await;
+  let space = sign_in(&api, "ada").await;
+  let app = api.router();
+  let bot = json!({ "spaceId": space, "definition": { "name": "Second", "color": "#123456" } });
+  let (status, created) = call(&app, "POST", "/api/v1/bots", Some("ada"), Some(bot)).await;
+  assert_eq!(status, StatusCode::CREATED);
+  let second = created["id"].as_str().unwrap().to_owned();
+  let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
+  let default = bots.as_array().unwrap().iter().find(|bot| bot["isDefault"] == json!(true)).unwrap()["id"]
+    .as_str()
+    .unwrap()
+    .to_owned();
+  (app, space, default, second)
+}
+
 #[test_context(Database)]
 #[tokio::test]
-async fn a_spaces_activity_shows_a_chats_queued_run(database: &mut Database) {
-  let (app, space, chat) = waiting_chat(database).await;
+async fn active_runs_list_a_queued_run_and_recent_runs_a_stopped_one(database: &mut Database) {
+  let (app, space, waiting, stopped) = ada_two_chats(database).await;
+  send_and_stop(&app, &stopped, "Stop this").await;
+  let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": "Keep this" }] });
+  call(
+    &app,
+    "POST",
+    &format!("/api/v1/chats/{waiting}/messages"),
+    Some("ada"),
+    Some(message),
+  )
+  .await;
 
-  let (status, activity) = call(&app, "GET", &format!("/api/v1/spaces/{space}/activity"), Some("ada"), None).await;
+  let (_, active) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=active"),
+    Some("ada"),
+    None,
+  )
+  .await;
+  let (_, recent) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=recent"),
+    Some("ada"),
+    None,
+  )
+  .await;
 
-  let shown = activity.as_array().unwrap().iter().find(|shown| shown["chatId"] == chat.as_str());
   assert_eq!(
-    (status, shown.map(|shown| shown["runs"][0]["status"].clone())),
-    (StatusCode::OK, Some(json!("queued")))
+    (listed_threads(&active).contains(&waiting), listed_threads(&recent)),
+    (true, vec![stopped])
   );
 }
 
 #[test_context(Database)]
 #[tokio::test]
-async fn another_spaces_activity_is_not_found(database: &mut Database) {
+async fn recent_runs_list_each_chat_once_with_its_latest_prompt(database: &mut Database) {
+  let (app, space, chat, _) = ada_two_chats(database).await;
+  send_and_stop(&app, &chat, "First words").await;
+  send_and_stop(&app, &chat, "Second   words\non two lines").await;
+
+  let (_, recent) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=recent"),
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  let shown: Vec<_> = recent.as_array().unwrap().iter().map(|run| run["promptSnippet"].clone()).collect();
+  assert_eq!(shown, vec![json!("Second words on two lines")]);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn recent_runs_of_a_status_find_an_older_run_in_it(database: &mut Database) {
+  let (app, space, chat, _) = ada_two_chats(database).await;
+  send_and_stop(&app, &chat, "Fails later").await;
+  let (_, first) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=recent"),
+    Some("ada"),
+    None,
+  )
+  .await;
+  let failed = first[0]["runId"].as_str().unwrap().to_owned();
+  send_and_stop(&app, &chat, "Stopped after").await;
+  let client = database.pool.get().await.unwrap();
+  client
+    .execute(
+      "UPDATE runs SET status = 'failed' WHERE id = $1",
+      &[&Uuid::parse_str(&failed).unwrap()],
+    )
+    .await
+    .unwrap();
+
+  let (_, recent) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=recent&status=failed"),
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  assert_eq!(recent[0]["runId"], json!(failed));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_status_the_filter_does_not_list_answers_no_runs(database: &mut Database) {
+  let (app, space, _) = waiting_chat(database).await;
+
+  let (status, active) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=active&status=cancelled"),
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  assert_eq!((status, active), (StatusCode::OK, json!([])));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn recent_runs_keep_the_twenty_chats_of_the_space_that_settled_last(database: &mut Database) {
+  let api = api(database).await;
+  let space = sign_in(&api, "ada").await;
+  sign_in(&api, "bob").await;
+  let app = api.router();
+  for n in 0..20 {
+    let bot = json!({ "spaceId": space, "definition": { "name": format!("Bot {n}"), "color": "#123456" } });
+    let (_, created) = call(&app, "POST", "/api/v1/bots", Some("ada"), Some(bot)).await;
+    send_and_stop(&app, created["id"].as_str().unwrap(), "Settle").await;
+  }
+  let (_, bobs) = call(&app, "GET", "/api/v1/chats", Some("bob"), None).await;
+  let bobs_chat = bobs[0]["id"].as_str().unwrap().to_owned();
+  let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": "Bob's" }] });
+  call(
+    &app,
+    "POST",
+    &format!("/api/v1/chats/{bobs_chat}/messages"),
+    Some("bob"),
+    Some(message),
+  )
+  .await;
+  call(&app, "POST", &format!("/api/v1/chats/{bobs_chat}/stop"), Some("bob"), None).await;
+
+  let (_, recent) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=recent"),
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  let threads = listed_threads(&recent);
+  assert_eq!((threads.len(), threads.contains(&bobs_chat)), (20, false));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_routine_runs_activity_shows_its_instruction(database: &mut Database) {
+  let (app, routine) = ada_routine(database).await;
+  let run = call(
+    &app,
+    "POST",
+    &format!("{routine}/runs"),
+    Some("ada"),
+    Some(json!({ "id": Uuid::now_v7().to_string() })),
+  )
+  .await;
+  assert_eq!(run.0, StatusCode::CREATED);
+  let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
+  let space = bots[0]["spaceId"].as_str().unwrap().to_owned();
+
+  let (_, active) = call(
+    &app,
+    "GET",
+    &format!("/api/v1/spaces/{space}/runs?filter=active"),
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  assert_eq!(active[0]["promptSnippet"], json!("Summarize the news"));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn another_spaces_runs_are_not_found(database: &mut Database) {
   let api = api(database).await;
   sign_in(&api, "ada").await;
   let bobs = sign_in(&api, "bob").await;
   let app = api.router();
 
-  let listed = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/activity"), Some("ada"), None)
+  let listed = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/runs?filter=active"), Some("ada"), None)
     .await
     .0;
   let followed = call(&app, "GET", &format!("/api/v1/spaces/{bobs}/activity/events"), Some("ada"), None)

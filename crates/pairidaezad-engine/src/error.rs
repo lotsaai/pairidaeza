@@ -75,8 +75,11 @@ pub enum Error {
   #[error(transparent)]
   UnknownRole(#[from] protocol::Error),
   /// A stored message role this version does not know.
-  #[error("unknown stored message role")]
-  UnknownMessageRole(#[source] bot_runtime::Error),
+  #[error("unknown stored message role {role:?}")]
+  UnknownMessageRole {
+    /// The stored text.
+    role: String,
+  },
   /// A message identifier or cursor is not a UUIDv7.
   #[error("message identifier is not a UUIDv7")]
   InvalidMessageId(#[source] RuntimeError),
@@ -116,9 +119,21 @@ pub enum Error {
   /// The run cannot be run again: it did not fail, it is not a reply to people, it was already retried, or the chat moved on.
   #[error("the run cannot be retried")]
   NotRetryable,
-  /// A stored run status or trigger this version does not know.
+  /// A stored run failure this version does not know.
   #[error("unknown stored run value")]
   UnknownRunValue(#[source] bot_runtime::Error),
+  /// A stored run status this version does not know.
+  #[error("unknown stored run status {status:?}")]
+  UnknownRunStatus {
+    /// The stored text.
+    status: String,
+  },
+  /// A stored run trigger this version does not know.
+  #[error("unknown stored run trigger {trigger:?}")]
+  UnknownRunTrigger {
+    /// The stored text.
+    trigger: String,
+  },
   /// A connection outside the pool could not be opened.
   #[error(transparent)]
   Storage(#[from] pairidaezad_storage::Error),

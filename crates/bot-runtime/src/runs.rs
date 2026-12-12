@@ -116,31 +116,31 @@ pub struct Cancelled;
 /// A state a run can be in, and the status the host stores a run in that state with.
 pub trait State {
   /// The stored status of a run in this state.
-  const STATUS: RunStatus;
+  const STATUS: RunState;
 }
 
 impl State for Queued {
-  const STATUS: RunStatus = RunStatus::Queued;
+  const STATUS: RunState = RunState::Queued;
 }
 
 impl State for Running {
-  const STATUS: RunStatus = RunStatus::Running;
+  const STATUS: RunState = RunState::Running;
 }
 
 impl State for WaitingInput {
-  const STATUS: RunStatus = RunStatus::WaitingInput;
+  const STATUS: RunState = RunState::WaitingInput;
 }
 
 impl State for Completed {
-  const STATUS: RunStatus = RunStatus::Completed;
+  const STATUS: RunState = RunState::Completed;
 }
 
 impl State for Failed {
-  const STATUS: RunStatus = RunStatus::Failed;
+  const STATUS: RunState = RunState::Failed;
 }
 
 impl State for Cancelled {
-  const STATUS: RunStatus = RunStatus::Cancelled;
+  const STATUS: RunState = RunState::Cancelled;
 }
 
 /// A state a person may stop a run in.
@@ -151,10 +151,8 @@ macro_rules! cancellable {
   ($($state:ty),+) => {
     $(impl Cancellable for $state {})+
 
-    impl RunStatus {
-      /// The statuses a person may stop a run in, as stored.
-      pub const CANCELLABLE: &'static [Self] = &[$(<$state as State>::STATUS),+];
-    }
+    /// The statuses a person may stop a run in, as stored.
+    pub const CANCELLABLE: &[RunState] = &[$(<$state as State>::STATUS),+];
   };
 }
 
@@ -163,7 +161,7 @@ cancellable!(Queued, Running, WaitingInput);
 impl<S: State> Run<S> {
   /// The status the host stores the run with.
   #[must_use]
-  pub fn status(&self) -> RunStatus {
+  pub fn status(&self) -> RunState {
     S::STATUS
   }
 }
@@ -288,171 +286,6 @@ impl Run<Failed> {
   }
 }
 
-/// Where a run is in its life. A worker claims a queued run as `Leased`, starts it `Running`, and settles it; a run waiting on a person
-/// is queued again by their answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RunStatus {
-  /// Waiting for a worker.
-  Queued,
-  /// Claimed by a worker that has not started it.
-  Leased,
-  /// A worker is running its turn.
-  Running,
-  /// Waiting for the person to answer a question.
-  WaitingInput,
-  /// Waiting for the person to hand back a computer they took over.
-  WaitingTakeover,
-  /// Finished its turn.
-  Completed,
-  /// Stopped by an error.
-  Failed,
-  /// Stopped by a person.
-  Cancelled,
-}
-
-impl RunStatus {
-  /// Every status.
-  pub const ALL: [Self; 8] = [
-    Self::Queued,
-    Self::Leased,
-    Self::Running,
-    Self::WaitingInput,
-    Self::WaitingTakeover,
-    Self::Completed,
-    Self::Failed,
-    Self::Cancelled,
-  ];
-}
-
-impl AsRef<str> for RunStatus {
-  /// The status as stored.
-  fn as_ref(&self) -> &str {
-    match self {
-      Self::Queued => "queued",
-      Self::Leased => "leased",
-      Self::Running => "running",
-      Self::WaitingInput => "waiting_input",
-      Self::WaitingTakeover => "waiting_takeover",
-      Self::Completed => "completed",
-      Self::Failed => "failed",
-      Self::Cancelled => "cancelled",
-    }
-  }
-}
-
-impl RunStatus {
-  /// Whether the bot is working on the run, which the chat shows as working.
-  #[must_use]
-  pub fn is_working(self) -> bool {
-    matches!(self, Self::Queued | Self::Leased | Self::Running)
-  }
-
-  /// Whether the run waits on its person: an answer or a computer handed back.
-  #[must_use]
-  pub fn is_waiting_on_user(self) -> bool {
-    matches!(self, Self::WaitingInput | Self::WaitingTakeover)
-  }
-
-  /// Whether a run in this status holds its thread's queue for its bot: a message then steers it or waits for it.
-  #[must_use]
-  pub fn holds_queue(self) -> bool {
-    matches!(self, Self::Queued | Self::Leased | Self::Running | Self::WaitingTakeover)
-  }
-
-  /// Whether the chat shows the run, working or waiting on its person.
-  #[must_use]
-  pub fn is_active(self) -> bool {
-    self.is_working() || self.is_waiting_on_user()
-  }
-}
-
-impl FromStr for RunStatus {
-  type Err = Error;
-
-  fn from_str(status: &str) -> Result<Self> {
-    Self::ALL
-      .into_iter()
-      .find(|known| known.as_ref() == status)
-      .ok_or_else(|| Error::RunStatus { status: status.to_owned() })
-  }
-}
-
-impl From<RunStatus> for RunState {
-  fn from(status: RunStatus) -> Self {
-    match status {
-      RunStatus::Queued => Self::Queued,
-      RunStatus::Leased => Self::Leased,
-      RunStatus::Running => Self::Running,
-      RunStatus::WaitingInput => Self::WaitingInput,
-      RunStatus::WaitingTakeover => Self::WaitingTakeover,
-      RunStatus::Completed => Self::Completed,
-      RunStatus::Failed => Self::Failed,
-      RunStatus::Cancelled => Self::Cancelled,
-    }
-  }
-}
-
-/// What started a run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RunTrigger {
-  /// A person's message.
-  User,
-  /// A routine's schedule.
-  Routine,
-  /// Steering that waited for the run before it to end.
-  Resume,
-  /// A person's reaction to a message.
-  Reaction,
-  /// The bot's creation, which introduces it.
-  Created,
-}
-
-impl RunTrigger {
-  /// Every trigger.
-  pub const ALL: [Self; 5] = [Self::User, Self::Routine, Self::Resume, Self::Reaction, Self::Created];
-}
-
-impl AsRef<str> for RunTrigger {
-  /// The trigger as stored.
-  fn as_ref(&self) -> &str {
-    match self {
-      Self::User => "user",
-      Self::Routine => "routine",
-      Self::Resume => "resume",
-      Self::Reaction => "reaction",
-      Self::Created => "created",
-    }
-  }
-}
-
-impl RunTrigger {
-  /// Whether the run's turn is part of its thread's conversation, so a person's message sent while it works steers it. A routine's
-  /// or a creation's turn carries its own prompt; a message sent meanwhile waits for a run of its own.
-  #[must_use]
-  pub fn is_conversational(self) -> bool {
-    !matches!(self, Self::Routine | Self::Created)
-  }
-
-  /// Whether a failed run of this trigger may be run again from the chat: a reply to people, not a routine or an introduction.
-  #[must_use]
-  pub fn is_retryable(self) -> bool {
-    self.is_conversational()
-  }
-}
-
-impl FromStr for RunTrigger {
-  type Err = Error;
-
-  fn from_str(trigger: &str) -> Result<Self> {
-    Self::ALL
-      .into_iter()
-      .find(|known| known.as_ref() == trigger)
-      .ok_or_else(|| Error::RunTrigger {
-        trigger: trigger.to_owned(),
-      })
-  }
-}
-
 /// Why a run failed, as the run stores it: the kind of problem, what the person reads about it, the action that fixes it, and whether
 /// trying again later may work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -573,14 +406,14 @@ impl RunFailure {
     self.recovery().is_none() || self == Self::Output
   }
 
-  /// The failure as a chat or a routine's history shows it, for a run started by `trigger`, which decides whether it may be retried.
+  /// The failure as a chat or a routine's history shows it; `retryable` says whether the run's trigger may be run again.
   #[must_use]
-  pub fn error(self, trigger: RunTrigger) -> RunError {
+  pub fn error(self, retryable: bool) -> RunError {
     RunError {
       summary: self.summary().to_owned(),
       kind: self.kind(),
       recovery: self.recovery(),
-      retryable: trigger.is_retryable() && self.offers_retry(),
+      retryable: retryable && self.offers_retry(),
     }
   }
 
@@ -616,23 +449,6 @@ impl FromStr for RunFailure {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn statuses_and_triggers_round_trip_through_their_stored_text() {
-    for status in RunStatus::ALL {
-      assert_eq!(status.as_ref().parse::<RunStatus>().expect("a stored status"), status);
-    }
-    for trigger in RunTrigger::ALL {
-      assert_eq!(trigger.as_ref().parse::<RunTrigger>().expect("a stored trigger"), trigger);
-    }
-  }
-
-  #[test]
-  fn only_conversational_runs_take_steering() {
-    assert!(RunTrigger::User.is_conversational());
-    assert!(!RunTrigger::Routine.is_conversational());
-    assert!(!RunTrigger::Created.is_conversational());
-  }
 
   #[test]
   fn a_failure_with_a_fix_offers_the_fix_instead_of_a_retry() {

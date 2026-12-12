@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use bot_runtime::{BotId, Role};
-use protocol::MessageBlock;
+use bot_runtime::BotId;
+use protocol::{MessageBlock, MessageRole};
 use rig_core::message::{AssistantContent, CallId, Message as RigMessage, ProviderCallId, ToolName};
 
 use crate::{
@@ -60,7 +60,7 @@ impl Transcript {
         text = format!("(replying to \"{quoted}\") {text}");
       }
       match message.role {
-        Role::Bot if message.bot_id.as_ref() == Some(bot) => {
+        MessageRole::Bot if message.bot_id.as_ref() == Some(bot) => {
           if message.partial {
             text = format!("{text}\n{PARTIAL_NOTE}");
           }
@@ -89,10 +89,10 @@ impl Transcript {
           }
           messages.extend(results);
         }
-        Role::Bot => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Another bot")))),
-        Role::User if answers.contains(message.id.to_string().as_str()) => {}
-        Role::User => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Someone")))),
-        Role::System => {}
+        MessageRole::Bot => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Another bot")))),
+        MessageRole::User if answers.contains(message.id.to_string().as_str()) => {}
+        MessageRole::User => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Someone")))),
+        MessageRole::System => {}
       }
     }
     Ok(messages)
@@ -101,9 +101,9 @@ impl Transcript {
 
 #[cfg(test)]
 mod tests {
-  use bot_runtime::{Bot, Message, MessageId, RunTrigger, ToolCall, ToolExchange};
+  use bot_runtime::{Bot, Message, MessageId, ToolCall, ToolExchange};
   use jiff::Timestamp;
-  use protocol::{AskBlock, AskStatus, BotDefinition, TextBlock};
+  use protocol::{AskBlock, AskStatus, BotDefinition, RunTrigger, TextBlock};
   use serde_json::json;
 
   use super::*;
@@ -112,7 +112,7 @@ mod tests {
   const OTHER_BOT: &str = "0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7c02";
   const THREAD: &str = "0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7d01";
 
-  fn message(id: u8, role: Role, text: &str, bot: Option<&str>) -> Message {
+  fn message(id: u8, role: MessageRole, text: &str, bot: Option<&str>) -> Message {
     Message {
       id: MessageId::parse(&format!("0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7b{id:02x}")).expect("a UUIDv7"),
       thread_id: THREAD.parse().expect("a thread id"),
@@ -166,7 +166,7 @@ mod tests {
   }
 
   fn asked(answer_message: Option<&MessageId>) -> Message {
-    let mut asked = message(1, Role::Bot, "Let me check.", Some(BOT));
+    let mut asked = message(1, MessageRole::Bot, "Let me check.", Some(BOT));
     asked.blocks.push(MessageBlock::Ask(AskBlock {
       text: "Which day?".into(),
       status: Some(AskStatus::Answered),
@@ -202,9 +202,12 @@ mod tests {
 
   #[test]
   fn the_bots_own_reply_is_its_turn_with_the_tool_calls_it_made() {
-    let mut own = message(1, Role::Bot, "Let me check.", Some(BOT));
+    let mut own = message(1, MessageRole::Bot, "Let me check.", Some(BOT));
     own.tool_history = vec![ask("call-1", None)];
-    let transcript = read(vec![heard(own, None), heard(message(2, Role::User, "Hi", None), Some("Ana"))]);
+    let transcript = read(vec![
+      heard(own, None),
+      heard(message(2, MessageRole::User, "Hi", None), Some("Ana")),
+    ]);
     assert_eq!(transcript.history, vec![own_turn("Let me check.", &[ask("call-1", None)])]);
   }
 
@@ -216,7 +219,7 @@ mod tests {
 
   #[test]
   fn a_typed_answer_reaches_the_model_only_as_its_questions_result() {
-    let typed = message(2, Role::User, "Friday", None);
+    let typed = message(2, MessageRole::User, "Friday", None);
     let transcript = read(vec![heard(asked(Some(&typed.id)), None), heard(typed, Some("Ana"))]);
     assert_eq!(
       (transcript.history, transcript.prompt),
@@ -229,31 +232,31 @@ mod tests {
 
   #[test]
   fn another_bots_words_come_under_its_name() {
-    let transcript = read(vec![heard(message(1, Role::Bot, "Done.", Some(OTHER_BOT)), Some("Scout"))]);
+    let transcript = read(vec![heard(message(1, MessageRole::Bot, "Done.", Some(OTHER_BOT)), Some("Scout"))]);
     assert_eq!(transcript.prompt, RigMessage::user("Scout: Done."));
   }
 
   #[test]
   fn a_bot_with_no_known_name_is_another_bot() {
-    let transcript = read(vec![heard(message(1, Role::Bot, "Done.", Some(OTHER_BOT)), None)]);
+    let transcript = read(vec![heard(message(1, MessageRole::Bot, "Done.", Some(OTHER_BOT)), None)]);
     assert_eq!(transcript.prompt, RigMessage::user("Another bot: Done."));
   }
 
   #[test]
   fn a_persons_words_come_under_their_name() {
-    let transcript = read(vec![heard(message(1, Role::User, "Hi", None), Some("Ana"))]);
+    let transcript = read(vec![heard(message(1, MessageRole::User, "Hi", None), Some("Ana"))]);
     assert_eq!(transcript.prompt, RigMessage::user("Ana: Hi"));
   }
 
   #[test]
   fn a_person_with_no_known_name_is_someone() {
-    let transcript = read(vec![heard(message(1, Role::User, "Hi", None), None)]);
+    let transcript = read(vec![heard(message(1, MessageRole::User, "Hi", None), None)]);
     assert_eq!(transcript.prompt, RigMessage::user("Someone: Hi"));
   }
 
   #[test]
   fn a_reply_carries_the_words_it_answers() {
-    let mut reply = heard(message(1, Role::User, "Yes", None), Some("Ana"));
+    let mut reply = heard(message(1, MessageRole::User, "Yes", None), Some("Ana"));
     reply.quoted = Some("Shall I book it?".into());
     let transcript = read(vec![reply]);
     assert_eq!(transcript.prompt, RigMessage::user("Ana: (replying to \"Shall I book it?\") Yes"));
@@ -261,7 +264,7 @@ mod tests {
 
   #[test]
   fn a_reply_of_its_own_that_was_cut_off_says_so() {
-    let mut cut = message(1, Role::Bot, "The flights are", Some(BOT));
+    let mut cut = message(1, MessageRole::Bot, "The flights are", Some(BOT));
     cut.partial = true;
     let transcript = read(vec![heard(cut, None)]);
     assert_eq!(transcript.prompt, own_turn(&format!("The flights are\n{PARTIAL_NOTE}"), &[]));
@@ -270,8 +273,8 @@ mod tests {
   #[test]
   fn system_messages_are_left_out() {
     let transcript = read(vec![
-      heard(message(1, Role::User, "Hi", None), Some("Ana")),
-      heard(message(2, Role::System, "Stopped.", None), None),
+      heard(message(1, MessageRole::User, "Hi", None), Some("Ana")),
+      heard(message(2, MessageRole::System, "Stopped.", None), None),
     ]);
     assert_eq!((transcript.history.len(), transcript.prompt), (0, RigMessage::user("Ana: Hi")));
   }
@@ -279,8 +282,8 @@ mod tests {
   #[test]
   fn the_newest_message_is_the_prompt_and_the_rest_its_history() {
     let transcript = read(vec![
-      heard(message(1, Role::User, "Hi", None), Some("Ana")),
-      heard(message(2, Role::User, "Book it", None), Some("Ana")),
+      heard(message(1, MessageRole::User, "Hi", None), Some("Ana")),
+      heard(message(2, MessageRole::User, "Book it", None), Some("Ana")),
     ]);
     assert_eq!(
       (transcript.history, transcript.prompt),

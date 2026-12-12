@@ -7,8 +7,9 @@ use jiff::{
   civil::{Date, DateTime, Time},
   tz::TimeZone,
 };
+use protocol::RunState;
 
-use crate::{BotId, Error, MessageId, PersonId, Result, RoutineId, RunFailure, RunId, RunStatus, SpaceId, ThreadId};
+use crate::{BotId, Error, MessageId, PersonId, Result, RoutineId, RunFailure, RunId, SpaceId, ThreadId};
 
 /// When a routine fires, evaluated in one IANA time zone: one or more cron patterns of minute granularity, or one local date and
 /// time, once.
@@ -235,7 +236,7 @@ pub struct RoutineRun {
   /// The run.
   pub run: RunId,
   /// Its status.
-  pub status: RunStatus,
+  pub status: RunState,
   /// Why it failed last, while it has failed.
   pub failure: Option<RunFailure>,
   /// The slot it fired for; `None` for a run started by hand.

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bot_runtime::{MessageId, Role};
+use bot_runtime::MessageId;
 use jiff::Timestamp;
 use pairidaeza_search::ANALYZER_VERSION;
 use pairidaezad_storage::{
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::Transcripts;
 use crate::{
   Error, Result,
-  host::{MessageRow, SealedBlocks, SealedTools, Spoken},
+  host::{MessageRow, SealedBlocks, SealedTools, Spoken, role_text},
   ids::Named,
 };
 
@@ -100,14 +100,14 @@ impl Transcripts {
       let sealed = self.seal_blocks(owner.space_id, *id.as_ref(), thread_id, &message.blocks).await?;
       let tokens = self.index.tokens(owner.space_id, Spoken::from(message.blocks.as_slice()).0).await?;
       let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
-      let role = Role::from(message.role);
+      let role = message.role;
       InsertMessage::builder()
         .id(*id.as_ref())
-        .role(role.as_ref())
+        .role(role_text(role))
         .blocks(&sealed)
         .block_kinds(&kinds)
         .bot_id(bot_id)
-        .author_user_id((role == Role::User).then_some(user_id))
+        .author_user_id((role == MessageRole::User).then_some(user_id))
         .reply_to_message_id(reply_to.map(|id| *id.as_ref()))
         .created_at(Some(&written))
         .run_id(None)

@@ -8,12 +8,10 @@ export type { PanelTab } from "./panel";
 export {
   allBots,
   allPages,
-  allRuns,
   botById,
   botColors,
   createBot,
   deleteBot,
-  forgetRunsOfChat,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
   isDeleting,
@@ -22,4 +20,3 @@ export {
   refreshBots,
   updateBot,
 } from "./state";
-export type { Run } from "./state";

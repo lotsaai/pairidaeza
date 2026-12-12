@@ -1,5 +1,8 @@
 use futures_core::Stream;
-use protocol::{AnswerAsk, Chat, ChatActivity, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
+use protocol::{
+  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunsQuery, SendMessage, SpaceChange,
+  ThreadMessage,
+};
 
 use crate::{Bot, BotId, Host, MessageId, Result, Routine, RoutineDraft, RoutineId, RoutineRun, RunId, Session, SpaceId, ThreadId};
 
@@ -76,17 +79,22 @@ pub trait Runtime: Send + Sync + 'static {
     after: i64,
   ) -> impl Future<Output = Result<impl Stream<Item = Result<ChatEvent>> + Send + 'static + use<Self>>> + Send;
 
-  /// What the caller's chat list shows of each of their chats in `space`: the runs that work or wait, the newest words, unread.
-  /// Refuses as not found a space the caller is not a member of.
-  fn activity(&self, caller: &<Self::Host as Host>::Caller, space: &SpaceId) -> impl Future<Output = Result<Vec<ChatActivity>>> + Send;
+  /// The runs of `space` its Activity lists, as `query` asks: those that work or wait, or each chat's latest settled run. Refuses as
+  /// not found a space the caller is not a member of.
+  fn activity(
+    &self,
+    caller: &<Self::Host as Host>::Caller,
+    space: &SpaceId,
+    query: &RunsQuery,
+  ) -> impl Future<Output = Result<Vec<RunActivity>>> + Send;
 
-  /// The activity of every chat of `space` the caller sees, then each chat's again whenever its log gains an event. The stream ends
-  /// when the reader stops polling it. Refuses as not found a space the caller is not a member of.
+  /// A change each time a run of `space` changes status, so a client reads its Activity again. The stream ends when the reader stops
+  /// polling it. Refuses as not found a space the caller is not a member of.
   fn space_events(
     &self,
     caller: &<Self::Host as Host>::Caller,
     space: &SpaceId,
-  ) -> impl Future<Output = Result<impl Stream<Item = Result<ChatActivity>> + Send + 'static + use<Self>>> + Send;
+  ) -> impl Future<Output = Result<impl Stream<Item = Result<SpaceChange>> + Send + 'static + use<Self>>> + Send;
 
   /// Creates a group of bots of one space the caller is a member of.
   fn create_group(&self, caller: &<Self::Host as Host>::Caller, request: CreateGroup) -> impl Future<Output = Result<Chat>> + Send;

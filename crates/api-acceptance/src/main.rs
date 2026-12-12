@@ -14,7 +14,7 @@ use serde_json::Error as JsonError;
 use tokio::time::error::Elapsed;
 use url::Url;
 
-use crate::recorder::{Api, Web};
+use crate::recorder::{Api, Scrub, Web};
 
 /// What a scenario's run can fail on.
 #[derive(Debug, thiserror::Error)]
@@ -52,12 +52,13 @@ enum Error {
   /// An event stream ended before the event the scenario waits for.
   #[error("{path} ended before {waiting_for}")]
   StreamEnded { path: String, waiting_for: &'static str },
-  /// The event the scenario waits for did not arrive in time.
-  #[error("{path} sent no {waiting_for} within {within:?}")]
+  /// The event the scenario waits for did not arrive in time; `seen` is every frame the stream sent before the deadline.
+  #[error("{path} sent no {waiting_for} within {within:?}; it sent:\n{seen}")]
   NoEvent {
     path: String,
     waiting_for: &'static str,
     within: Duration,
+    seen: String,
     #[source]
     source: Elapsed,
   },
@@ -78,6 +79,9 @@ enum Error {
     #[source]
     source: JsonError,
   },
+  /// A recording would still hold the test user's identity.
+  #[error("the recording of {scenario} still holds the test user's {field}")]
+  Leak { scenario: &'static str, field: &'static str },
 }
 
 /// The crate's result.
@@ -112,17 +116,24 @@ async fn main() -> EyreResult<()> {
   if rustls::crypto::aws_lc_rs::default_provider().install_default().is_err() {
     return Err(eyre!("a rustls crypto provider is already installed"));
   }
+  let web = Web {
+    url: args.web.clone(),
+    session: args.web_session.clone(),
+  };
+  let record = match args.record {
+    Some(dir) => Some((
+      dir,
+      Scrub::read(&mut Api::new(args.api.clone(), args.token.clone(), web.clone())).await?,
+    )),
+    None => None,
+  };
   for scenario in scenarios::all().filter(|s| args.seeded || !s.seeded) {
-    let web = Web {
-      url: args.web.clone(),
-      session: args.web_session.clone(),
-    };
-    let mut api = Api::new(args.api.clone(), args.token.clone(), web);
+    let mut api = Api::new(args.api.clone(), args.token.clone(), web.clone());
     (scenario.run)(&mut api)
       .await
       .wrap_err_with(|| format!("scenario {}", scenario.name))?;
-    if let Some(dir) = &args.record {
-      api.save(dir, scenario.name)?;
+    if let Some((dir, scrub)) = &record {
+      api.save(dir, scenario.name, scrub)?;
     }
     println!("ok {}", scenario.name);
   }

@@ -9,7 +9,7 @@ import {
   type ThreadMessage,
   TranscriptDecoder,
 } from "pairidaeza/native";
-import { allBots, allRuns, botById, deleteBot, forgetRunsOfChat, GROUP_MEMBER_MAX, isDeleting, updateBot } from "../bots";
+import { allBots, botById, deleteBot, GROUP_MEMBER_MAX, isDeleting, updateBot } from "../bots";
 import { type Bot } from "../bots";
 import { RequestError, send } from "../../lib/auth";
 import { newId } from "../../lib/id";
@@ -17,8 +17,10 @@ import { changeChats, changeSections, chats as storedChats, sections } from "../
 import { addMessage, forgetTranscripts, messagesOf, messagesPath, openTranscript, removeMessage } from "../../lib/transcripts";
 import { currentSpaceId } from "../spaces";
 import { quoteOf, spokenText } from "./transcript";
+import { forgetActiveRuns, readRunsAgain } from "./activity-state";
 
-export type { AskAction, AskBlock, Chat, MessageBlock, Run, RunStatus, Section, ThreadMessage } from "pairidaeza/native";
+export type { AskAction, AskBlock, Chat, MessageBlock, RunActivity, RunState, Section, ThreadMessage } from "pairidaeza/native";
+export { latestRun } from "./activity-state";
 
 export const GROUP_NAME_MAX_LENGTH = 80;
 
@@ -66,9 +68,6 @@ export const listedChats = () => allChats().filter((c) => !isSnoozed(c));
 export const snoozedChats = () => allChats().filter(isSnoozed);
 
 export const allSections = () => sections();
-
-/** A chat's newest run, or undefined (tracked where read). */
-export const latestRun = (chatId: string) => allRuns().find((r) => r.chatId === chatId);
 
 const chatPath = (id: string) => `/api/v1/chats/${encodeURIComponent(id)}`;
 const sectionPath = (id: string) => `/api/v1/sections/${encodeURIComponent(id)}`;
@@ -265,8 +264,16 @@ export async function clearHistory(id: string): Promise<void> {
   }
 }
 
-/** Deletes a chat once the server has: a bot's own chat with its bot (`deleteBot`), a group chat with the runs filed under it. The
- * row dims until then; a failure shows under it. */
+/** Stops every run of a chat that works or waits, drops them at once, then reads the space's runs again, so Activity lists them as stopped. */
+export async function stopChat(id: string): Promise<void> {
+  const response = await send(`${chatPath(id)}/stop`, "POST");
+  if (!response.ok) throw new RequestError("http", response.status);
+  forgetActiveRuns(id);
+  readRunsAgain();
+}
+
+/** Deletes a chat once the server has: a bot's own chat with its bot (`deleteBot`), a group chat with its runs. The row dims until
+ * then; a failure shows under it. */
 export async function deleteChat(id: string): Promise<void> {
   markRemoving(id, true);
   dismissChatFailure(id);
@@ -278,7 +285,6 @@ export async function deleteChat(id: string): Promise<void> {
     const response = await send(chatPath(id), "DELETE");
     if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
     changeChats((all) => all.filter((c) => c.id !== id));
-    await forgetRunsOfChat(id);
   } catch (error) {
     failChat(id, error);
     throw error;

@@ -7,6 +7,7 @@ mod messages;
 mod routines;
 mod runs;
 mod settings;
+mod spelling;
 mod steering;
 mod threads;
 
@@ -18,11 +19,13 @@ use futures_util::{Stream, stream};
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
 use pairidaezad_storage::{Listener, Notifications};
+use protocol::{RunState, RunTrigger};
 
 pub(crate) use self::{
   messages::{MessageRow, SealedBlocks, SealedTools, Spoken},
   routines::RoutineRow,
   runs::{SealedText, TaskRow},
+  spelling::role_text,
 };
 use crate::{Credentials, Error, Identity, Result};
 
@@ -166,8 +169,14 @@ impl Work for PostgresStore<Transaction<'_>> {
 /// Values as the text a query that selects by them takes.
 struct Texts(Vec<String>);
 
-impl<T: AsRef<str>> From<&[T]> for Texts {
-  fn from(values: &[T]) -> Self {
-    Self(values.iter().map(|value| value.as_ref().to_owned()).collect())
+impl From<&[RunState]> for Texts {
+  fn from(statuses: &[RunState]) -> Self {
+    Self(statuses.iter().map(|status| spelling::status_text(*status).to_owned()).collect())
+  }
+}
+
+impl From<&[RunTrigger]> for Texts {
+  fn from(triggers: &[RunTrigger]) -> Self {
+    Self(triggers.iter().map(|trigger| spelling::trigger_text(*trigger).to_owned()).collect())
   }
 }

@@ -8,7 +8,7 @@ use std::{
 
 use protocol::{
   BotDefinition, Chat, ChatEventKind, CreateBot, CreateGroup, CreateRoutine, CreateSection, MessageBlock, MessagePage, MessageRole,
-  Organization, Routine, RoutineRun, RunRoutine, RunState, SaveBot, SaveRoutine, Section, SendMessage, StoredBot, TextBlock,
+  Organization, Routine, RoutineRun, RunActivity, RunRoutine, RunState, SaveBot, SaveRoutine, Section, SendMessage, StoredBot, TextBlock,
 };
 use reqwest::Method;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -32,8 +32,9 @@ const NEW_BOT_COLOR: &str = "#3EC5A8";
 /// routine's schedule is read in. The seeded routines have it too (`seed_routine`, .mise/lib/test-api.sh).
 const ROUTINE_TIME_ZONE: &str = "Europe/Berlin";
 
-/// How many runs a page of a routine's history holds as the app reads it (`ROUTINE_RUNS_PAGE`, app/src/features/bots/state.ts).
-const ROUTINE_RUNS_PAGE: u32 = 20;
+/// How many runs the first page of a routine's history holds as the app reads it (`ROUTINE_RUNS_FIRST_PAGE`,
+/// app/src/features/bots/state.ts).
+const ROUTINE_RUNS_FIRST_PAGE: u32 = 5;
 
 /// A fixture document as the API answers a save of it.
 #[derive(Debug, Deserialize)]
@@ -78,7 +79,8 @@ pub(crate) struct Session {
 
 impl Session {
   /// What the app reads as it opens, in its order, then the chat a wide window shows first (the first listed: not archived, not
-  /// snoozed). A phone shows the list instead and reads no chat; recording it anyway answers either layout.
+  /// snoozed). A phone shows the list instead and reads no chat; recording it anyway answers either layout. The chat list reads the
+  /// space's runs and follows their changes while it shows (`useSpaceRuns`).
   pub(crate) async fn open(api: &mut Api) -> Result<Self> {
     let mut session = Self::bootstrap(api).await?;
     let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
@@ -86,17 +88,6 @@ impl Session {
     session.chats = api.get("/api/v1/chats").await?;
     session.sections = api.get("/api/v1/sections").await?;
     session.bots = api.get("/api/v1/bots").await?;
-    let now = now_ms();
-    if let Some(first) = session
-      .chats
-      .iter()
-      .find(|c| !c.archived && c.snoozed_until.is_none_or(|until| until <= now))
-    {
-      let page: MessagePage = api.get(&format!("/api/v1/chats/{}/messages?limit=50", first.id)).await?;
-      api
-        .follow(&format!("/api/v1/chats/{}/events?after={}", first.id, page.cursor))
-        .await?;
-    }
     let personal = orgs
       .iter()
       .find(|o| o.is_personal)
@@ -108,7 +99,29 @@ impl Session {
       .ok_or_else(|| no_such("default space", &personal.name))?;
     session.space = space.id.clone();
     session.org = personal.id.clone();
+    session.runs(api).await?;
+    api.follow(&format!("/api/v1/spaces/{}/activity/events", session.space)).await?;
+    let now = now_ms();
+    if let Some(first) = session
+      .chats
+      .iter()
+      .find(|c| !c.archived && c.snoozed_until.is_none_or(|until| until <= now))
+    {
+      let page: MessagePage = api.get(&format!("/api/v1/chats/{}/messages?limit=50", first.id)).await?;
+      api
+        .follow(&format!("/api/v1/chats/{}/events?after={}", first.id, page.cursor))
+        .await?;
+    }
     Ok(session)
+  }
+
+  /// Reading the space's runs as Activity and the chat list's work lines do: those that work or wait, then each chat's latest
+  /// settled one.
+  pub(crate) async fn runs(&self, api: &mut Api) -> Result<Vec<RunActivity>> {
+    let mut runs: Vec<RunActivity> = api.get(&format!("/api/v1/spaces/{}/runs?filter=active", self.space)).await?;
+    let recent: Vec<RunActivity> = api.get(&format!("/api/v1/spaces/{}/runs?filter=recent", self.space)).await?;
+    runs.extend(recent);
+    Ok(runs)
   }
 
   /// Only the workspace load's first read, as the test entry of the document stores does (app/testing/api-test-app.tsx).
@@ -277,28 +290,15 @@ impl Session {
   }
 
   /// Deletes the bot `name` (`deleteBot`, app/src/features/bots/state.ts): the bot, the lists read again, then what belongs to it taken
-  /// out of the workspace document: its runs and those of chats that went with it, its pages and files.
+  /// out of the workspace document: its pages and files.
   pub(crate) async fn delete_bot(&mut self, api: &mut Api, name: &str) -> Result<()> {
     let id = self.bot(name)?.id.clone();
     api.write::<Value>(Method::DELETE, &format!("/api/v1/bots/{id}"), None).await?;
     self.bots = api.get("/api/v1/bots").await?;
     let current: Vec<Chat> = api.get("/api/v1/chats").await?;
-    let kept: BTreeSet<&str> = current.iter().map(|c| c.id.as_str()).collect();
-    let gone: BTreeSet<String> = self
-      .chats
-      .iter()
-      .filter(|c| !kept.contains(c.id.as_str()))
-      .map(|c| c.id.clone())
-      .collect();
-    let owned = |item: &Value, key: &str| item.get(key).and_then(Value::as_str) == Some(id.as_str());
-    let runs: Vec<Value> = self
-      .list("workspace", "runs")?
-      .into_iter()
-      .filter(|r| !owned(r, "botId") && !r.get("chatId").and_then(Value::as_str).is_some_and(|chat| gone.contains(chat)))
-      .collect();
-    let keep =
-      |field: &str| -> Result<Vec<Value>> { Ok(self.list("workspace", field)?.into_iter().filter(|i| !owned(i, "botId")).collect()) };
-    let changes = json!({ "runs": runs, "pages": keep("pages")?, "artifacts": keep("artifacts")? });
+    let owned = |item: &Value| item.get("botId").and_then(Value::as_str) == Some(id.as_str());
+    let keep = |field: &str| -> Result<Vec<Value>> { Ok(self.list("workspace", field)?.into_iter().filter(|i| !owned(i)).collect()) };
+    let changes = json!({ "pages": keep("pages")?, "artifacts": keep("artifacts")? });
     self.chats = current;
     self.save_document(api, "workspace", changes).await
   }
@@ -458,7 +458,9 @@ pub(crate) fn routine<'a>(routines: &'a [Routine], name: &str) -> Result<&'a Rou
 
 /// Opening a routine's editor, and each time it hears of the routine's runs (`RoutineHistory`): the newest page of its history.
 pub(crate) async fn routine_history(api: &mut Api, routine: &str) -> Result<Vec<RoutineRun>> {
-  api.get(&format!("/api/v1/routines/{routine}/runs?limit={ROUTINE_RUNS_PAGE}")).await
+  api
+    .get(&format!("/api/v1/routines/{routine}/runs?limit={ROUTINE_RUNS_FIRST_PAGE}"))
+    .await
 }
 
 /// Creates a routine of the bot `bot` replying in its own chat, active, in the routine tests' zone, as the editor's Create routine does.

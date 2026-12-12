@@ -234,9 +234,9 @@ impl<C: Connect + Send + 'static> Run<C> {
 mod tests {
   use std::collections::VecDeque;
 
-  use bot_runtime::{Bot, RunTrigger};
+  use bot_runtime::Bot;
   use http::StatusCode;
-  use protocol::{AskAction, AskBlock, AskStatus, BotDefinition, MessageBlock, TextBlock, ThinkingLevel};
+  use protocol::{AskAction, AskBlock, AskStatus, BotDefinition, MessageBlock, RunTrigger, TextBlock, ThinkingLevel};
   use rig_core::{
     ProviderResponseError,
     test_utils::{MockCompletionModel, MockError, MockStreamEvent},

@@ -7,14 +7,14 @@ use std::{
 };
 
 use bot_runtime::{
-  Access, Bot, BotId, Error, EventStore, Host, MessageId, MessageStore, NewRun, Result, Run, RunId, RunStatus, RunStore, RunTrigger,
-  Runtime, Sent, Session, Settings, SpaceId, ThreadEvent, ThreadId, ThreadStore, Work,
+  Access, Bot, BotId, Error, EventStore, Host, MessageId, MessageStore, NewRun, Result, Run, RunId, RunStore, Runtime, Sent, Session,
+  Settings, SpaceId, ThreadEvent, ThreadId, ThreadStore, Work,
 };
 use futures_util::{Stream, future::join_all, stream};
 use jiff::Timestamp;
 use protocol::{
-  AnswerAsk, Chat, ChatActivity, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, MessagePage, MessagesQuery, RunUpdate, SendMessage,
-  ThreadMessage,
+  AnswerAsk, Chat, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunState, RunTrigger,
+  RunUpdate, RunsQuery, SendMessage, SpaceChange, ThreadMessage,
 };
 use tokio::sync::{Notify, broadcast::Sender};
 use uuid::Uuid;
@@ -23,6 +23,7 @@ use crate::{
   conversations::{Answer, Posted},
   follow::{Following, Watching},
   provider::Providers,
+  rules,
   wire::{Hosted, Shown},
 };
 
@@ -184,7 +185,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
     let reach = work.reach(caller, thread).await.hosted()?.ok_or(Error::NotFound)?;
     let thread = work.lock_thread(thread).await.hosted()?.ok_or(Error::NotFound)?;
     let failed = work.retryable(&thread.id, run).await.hosted()?.ok_or(Error::NotFound)?;
-    if failed.status != RunStatus::Failed || !failed.trigger.is_retryable() || failed.answered || failed.person != reach.person {
+    if failed.status != RunState::Failed || !rules::is_retryable(failed.trigger) || failed.answered || failed.person != reach.person {
       return Err(Error::NotRetryable);
     }
     let again = NewRun {
@@ -208,14 +209,14 @@ impl<H: Host> Runtime for RigRuntime<H> {
     let page = Self::page_in(&work, &reach, thread, query).await?;
     let cursor = work.cursor(thread).await.hosted()?.ok_or(Error::NotFound)?;
     let runs = work
-      .runs(thread, &Self::statuses(RunStatus::is_active))
+      .runs(thread, &Self::statuses(rules::is_active))
       .await
       .hosted()?
       .into_iter()
       .map(|run| RunUpdate::from(Shown::from(run)))
       .collect();
     let failed_run = match work.newest_run(thread).await.hosted()? {
-      Some(run) if newest && run.status == RunStatus::Failed => Some(RunUpdate::from(Shown::from(run))),
+      Some(run) if newest && run.status == RunState::Failed => Some(RunUpdate::from(Shown::from(run))),
       _ => None,
     };
     work.commit().await.hosted()?;
@@ -253,29 +254,27 @@ impl<H: Host> Runtime for RigRuntime<H> {
     }))
   }
 
-  async fn activity(&self, caller: &H::Caller, space: &SpaceId) -> Result<Vec<ChatActivity>> {
+  async fn activity(&self, caller: &H::Caller, space: &SpaceId, query: &RunsQuery) -> Result<Vec<RunActivity>> {
     self.member(caller, space).await?;
-    self.space_activity(caller, space).await
+    self.space_activity(space, query).await
   }
 
   async fn space_events(
     &self,
     caller: &H::Caller,
     space: &SpaceId,
-  ) -> Result<impl Stream<Item = Result<ChatActivity>> + Send + 'static + use<H>> {
+  ) -> Result<impl Stream<Item = Result<SpaceChange>> + Send + 'static + use<H>> {
     self.member(caller, space).await?;
     let signals = self.signals.subscribe();
-    let ready = self.space_activity(caller, space).await?.into();
     let watching = Watching {
       runtime: self.clone(),
-      caller: caller.clone(),
       space: *space,
-      ready,
+      seen: self.seen(space).await?,
       signals,
     };
     Ok(stream::try_unfold(watching, |mut watching| async move {
-      let activity = watching.next().await?;
-      Ok(Some((activity, watching)))
+      let change = watching.next().await?;
+      Ok(Some((change, watching)))
     }))
   }
 

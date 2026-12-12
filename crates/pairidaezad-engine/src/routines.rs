@@ -2,8 +2,7 @@
 //! engine hosts does the work.
 
 use bot_runtime::{
-  BotId, Error as RuntimeError, Routine, RoutineDraft, RoutineId, RoutineRun, Routines, RunFailure, RunId, RunStatus, RunTrigger, Schedule,
-  ThreadId,
+  BotId, Error as RuntimeError, Routine, RoutineDraft, RoutineId, RoutineRun, Routines, RunFailure, RunId, Schedule, ThreadId,
 };
 use jiff::Timestamp;
 use protocol::{
@@ -149,8 +148,9 @@ fn wire(routine: Routine) -> WireRoutine {
 fn entry(run: RoutineRun) -> WireRun {
   WireRun {
     id: run.run.to_string(),
-    status: RunState::from(run.status),
-    error: (run.status == RunStatus::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(RunTrigger::Routine)),
+    status: run.status,
+    // A routine's run is never offered again from the chat.
+    error: (run.status == RunState::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(false)),
     slot_at: run.slot.map(instant),
     late: run.late,
     first_message_id: run.first_message.map(|message| message.to_string()),

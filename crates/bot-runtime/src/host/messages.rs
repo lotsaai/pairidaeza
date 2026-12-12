@@ -1,8 +1,8 @@
 use futures_core::Stream;
-use protocol::MessageBlock;
+use protocol::{MessageBlock, MessageRole};
 
 use super::HostTypes;
-use crate::{BotId, Message, MessageId, Page, PersonId, Role, RunId, SpaceId, ThreadId, ToolExchange};
+use crate::{BotId, Message, MessageId, Page, PersonId, RunId, SpaceId, ThreadId, ToolExchange};
 
 /// A message of a transcript as the host stores it, opened: the message, its author's name, and the message it answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub struct TranscriptEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quoted {
   /// Who wrote it.
-  pub role: Role,
+  pub role: MessageRole,
   /// The bot that wrote it, while the bot exists.
   pub bot: Option<BotId>,
   /// The person who wrote it, for a person's message.
@@ -34,7 +34,7 @@ pub struct Quoted {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Writer {
   /// The writer's role.
-  pub role: Role,
+  pub role: MessageRole,
   /// The bot that wrote it, for a bot's message while the bot exists.
   pub bot: Option<BotId>,
 }

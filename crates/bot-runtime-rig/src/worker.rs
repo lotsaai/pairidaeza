@@ -11,16 +11,17 @@ use std::{
 
 use bot_runtime::{
   Access, BotId, BotMessage, Claimed, Error, EventKind, Host, LockedThread, MessageId, MessageStore, NewRun, Page, Result, Run, RunFailure,
-  RunId, RunStatus, RunStore, RunTrigger, Session, Settings, SteeringStore, ThreadEvent, ThreadId, TranscriptEntry, Work, WorkerId,
+  RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId, TranscriptEntry, Work, WorkerId,
 };
 use futures_util::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
-use protocol::ThinkingLevel;
+use protocol::{RunState, RunTrigger, ThinkingLevel};
 use uuid::Uuid;
 
 use crate::{
   conversations::StoreOf,
   provider::Providers,
+  rules,
   run::Run as ModelRun,
   runtime::RigRuntime,
   schedule::ScheduleTools,
@@ -145,9 +146,12 @@ impl<H: Host> RigRuntime<H> {
   async fn claim_for(&self, owner: WorkerId) -> Result<Option<Claimed>> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
-    let waiting = Self::statuses(RunStatus::is_waiting_on_user);
-    let claimed = [RunStatus::Leased, RunStatus::Running];
-    let first: Vec<RunTrigger> = RunTrigger::ALL.into_iter().filter(|trigger| trigger.is_conversational()).collect();
+    let waiting = Self::statuses(rules::is_waiting_on_user);
+    let claimed = [RunState::Leased, RunState::Running];
+    let first: Vec<RunTrigger> = rules::TRIGGERS
+      .into_iter()
+      .filter(|trigger| rules::is_conversational(*trigger))
+      .collect();
     let Some(run) = work.claim(owner, LEASE, &waiting, &claimed, &first).await.hosted()? else {
       return Ok(None);
     };
@@ -286,7 +290,7 @@ impl<H: Host> RigRuntime<H> {
 
   /// Starts the run that answers the messages held for a thread's bot, one sender's at a time, oldest first, unless the bot is busy.
   pub(crate) async fn continue_held<S: StoreOf<H>>(store: &S, thread: &ThreadId, bot: &BotId) -> Result<()> {
-    if store.busy(thread, bot, &Self::statuses(RunStatus::holds_queue)).await.hosted()? {
+    if store.busy(thread, bot, &Self::statuses(rules::holds_queue)).await.hosted()? {
       return Ok(());
     }
     let Some(held) = store.oldest_held(thread, bot).await.hosted()? else {
@@ -398,7 +402,7 @@ impl<H: Host> RigRuntime<H> {
     let members = session.members(thread).await.hosted()?;
     let group = !members.is_empty();
     // A conversational turn reads its thread; a routine's or an introduction's reads only its own prompt.
-    let prompt = if run.trigger.is_conversational() {
+    let prompt = if rules::is_conversational(run.trigger) {
       None
     } else {
       session.prompt(run).await.hosted()?
@@ -427,7 +431,7 @@ impl<H: Host> RigRuntime<H> {
     let model_run = ModelRun::new(request, Providers);
     // A conversational turn may schedule work; a routine's run does not schedule itself again, and an introduction first learns
     // what the bot is for, as in the reference product.
-    let model_run = if run.trigger.is_conversational() {
+    let model_run = if rules::is_conversational(run.trigger) {
       model_run.with_tools(ScheduleTools::new(self.clone(), caller, *run.run.bot(), *thread))
     } else {
       model_run

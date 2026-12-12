@@ -2,9 +2,9 @@
 
 use std::pin::Pin;
 
-use bot_runtime::{Bot, Message, ModelConnection, RunFailure, RunTrigger, ToolExchange};
+use bot_runtime::{Bot, Message, ModelConnection, RunFailure, ToolExchange};
 use futures_util::Stream;
-use protocol::{MessageBlock, ThinkingLevel};
+use protocol::{MessageBlock, RunTrigger, ThinkingLevel};
 
 /// What happens in a run, as it happens. `RunEvent::Ended` is its last item.
 pub(crate) type RunStream = Pin<Box<dyn Stream<Item = RunEvent> + Send>>;

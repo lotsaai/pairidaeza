@@ -59,7 +59,9 @@ CROSS JOIN (VALUES
   (127, '019b0a00-0000-7000-8000-000000000127', 'Routine runner', '#6A6BF5', ''),     -- running a routine logs the run (routine "Morning digest")
   -- app/mobile.test.tsx
   (128, '019b0a00-0000-7000-8000-000000000128', 'Pocket routines', '#6A6BF5', ''),    -- mobile routine is created, changed, paused, run and deleted
-  (129, '019b0a00-0000-7000-8000-000000000129', 'Pocket crowd', '#6A6BF5', '')        -- mobile routine past the bot's limit (50 active routines and "Overflow digest")
+  (129, '019b0a00-0000-7000-8000-000000000129', 'Pocket crowd', '#6A6BF5', ''),       -- mobile routine past the bot's limit (50 active routines and "Overflow digest")
+  -- app/src/features/conversations/sidebar.test.tsx (seed-test-runs.sql gives it a running run)
+  (130, '019b0a00-0000-7000-8000-000000000130', 'Stopper', '#6A6BF5', '')             -- Stop puts the run in Recent as Cancelled
 ) AS bot (position, id, name, color, instructions);
 
 -- Every seeded bot's own chat; the default bot got its chat at sign-in.
@@ -134,7 +136,8 @@ CROSS JOIN (VALUES
   ('019b0a00-0000-7000-8000-000000000126', false, false, NULL, 126),
   ('019b0a00-0000-7000-8000-000000000127', false, false, NULL, 127),
   ('019b0a00-0000-7000-8000-000000000128', false, false, NULL, 128),
-  ('019b0a00-0000-7000-8000-000000000129', false, false, NULL, 129)
+  ('019b0a00-0000-7000-8000-000000000129', false, false, NULL, 129),
+  ('019b0a00-0000-7000-8000-000000000130', false, false, NULL, 130)
 ) AS state (thread_id, pinned, unread, section_id, position);
 
 -- The default bot's chat stays after the workspace's chats, as it did.

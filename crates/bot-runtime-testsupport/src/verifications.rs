@@ -8,14 +8,14 @@ use std::{
 };
 
 use bot_runtime::{
-  BotId, Claimed, Error, Host, MessageId, MessageStore, ModelConnection, Page, Role, Routine, RoutineDraft, RoutineId, RoutineRun,
-  Routines, RunId, RunStatus, RunStore, RunSummary, RunTrigger, Runtime, Schedule, SteeringStore, ThreadId, TranscriptEntry,
+  BotId, Claimed, Error, Host, MessageId, MessageStore, ModelConnection, Page, Routine, RoutineDraft, RoutineId, RoutineRun, Routines,
+  RunId, RunStore, RunSummary, Runtime, Schedule, SteeringStore, ThreadId, ThreadStore, TranscriptEntry,
 };
 use bot_runtime_rig::{Reply, RigRuntime, RunEnd};
 use futures_util::{StreamExt, TryStreamExt};
 use protocol::{
-  AnswerAsk, ChatEventKind, MessageBlock, MessageRole, MessagesQuery, RunErrorKind, RunState, STOPPED_NOTE, SendMessage, TextBlock,
-  ThreadMessage,
+  AnswerAsk, ChatEventKind, MessageBlock, MessageRole, MessagesQuery, RunErrorKind, RunState, RunTrigger, RunsFilter, RunsQuery,
+  STOPPED_NOTE, SendMessage, TextBlock, ThreadMessage,
 };
 use uuid::Uuid;
 
@@ -150,7 +150,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       limit: u32::MAX,
     };
     let entries: Vec<TranscriptEntry> = session.transcript(thread, page).try_collect().await.expect("transcript");
-    entries.iter().filter(|entry| entry.message.role == Role::Bot).count()
+    entries.iter().filter(|entry| entry.message.role == MessageRole::Bot).count()
   }
 
   /// Answers the question `question` asks with the first action it offers, as `person`.
@@ -207,7 +207,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     let (ada, thread) = self.idle_chat("ada", &recorded.connection()).await;
     self.say(&ada, &thread, ASK).await;
     self.drain().await;
-    assert_eq!(self.newest_run(&thread).await.status, RunStatus::WaitingInput);
+    assert_eq!(self.newest_run(&thread).await.status, RunState::WaitingInput);
     let question = self.newest(&ada, &thread).await;
 
     self.answer(&ada, &thread, &question).await.expect("answer");
@@ -265,7 +265,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     let second = self.say(&ada, &thread, "second").await;
 
     let session = self.bench.host().session().await.expect("session");
-    let queued = session.runs(&thread, &[RunStatus::Queued]).await.expect("runs");
+    let queued = session.runs(&thread, &[RunState::Queued]).await.expect("runs");
     let bot = queued.first().expect("a queued run").bot;
     let held = session.oldest_held(&thread, &bot).await.expect("held").expect("a held message");
     assert_eq!((queued.len(), held.message.to_string()), (1, second));
@@ -282,7 +282,17 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     let resent = self.runtime().send(&ada.caller, &thread, request).await.expect("resend");
 
     let session = self.bench.host().session().await.expect("session");
-    let runs = session.runs(&thread, &RunStatus::ALL).await.expect("runs");
+    let every = [
+      RunState::Queued,
+      RunState::Leased,
+      RunState::Running,
+      RunState::WaitingInput,
+      RunState::WaitingTakeover,
+      RunState::Completed,
+      RunState::Failed,
+      RunState::Cancelled,
+    ];
+    let runs = session.runs(&thread, &every).await.expect("runs");
     assert_eq!(
       (resent.created, runs.iter().filter(|run| run.trigger == RunTrigger::User).count()),
       (false, 1)
@@ -321,7 +331,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
 
     self.say(&ada, &thread, "stop").await;
 
-    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Cancelled);
+    assert_eq!(self.newest_run(&thread).await.status, RunState::Cancelled);
     assert_eq!(
       self.newest(&ada, &thread).await.blocks,
       [MessageBlock::Text(TextBlock { text: STOPPED_NOTE.into() })]
@@ -345,7 +355,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
 
     let run = Uuid::parse_str(&failed.id).expect("a run id").into();
     self.runtime().retry(&ada.caller, &thread, run).await.expect("retry");
-    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Queued);
+    assert_eq!(self.newest_run(&thread).await.status, RunState::Queued);
     recorded.finish().await;
   }
 
@@ -365,8 +375,20 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       "{reply:?}"
     );
     assert_eq!(self.bot_messages(&thread).await, 1);
-    let activity = self.runtime().activity(&ada.caller, &ada.space).await.expect("activity");
-    assert!(activity.iter().any(|chat| chat.chat_id == thread.to_string() && chat.unread));
+    let session = self.bench.host().session().await.expect("session");
+    let chats = session.chats(&ada.caller).await.expect("chats");
+    assert!(chats.iter().any(|chat| chat.id == thread.to_string() && chat.unread));
+    let query = RunsQuery {
+      filter: RunsFilter::Recent,
+      status: None,
+    };
+    let recent = self.runtime().activity(&ada.caller, &ada.space, &query).await.expect("activity");
+    assert!(
+      recent
+        .iter()
+        .any(|run| run.thread_id == thread.to_string() && run.status == RunState::Completed && run.prompt_snippet == HELLO),
+      "{recent:?}"
+    );
     recorded.finish().await;
   }
 
@@ -384,10 +406,11 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       let runtime = self.runtime().clone();
       async move { runtime.work().await }
     });
-    // The runtime relays signals once one sent now reaches a follower of the space.
-    let shown = self.runtime().activity(&ada.caller, &ada.space).await.expect("activity").len();
+    // The runtime relays signals once one sent now reaches a follower of the space: the message's run is new to the follower, so the
+    // first signal it hears brings a change.
     let watched = self.runtime().space_events(&ada.caller, &ada.space).await.expect("watch");
-    let mut watched = Box::pin(watched.skip(shown));
+    let mut watched = Box::pin(watched);
+    let first = self.say(&ada, &thread, HELLO).await;
     loop {
       self.bench.signal(&thread).await;
       if tokio::time::timeout(PROBE, watched.next()).await.is_ok() {
@@ -404,7 +427,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
         .expect("readable")
     };
 
-    let first = self.say(&ada, &thread, HELLO).await;
     let message = next().await;
     let queued = next().await;
     let mut kinds = Vec::new();
@@ -615,7 +637,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
 
     self.runtime().delete_routine(&ada.caller, &routine.id).await.expect("delete");
 
-    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Cancelled);
+    assert_eq!(self.newest_run(&thread).await.status, RunState::Cancelled);
   }
 
   /// Pausing a routine lets its run that works finish.
@@ -630,7 +652,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
 
     self.runtime().finish(&working, Self::written_reply()).await.expect("finish");
 
-    assert_eq!(self.newest_run(&thread).await.status, RunStatus::Completed);
+    assert_eq!(self.newest_run(&thread).await.status, RunState::Completed);
   }
 
   /// A person's message sent while a routine's run works is not steered into it: it gets a run of its own once the routine's ends.
@@ -644,7 +666,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
 
     let session = self.bench.host().session().await.expect("session");
     let queued: Vec<RunTrigger> = session
-      .runs(&thread, &[RunStatus::Queued])
+      .runs(&thread, &[RunState::Queued])
       .await
       .expect("runs")
       .iter()

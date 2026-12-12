@@ -1,22 +1,22 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, NewRun, PersonId, Queued, RetryableRun,
-  RoutineId, Run, RunFailure, RunId, RunStatus, RunStore, RunSummary, RunTrigger, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput,
-  WorkerId,
+  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, NewRun, PersonId, Queued,
+  RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput, WorkerId,
 };
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Keyring, Location};
 use pairidaezad_storage::{
   CancelRun, CancelThreadRuns, ClaimRun, CountRetriedAttempts, GetBusyRun, GetMessageRun, GetNewestRun, GetRecentReactionRun, GetRun,
-  GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertTask, ListSpaceRuns, ListThreadRuns, LockThread, RecordRunModel,
-  RenewLease, ResumeAnsweredRun, SettleRun, StartRun,
+  GetSpaceLastSettled, GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertTask, ListActiveSpaceRuns, ListActiveSpaceRunsRow,
+  ListRecentSpaceRuns, ListRecentSpaceRunsRow, ListSpaceRuns, ListThreadRuns, LockThread, RecordRunModel, RenewLease, ResumeAnsweredRun,
+  SettleRun, StartRun,
 };
-use protocol::ThinkingLevel;
+use protocol::{MessageBlock, RunState, RunTrigger, ThinkingLevel};
 use uuid::Uuid;
 
-use super::{PostgresStore, Texts};
+use super::{PostgresStore, Texts, spelling};
 use crate::{Error, Result};
 
 /// A task's own prompt, sealed under its space's keyring.
@@ -71,8 +71,8 @@ impl TryFrom<StoredRun> for RunSummary {
       id: RunId::from(run.id),
       thread: run.thread,
       bot: BotId::from(run.bot),
-      status: run.status.parse().map_err(Error::UnknownRunValue)?,
-      trigger: run.trigger.parse().map_err(Error::UnknownRunValue)?,
+      status: spelling::parse_status(&run.status)?,
+      trigger: spelling::parse_trigger(&run.trigger)?,
       failure: run
         .failure
         .as_deref()
@@ -83,10 +83,84 @@ impl TryFrom<StoredRun> for RunSummary {
   }
 }
 
+/// A run as Activity's queries read it, whichever query read it.
+struct ListedRun {
+  id: Uuid,
+  space_id: Uuid,
+  thread_id: Uuid,
+  bot_id: Uuid,
+  bot_name: String,
+  group_name: Option<String>,
+  status: String,
+  trigger: String,
+  changed_at: Timestamp,
+  task_id: Uuid,
+  prompt: Option<Vec<u8>>,
+  message_id: Option<Uuid>,
+  message_blocks: Option<Vec<u8>>,
+}
+
+macro_rules! listed_from {
+  ($row:ty) => {
+    impl From<$row> for ListedRun {
+      fn from(row: $row) -> Self {
+        Self {
+          id: row.id,
+          space_id: row.space_id,
+          thread_id: row.thread_id,
+          bot_id: row.bot_id,
+          bot_name: row.bot_name,
+          group_name: row.group_name,
+          status: row.status,
+          trigger: row.trigger,
+          changed_at: row.changed_at,
+          task_id: row.task_id,
+          prompt: row.prompt,
+          message_id: row.message_id,
+          message_blocks: row.message_blocks,
+        }
+      }
+    }
+  };
+}
+
+listed_from!(ListActiveSpaceRunsRow);
+listed_from!(ListRecentSpaceRunsRow);
+
+impl<C: GenericClient + Send + Sync> PostgresStore<C> {
+  /// A run Activity's queries read, with what it was asked opened: the routine's instruction its task holds, else the first words of
+  /// the message it answers.
+  async fn activity_run(&self, run: ListedRun) -> Result<ActivityRun> {
+    let prompt = match (run.prompt, run.message_id.zip(run.message_blocks)) {
+      (Some(sealed), _) => {
+        let location = TaskRow::new(run.space_id, run.task_id, run.thread_id);
+        let opened: SealedText = self.cipher.open(&location.prompt(), sealed).await?;
+        opened.0
+      }
+      (None, Some((id, sealed))) => {
+        let blocks = self.open_blocks(run.space_id, id, run.thread_id, sealed).await?;
+        blocks.iter().find_map(MessageBlock::spoken).unwrap_or_default().to_owned()
+      }
+      (None, None) => String::new(),
+    };
+    Ok(ActivityRun {
+      id: RunId::from(run.id),
+      thread: ThreadId::from(run.thread_id),
+      bot: BotId::from(run.bot_id),
+      bot_name: run.bot_name,
+      group_name: run.group_name,
+      status: spelling::parse_status(&run.status)?,
+      trigger: spelling::parse_trigger(&run.trigger)?,
+      prompt,
+      changed_at: run.changed_at,
+    })
+  }
+}
+
 /// How a settled run, its attempt and its task are stored.
 struct Settlement<'a> {
   /// The run's status, as its transition reached it.
-  status: RunStatus,
+  status: RunState,
   /// Why it failed, when it failed.
   failure: Option<RunFailure>,
   /// The task's status, when the run ends it.
@@ -102,7 +176,7 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
   async fn settle<S>(&self, run: &Run<S>, lease: &Lease, settlement: Settlement<'_>) -> Result<bool> {
     let owner = *lease.owner.as_ref();
     let settled = SettleRun::builder()
-      .status(settlement.status.as_ref())
+      .status(spelling::status_text(settlement.status))
       .error(settlement.failure.map(RunFailure::summary))
       .error_kind(settlement.failure.as_ref().map(AsRef::as_ref))
       .task_status(settlement.task)
@@ -119,7 +193,7 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
 }
 
 impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
-  async fn busy(&self, thread: &ThreadId, bot: &BotId, statuses: &[RunStatus]) -> Result<bool> {
+  async fn busy(&self, thread: &ThreadId, bot: &BotId, statuses: &[RunState]) -> Result<bool> {
     let statuses = Texts::from(statuses);
     let row = GetBusyRun::builder()
       .thread_id(*thread.as_ref())
@@ -170,7 +244,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .bot_id(*run.run.bot().as_ref())
       .task_id(task_id)
       .user_id(*run.person.as_ref())
-      .trigger(run.trigger.as_ref())
+      .trigger(spelling::trigger_text(run.trigger))
       .source_message_id(run.source.map(|id| *id.as_ref()))
       .reply_optional(run.may_stay_silent)
       .retry_of_run_id(run.retry_of.map(|id| *id.as_ref()))
@@ -186,8 +260,8 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
     &self,
     worker: WorkerId,
     lease: Duration,
-    waiting: &[RunStatus],
-    expired: &[RunStatus],
+    waiting: &[RunState],
+    expired: &[RunState],
     first: &[RunTrigger],
   ) -> Result<Option<Claimed>> {
     let owner = *worker.as_ref();
@@ -212,7 +286,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       run: Run::<Running>::restore(RunId::from(row.id), row.thread_id.into(), row.bot_id.into(), lease),
       space: row.space_id.into(),
       person: row.user_id.into(),
-      trigger: row.trigger.parse().map_err(Error::UnknownRunValue)?,
+      trigger: spelling::parse_trigger(&row.trigger)?,
       source: row.source_message_id.map(MessageId::from),
       may_stay_silent: row.reply_optional,
       routine: row.routine_id.map(RoutineId::from),
@@ -354,7 +428,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
     Ok(cancelled.is_some())
   }
 
-  async fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunStatus]) -> Result<Vec<BotRun>> {
+  async fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunState]) -> Result<Vec<BotRun>> {
     let statuses = Texts::from(statuses);
     let cancelled = CancelThreadRuns::builder()
       .thread_id(*thread.as_ref())
@@ -402,7 +476,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .map(|row| {
         Ok(MessageRun {
           person: row.user_id.into(),
-          status: row.status.parse().map_err(Error::UnknownRunValue)?,
+          status: spelling::parse_status(&row.status)?,
         })
       })
       .transpose()
@@ -436,7 +510,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
     Ok(row.recent)
   }
 
-  async fn runs(&self, thread: &ThreadId, statuses: &[RunStatus]) -> Result<Vec<RunSummary>> {
+  async fn runs(&self, thread: &ThreadId, statuses: &[RunState]) -> Result<Vec<RunSummary>> {
     let statuses = Texts::from(statuses);
     let rows = ListThreadRuns::builder()
       .thread_id(*thread.as_ref())
@@ -490,8 +564,8 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .map(|row| {
         Ok(RetryableRun {
           bot: row.bot_id.into(),
-          status: row.status.parse().map_err(Error::UnknownRunValue)?,
-          trigger: row.trigger.parse().map_err(Error::UnknownRunValue)?,
+          status: spelling::parse_status(&row.status)?,
+          trigger: spelling::parse_trigger(&row.trigger)?,
           person: row.user_id.into(),
           answered: row.answered,
         })
@@ -499,7 +573,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .transpose()
   }
 
-  async fn space_runs(&self, space: &SpaceId, statuses: &[RunStatus]) -> Result<Vec<RunSummary>> {
+  async fn space_runs(&self, space: &SpaceId, statuses: &[RunState]) -> Result<Vec<RunSummary>> {
     let statuses = Texts::from(statuses);
     let rows = ListSpaceRuns::builder()
       .space_id(*space.as_ref())
@@ -520,5 +594,47 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
         })
       })
       .collect()
+  }
+
+  async fn last_settled(&self, space: &SpaceId, statuses: &[RunState]) -> Result<Option<Timestamp>> {
+    let statuses = Texts::from(statuses);
+    let row = GetSpaceLastSettled::builder()
+      .space_id(*space.as_ref())
+      .statuses(&statuses.0)
+      .build()
+      .query_opt(&self.client)
+      .await?;
+    Ok(row.and_then(|row| row.completed_at))
+  }
+
+  async fn active_runs(&self, space: &SpaceId, statuses: &[RunState]) -> Result<Vec<ActivityRun>> {
+    let statuses = Texts::from(statuses);
+    let rows = ListActiveSpaceRuns::builder()
+      .space_id(*space.as_ref())
+      .statuses(&statuses.0)
+      .build()
+      .query_many(&self.client)
+      .await?;
+    let mut runs = Vec::with_capacity(rows.len());
+    for row in rows {
+      runs.push(self.activity_run(row.into()).await?);
+    }
+    Ok(runs)
+  }
+
+  async fn recent_runs(&self, space: &SpaceId, statuses: &[RunState], limit: u32) -> Result<Vec<ActivityRun>> {
+    let statuses = Texts::from(statuses);
+    let rows = ListRecentSpaceRuns::builder()
+      .space_id(*space.as_ref())
+      .statuses(&statuses.0)
+      .chat_limit(i64::from(limit))
+      .build()
+      .query_many(&self.client)
+      .await?;
+    let mut runs = Vec::with_capacity(rows.len());
+    for row in rows {
+      runs.push(self.activity_run(row.into()).await?);
+    }
+    Ok(runs)
   }
 }

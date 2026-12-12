@@ -43,7 +43,8 @@ test_session_sign_in() {
 
 # Adds the bots the tests start from, in the test user's default space, then their transcripts: after test_session_sign_in, which
 # records the user. psql runs in the postgres daemon's container, which mise labels with the daemon's id. The transcripts are sealed
-# like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs). Then gives the test user the
+# like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs), then the runs Activity lists,
+# some of which answer those messages (seed-test-runs.sql). Then gives the test user the
 # main model their messages run on: the test model mise.toml names (PAIRIDAEZA_TEST_MODEL_*), saved through the API as the Models
 # page saves a connection. Then the routines the routine tests start from, created through the API as the routine editor creates
 # them (their instructions are sealed, so SQL cannot write them), in the zone the routine tests give the app (Europe/Berlin).
@@ -54,6 +55,8 @@ seed_test_api() {
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-api.sql
 	PAIRIDAEZA_DATABASE_URL=$test_api_database_url cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
 		-E 'test(import_test_transcripts)'
+	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
+		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-runs.sql
 	token=$(jq --raw-output .accessToken target/test-session/tokens.json)
 	# The key goes on stdin, not the command line, so no process listing shows it.
 	jq --null-input --arg provider "$PAIRIDAEZA_TEST_MODEL_PROVIDER" --arg base_url "$PAIRIDAEZA_TEST_MODEL_BASE_URL" \
@@ -89,13 +92,21 @@ seed_routine() {
 			"$PAIRIDAEZA_API_URL/api/v1/bots/019b0a00-0000-7000-8000-000000000$1/routines"
 }
 
-# Runs every acceptance scenario against the run's API, seeded ones included, and writes their exchanges to app/testing/recordings,
-# which the browser UI tests replay. What the web app sends the browser server (sign-out) goes to the run's own, on the second
-# browser session: signing out destroys it. After seed_test_api and test_web_session_sign_in.
+# Runs every acceptance scenario against the run's API, seeded ones included, and records their exchanges for the browser UI tests to
+# replay. They are written apart and replace app/testing/recordings only once every scenario passed, with the hash of what they were
+# recorded from (.mise/lib/recordings.py), so the recordings are always one whole run. What the web app sends the browser server
+# (sign-out) goes to the run's own, on the second browser session: signing out destroys it. After seed_test_api and
+# test_web_session_sign_in.
 record_api() {
+	local recorded=target/recordings
+	rm -rf "$recorded"
 	PAIRIDAEZA_ACCEPTANCE_TOKEN=$(jq --raw-output .accessToken target/test-session/tokens.json) \
 		PAIRIDAEZA_ACCEPTANCE_WEB_URL=$test_web_url PAIRIDAEZA_ACCEPTANCE_WEB_SESSION=$PAIRIDAEZA_TEST_SIGN_OUT_WEB_SESSION \
-		target/debug/api-acceptance --seeded --record app/testing/recordings
+		target/debug/api-acceptance --seeded --record "$recorded"
+	rm -rf app/testing/recordings
+	mkdir -p app/testing/recordings
+	mv "$recorded"/*.recording.json app/testing/recordings/
+	python .mise/lib/recordings.py stamp
 }
 
 # Starts the run's browser server in front of the run's API, with its sessions in the run's database. After start_test_api.

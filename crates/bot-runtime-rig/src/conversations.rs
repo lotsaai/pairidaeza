@@ -4,18 +4,19 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  BotId, BotMessage, BotRun, Error, Host, LockedThread, MessageId, NewRun, Page, PersonId, PersonMessage, Reach, Result, Role, Run, RunId,
-  RunStatus, RunTrigger, Sent, Store, ThreadEvent, ThreadId, TranscriptEntry,
+  BotId, BotMessage, BotRun, CANCELLABLE, Error, Host, LockedThread, MessageId, NewRun, Page, PersonId, PersonMessage, Reach, Result, Run,
+  RunId, Sent, Store, ThreadEvent, ThreadId, TranscriptEntry,
 };
 use futures_util::TryStreamExt;
 use jiff::Timestamp;
 use protocol::{
-  AskStatus, Chat, MESSAGE_REACTIONS, MESSAGES_PAGE_DEFAULT, MessageBlock, MessagesQuery, STOPPED_NOTE, SendMessage, TextBlock,
-  ThreadMessage,
+  AskStatus, Chat, MESSAGE_REACTIONS, MESSAGES_PAGE_DEFAULT, MessageBlock, MessageRole, MessagesQuery, RunState, RunTrigger, STOPPED_NOTE,
+  SendMessage, TextBlock, ThreadMessage,
 };
 use uuid::Uuid;
 
 use crate::{
+  rules,
   runtime::RigRuntime,
   wire::{Hosted, ReadBy},
 };
@@ -81,8 +82,8 @@ pub(crate) enum Queued {
 
 impl<H: Host> RigRuntime<H> {
   /// The statuses for which `holds` answers yes.
-  pub(crate) fn statuses(holds: fn(RunStatus) -> bool) -> Vec<RunStatus> {
-    RunStatus::ALL.into_iter().filter(|status| holds(*status)).collect()
+  pub(crate) fn statuses(holds: fn(RunState) -> bool) -> Vec<RunState> {
+    rules::STATUSES.into_iter().filter(|status| holds(*status)).collect()
   }
 
   /// The run a person's message to a bot of a locked thread gives it.
@@ -119,7 +120,7 @@ impl<H: Host> RigRuntime<H> {
     }
     if let Some(parent) = reply_to
       && let Some(writer) = store.writer(thread, parent).await.hosted()?
-      && writer.role == Role::Bot
+      && writer.role == MessageRole::Bot
       && let Some(bot) = writer.bot
       && members.iter().any(|member| member.bot == bot)
     {
@@ -194,7 +195,7 @@ impl<H: Host> RigRuntime<H> {
     let Some(writer) = store.writer(&thread.id, target).await.hosted()? else {
       return Ok(());
     };
-    let (Role::Bot, Some(bot)) = (writer.role, writer.bot) else {
+    let (MessageRole::Bot, Some(bot)) = (writer.role, writer.bot) else {
       return Ok(());
     };
     if emoji == "👍"
@@ -206,10 +207,7 @@ impl<H: Host> RigRuntime<H> {
       return Ok(());
     }
     if !Self::only_reactions_after(store, &thread.id, target).await?
-      || store
-        .busy(&thread.id, &bot, &Self::statuses(RunStatus::holds_queue))
-        .await
-        .hosted()?
+      || store.busy(&thread.id, &bot, &Self::statuses(rules::holds_queue)).await.hosted()?
       || store.recent_reaction(&thread.id, &bot, REACTION_COOLDOWN).await.hosted()?
     {
       return Ok(());
@@ -252,7 +250,7 @@ impl<H: Host> RigRuntime<H> {
   /// Starts the work a person's message gives a bot of a thread the caller has locked: steering for the bot's busy run, or a new run.
   pub(crate) async fn queue_message<S: StoreOf<H>>(store: &S, run: &NewRun<'_>) -> Result<Queued> {
     let (thread, bot) = (run.run.thread(), run.run.bot());
-    if store.busy(thread, bot, &Self::statuses(RunStatus::holds_queue)).await.hosted()? {
+    if store.busy(thread, bot, &Self::statuses(rules::holds_queue)).await.hosted()? {
       if let Some(source) = run.source {
         store.hold(source, thread, bot, run.person).await.hosted()?;
       }
@@ -285,12 +283,12 @@ impl<H: Host> RigRuntime<H> {
   /// Stops every run of a thread the caller has locked that works or waits, with the messages held for them. Answers the runs it
   /// stopped with their bots.
   pub(crate) async fn cancel_thread<S: StoreOf<H>>(store: &S, thread: &ThreadId) -> Result<Vec<BotRun>> {
-    let cancelled = store.cancel_thread(thread, RunStatus::CANCELLABLE).await.hosted()?;
+    let cancelled = store.cancel_thread(thread, CANCELLABLE).await.hosted()?;
     for run in &cancelled {
       let changed = ThreadEvent::Run {
         run: run.id,
         bot: run.bot,
-        status: RunStatus::Cancelled,
+        status: RunState::Cancelled,
         trigger: RunTrigger::User,
         failure: None,
       };
@@ -314,7 +312,7 @@ impl<H: Host> RigRuntime<H> {
     let queued = ThreadEvent::Run {
       run: run.id,
       bot: run.bot,
-      status: RunStatus::Queued,
+      status: RunState::Queued,
       trigger: RunTrigger::User,
       failure: None,
     };
@@ -332,7 +330,7 @@ impl<H: Host> RigRuntime<H> {
       return Ok(false);
     }
     Ok(messages.iter().all(|message| {
-      message.role == Role::User
+      message.role == MessageRole::User
         && message.reply_to.is_some()
         && matches!(message.blocks.as_slice(), [MessageBlock::Text(text)] if MESSAGE_REACTIONS.contains(&text.text.as_str()))
     }))

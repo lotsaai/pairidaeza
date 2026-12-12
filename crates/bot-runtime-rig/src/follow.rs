@@ -1,22 +1,24 @@
-//! Followers: a chat's events and a space's chat activity, read again whenever the host signals that a thread's log gained an event.
+//! Followers: a chat's events, read again whenever the host signals that a thread's log gained an event, and a space's runs, signalled
+//! whenever one changes status.
 
-use std::{
-  collections::{HashMap, VecDeque},
-  future::pending,
-  time::Duration,
-};
+use std::{collections::VecDeque, future::pending, time::Duration};
 
 use bot_runtime::{
-  Access, Error, EventStore, Host, Logged, MessageStore, PersonId, Result, RunStatus, RunStore, SpaceId, ThreadEvent, ThreadId, ThreadStore,
+  Access, Error, EventStore, Host, Logged, MessageStore, PersonId, Result, RunId, RunStore, SpaceId, ThreadEvent, ThreadId, ThreadStore,
 };
 use futures_util::{StreamExt, TryStreamExt};
-use protocol::{ChatActivity, ChatEvent, ChatEventKind, RunUpdate, ThreadMessage};
+use jiff::Timestamp;
+use protocol::{ChatEvent, ChatEventKind, RunActivity, RunState, RunUpdate, RunsFilter, RunsQuery, SpaceChange, ThreadMessage};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use crate::{
+  rules,
   runtime::RigRuntime,
-  wire::{Hosted, ReadBy, Shown},
+  wire::{Hosted, Listed, ReadBy, Shown},
 };
+
+/// How many chats Activity lists settled runs of.
+const RECENT_CHATS: u32 = 20;
 
 /// How many events a follower reads at once.
 const EVENT_BATCH: u32 = 200;
@@ -42,18 +44,24 @@ pub(crate) struct Following<H: Host> {
   pub(crate) signals: Receiver<ThreadId>,
 }
 
-/// What a follower of a space's chat list holds between changes.
+/// What a follower of a space's runs holds between changes.
 pub(crate) struct Watching<H: Host> {
   /// The runtime whose host is read.
   pub(crate) runtime: RigRuntime<H>,
-  /// Who follows.
-  pub(crate) caller: H::Caller,
   /// The space followed.
   pub(crate) space: SpaceId,
-  /// The activity read and not yet given.
-  pub(crate) ready: VecDeque<ChatActivity>,
+  /// The space's runs as last read.
+  pub(crate) seen: Seen,
   /// The threads whose logs gained an event.
   pub(crate) signals: Receiver<ThreadId>,
+}
+
+/// What a follower of a space's runs compares between reads: the runs that work or wait with their statuses, and when the latest run
+/// settled, so a run that started and settled between two reads still counts.
+#[derive(PartialEq, Eq)]
+pub(crate) struct Seen {
+  active: Vec<(RunId, RunState)>,
+  settled: Option<Timestamp>,
 }
 
 impl<H: Host> Following<H> {
@@ -159,44 +167,40 @@ impl<H: Host> Following<H> {
 }
 
 impl<H: Host> Watching<H> {
-  /// The next change of the space's chat list.
-  pub(crate) async fn next(&mut self) -> Result<ChatActivity> {
+  /// The next change of the space's runs: one of them started, moved on or settled.
+  pub(crate) async fn next(&mut self) -> Result<SpaceChange> {
     loop {
-      if let Some(activity) = self.ready.pop_front() {
-        return Ok(activity);
-      }
       self.wait().await?;
+      let now = self.runtime.seen(&self.space).await?;
+      if now != self.seen {
+        self.seen = now;
+        return Ok(SpaceChange::Runs);
+      }
     }
   }
 
-  /// Waits for a chat of the space to gain an event, then queues its activity; a lost signal or the catch-up interval queues every
-  /// chat's.
+  /// Waits for a thread of the space to gain an event; a lost signal or the catch-up interval ends the wait too.
   async fn wait(&mut self) -> Result<()> {
-    let changed = tokio::select! {
-      signal = self.signals.recv() => match signal {
-        Ok(thread) => Some(thread),
-        Err(RecvError::Lagged(_)) => None,
-        Err(RecvError::Closed) => {
-          tokio::time::sleep(CATCH_UP).await;
-          None
-        }
-      },
-      () = tokio::time::sleep(CATCH_UP) => None,
-    };
-    if let Some(thread) = &changed {
+    loop {
+      let changed = tokio::select! {
+        signal = self.signals.recv() => match signal {
+          Ok(thread) => Some(thread),
+          Err(RecvError::Lagged(_)) => None,
+          Err(RecvError::Closed) => {
+            tokio::time::sleep(CATCH_UP).await;
+            None
+          }
+        },
+        () = tokio::time::sleep(CATCH_UP) => None,
+      };
+      let Some(thread) = changed else {
+        return Ok(());
+      };
       let session = self.runtime.host.session().await.hosted()?;
-      if session.thread_space(thread).await.hosted()?.as_ref() != Some(&self.space) {
+      if session.thread_space(&thread).await.hosted()?.as_ref() == Some(&self.space) {
         return Ok(());
       }
     }
-    let activity = self.runtime.space_activity(&self.caller, &self.space).await?;
-    let changed = changed.map(|thread| thread.to_string());
-    self.ready.extend(
-      activity
-        .into_iter()
-        .filter(|chat| changed.as_ref().is_none_or(|thread| chat.chat_id == *thread)),
-    );
-    Ok(())
   }
 }
 
@@ -208,31 +212,38 @@ impl<H: Host> RigRuntime<H> {
     Ok(())
   }
 
-  /// What the caller's chat list shows of each of their chats in `space`.
-  pub(crate) async fn space_activity(&self, caller: &H::Caller, space: &SpaceId) -> Result<Vec<ChatActivity>> {
+  /// The runs of `space` its Activity lists, as `query` asks. A status the filter does not list answers none.
+  pub(crate) async fn space_activity(&self, space: &SpaceId, query: &RunsQuery) -> Result<Vec<RunActivity>> {
+    let listed: fn(RunState) -> bool = match query.filter {
+      RunsFilter::Active => rules::is_active,
+      RunsFilter::Recent => |status| !rules::is_active(status),
+    };
+    let statuses = match query.status {
+      Some(status) if listed(status) => vec![status],
+      Some(_) => return Ok(Vec::new()),
+      None => Self::statuses(listed),
+    };
     let session = self.host.session().await.hosted()?;
-    let chats = session.chats(caller).await.hosted()?;
-    let mut runs: HashMap<String, Vec<RunUpdate>> = HashMap::new();
-    for run in session.space_runs(space, &Self::statuses(RunStatus::is_active)).await.hosted()? {
-      runs
-        .entry(run.thread.to_string())
-        .or_default()
-        .push(RunUpdate::from(Shown::from(run)));
+    let runs = match query.filter {
+      RunsFilter::Active => session.active_runs(space, &statuses).await,
+      RunsFilter::Recent => session.recent_runs(space, &statuses, RECENT_CHATS).await,
     }
-    let space_id = space.to_string();
-    Ok(
-      chats
-        .into_iter()
-        .filter(|chat| chat.space_id == space_id)
-        .map(|chat| ChatActivity {
-          runs: runs.remove(&chat.id).unwrap_or_default(),
-          chat_id: chat.id,
-          preview: chat.preview,
-          time: chat.time,
-          unread: chat.unread,
-        })
-        .collect(),
-    )
+    .hosted()?;
+    Ok(runs.into_iter().map(|run| RunActivity::from(Listed(run))).collect())
+  }
+
+  /// The space's runs as a follower compares them.
+  pub(crate) async fn seen(&self, space: &SpaceId) -> Result<Seen> {
+    let session = self.host.session().await.hosted()?;
+    let runs = session.space_runs(space, &Self::statuses(rules::is_active)).await.hosted()?;
+    let settled = session
+      .last_settled(space, &Self::statuses(|status| !rules::is_active(status)))
+      .await
+      .hosted()?;
+    Ok(Seen {
+      active: runs.into_iter().map(|run| (run.id, run.status)).collect(),
+      settled,
+    })
   }
 
   /// Relays the host's signals of committed events to this process's followers and wakes its workers, until the host's signals end.

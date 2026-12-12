@@ -14,6 +14,7 @@ import {
   conversationsLayers,
   conversationsRoutes,
   conversationsSearch,
+  loadActivityMode,
   loadChatNavigation,
   loadSidebarFolds,
   openChat,
@@ -65,6 +66,7 @@ async function load(bootstrap: Bootstrap) {
     loadChatNavigation(userId),
     loadSidebarDensity(),
     loadSidebarFolds(),
+    loadActivityMode(),
     loadArtifactsViewMode(),
   ]);
   batch(() => {

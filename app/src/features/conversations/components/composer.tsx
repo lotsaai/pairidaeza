@@ -1,4 +1,4 @@
-// A chat's composer: the reply being quoted, attachments, the text and Send.
+// A chat's composer: the reply being quoted, attachments, the text, Send, and Stop beside it while a bot works (wide windows only).
 import { Picker, platform, safeAreaInsets, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Input } from "../../../components/Input";
@@ -7,7 +7,8 @@ import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { MenuRow } from "../../../components/MenuRow";
 import { currentPreferences } from "../../preferences";
-import { chatById } from "../state";
+import { chatRunning } from "../activity-state";
+import { chatById, stopChat } from "../state";
 import { wide } from "../../shell";
 import type { BubbleColors } from "./message";
 import { attachmentsOf, draftOf, replyOf, sendDraft, setAttachments, setDraft, setReply } from "../composer-state";
@@ -20,6 +21,20 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
   const insets = safeAreaInsets();
   const draft = () => draftOf(props.chatId);
   const canSend = () => draft().trim().length > 0 || attachments().length > 0;
+  const working = () => wide() && chatRunning(props.chatId);
+  const stopping = signal(false);
+  const stopError = signal("");
+  const stop = async () => {
+    stopping.set(true);
+    stopError.set("");
+    try {
+      await stopChat(props.chatId);
+    } catch {
+      stopError.set("Failed to stop");
+    } finally {
+      stopping.set(false);
+    }
+  };
   const attach = async (source: "files" | "photos") => {
     if (picking()) return;
     picking.set(true);
@@ -115,25 +130,45 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
             variant="bare"
             class="flex-1"
           />
-          <Button
-            accessibilityLabel="Send"
-            disabled={!canSend()}
-            onPress={() => sendDraft(props.chatId)}
-            class={`size-8 items-center justify-center rounded-full ${canSend() ? (props.bubble ? "" : "bg-primary active:bg-primary/80") : "bg-primary-disabled"}`}
-            style={canSend() && props.bubble ? { backgroundColor: props.bubble.background } : undefined}
-          >
-            <View class={canSend() ? "" : "opacity-30"}>
-              <Icon
-                name="arrow-up"
-                size={16}
-                tone="primary-foreground"
-                color={canSend() && props.bubble ? props.bubble.foreground : undefined}
-              />
-            </View>
-          </Button>
+          <View class="flex-row items-center gap-2">
+            <Button
+              accessibilityLabel="Send"
+              disabled={!canSend()}
+              onPress={() => sendDraft(props.chatId)}
+              class={`size-8 items-center justify-center rounded-full ${canSend() ? (props.bubble ? "" : "bg-primary active:bg-primary/80") : "bg-primary-disabled"}`}
+              style={canSend() && props.bubble ? { backgroundColor: props.bubble.background } : undefined}
+            >
+              <View class={canSend() ? "" : "opacity-30"}>
+                <Icon
+                  name="arrow-up"
+                  size={16}
+                  tone="primary-foreground"
+                  color={canSend() && props.bubble ? props.bubble.foreground : undefined}
+                />
+              </View>
+            </Button>
+            <If when={working()}>
+              <Button
+                accessibilityLabel="Stop"
+                disabled={stopping()}
+                onPress={() => void stop()}
+                class="size-8 items-center justify-center rounded-full border border-border bg-muted shadow-sm hover:bg-accent active:bg-accent"
+              >
+                {/* Lucide's filled Square at 11px: an 8.25px square, corners rounded 2/24 of the icon. */}
+                <View class="bg-foreground/80" style={{ width: 8.25, height: 8.25, borderRadius: 0.9 }} />
+              </Button>
+            </If>
+          </View>
         </View>
       </View>
       <If when={pickerError()}>{(error) => <Text class="px-3 pt-1 text-sm text-destructive">{error()}</Text>}</If>
+      <If when={stopError()}>
+        {(error) => (
+          <Text role="alert" class="px-3 pt-1 text-sm text-destructive">
+            {error()}
+          </Text>
+        )}
+      </If>
     </View>
   );
 }

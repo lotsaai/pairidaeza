@@ -205,7 +205,7 @@ test("mobile routine is created, changed, paused and run, its run opens its mess
   await app.type("label:Routine name", "Pocket digest");
   await app.type("label:Routine instruction", "Write a one-line greeting for the week ahead.");
   await app.press("role:button[Create routine]");
-  await app.waitFor("text:Not run yet");
+  await app.waitFor("role:button[Run now]");
   await app.press("label:Repeats");
   await app.press("Weekdays");
   await app.press("role:button[Save]");
@@ -218,12 +218,13 @@ test("mobile routine is created, changed, paused and run, its run opens its mess
   await app.press("text:Pocket digest");
   await app.press("role:button[Run now]");
   // The run's reply comes from the real test model.
-  await app.waitFor("text:Completed", { timeout: 30_000 });
-  await app.press("role:button[Open message]");
+  await app.waitFor("role:button[/^Open message/]", { timeout: 30_000 });
+  await app.press("role:button[/^Open message/]");
   await app.waitFor("text:Message Pocket routines");
   await app.waitFor("id:bot-reply");
   await app.press("role:button[Pocket routines details]");
   await app.press("role:tab[Routines]");
+  await app.waitFor("text:Pocket digest");
   await app.press("text:Pocket digest");
   app.onDialog(() => "Delete");
   await app.press("role:button[Delete routine]");
@@ -235,6 +236,7 @@ test("mobile routine turned on past its bot's limit shows the server's reason an
   await openChat(app, "Pocket crowd");
   await app.press("role:button[Pocket crowd details]");
   await app.press("role:tab[Routines]");
+  await app.waitFor("text:Overflow digest");
   await app.press("text:Overflow digest");
   await app.press("label:Active");
   await app.waitFor("text:A bot may have at most 50 active routines");

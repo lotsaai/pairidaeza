@@ -1,4 +1,4 @@
-use bot_runtime::{BotId, BotRun, Fire, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, RunStatus, Schedule};
+use bot_runtime::{BotId, BotRun, Fire, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, Schedule};
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, Keyring, Location};
@@ -6,9 +6,10 @@ use pairidaezad_storage::{
   CancelRoutineRuns, ClaimDueRoutine, DeleteRoutine, GetRoutine, InsertRoutine, ListBotRoutines, ListRoutineRuns, PauseRoutine,
   RecordRoutineFailure, RecordRoutineFire, ResetRoutineFailures, UpdateRoutine,
 };
+use protocol::RunState;
 use uuid::Uuid;
 
-use super::{PostgresStore, SealedText, Texts};
+use super::{PostgresStore, SealedText, Texts, spelling};
 use crate::{Error, Result};
 
 /// A routine's instruction, sealed under its space's keyring.
@@ -197,7 +198,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
     Ok(routines)
   }
 
-  async fn claim_due(&self, now: Timestamp, active: &[RunStatus]) -> Result<Option<Fire>> {
+  async fn claim_due(&self, now: Timestamp, active: &[RunState]) -> Result<Option<Fire>> {
     let statuses = Texts::from(active);
     let Some(row) = ClaimDueRoutine::builder()
       .now(&now)
@@ -253,7 +254,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
     Ok(paused.is_some())
   }
 
-  async fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunStatus]) -> Result<Vec<BotRun>> {
+  async fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunState]) -> Result<Vec<BotRun>> {
     let statuses = Texts::from(statuses);
     let cancelled = CancelRoutineRuns::builder()
       .routine_id(*routine.as_ref())
@@ -285,7 +286,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
       .map(|row| {
         Ok(RoutineRun {
           run: RunId::from(row.id),
-          status: row.status.parse().map_err(Error::UnknownRunValue)?,
+          status: spelling::parse_status(&row.status)?,
           failure: row
             .error_kind
             .as_deref()

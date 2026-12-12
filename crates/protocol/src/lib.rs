@@ -20,7 +20,10 @@ pub use credentials::{
   ModelConnectionView, ModelRole, ModelRoleChoices, ModelRoles, ModelSettings, RolePath, SaveModelCredential, SpaceModelRoles, SpaceModels,
 };
 pub use error::{Error, Result};
-pub use events::{ChatActivity, ChatEvent, ChatEventKind, EventsQuery, RunError, RunErrorKind, RunErrorRecovery, RunState, RunUpdate};
+pub use events::{
+  ChatEvent, ChatEventKind, EventsQuery, RunActivity, RunError, RunErrorKind, RunErrorRecovery, RunState, RunTrigger, RunUpdate,
+  RunsFilter, RunsQuery, SpaceChange,
+};
 pub use messages::{
   AnswerAsk, AskAction, AskBlock, AskOutcome, AskStatus, InstructionUpdate, MESSAGE_BLOCKS_MAX, MESSAGE_REACTIONS, MESSAGE_TEXT_MAX,
   MESSAGES_PAGE_DEFAULT, MESSAGES_PAGE_MAX, MessageAuthor, MessageBlock, MessagePage, MessageRole, MessagesQuery, MetaBlock, ProgressBlock,

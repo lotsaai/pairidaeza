@@ -1,5 +1,7 @@
 import { type App, expect, test } from "nsh/test";
 import activityFilters from "../../../testing/recordings/sidebar-activity-filters.recording.json";
+import activityFolds from "../../../testing/recordings/sidebar-activity-folds.recording.json";
+import activityStop from "../../../testing/recordings/sidebar-activity-stop.recording.json";
 import altUp from "../../../testing/recordings/sidebar-alt-up.recording.json";
 import createMenu from "../../../testing/recordings/sidebar-create-menu.recording.json";
 import dragReorder from "../../../testing/recordings/sidebar-drag-reorder.recording.json";
@@ -14,14 +16,16 @@ import railDrag from "../../../testing/recordings/sidebar-rail-drag.recording.js
 import railToggle from "../../../testing/recordings/sidebar-rail-toggle.recording.json";
 import sectionRecording from "../../../testing/recordings/sidebar-section.recording.json";
 import spaces from "../../../testing/recordings/sidebar-spaces.recording.json";
-import { open, showChatsTop, showInChats } from "../../../testing/test-app";
+import { open, openChat, showChatsTop, showInChats } from "../../../testing/test-app";
 import {
   activityAttention,
+  activityTime,
   appliedFilters,
   emptyFilters,
   resolveDrop,
   rowAt,
   runMatches,
+  searchText,
   sidebarGroups,
   STUCK_AFTER_MS,
 } from "./sidebar-logic";
@@ -74,10 +78,30 @@ test("activity filters show as chips, narrow the runs and reset together", async
   await app.press("text:Reset all");
   await app.waitFor("text:No runs match these filters.", { state: "gone" });
   await app.waitFor("text:Needs attention");
-  await app.type("label:Search runs", "vendor");
-  await app.waitFor("text:Search: vendor");
-  await app.press("role:button[Clear Search: vendor]");
-  await app.waitFor("text:Search: vendor", { state: "gone" });
+  await app.type("label:Search runs", "sanity");
+  await app.waitFor("text:Search: sanity");
+  await app.press("role:button[Clear filter Search: sanity]");
+  await app.waitFor("text:Search: sanity", { state: "gone" });
+});
+
+test("activity opens Needs attention and Recent, folds Working, and its compact rows say no status", async () => {
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: activityFolds });
+  await app.press("role:button[Activity]");
+  await app.waitFor("role:button[Chief of Staff, Needs input]");
+  expect(app.shows("text:Needs input")).toBe(false);
+  await app.waitFor("role:button[Finance, Done]");
+  expect(app.shows("role:button[Sales, Launch team, Running]")).toBe(false);
+  await app.press("role:button[Working]");
+  await app.waitFor("role:button[Sales, Launch team, Running]");
+});
+
+test("Stop puts the run in Recent as Cancelled", async () => {
+  const app = await open("../../../App.tsx", { ...wideWindow, recording: activityStop });
+  await openChat(app, "Stopper");
+  await app.press("role:button[Stop]");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.press("role:button[Activity]");
+  await app.waitFor("role:button[Stopper, Cancelled]");
 });
 
 /** Whether row `a` is listed above row `b`; the list's texts may come bottom row first, so the Chats header says which way they run. */
@@ -229,24 +253,39 @@ test("with several spaces, headers name the space, and its actions delete it", a
 
 test("activityAttention: failed counts only when unread, queued only once it is old", () => {
   const now = Date.now();
-  expect(activityAttention({ status: "failed", at: now }, false, now)).toBe(null);
-  expect(activityAttention({ status: "failed", at: now }, true, now)).toBe("needs_attention");
-  expect(activityAttention({ status: "queued", at: now }, false, now)).toBe("working");
-  expect(activityAttention({ status: "queued", at: now - STUCK_AFTER_MS }, false, now)).toBe("needs_attention");
-  expect(activityAttention({ status: "waiting_input", at: now }, false, now)).toBe("needs_attention");
-  expect(activityAttention({ status: "completed", at: now }, true, now)).toBe("unread");
+  const at = (ms: number) => new Date(ms).toISOString();
+  expect(activityAttention({ status: "failed", updatedAt: at(now) }, false, now)).toBe(null);
+  expect(activityAttention({ status: "failed", updatedAt: at(now) }, true, now)).toBe("needs_attention");
+  expect(activityAttention({ status: "queued", updatedAt: at(now) }, false, now)).toBe("working");
+  expect(activityAttention({ status: "leased", updatedAt: at(now) }, false, now)).toBe("working");
+  expect(activityAttention({ status: "queued", updatedAt: at(now - STUCK_AFTER_MS) }, false, now)).toBe("needs_attention");
+  expect(activityAttention({ status: "waitingInput", updatedAt: at(now) }, false, now)).toBe("needs_attention");
+  expect(activityAttention({ status: "completed", updatedAt: at(now) }, true, now)).toBe("unread");
 });
 
-test("filters apply by text, status and dates; a typed date that is not one filters nothing", () => {
-  const at = Date.parse("2026-03-10T12:00:00");
-  const run = { status: "completed" as const, at };
+test("filters apply by text, status and dates; From after To reads as the days between; a typed date that is not one filters nothing", () => {
+  const run = { status: "completed" as const, updatedAt: new Date(2026, 2, 10, 12).toISOString() };
+  const haystack = searchText({ botName: "Inbox", groupName: "Launch team" }, "drafted the reply");
   const f = (patch: object) => appliedFilters({ ...emptyFilters(), ...patch });
-  expect(runMatches(run, "inbox drafted", f({ query: "DRAFTED" }))).toBe(true);
-  expect(runMatches(run, "inbox drafted", f({ status: "failed" }))).toBe(false);
-  expect(runMatches(run, "", f({ from: "2026-03-10", to: "2026-03-10" }))).toBe(true);
-  expect(runMatches(run, "", f({ from: "2026-03-11" }))).toBe(false);
-  expect(runMatches(run, "", f({ to: "2026-03-09" }))).toBe(false);
+  expect(runMatches(run, haystack, f({ query: "DRAFTED" }))).toBe(true);
+  expect(runMatches(run, haystack, f({ query: "inbox launch" }))).toBe(true);
+  expect(runMatches(run, haystack, f({ status: "failed" }))).toBe(false);
+  expect(runMatches(run, haystack, f({ from: "2026-03-10", to: "2026-03-10" }))).toBe(true);
+  expect(runMatches(run, haystack, f({ from: "2026-03-12", to: "2026-03-09" }))).toBe(true);
+  expect(runMatches(run, haystack, f({ from: "2026-03-11" }))).toBe(false);
+  expect(runMatches(run, haystack, f({ to: "2026-03-09" }))).toBe(false);
   expect(f({ from: "2026-03" }).from).toBe("");
+});
+
+test("activity times read just now, then minutes, hours and days ago for a week, then a date", () => {
+  const now = new Date(2026, 11, 12, 12).getTime();
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  expect(activityTime(ago(30_000), "en-US", now)).toBe("just now");
+  expect(activityTime(ago(5 * 60_000), "en-US", now)).toBe("5m ago");
+  expect(activityTime(ago(3 * 3_600_000), "en-US", now)).toBe("3h ago");
+  expect(activityTime(ago(6 * 86_400_000), "en-US", now)).toBe("6d ago");
+  expect(activityTime(new Date(2026, 10, 2, 12).toISOString(), "en-US", now)).toBe("Nov 2");
+  expect(activityTime(new Date(2025, 10, 2, 12).toISOString(), "en-US", now)).toBe("Nov 2, 2025");
 });
 
 test("drops: reorder among siblings, move to a section, join a group, never across pinned or spaces", () => {

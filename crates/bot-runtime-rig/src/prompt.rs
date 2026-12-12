@@ -2,8 +2,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use bot_runtime::RunTrigger;
-use protocol::BotDefinition;
+use protocol::{BotDefinition, RunTrigger};
 
 use crate::{ask::ASK_USER, turn::RunRequest};
 

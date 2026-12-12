@@ -66,7 +66,9 @@ jq = "latest"
 # TimescaleDB as a container daemon. The data lives in a named volume, which the image's postgres user can write on any host.
 [daemons.postgres]
 image = "docker.io/timescale/timescaledb-ha:pg18"
-command = ["postgres", "-c", "shared_preload_libraries=timescaledb"]
+# Telemetry off: its job runs in every database made from template1, test databases included, and holds one for seconds after
+# DROP DATABASE ... WITH (FORCE) tells it to stop, so the drop fails.
+command = ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.telemetry_level=off"]
 port = 5432
 proxy = false
 env = { POSTGRES_HOST_AUTH_METHOD = "trust", POSTGRES_INITDB_ARGS = "--encoding=UTF-8 --locale=C.UTF-8" }

@@ -1,5 +1,5 @@
 // What the sidebar remembers while it is on screen: its modes, search, folds and the drag in progress.
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { Kept } from "pairidaeza/native";
 import { openChat } from "./navigation";
 import { keep, readKept } from "../../lib/persisted";
@@ -7,8 +7,14 @@ import { chatById } from "./state";
 import { setCurrentSpace } from "../spaces";
 import { type ActivityFilters, emptyFilters } from "./sidebar-logic";
 
-/** Activity replaces the chat list while on. */
-export const activityMode = signal(false);
+const ACTIVITY_MODE = "pairidaeza.activityMode";
+const mode = signal(false);
+/** Activity replaces the chat list while on; kept across launches (tracked where read). */
+export const activityMode = () => mode();
+/** Reads whether Activity was on when the app last ran. */
+export async function loadActivityMode(): Promise<void> {
+  mode.set((await readKept(ACTIVITY_MODE, (text) => Kept.flag(text))) ?? false);
+}
 /** The search field is open (Activity also shows it while filters apply). */
 export const searchOpen = signal(false);
 /** The chat search text. */
@@ -17,6 +23,17 @@ export const query = signal("");
 export const activityFilters = signal<ActivityFilters>(emptyFilters());
 /** The filter fields under the search field. */
 export const filtersExpanded = signal(false);
+
+/** Turns Activity on or off; either way its search and filters start empty and the filter fields close. */
+export function setActivityMode(on: boolean) {
+  batch(() => {
+    mode.set(on);
+    activityFilters.set(emptyFilters());
+    filtersExpanded.set(false);
+    searchOpen.set(false);
+  });
+  keep(ACTIVITY_MODE, on);
+}
 
 const SIDEBAR_FOLDS = "pairidaeza.sidebarFolds";
 /** Group keys folded against their default (open, unless a header says otherwise); kept across launches. */

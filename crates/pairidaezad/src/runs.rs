@@ -1,29 +1,29 @@
-//! Authenticated HTTP control of a chat's runs, and a space's chat activity.
+//! Authenticated HTTP control of a chat's runs, and a space's runs as Activity lists them.
 
 use std::{convert::Infallible, result::Result as StdResult};
 
 use axum::{
   Json,
-  extract::{Path, State},
+  extract::{Path, Query, State, rejection::QueryRejection},
   http::StatusCode,
   response::sse::{Event, KeepAlive, Sse},
 };
 use futures_util::{Stream, StreamExt, future::ready};
 use pairidaezad_engine::Identity;
-use protocol::ChatActivity;
+use protocol::{RunActivity, RunsQuery, SpaceChange};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-  Claims, Result,
+  Claims, Error, Result,
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for stopping and retrying runs and for a space's chat activity.
+/// Routes and OpenAPI descriptions for stopping and retrying runs and for a space's runs.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(stop_chat))
     .routes(routes!(retry_run))
-    .routes(routes!(space_activity))
+    .routes(routes!(list_space_runs))
     .routes(routes!(follow_space))
 }
 
@@ -52,42 +52,46 @@ async fn retry_run(
   Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/spaces/{id}/activity", operation_id = "listSpaceActivity", tag = "Spaces",
-  params(("id" = String, Path, description = "Space identifier")), security(("bearer" = [])),
-  description = "What the caller's chat list shows of each of their chats in the space: the runs that work or wait, the newest words, unread.",
-  responses((status = 200, body = Vec<ChatActivity>), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
-async fn space_activity(
+#[utoipa::path(get, path = "/spaces/{id}/runs", operation_id = "listSpaceRuns", tag = "Spaces",
+  params(("id" = String, Path, description = "Space identifier"), RunsQuery), security(("bearer" = [])),
+  description = "The space's runs as Activity lists them. `active`: every run that is queued, starting, running or waiting on a person, \
+    newest change first. `recent`: each chat's latest completed, failed or cancelled run, newest first, for the 20 chats that settled \
+    last. `status` keeps runs in that status; one the filter does not list answers no runs.",
+  responses((status = 200, body = Vec<RunActivity>), (status = 400, body = String), (status = 401, body = String), (status = 404),
+    (status = 500, body = String)))]
+async fn list_space_runs(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(id): Path<String>,
-) -> Result<Json<Vec<ChatActivity>>> {
-  Ok(Json(api.engine.activity(&Identity::from(claims), &id).await?))
+  query: StdResult<Query<RunsQuery>, QueryRejection>,
+) -> Result<Json<Vec<RunActivity>>> {
+  let Query(query) = query.map_err(Error::InvalidQuery)?;
+  Ok(Json(api.engine.activity(&Identity::from(claims), &id, &query).await?))
 }
 
 #[utoipa::path(get, path = "/spaces/{id}/activity/events", operation_id = "followSpace", tag = "Spaces",
   params(("id" = String, Path, description = "Space identifier")), security(("bearer" = [])),
-  description = "Server-sent events: each event's `data` is one chat's activity. Every chat's activity arrives first, then a chat's \
-    again whenever something happens in it.",
-  responses((status = 200, content_type = "text/event-stream", body = ChatActivity), (status = 401, body = String), (status = 404),
+  description = "Server-sent events: an event each time a run of the space changes status, so the client reads its runs again.",
+  responses((status = 200, content_type = "text/event-stream", body = SpaceChange), (status = 401, body = String), (status = 404),
     (status = 500, body = String)))]
 async fn follow_space(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(id): Path<String>,
 ) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {
-  let activity = api.engine.space_events(&Identity::from(claims), &id).await?;
-  let activity = activity.take_until(api.stop.cancelled_owned()).scan((), |(), activity| {
-    // A failed read ends the stream; the client reconnects and reads every chat's activity again.
-    let sent = activity
-      .inspect_err(|error| tracing::error!(%error, "reading a space's activity failed"))
+  let changes = api.engine.space_events(&Identity::from(claims), &id).await?;
+  let changes = changes.take_until(api.stop.cancelled_owned()).scan((), |(), change| {
+    // A failed read ends the stream; the client reconnects and reads the space's runs again.
+    let sent = change
+      .inspect_err(|error| tracing::error!(%error, "reading a space's runs failed"))
       .ok()
-      .and_then(|activity| {
-        let encoded = Event::default().json_data(&activity);
+      .and_then(|change| {
+        let encoded = Event::default().json_data(change);
         encoded
-          .inspect_err(|error| tracing::error!(%error, "encoding a chat's activity failed"))
+          .inspect_err(|error| tracing::error!(%error, "encoding a space's change failed"))
           .ok()
       });
     ready(sent.map(Ok))
   });
-  Ok(Sse::new(activity).keep_alive(KeepAlive::default()))
+  Ok(Sse::new(changes).keep_alive(KeepAlive::default()))
 }

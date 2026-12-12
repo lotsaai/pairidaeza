@@ -20,4 +20,4 @@ pub(crate) use templates::{TemplatesDecoder, TemplatesDocument};
 pub(crate) use usage::{UsageDecoder, UsageDocument};
 pub(crate) use vault::{VaultDecoder, VaultDocument};
 pub(crate) use voice::{VoiceDecoder, VoiceDocument};
-pub(crate) use workspace::{BotDecoder, ChatDecoder, TenancyDecoder, WorkspaceDecoder, WorkspaceDocument};
+pub(crate) use workspace::{ActivityDecoder, BotDecoder, ChatDecoder, TenancyDecoder, WorkspaceDecoder, WorkspaceDocument};

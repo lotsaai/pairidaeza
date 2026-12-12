@@ -8,7 +8,6 @@ import { FailureNote } from "../../../components/FailureNote";
 import { Field } from "../../../components/Field";
 import { FilterChip } from "../../../components/FilterChip";
 import { Icon } from "../../../components/Icon";
-import type { IconName } from "../../../components/icons";
 import { IconButton } from "../../../components/IconButton";
 import { SectionTitle } from "../../../components/SectionTitle";
 import { SelectField } from "../../../components/SelectField";
@@ -45,6 +44,7 @@ import {
   dismissBotSaveFailure,
   pagesOf,
   reloadRoutines,
+  ROUTINE_RUNS_FIRST_PAGE,
   ROUTINE_RUNS_PAGE,
   type Routine,
   routineById,
@@ -281,50 +281,87 @@ function ScheduleFields(props: { schedule: Schedule; onChange: (schedule: Schedu
   );
 }
 
-/** How each status of a routine's run reads in its history. */
-const runStatuses: Record<RoutineRun["status"], { label: string; icon: IconName | null }> = {
-  queued: { label: "Queued", icon: null },
-  leased: { label: "Starting", icon: null },
-  running: { label: "Running", icon: null },
-  waitingInput: { label: "Waiting for your answer", icon: "message-square-dot" },
-  waitingTakeover: { label: "Waiting for you to hand back the computer", icon: "monitor" },
-  completed: { label: "Completed", icon: "check" },
-  failed: { label: "Failed", icon: "triangle-alert" },
-  cancelled: { label: "Cancelled", icon: "x" },
+/** How each status of a routine's run reads in its history, and its tone, as Activity says them. */
+const runStatuses: Record<RoutineRun["status"], { label: string; tone: string }> = {
+  queued: { label: "Queued", tone: "text-foreground" },
+  leased: { label: "Starting", tone: "text-foreground" },
+  running: { label: "Running", tone: "text-foreground" },
+  waitingInput: { label: "Needs input", tone: "text-warning" },
+  waitingTakeover: { label: "Needs takeover", tone: "text-warning" },
+  completed: { label: "Done", tone: "text-success" },
+  failed: { label: "Failed", tone: "text-destructive" },
+  cancelled: { label: "Cancelled", tone: "text-muted-foreground" },
 };
 
-/** When a run ran, in the reader's own time (as every time the app shows; a routine's zone may be one the app cannot format in): its
- * slot, or for a run started by hand the time its UUIDv7 identifier holds. */
+/** When a run was queued: the time its UUIDv7 identifier holds. */
+const queuedAt = (run: Pick<RoutineRun, "id">) => Number.parseInt(run.id.replaceAll("-", "").slice(0, 12), 16);
+
+/** When a run happened, in the reader's own time (a routine's zone may be one the app cannot format in), with the year only outside
+ * this one. */
 function runWhen(run: RoutineRun): string {
-  const at = run.slotAt ? new Date(run.slotAt) : new Date(Number.parseInt(run.id.replaceAll("-", "").slice(0, 12), 16));
-  const when = at.toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return `${run.slotAt ? "Scheduled" : "Run now"} · ${when}${run.late ? " · Ran late" : ""}`;
+  const at = new Date(queuedAt(run));
+  const sameYear = at.getFullYear() === new Date().getFullYear();
+  return at.toLocaleString(locale(), {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
-/** One run in a routine's history: how it went, when, why it failed, and the message it posted. */
+/** "Started 2h late" for a scheduled run queued after its slot, in its largest whole unit; null when it ran on time. */
+function lateLabel(run: RoutineRun): string | null {
+  if (!run.late || !run.slotAt) return null;
+  const minutes = Math.floor((queuedAt(run) - Date.parse(run.slotAt)) / 60_000);
+  if (minutes < 60) return `Started ${minutes}m late`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Started ${hours}h late`;
+  return `Started ${Math.floor(hours / 24)}d late`;
+}
+
+/** One run in a routine's history: when, how late, its status unless it completed ("No reply" for one that wrote nothing), and why it
+ * failed. A run that wrote a message opens it. */
 function RoutineRunRow(props: { run: RoutineRun; onOpen: (messageId: string) => void }) {
   const status = () => runStatuses[props.run.status];
-  return (
-    <View class="flex-row items-center gap-3 rounded-(--radius) border border-border px-3 py-2.5">
-      <View class="size-4 items-center justify-center">
-        <If when={status().icon} else={<Spinner size={14} tone="muted-foreground" />}>
-          {(icon) => <Icon name={icon()} size={16} tone={props.run.status === "failed" ? "destructive" : "muted-foreground"} />}
-        </If>
-      </View>
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-sm font-medium text-foreground">{status().label}</Text>
-        <Text class="text-sm text-muted-foreground">{runWhen(props.run)}</Text>
-        <If when={props.run.error}>{(error) => <Text class="text-sm text-destructive">{error().summary}</Text>}</If>
-      </View>
+  const line = () => (
+    <View class="flex-row items-center gap-3">
+      <Text class="text-sm text-foreground">{runWhen(props.run)}</Text>
+      <If when={lateLabel(props.run)}>{(late) => <Text class="text-sm text-muted-foreground">{late()}</Text>}</If>
+      <View class="flex-1" />
+      <If when={props.run.status !== "completed"}>
+        <Text class={`text-sm ${status().tone}`}>{status().label}</Text>
+      </If>
+      <If when={props.run.status === "completed" && !props.run.firstMessageId}>
+        <Text class="text-sm text-muted-foreground">No reply</Text>
+      </If>
       <If when={props.run.firstMessageId}>
-        {(messageId) => <TextButton variant="ghost" icon="arrow-up-right" label="Open message" onPress={() => props.onOpen(messageId())} />}
+        <Icon name="chevron-right" size={16} tone="muted-foreground" />
+      </If>
+    </View>
+  );
+  return (
+    <View class="border-b border-border">
+      <If when={props.run.firstMessageId} else={<View class="px-2 py-2">{line()}</View>}>
+        {(messageId) => (
+          <Button
+            accessibilityLabel={`Open message, ${runWhen(props.run)}, ${status().label}`}
+            onPress={() => props.onOpen(messageId())}
+            class="rounded-(--radius) px-2 py-2 hover:bg-accent active:bg-accent"
+          >
+            {line()}
+          </Button>
+        )}
+      </If>
+      <If when={props.run.status === "failed" ? props.run.error : null}>
+        {(error) => <Text class="px-2 pb-2 text-sm text-destructive">{error().summary}</Text>}
       </If>
     </View>
   );
 }
 
-/** A routine's runs, newest first, a page at a time. The newest page is read again as the routine's chat hears of its runs and
- * messages, and when `ran` changes (Run now). */
+/** A routine's runs, newest first: a short first page, then fuller older pages. A routine that never ran shows none. The newest page
+ * is read again as the routine's chat hears of its runs and messages, and when `ran` changes (Run now). */
 function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: OpenMessage }) {
   const chat = () => props.routine.threadId;
   const heard = () => {
@@ -339,7 +376,9 @@ function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: O
     const shown = new Set(first.map((r) => r.id));
     return [...first, ...older().filter((r) => !shown.has(r.id))];
   });
-  const more = () => olderRead() !== "done" && (older().length > 0 || (newest()?.length ?? 0) >= ROUTINE_RUNS_PAGE);
+  // A full first page may have older runs behind it; an older page that is not full is the last.
+  const more = () => olderRead() !== "done" && (older().length > 0 || (newest()?.length ?? 0) >= ROUTINE_RUNS_FIRST_PAGE);
+  const failed = () => (newest.state() === "errored" && !newest()) || olderRead() === "failed";
   const showOlder = async () => {
     const last = runs().at(-1);
     if (!last) return;
@@ -353,33 +392,44 @@ function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: O
     }
   };
   return (
-    <View class="gap-2">
-      <SectionTitle>Runs</SectionTitle>
-      <If when={newest.state() === "errored" && !newest()}>
-        <LoadFailure message="Couldn't load the runs." onRetry={() => newest.refetch()} />
-      </If>
-      <If when={newest()} else={<Spinner />}>
-        <If when={runs().length > 0} else={<Text class="px-1 text-sm text-muted-foreground">Not run yet</Text>}>
-          <Each of={runs()} key={(run) => run.id}>
-            {(run) => <RoutineRunRow run={run()} onOpen={(messageId) => props.onOpenMessage(chat(), messageId)} />}
-          </Each>
+    <If when={failed() || newest() === undefined || runs().length > 0}>
+      <View class="gap-2">
+        <SectionTitle>Run history</SectionTitle>
+        <If when={failed()}>
+          <View class="items-start gap-1">
+            <Text role="alert" class="text-sm text-destructive">
+              Could not load run history
+            </Text>
+            <If when={olderRead() !== "failed"}>
+              <TextButton variant="ghost" label="Try again" onPress={() => newest.refetch()} />
+            </If>
+          </View>
         </If>
-      </If>
-      <If when={more()}>
-        <TextButton
-          variant="ghost"
-          label="Show older runs"
-          loading={olderRead() === "loading"}
-          busyLabel="Loading…"
-          onPress={() => void showOlder()}
-        />
-      </If>
-      <FailureNote
-        message={olderRead() === "failed" ? "Couldn't load older runs." : null}
-        onDismiss={() => olderRead.set("idle")}
-        onRetry={() => void showOlder()}
-      />
-    </View>
+        <If
+          when={newest()}
+          else={
+            <If when={!failed()}>
+              <Spinner />
+            </If>
+          }
+        >
+          <View>
+            <Each of={runs()} key={(run) => run.id}>
+              {(run) => <RoutineRunRow run={run()} onOpen={(messageId) => props.onOpenMessage(chat(), messageId)} />}
+            </Each>
+          </View>
+        </If>
+        <If when={more()}>
+          <TextButton
+            variant="ghost"
+            label="Load older runs"
+            loading={olderRead() === "loading"}
+            busyLabel="Loading…"
+            onPress={() => void showOlder()}
+          />
+        </If>
+      </View>
+    </If>
   );
 }
 

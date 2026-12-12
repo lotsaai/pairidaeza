@@ -22,12 +22,12 @@ test_session_sign_in
 seed_test_api
 start_test_webui
 test_web_session_sign_in
-record_api
 # A signed-in browser session hears a reply on a chat's open event stream, through the run's browser server.
 PAIRIDAEZA_WEB_ORIGIN=$test_web_url cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
 	-E 'test(a_reply_streams_through_the_browser_server)'
 
-# The UI journeys answer the app's API requests from the recordings record_api wrote (app/testing/replay.ts).
+# The UI journeys answer the app's API requests from the committed recordings `mise run record:api` wrote (app/testing/replay.ts);
+# `mise check` fails when they are older than what they record.
 shopt -s globstar
 for test_file in ./app/**/*.test.ts ./app/**/*.test.tsx; do
 	[[ -f "$test_file" ]] || continue

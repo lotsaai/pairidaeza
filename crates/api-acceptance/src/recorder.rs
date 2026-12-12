@@ -3,17 +3,114 @@
 
 use std::{fs, path::Path, str, time::Duration};
 
-use protocol::ChatEvent;
+use protocol::{ChatEvent, SpaceChange, User};
 use reqwest::{
   Client, Method, Response,
   header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, ORIGIN},
 };
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::time::{Instant as Deadline, timeout_at};
 use url::Url;
 
 use crate::{Error, Result};
+
+/// What a recording says in place of the test user's identity: recordings are committed, the test account is not. The browser UI
+/// tests read none of these.
+const RECORDED_ID: &str = "https://issuer.example|recorded-subject";
+const RECORDED_EMAIL: &str = "recorded.user@example.com";
+const RECORDED_NAME: &str = "Recorded User";
+const RECORDED_USERNAME: &str = "recorded.user";
+const RECORDED_GIVEN_NAME: &str = "Recorded";
+const RECORDED_FAMILY_NAME: &str = "User";
+const RECORDED_PICTURE: &str = "https://example.com/recorded-user.png";
+
+/// The workspace load's first read, for the identity it reports.
+#[derive(Debug, Deserialize)]
+struct Bootstrap {
+  user: User,
+}
+
+/// The test user's identity as the API reports it, each value with what a recording says instead and, for the values that name the
+/// account, the field a leak is reported by.
+#[derive(Debug)]
+pub(crate) struct Scrub {
+  pairs: Vec<(String, &'static str, Option<&'static str>)>,
+}
+
+impl Scrub {
+  /// Reads the test user's identity from the workspace load's bootstrap.
+  pub(crate) async fn read(api: &mut Api) -> Result<Self> {
+    let Bootstrap { user } = api.get("/api/v1/data/bootstrap").await?;
+    // A reply streamed in pieces can split the full name, so the family name and username are replaced wherever they occur too, after
+    // the full name; the given name is a common word and is replaced only as a whole value.
+    let named = [
+      (Some(user.id), RECORDED_ID, Some("id")),
+      (Some(user.email), RECORDED_EMAIL, Some("email")),
+      (Some(user.name), RECORDED_NAME, Some("name")),
+      (user.family_name, RECORDED_FAMILY_NAME, Some("family name")),
+      (user.username, RECORDED_USERNAME, Some("username")),
+      (user.given_name, RECORDED_GIVEN_NAME, None),
+      (user.picture, RECORDED_PICTURE, None),
+    ];
+    let pairs = named
+      .into_iter()
+      .filter_map(|(real, fake, field)| real.map(|real| (real, fake, field)))
+      .collect();
+    Ok(Self { pairs })
+  }
+
+  /// JSON text or event-stream frames with each identity value replaced: the values that name the account wherever they occur, as a
+  /// reply that greets the person by name holds them, the others only as a whole JSON string.
+  fn text(&self, text: &str) -> String {
+    self.pairs.iter().fold(text.to_owned(), |text, (real, fake, field)| match field {
+      Some(_) => text.replace(real.as_str(), fake),
+      None => text.replace(&format!("\"{real}\""), &format!("\"{fake}\"")),
+    })
+  }
+
+  /// A request body with each identity value replaced, as `text` replaces it.
+  fn value(&self, value: &Value) -> Value {
+    match value {
+      Value::String(text) => Value::String(self.pairs.iter().fold(text.clone(), |text, (real, fake, field)| match field {
+        Some(_) => text.replace(real.as_str(), fake),
+        None if text == *real => (*fake).to_owned(),
+        None => text,
+      })),
+      Value::Array(items) => Value::Array(items.iter().map(|item| self.value(item)).collect()),
+      Value::Object(fields) => Value::Object(fields.iter().map(|(key, field)| (key.clone(), self.value(field))).collect()),
+      other => other.clone(),
+    }
+  }
+
+  fn exchange(&self, exchange: &Exchange) -> Exchange {
+    Exchange {
+      method: exchange.method.clone(),
+      path: exchange.path.clone(),
+      request: exchange.request.as_ref().map(|request| self.value(request)),
+      status: exchange.status,
+      content_type: exchange.content_type.clone(),
+      body: self.text(&exchange.body),
+      parts: exchange
+        .parts
+        .iter()
+        .map(|part| Part {
+          body: self.text(&part.body),
+          after: part.after,
+        })
+        .collect(),
+      open: exchange.open,
+    }
+  }
+
+  /// The field of an identity value `recording` still holds anywhere, as part of other text or quoted differently.
+  fn leaked(&self, recording: &str) -> Option<&'static str> {
+    self
+      .pairs
+      .iter()
+      .find_map(|(real, _, field)| field.filter(|_| recording.contains(real.as_str())))
+  }
+}
 
 /// A request the app made and what the API answered, as the replay serves it.
 #[derive(Debug, Serialize)]
@@ -218,26 +315,63 @@ impl Api {
     within: Duration,
     wanted: impl Fn(&ChatEvent) -> bool,
   ) -> Result<()> {
+    self.until_frame(stream, waiting_for, within, wanted).await
+  }
+
+  /// Reads a space's change stream until it says the space's runs changed, failing after `within`; keeps every chunk read.
+  pub(crate) async fn until_change(&mut self, stream: &mut Stream, waiting_for: &'static str, within: Duration) -> Result<()> {
+    self.until_frame(stream, waiting_for, within, |_: &SpaceChange| true).await
+  }
+
+  async fn until_frame<T: DeserializeOwned>(
+    &mut self,
+    stream: &mut Stream,
+    waiting_for: &'static str,
+    within: Duration,
+    wanted: impl Fn(&T) -> bool,
+  ) -> Result<()> {
     let deadline = Deadline::now() + within;
     let path = stream.path.clone();
     loop {
-      let chunk = timeout_at(deadline, stream.response.chunk())
-        .await
-        .map_err(|source| Error::NoEvent {
-          path: path.clone(),
-          waiting_for,
-          within,
-          source,
-        })?
-        .map_err(|source| Error::Request {
-          method: Method::GET,
-          path: path.clone(),
-          source,
-        })?
-        .ok_or_else(|| Error::StreamEnded {
-          path: path.clone(),
-          waiting_for,
-        })?;
+      // Frames an earlier chunk brought after the one an earlier wait accepted come first.
+      while let Some(end) = stream.pending.find("\n\n") {
+        let frame: String = stream.pending.drain(..end + 2).collect();
+        for data in frame.lines().filter_map(|line| line.strip_prefix("data:")) {
+          let event: T = serde_json::from_str(data.trim_start()).map_err(|source| Error::Decode {
+            path: path.clone(),
+            source,
+          })?;
+          if wanted(&event) {
+            return Ok(());
+          }
+        }
+      }
+      let chunk = match timeout_at(deadline, stream.response.chunk()).await {
+        Ok(chunk) => chunk,
+        Err(source) => {
+          let seen = self
+            .exchanges
+            .get(stream.exchange)
+            .map(|exchange| exchange.parts.iter().map(|part| part.body.as_str()).collect())
+            .unwrap_or_default();
+          return Err(Error::NoEvent {
+            path: path.clone(),
+            waiting_for,
+            within,
+            seen,
+            source,
+          });
+        }
+      }
+      .map_err(|source| Error::Request {
+        method: Method::GET,
+        path: path.clone(),
+        source,
+      })?
+      .ok_or_else(|| Error::StreamEnded {
+        path: path.clone(),
+        waiting_for,
+      })?;
       let text = str::from_utf8(&chunk).map_err(|source| Error::Utf8 {
         path: path.clone(),
         source,
@@ -250,29 +384,22 @@ impl Api {
         });
       }
       stream.pending.push_str(text);
-      while let Some(end) = stream.pending.find("\n\n") {
-        let frame: String = stream.pending.drain(..end + 2).collect();
-        for data in frame.lines().filter_map(|line| line.strip_prefix("data:")) {
-          let event: ChatEvent = serde_json::from_str(data.trim_start()).map_err(|source| Error::Decode {
-            path: path.clone(),
-            source,
-          })?;
-          if wanted(&event) {
-            return Ok(());
-          }
-        }
-      }
     }
   }
 
-  /// Writes the exchanges to `<dir>/<scenario>.recording.json`.
-  pub(crate) fn save(&self, dir: &Path, scenario: &'static str) -> Result<()> {
+  /// Writes the exchanges, the test user's identity replaced, to `<dir>/<scenario>.recording.json`; refuses one that would still hold
+  /// it.
+  pub(crate) fn save(&self, dir: &Path, scenario: &'static str, scrub: &Scrub) -> Result<()> {
     let path = dir.join(format!("{scenario}.recording.json"));
+    let exchanges: Vec<Exchange> = self.exchanges.iter().map(|exchange| scrub.exchange(exchange)).collect();
     let recording = serde_json::to_string_pretty(&Recording {
       scenario,
-      exchanges: &self.exchanges,
+      exchanges: &exchanges,
     })
     .map_err(|source| Error::Encode { scenario, source })?;
+    if let Some(field) = scrub.leaked(&recording) {
+      return Err(Error::Leak { scenario, field });
+    }
     fs::create_dir_all(dir)
       .and_then(|()| fs::write(&path, recording))
       .map_err(|source| Error::Write { path, source })

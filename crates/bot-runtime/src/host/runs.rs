@@ -1,12 +1,12 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use protocol::ThinkingLevel;
+use protocol::{RunState, RunTrigger, ThinkingLevel};
 
 use super::HostTypes;
 use crate::{
-  BotId, Cancelled, Completed, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId, RunStatus,
-  RunTrigger, Running, SpaceId, ThreadId, WaitingInput, WorkerId,
+  BotId, Cancelled, Completed, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId, Running, SpaceId,
+  ThreadId, WaitingInput, WorkerId,
 };
 
 /// A run to queue, with the task it belongs to.
@@ -97,11 +97,35 @@ pub struct RunSummary {
   /// Its bot.
   pub bot: BotId,
   /// Its status.
-  pub status: RunStatus,
+  pub status: RunState,
   /// What started it.
   pub trigger: RunTrigger,
   /// Why it failed last, while it has failed.
   pub failure: Option<RunFailure>,
+}
+
+/// A run as a space's Activity lists it, with what it was asked opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityRun {
+  /// The run.
+  pub id: RunId,
+  /// Its thread.
+  pub thread: ThreadId,
+  /// Its bot.
+  pub bot: BotId,
+  /// The bot's name.
+  pub bot_name: String,
+  /// The group's name, for a run in a group thread.
+  pub group_name: Option<String>,
+  /// Its status.
+  pub status: RunState,
+  /// What started it.
+  pub trigger: RunTrigger,
+  /// What it was asked: its routine's instruction for a routine's run, else the words of the message it answers; empty when it has
+  /// neither, as a bot's introduction.
+  pub prompt: String,
+  /// When it last changed: when it settled, for a settled run.
+  pub changed_at: Timestamp,
 }
 
 /// A run someone asks to try again, with what decides whether it may be.
@@ -110,7 +134,7 @@ pub struct RetryableRun {
   /// Its bot.
   pub bot: BotId,
   /// Its status.
-  pub status: RunStatus,
+  pub status: RunState,
   /// What started it.
   pub trigger: RunTrigger,
   /// The person it works for.
@@ -125,7 +149,7 @@ pub struct MessageRun {
   /// The person the run works for.
   pub person: PersonId,
   /// Its status.
-  pub status: RunStatus,
+  pub status: RunState,
 }
 
 /// The question a person's run waits on.
@@ -150,7 +174,7 @@ pub struct BotRun {
 /// claim took the run over or a person stopped it; such a write answers `false`.
 pub trait RunStore: HostTypes {
   /// Whether `bot` has a run in `thread` whose status is one of `statuses`.
-  fn busy(&self, thread: &ThreadId, bot: &BotId, statuses: &[RunStatus]) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+  fn busy(&self, thread: &ThreadId, bot: &BotId, statuses: &[RunState]) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// Opens a task, with its prompt sealed, and queues its run, in a thread this unit of work locked. `false`, and no run stored, when
   /// a run already answers its source message or already tries again the run it tries again.
@@ -164,8 +188,8 @@ pub trait RunStore: HostTypes {
     &self,
     worker: WorkerId,
     lease: Duration,
-    waiting: &[RunStatus],
-    expired: &[RunStatus],
+    waiting: &[RunState],
+    expired: &[RunState],
     first: &[RunTrigger],
   ) -> impl Future<Output = Result<Option<Claimed>, Self::Error>> + Send;
 
@@ -220,7 +244,7 @@ pub trait RunStore: HostTypes {
 
   /// Stops every run of `thread` whose status is one of `statuses`, with their running attempts and their tasks, releasing their
   /// leases and wake times, under no lease. Answers the runs it stopped.
-  fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunStatus]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
+  fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
 
   /// Queues again the run of `thread` that wrote the question `ask` and waits on its answer, when `person` is the person it works for;
   /// a bot's introduction becomes that person's conversation. Answers the run. `None` when no such run waits.
@@ -242,7 +266,7 @@ pub trait RunStore: HostTypes {
   fn recent_reaction(&self, thread: &ThreadId, bot: &BotId, cooldown: Duration) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// The runs of `thread` whose status is one of `statuses`, oldest first.
-  fn runs(&self, thread: &ThreadId, statuses: &[RunStatus]) -> impl Future<Output = Result<Vec<RunSummary>, Self::Error>> + Send;
+  fn runs(&self, thread: &ThreadId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<RunSummary>, Self::Error>> + Send;
 
   /// The newest run of `thread`. `None` when it has none.
   fn newest_run(&self, thread: &ThreadId) -> impl Future<Output = Result<Option<RunSummary>, Self::Error>> + Send;
@@ -251,5 +275,20 @@ pub trait RunStore: HostTypes {
   fn retryable(&self, thread: &ThreadId, run: RunId) -> impl Future<Output = Result<Option<RetryableRun>, Self::Error>> + Send;
 
   /// The runs of every thread of `space` whose status is one of `statuses`, oldest first.
-  fn space_runs(&self, space: &SpaceId, statuses: &[RunStatus]) -> impl Future<Output = Result<Vec<RunSummary>, Self::Error>> + Send;
+  fn space_runs(&self, space: &SpaceId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<RunSummary>, Self::Error>> + Send;
+
+  /// When the latest run of `space` whose status is one of `statuses` settled. `None` before the first.
+  fn last_settled(&self, space: &SpaceId, statuses: &[RunState]) -> impl Future<Output = Result<Option<Timestamp>, Self::Error>> + Send;
+
+  /// The runs of `space` whose status is one of `statuses`, newest change first.
+  fn active_runs(&self, space: &SpaceId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<ActivityRun>, Self::Error>> + Send;
+
+  /// Each thread's latest run of `space` whose status is one of `statuses`, latest settled first, for the `limit` threads that settled
+  /// last.
+  fn recent_runs(
+    &self,
+    space: &SpaceId,
+    statuses: &[RunState],
+    limit: u32,
+  ) -> impl Future<Output = Result<Vec<ActivityRun>, Self::Error>> + Send;
 }

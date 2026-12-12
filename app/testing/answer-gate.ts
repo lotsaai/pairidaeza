@@ -24,9 +24,13 @@ host.on<string | null>("release", (wanted) => {
   for (const resume of waiting.splice(0)) resume();
 });
 
+/** The chat list reads the space's runs and follows their changes on its own (`useSpaceRuns`): such a request answers no step of a
+ * test, so a hold never takes it. */
+const SPACE_RUNS = /^\/api\/v1\/spaces\/[^/?]+\/(?:runs\?|activity\/events$)/u;
+
 setTransport(async (path, method = "GET", body, signal) => {
   // Decided when the request goes out: an answer still on its way from an earlier request is never the one held.
-  const holding = holds > 0;
+  const holding = holds > 0 && !SPACE_RUNS.test(path);
   if (holding) holds -= 1;
   const response = await authenticatedRequest(path, method, body, signal);
   if (!holding) {

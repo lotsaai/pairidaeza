@@ -6,15 +6,16 @@
 use std::{sync::PoisonError, time::Duration};
 
 use bot_runtime::{
-  Access, BotId, BotMessage, Claimed, Error, Host, MessageId, NewRun, Result, Routine, RoutineDraft, RoutineId, RoutineRun, RoutineStore,
-  Routines, RunFailure, RunId, RunStatus, RunTrigger, Schedule, Session, Settings, ThreadEvent, ThreadId, ThreadStore, Work,
+  Access, BotId, BotMessage, CANCELLABLE, Claimed, Error, Host, MessageId, NewRun, Result, Routine, RoutineDraft, RoutineId, RoutineRun,
+  RoutineStore, Routines, RunFailure, RunId, Schedule, Session, Settings, ThreadEvent, ThreadId, ThreadStore, Work,
 };
 use jiff::Timestamp;
-use protocol::{MessageBlock, TextBlock};
+use protocol::{MessageBlock, RunState, RunTrigger, TextBlock};
 use uuid::Uuid;
 
 use crate::{
   conversations::StoreOf,
+  rules,
   runtime::RigRuntime,
   wire::Hosted,
   worker::{POLL_INTERVAL, Settle},
@@ -136,12 +137,12 @@ impl<H: Host> Routines for RigRuntime<H> {
     let current = Self::reached(&work, caller, routine).await?;
     // The thread before the runs it orders, as every writer of a thread locks.
     let thread = work.lock_thread(&current.thread).await.hosted()?.ok_or(Error::NotFound)?;
-    let stopped = work.cancel_runs(routine, RunStatus::CANCELLABLE).await.hosted()?;
+    let stopped = work.cancel_runs(routine, CANCELLABLE).await.hosted()?;
     for run in &stopped {
       let changed = ThreadEvent::Run {
         run: run.id,
         bot: run.bot,
-        status: RunStatus::Cancelled,
+        status: RunState::Cancelled,
         trigger: RunTrigger::Routine,
         failure: None,
       };
@@ -227,7 +228,7 @@ impl<H: Host> RigRuntime<H> {
     let now = Timestamp::now();
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
-    let Some(fire) = work.claim_due(now, &Self::statuses(RunStatus::is_active)).await.hosted()? else {
+    let Some(fire) = work.claim_due(now, &Self::statuses(rules::is_active)).await.hosted()? else {
       return Ok(false);
     };
     let routine = &fire.routine;

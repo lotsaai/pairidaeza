@@ -265,4 +265,27 @@ mod tests {
       "{schemas:?}"
     );
   }
+
+  #[tokio::test]
+  async fn documentation_lists_the_space_runs_route_and_its_schemas() {
+    let response = router()
+      .await
+      .oneshot(Request::builder().uri("/api/v1/openapi.json").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let runs = &document["paths"]["/api/v1/spaces/{id}/runs"]["get"];
+    let parameters: Vec<&str> = runs["parameters"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|p| p["name"].as_str())
+      .collect();
+    assert_eq!(parameters, ["id", "filter", "status"]);
+    let schemas = ["RunActivity", "RunTrigger", "SpaceChange"];
+    assert!(
+      schemas.iter().all(|schema| document["components"]["schemas"][schema].is_object()),
+      "{schemas:?}"
+    );
+  }
 }

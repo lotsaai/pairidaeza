@@ -6,7 +6,7 @@ use pairidaezad_storage::{AppendEvent, DeleteRunEvents, GetEventCursor, GetThrea
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{PostgresStore, SealedText, Texts};
+use super::{PostgresStore, SealedText, Texts, spelling};
 use crate::{Error, Result};
 
 /// A reply's progress, sealed under its space's keyring in the event that carries it.
@@ -132,8 +132,8 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
       } => StoredEvent::Run {
         run_id: *run.as_ref(),
         bot_id: *bot.as_ref(),
-        status: status.as_ref().to_owned(),
-        trigger: trigger.as_ref().to_owned(),
+        status: spelling::status_text(*status).to_owned(),
+        trigger: spelling::trigger_text(*trigger).to_owned(),
         failure: failure.map(|failure| failure.as_ref().to_owned()),
       },
       ThreadEvent::Progress { run, bot, text } => {
@@ -171,8 +171,8 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
       } => ThreadEvent::Run {
         run: RunId::from(run_id),
         bot: BotId::from(bot_id),
-        status: status.parse().map_err(Error::UnknownRunValue)?,
-        trigger: trigger.parse().map_err(Error::UnknownRunValue)?,
+        status: spelling::parse_status(&status)?,
+        trigger: spelling::parse_trigger(&trigger)?,
         failure: failure
           .as_deref()
           .map(str::parse::<RunFailure>)
@@ -219,8 +219,7 @@ impl<C: GenericClient + Send + Sync> EventStore for PostgresStore<C> {
   }
 
   async fn delete_run_events(&self, run: RunId, kinds: &[EventKind]) -> Result<()> {
-    let kinds: Vec<Kind> = kinds.iter().copied().map(Kind).collect();
-    let types = Texts::from(kinds.as_slice());
+    let types = Texts(kinds.iter().map(|kind| Kind(*kind).as_ref().to_owned()).collect());
     DeleteRunEvents::builder()
       .run_id(*run.as_ref())
       .event_types(&types.0)

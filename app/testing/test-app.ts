@@ -1,4 +1,4 @@
-import { type App, open as openApp, type OpenOptions } from "nsh/test";
+import { afterAll, type App, open as openApp, type OpenOptions } from "nsh/test";
 import { type Recording, Replay } from "./replay";
 
 /** The env var `name` the test task sets (.mise/lib/test-api.sh). */
@@ -16,7 +16,9 @@ export const expiredTokens = required("PAIRIDAEZA_TEST_EXPIRED_TOKENS");
 export const email = required("TEST_USER_EMAIL");
 /** Set by the browser UI task: the app's API requests are answered from the test's recording (./replay.ts). */
 const replaying = process.env.PAIRIDAEZA_TEST_REPLAY === "1";
-const replays = new WeakMap<Recording, Replay>();
+const replays = new Map<Recording, Replay>();
+// Every recording a test file replayed was sent whole by the time its tests ended.
+if (replaying) afterAll(() => replays.forEach((replay) => replay.finished()));
 
 /** `open`'s options, with the recording a browser UI test answers the app's API requests from. */
 export type TestOpenOptions = OpenOptions & { recording?: Recording };

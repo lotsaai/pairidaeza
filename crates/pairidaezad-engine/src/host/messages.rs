@@ -1,6 +1,6 @@
 use bot_runtime::{
-  BotId, BotMessage, Message, MessageId, MessageStore, Page, PersonId, PersonMessage, Quoted, Role, ThreadId, ToolExchange,
-  TranscriptEntry, Writer,
+  BotId, BotMessage, Message, MessageId, MessageStore, Page, PersonId, PersonMessage, Quoted, ThreadId, ToolExchange, TranscriptEntry,
+  Writer,
 };
 use deadpool_postgres::GenericClient;
 use futures_util::{Stream, TryStreamExt, stream};
@@ -10,10 +10,10 @@ use pairidaezad_storage::{
   ClearMessages, DeleteMessage, GetMessage, GetMessageRow, GetThreadSpace, InsertMessage, ListMessages, ListMessagesAfter, ListMessagesRow,
   MarkThreadUnread, UpdateMessageBlocks,
 };
-use protocol::MessageBlock;
+use protocol::{MessageBlock, MessageRole};
 use uuid::Uuid;
 
-use super::PostgresStore;
+use super::{PostgresStore, spelling};
 use crate::{Error, Result};
 
 /// The sealed blocks of a message, as the authenticated data names them.
@@ -180,7 +180,7 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
       .await?;
     let quoted = match (joined.reply_to_message_id, joined.reply) {
       (Some(parent), Some(reply)) => Some(Quoted {
-        role: reply.role.parse().map_err(Error::UnknownMessageRole)?,
+        role: spelling::parse_role(&reply.role)?,
         blocks: self.open_blocks(joined.space_id, parent, joined.thread_id, reply.blocks).await?,
         bot: reply.bot_id.map(BotId::from),
         author: reply.author_user_id.map(PersonId::from),
@@ -191,7 +191,7 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     Ok(TranscriptEntry {
       message: Message {
         id: MessageId::from(joined.id),
-        role: joined.role.parse().map_err(Error::UnknownMessageRole)?,
+        role: spelling::parse_role(&joined.role)?,
         thread_id: ThreadId::from(joined.thread_id),
         blocks,
         bot_id: joined.bot_id.map(BotId::from),
@@ -223,7 +223,7 @@ impl<C: GenericClient + Send + Sync> MessageStore for PostgresStore<C> {
       return Ok(None);
     }
     Ok(Some(Writer {
-      role: row.role.parse().map_err(Error::UnknownMessageRole)?,
+      role: spelling::parse_role(&row.role)?,
       bot: row.bot_id.map(BotId::from),
     }))
   }
@@ -261,7 +261,7 @@ impl<C: GenericClient + Send + Sync> MessageStore for PostgresStore<C> {
         tool_history: self.open_tools(row.space_id, row.id, row.thread_id, row.tool_history).await?,
         id: MessageId::from(row.id),
         thread_id: ThreadId::from(row.thread_id),
-        role: row.role.parse().map_err(Error::UnknownMessageRole)?,
+        role: spelling::parse_role(&row.role)?,
         bot_id: row.bot_id.map(BotId::from),
         author: row.author_user_id.map(PersonId::from),
         reply_to: row.reply_to_message_id.map(MessageId::from),
@@ -279,7 +279,7 @@ impl<C: GenericClient + Send + Sync> MessageStore for PostgresStore<C> {
     let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
     let stored = InsertMessage::builder()
       .id(id)
-      .role(Role::User.as_ref())
+      .role(spelling::role_text(MessageRole::User))
       .blocks(&sealed)
       .block_kinds(&kinds)
       .bot_id(None)
@@ -306,7 +306,7 @@ impl<C: GenericClient + Send + Sync> MessageStore for PostgresStore<C> {
     let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
     let stored = InsertMessage::builder()
       .id(id)
-      .role(Role::Bot.as_ref())
+      .role(spelling::role_text(MessageRole::Bot))
       .blocks(&sealed)
       .block_kinds(&kinds)
       .bot_id(Some(*message.bot.as_ref()))

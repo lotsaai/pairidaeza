@@ -132,62 +132,6 @@
       "role": "owner"
     }
   ],
-  "runs": [
-    {
-      "id": "run1",
-      "chatId": "019b0a00-0000-7000-8000-000000000008",
-      "botId": "019b0a00-0000-7000-8000-000000000005",
-      "status": "running",
-      "summary": "checking the Business tier notes",
-      "time": "9:55 AM",
-      "at": 1794246900000
-    },
-    {
-      "id": "run2",
-      "chatId": "019b0a00-0000-7000-8000-000000000001",
-      "botId": "019b0a00-0000-7000-8000-000000000001",
-      "status": "waiting_input",
-      "summary": "needs your OK to reply to the vendor",
-      "time": "8:32 AM",
-      "at": 1794241920000
-    },
-    {
-      "id": "run3",
-      "chatId": "019b0a00-0000-7000-8000-000000000002",
-      "botId": "019b0a00-0000-7000-8000-000000000002",
-      "status": "completed",
-      "summary": "drafted 8 replies",
-      "time": "7:14 AM",
-      "at": 1794237240000
-    },
-    {
-      "id": "run4",
-      "chatId": "019b0a00-0000-7000-8000-000000000003",
-      "botId": "019b0a00-0000-7000-8000-000000000003",
-      "status": "completed",
-      "summary": "finished Daily metrics",
-      "time": "7:00 AM",
-      "at": 1794236400000
-    },
-    {
-      "id": "run5",
-      "chatId": "019b0a00-0000-7000-8000-000000000007",
-      "botId": "019b0a00-0000-7000-8000-000000000007",
-      "status": "failed",
-      "summary": "couldn't reach the issue tracker",
-      "time": "Fri",
-      "at": 1794010200000
-    },
-    {
-      "id": "run6",
-      "chatId": "019b0a00-0000-7000-8000-000000000006",
-      "botId": "019b0a00-0000-7000-8000-000000000006",
-      "status": "cancelled",
-      "summary": "stopped before filing",
-      "time": "Yesterday",
-      "at": 1794189720000
-    }
-  ],
   "skills": [
     {
       "id": "k1",

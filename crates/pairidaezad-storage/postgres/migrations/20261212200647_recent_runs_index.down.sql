@@ -1,0 +1,1 @@
+DROP INDEX runs_space_id_completed_at;

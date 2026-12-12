@@ -1,4 +1,6 @@
-use crate::{BotId, MessageId, RunFailure, RunId, RunStatus, RunTrigger};
+use protocol::{RunState, RunTrigger};
+
+use crate::{BotId, MessageId, RunFailure, RunId};
 
 /// An entry of a thread's event log: what changed in the thread, in the order the changes committed. Followers of the thread read
 /// the log after their cursor.
@@ -16,7 +18,7 @@ pub enum ThreadEvent {
     /// The bot whose run it is.
     bot: BotId,
     /// The status it reached.
-    status: RunStatus,
+    status: RunState,
     /// What started it.
     trigger: RunTrigger,
     /// Why it failed, for a run that failed.

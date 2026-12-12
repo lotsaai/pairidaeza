@@ -14168,6 +14168,355 @@ impl<'a> ListSpaceRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
     ListSpaceRuns { space_id, statuses }
   }
 }
+pub struct GetSpaceLastSettledRow {
+  pub completed_at: Option<jiff::Timestamp>,
+}
+impl GetSpaceLastSettledRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      completed_at: row.try_get(0)?,
+    })
+  }
+}
+pub struct GetSpaceLastSettled<'a> {
+  space_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> GetSpaceLastSettled<'a> {
+  pub const QUERY: &'static str = r"SELECT completed_at FROM runs
+WHERE space_id = $1 AND status = ANY($2::text[])
+ORDER BY completed_at DESC NULLS LAST
+LIMIT 1";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> GetSpaceLastSettled<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetSpaceLastSettledRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetSpaceLastSettledRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetSpaceLastSettledRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetSpaceLastSettledRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.statuses]
+  }
+}
+impl<'a> GetSpaceLastSettled<'a> {
+  pub const fn builder() -> GetSpaceLastSettledBuilder<'a, ((), ())> {
+    GetSpaceLastSettledBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetSpaceLastSettledBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> GetSpaceLastSettledBuilder<'a, ((), Statuses)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> GetSpaceLastSettledBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceLastSettledBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> GetSpaceLastSettledBuilder<'a, (SpaceId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> GetSpaceLastSettledBuilder<'a, (SpaceId, &'a [String])> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetSpaceLastSettledBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetSpaceLastSettledBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> GetSpaceLastSettled<'a> {
+    let (space_id, statuses) = self.fields;
+    GetSpaceLastSettled { space_id, statuses }
+  }
+}
+pub struct ListActiveSpaceRunsRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub bot_name: String,
+  pub group_name: Option<String>,
+  pub status: String,
+  pub trigger: String,
+  pub changed_at: jiff::Timestamp,
+  pub task_id: uuid::Uuid,
+  pub prompt: Option<Vec<u8>>,
+  pub message_id: Option<uuid::Uuid>,
+  pub message_blocks: Option<Vec<u8>>,
+}
+impl ListActiveSpaceRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      thread_id: row.try_get(2)?,
+      bot_id: row.try_get(3)?,
+      bot_name: row.try_get(4)?,
+      group_name: row.try_get(5)?,
+      status: row.try_get(6)?,
+      trigger: row.try_get(7)?,
+      changed_at: row.try_get(8)?,
+      task_id: row.try_get(9)?,
+      prompt: row.try_get(10)?,
+      message_id: row.try_get(11)?,
+      message_blocks: row.try_get(12)?,
+    })
+  }
+}
+pub struct ListActiveSpaceRuns<'a> {
+  space_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> ListActiveSpaceRuns<'a> {
+  pub const QUERY: &'static str = r"SELECT r.id, r.space_id, r.thread_id, r.bot_id, (b.definition->>'name')::text AS bot_name, t.name AS group_name, r.status, r.trigger,
+  r.updated_at AS changed_at, r.task_id, k.prompt, m.id AS message_id, m.blocks AS message_blocks
+FROM runs r
+JOIN threads t ON t.id = r.thread_id
+JOIN bots b ON b.id = r.bot_id
+LEFT JOIN tasks k ON k.id = r.task_id AND r.trigger = 'routine'
+LEFT JOIN messages m ON m.thread_id = r.thread_id
+  AND m.id = COALESCE(r.source_message_id, (SELECT o.source_message_id FROM runs o WHERE o.id = r.retry_of_run_id))
+WHERE r.space_id = $1 AND r.status = ANY($2::text[])
+ORDER BY r.updated_at DESC, r.id DESC";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListActiveSpaceRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListActiveSpaceRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListActiveSpaceRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.space_id, &self.statuses]
+  }
+}
+impl<'a> ListActiveSpaceRuns<'a> {
+  pub const fn builder() -> ListActiveSpaceRunsBuilder<'a, ((), ())> {
+    ListActiveSpaceRunsBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListActiveSpaceRunsBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Statuses> ListActiveSpaceRunsBuilder<'a, ((), Statuses)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> ListActiveSpaceRunsBuilder<'a, (uuid::Uuid, Statuses)> {
+    let ((), statuses) = self.fields;
+    let _phantom = self._phantom;
+    ListActiveSpaceRunsBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, SpaceId> ListActiveSpaceRunsBuilder<'a, (SpaceId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> ListActiveSpaceRunsBuilder<'a, (SpaceId, &'a [String])> {
+    let (space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListActiveSpaceRunsBuilder {
+      fields: (space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListActiveSpaceRunsBuilder<'a, (uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> ListActiveSpaceRuns<'a> {
+    let (space_id, statuses) = self.fields;
+    ListActiveSpaceRuns { space_id, statuses }
+  }
+}
+pub struct ListRecentSpaceRunsRow {
+  pub id: uuid::Uuid,
+  pub space_id: uuid::Uuid,
+  pub thread_id: uuid::Uuid,
+  pub bot_id: uuid::Uuid,
+  pub bot_name: String,
+  pub group_name: Option<String>,
+  pub status: String,
+  pub trigger: String,
+  pub changed_at: jiff::Timestamp,
+  pub task_id: uuid::Uuid,
+  pub prompt: Option<Vec<u8>>,
+  pub message_id: Option<uuid::Uuid>,
+  pub message_blocks: Option<Vec<u8>>,
+}
+impl ListRecentSpaceRunsRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      id: row.try_get(0)?,
+      space_id: row.try_get(1)?,
+      thread_id: row.try_get(2)?,
+      bot_id: row.try_get(3)?,
+      bot_name: row.try_get(4)?,
+      group_name: row.try_get(5)?,
+      status: row.try_get(6)?,
+      trigger: row.try_get(7)?,
+      changed_at: row.try_get(8)?,
+      task_id: row.try_get(9)?,
+      prompt: row.try_get(10)?,
+      message_id: row.try_get(11)?,
+      message_blocks: row.try_get(12)?,
+    })
+  }
+}
+pub struct ListRecentSpaceRuns<'a> {
+  chat_limit: i64,
+  space_id: uuid::Uuid,
+  statuses: &'a [String],
+}
+impl<'a> ListRecentSpaceRuns<'a> {
+  pub const QUERY: &'static str = r"WITH latest AS (
+  SELECT DISTINCT ON (x.thread_id) x.id, x.space_id, x.thread_id, x.bot_id, x.task_id, x.status, x.trigger, x.source_message_id,
+    x.retry_of_run_id, COALESCE(x.completed_at, x.updated_at) AS changed_at, x.updated_at
+  FROM runs x
+  WHERE x.space_id = $2 AND x.status = ANY($3::text[])
+  ORDER BY x.thread_id, COALESCE(x.completed_at, x.updated_at) DESC, x.updated_at DESC, x.id DESC
+)
+SELECT r.id, r.space_id, r.thread_id, r.bot_id, (b.definition->>'name')::text AS bot_name, t.name AS group_name, r.status, r.trigger,
+  r.changed_at, r.task_id, k.prompt, m.id AS message_id, m.blocks AS message_blocks
+FROM latest r
+JOIN threads t ON t.id = r.thread_id
+JOIN bots b ON b.id = r.bot_id
+LEFT JOIN tasks k ON k.id = r.task_id AND r.trigger = 'routine'
+LEFT JOIN messages m ON m.thread_id = r.thread_id
+  AND m.id = COALESCE(r.source_message_id, (SELECT o.source_message_id FROM runs o WHERE o.id = r.retry_of_run_id))
+ORDER BY r.changed_at DESC, r.updated_at DESC, r.id DESC
+LIMIT $1::bigint";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> ListRecentSpaceRuns<'a> {
+  pub async fn query_stream(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::RowStream, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let st = client.query_raw(&stmt, self.as_params()).await?;
+    Ok(st)
+  }
+  pub async fn query_many(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Vec<ListRecentSpaceRunsRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let rows = client.query(&stmt, &self.as_params()).await?;
+    rows.into_iter().map(|r| ListRecentSpaceRunsRow::from_row(&r)).collect()
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 3] {
+    [&self.chat_limit, &self.space_id, &self.statuses]
+  }
+}
+impl<'a> ListRecentSpaceRuns<'a> {
+  pub const fn builder() -> ListRecentSpaceRunsBuilder<'a, ((), (), ())> {
+    ListRecentSpaceRunsBuilder {
+      fields: ((), (), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct ListRecentSpaceRunsBuilder<'a, Fields = ((), (), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, SpaceId, Statuses> ListRecentSpaceRunsBuilder<'a, ((), SpaceId, Statuses)> {
+  pub fn chat_limit(self, chat_limit: i64) -> ListRecentSpaceRunsBuilder<'a, (i64, SpaceId, Statuses)> {
+    let ((), space_id, statuses) = self.fields;
+    let _phantom = self._phantom;
+    ListRecentSpaceRunsBuilder {
+      fields: (chat_limit, space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ChatLimit, Statuses> ListRecentSpaceRunsBuilder<'a, (ChatLimit, (), Statuses)> {
+  pub fn space_id(self, space_id: uuid::Uuid) -> ListRecentSpaceRunsBuilder<'a, (ChatLimit, uuid::Uuid, Statuses)> {
+    let (chat_limit, (), statuses) = self.fields;
+    let _phantom = self._phantom;
+    ListRecentSpaceRunsBuilder {
+      fields: (chat_limit, space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a, ChatLimit, SpaceId> ListRecentSpaceRunsBuilder<'a, (ChatLimit, SpaceId, ())> {
+  pub fn statuses(self, statuses: &'a [String]) -> ListRecentSpaceRunsBuilder<'a, (ChatLimit, SpaceId, &'a [String])> {
+    let (chat_limit, space_id, ()) = self.fields;
+    let _phantom = self._phantom;
+    ListRecentSpaceRunsBuilder {
+      fields: (chat_limit, space_id, statuses),
+      _phantom,
+    }
+  }
+}
+impl<'a> ListRecentSpaceRunsBuilder<'a, (i64, uuid::Uuid, &'a [String])> {
+  pub fn build(self) -> ListRecentSpaceRuns<'a> {
+    let (chat_limit, space_id, statuses) = self.fields;
+    ListRecentSpaceRuns {
+      chat_limit,
+      space_id,
+      statuses,
+    }
+  }
+}
 pub struct GetThreadSpaceRow {
   pub space_id: uuid::Uuid,
 }

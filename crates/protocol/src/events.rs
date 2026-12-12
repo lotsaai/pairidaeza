@@ -1,4 +1,4 @@
-//! HTTP representations of a chat's live events and a space's chat activity: what a client following them receives as runs work.
+//! HTTP representations of a chat's live events and a space's runs: what a client following them receives as runs work.
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -149,20 +149,78 @@ pub struct EventsQuery {
   pub after: i64,
 }
 
-/// What a space's chat list shows of one chat: its bots' runs that work or wait, its newest words and whether the reader has read it.
+/// What started a run.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RunTrigger {
+  /// A person's message.
+  User,
+  /// A routine's schedule, or a person running it now.
+  Routine,
+  /// Messages that waited for the run before it to end.
+  Resume,
+  /// A person's reaction to a message.
+  Reaction,
+  /// The bot's creation, which introduces it.
+  Created,
+}
+
+/// Which runs of a space to list: those that work or wait, or each chat's latest settled run.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RunsFilter {
+  /// Runs that are queued, starting, running or waiting on a person, newest change first.
+  Active,
+  /// Each chat's latest completed, failed or cancelled run, newest first, for the 20 chats that settled last.
+  Recent,
+}
+
+/// Which runs of a space to list.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct RunsQuery {
+  /// The runs that work or wait, or the latest settled ones.
+  pub filter: RunsFilter,
+  /// Only runs in this status; a status the filter does not list answers no runs.
+  #[serde(default)]
+  pub status: Option<RunState>,
+}
+
+/// A run as a space's Activity lists it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ChatActivity {
-  /// The chat.
-  pub chat_id: String,
-  /// Its runs that work or wait on a person.
-  pub runs: Vec<RunUpdate>,
-  /// Its newest words, on one line.
-  pub preview: String,
-  /// When they were written, as an RFC 3339 timestamp; empty before the first.
-  pub time: String,
-  /// Whether the reader has not read it.
-  pub unread: bool,
+pub struct RunActivity {
+  /// The run's identifier.
+  pub run_id: String,
+  /// The bot running it.
+  pub bot_id: String,
+  /// The bot's name.
+  pub bot_name: String,
+  /// The group chat it runs in; absent in the bot's own chat.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group_id: Option<String>,
+  /// The group chat's name; absent in the bot's own chat.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group_name: Option<String>,
+  /// The chat it runs in.
+  pub thread_id: String,
+  /// Where it is now.
+  pub status: RunState,
+  /// What started it.
+  pub trigger: RunTrigger,
+  /// What it was asked, on one line, at most 120 characters; empty for a bot's introduction.
+  pub prompt_snippet: String,
+  /// When it last changed, RFC 3339: when it settled, for a settled run.
+  pub updated_at: String,
+}
+
+/// What changed in a space, as its change stream signals it: the client reads what it shows of that kind again.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SpaceChange {
+  /// A run of the space changed status.
+  Runs,
 }
 
 #[cfg(test)]

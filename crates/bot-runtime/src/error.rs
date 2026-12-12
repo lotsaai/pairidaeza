@@ -32,24 +32,6 @@ pub enum Error {
     /// The rejected text.
     id: String,
   },
-  /// Text that names no message role.
-  #[error("{role:?} is not a message role")]
-  Role {
-    /// The rejected text.
-    role: String,
-  },
-  /// Text that names no run status.
-  #[error("{status:?} is not a run status")]
-  RunStatus {
-    /// The rejected text.
-    status: String,
-  },
-  /// Text that names no run trigger.
-  #[error("{trigger:?} is not a run trigger")]
-  RunTrigger {
-    /// The rejected text.
-    trigger: String,
-  },
   /// Text that names no run failure.
   #[error("{failure:?} is not a run failure")]
   RunFailure {

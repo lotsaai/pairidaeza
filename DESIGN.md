@@ -83,6 +83,10 @@ Feature stores own domain state in private signals and expose reads and async co
 | A reply of tool steps expands or folds | The chevron turns, 200ms (`Disclosure`) | Instant |
 | A routine's schedule changes preset (Repeats) | The preset's own fields swap in place: none, it is the person's choice and the fields are read where they appear | Same |
 | Save, Create routine or Run now is pending | The control's pending state above ("Saving…", "Starting…") | As above |
-| A run of a routine works or waits in its history | A `Spinner` in the run's icon slot until its status changes; the history reads again as the chat hears of the run | The spinner holds still |
+| A run of a routine works or waits in its history | None: its status text changes at once; the history reads again as the chat hears of the run | Same |
 | The Active switch moves | The thumb moves at once; a refusal moves it back and shows the server's reason under it | Same |
 | Open message on a routine's run | The chat's list scrolls to the message, animated (`scrollToIndex`); on a phone the chat comes forward as navigating back does | The list jumps |
+| A bot works on a run in Activity | A ring turns around its face (NSH's native `spin`, 1200ms per turn, linear, 30 Hz) until the run settles or waits | The ring holds still |
+| An Activity section folds or unfolds | The chevron swaps and the rows show or go at once: the header's count already says what is there | Same |
+| The space's runs change | Rows move between sections at once as both lists are read again; nothing plays for a change the person did not make | Same |
+| Stop is pending in a chat | The control's pending state above ("Stopping…") | As above |

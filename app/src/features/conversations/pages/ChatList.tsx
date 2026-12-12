@@ -1,4 +1,5 @@
-// The chats: the desktop sidebar and the phone's first page. Its list shows chats by space and section, or Activity: what the bots are doing.
+// The chats: the desktop sidebar and the phone's first page. Its list shows chats by space and section, or Activity: what the bots are
+// doing. It reads the space's runs while it shows: Activity lists them, and chat rows show their work line.
 import { batch, cleanup, computed, effect, keymap, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 
@@ -11,8 +12,9 @@ import { ActivityList, appliedFilterCount, FilterToggle } from "../components/ac
 import { CreateMenu } from "../components/CreateMenu";
 import { moveRow, Roster } from "../components/roster";
 import { Shelves } from "../components/shelves";
-import { activityFilters, activityMode, filtersExpanded, focusedRowId, query, searchOpen } from "../sidebar";
+import { activityFilters, activityMode, filtersExpanded, focusedRowId, query, searchOpen, setActivityMode } from "../sidebar";
 import { useSnoozeClock } from "../state";
+import { useSpaceRuns } from "../activity-state";
 
 /** The field shows while opened, while text or filters are in it, or while the filter fields are out (Activity). */
 const searchShown = computed(
@@ -49,6 +51,8 @@ function Header() {
         onPress={() => {
           if (searchShown()) return closeSearch();
           if (rail()) expand();
+          // A phone's Activity has no search: Search looks for chats.
+          if (!wide() && activityMode()) setActivityMode(false);
           searchOpen.set(true);
         }}
       />
@@ -58,7 +62,7 @@ function Header() {
         selected={activityMode()}
         onPress={() => {
           if (rail()) expand();
-          activityMode.update((on) => !on);
+          setActivityMode(!activityMode());
         }}
       />
       <If when={wide()}>
@@ -89,7 +93,7 @@ function SearchField() {
         variant="compact"
         class="flex-1"
       />
-      <If when={activityMode()}>
+      <If when={activityMode() && wide()}>
         <FilterToggle />
       </If>
     </View>
@@ -99,6 +103,10 @@ function SearchField() {
 export function ChatList() {
   useSnoozeClock();
   useChatNavigation();
+  useSpaceRuns(currentSpaceId, () => {
+    const status = activityFilters().status;
+    return status === "all" ? undefined : status;
+  });
   // Escape closes the search field while it shows, even from inside it.
   effect(() => {
     if (searchShown()) cleanup(keymap.bind("escape", closeSearch, { when: "always" }));

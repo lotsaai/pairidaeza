@@ -8,13 +8,16 @@ use std::{
   result::Result as StdResult,
 };
 
-use bot_runtime::{BotId, Error, PersonId, Result, Role, RunFailure, RunId, RunStatus, RunSummary, RunTrigger, TranscriptEntry};
-use protocol::{MessageAuthor, MessageBlock, ReplyPreview, RunState, RunUpdate, ThreadMessage};
+use bot_runtime::{ActivityRun, BotId, Error, PersonId, Result, RunFailure, RunId, RunSummary, TranscriptEntry};
+use protocol::{MessageAuthor, MessageBlock, MessageRole, ReplyPreview, RunActivity, RunState, RunTrigger, RunUpdate, ThreadMessage};
 
-use crate::turn::Heard;
+use crate::{rules, turn::Heard};
 
 /// How many characters a reply's preview of the message it answers keeps.
 const REPLY_PREVIEW_CHARS: usize = 200;
+
+/// How many characters Activity keeps of what a run was asked.
+const PROMPT_SNIPPET_CHARS: usize = 120;
 
 /// A host's answer, with its failure as the runtime's.
 pub(crate) trait Hosted<T> {
@@ -38,8 +41,8 @@ pub(crate) struct ReadBy<'a> {
 
 impl ReadBy<'_> {
   /// Whether a message is the reader's: a user's message that the reader wrote.
-  fn is_mine(&self, role: Role, author: Option<&PersonId>) -> bool {
-    role == Role::User && author == Some(self.person)
+  fn is_mine(&self, role: MessageRole, author: Option<&PersonId>) -> bool {
+    role == MessageRole::User && author == Some(self.person)
   }
 }
 
@@ -62,14 +65,14 @@ impl TryFrom<ReadBy<'_>> for ThreadMessage {
     Ok(Self {
       id: message.id.to_string(),
       thread_id: message.thread_id.to_string(),
-      role: message.role.into(),
+      role: message.role,
       mine,
       author: author(message.author, author_name),
       blocks: message.blocks,
       bot_id: message.bot_id.map(|bot| bot.to_string()),
       reply_to_message_id: message.reply_to.map(|id| id.to_string()),
       reply_preview: quoted.map(|quoted| ReplyPreview {
-        role: quoted.role.into(),
+        role: quoted.role,
         bot_id: quoted.bot.map(|bot| bot.to_string()),
         mine: quoted_mine,
         author: author(quoted.author, quoted.author_name),
@@ -86,12 +89,43 @@ struct Snippet<'a>(&'a [MessageBlock]);
 impl Display for Snippet<'_> {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
     let words = self.0.iter().find_map(MessageBlock::spoken).unwrap_or_default();
+    Line(words, REPLY_PREVIEW_CHARS).fmt(f)
+  }
+}
+
+/// Words on one line, cut to `.1` characters with an ellipsis.
+struct Line<'a>(&'a str, usize);
+
+impl Display for Line<'_> {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    let Self(words, max) = *self;
     let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() <= REPLY_PREVIEW_CHARS {
+    if line.chars().count() <= max {
       return f.write_str(&line);
     }
-    let cut: String = line.chars().take(REPLY_PREVIEW_CHARS.saturating_sub(1)).collect();
+    let cut: String = line.chars().take(max.saturating_sub(1)).collect();
     write!(f, "{cut}…")
+  }
+}
+
+/// A run as a space's Activity lists it.
+pub(crate) struct Listed(pub(crate) ActivityRun);
+
+impl From<Listed> for RunActivity {
+  fn from(Listed(run): Listed) -> Self {
+    let group = run.group_name.is_some();
+    Self {
+      run_id: run.id.to_string(),
+      bot_id: run.bot.to_string(),
+      bot_name: run.bot_name,
+      group_id: group.then(|| run.thread.to_string()),
+      group_name: run.group_name,
+      thread_id: run.thread.to_string(),
+      status: run.status,
+      trigger: run.trigger,
+      prompt_snippet: Line(&run.prompt, PROMPT_SNIPPET_CHARS).to_string(),
+      updated_at: run.changed_at.to_string(),
+    }
   }
 }
 
@@ -108,9 +142,9 @@ impl Said {
       quoted,
     } = self.0;
     let author = match message.role {
-      Role::User => author_name.filter(|_| message.author.is_some()),
-      Role::Bot => message.bot_id.as_ref().and_then(|id| names.get(id)).cloned(),
-      Role::System => None,
+      MessageRole::User => author_name.filter(|_| message.author.is_some()),
+      MessageRole::Bot => message.bot_id.as_ref().and_then(|id| names.get(id)).cloned(),
+      MessageRole::System => None,
     };
     Heard {
       message,
@@ -128,7 +162,7 @@ pub(crate) struct Shown {
   /// Its bot.
   pub(crate) bot: BotId,
   /// Its status.
-  pub(crate) status: RunStatus,
+  pub(crate) status: RunState,
   /// What started it.
   pub(crate) trigger: RunTrigger,
   /// Why it failed last, while it has failed.
@@ -152,10 +186,10 @@ impl From<Shown> for RunUpdate {
     Self {
       id: run.id.to_string(),
       bot_id: run.bot.to_string(),
-      status: RunState::from(run.status),
-      working: run.status.is_working(),
-      waiting_on_user: run.status.is_waiting_on_user(),
-      error: (run.status == RunStatus::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(run.trigger)),
+      status: run.status,
+      working: rules::is_working(run.status),
+      waiting_on_user: rules::is_waiting_on_user(run.status),
+      error: (run.status == RunState::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(rules::is_retryable(run.trigger))),
     }
   }
 }

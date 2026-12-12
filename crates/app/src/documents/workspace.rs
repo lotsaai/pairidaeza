@@ -1,5 +1,5 @@
-//! The `workspace` namespace document (chats, spaces, bots and the rest) and the answers of the bot and routine endpoints,
-//! decoded from the server's JSON.
+//! The `workspace` namespace document (chats, spaces, bots and the rest) and the answers of the bot, routine and space runs
+//! endpoints, decoded from the server's JSON.
 
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -268,48 +268,50 @@ pub struct Page {
   pub markdown: String,
 }
 
-/// Where a run stands.
+/// What started a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum RunStatus {
-  /// Waiting to start.
-  Queued,
-  /// Working.
-  Running,
-  /// Waiting for the user's answer.
-  #[prop(rename = "waiting_input")]
-  #[serde(rename = "waiting_input")]
-  WaitingInput,
-  /// Waiting for the user to take over the computer.
-  #[prop(rename = "waiting_takeover")]
-  #[serde(rename = "waiting_takeover")]
-  WaitingTakeover,
-  /// Done.
-  Completed,
-  /// Ended with an error.
-  Failed,
-  /// Stopped by the user.
-  Cancelled,
+pub enum RunTrigger {
+  /// A person's message.
+  User,
+  /// A routine's schedule, or a person running it now.
+  Routine,
+  /// Messages that waited for the run before it to end.
+  Resume,
+  /// A person's reaction to a message.
+  Reaction,
+  /// The bot's creation, which introduces it.
+  Created,
 }
 
-/// One piece of a bot's work, as Activity lists it.
+/// A run as `/api/v1/spaces/{id}/runs` lists it for Activity.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Run {
+pub struct RunActivity {
   /// The run's identity.
-  pub id: String,
-  /// The chat it belongs to.
-  pub chat_id: String,
-  /// The bot doing it.
+  pub run_id: String,
+  /// The bot running it.
   pub bot_id: String,
-  /// Where it stands.
-  pub status: RunStatus,
-  /// What it is about.
-  pub summary: String,
-  /// When it started, as the list shows it.
-  pub time: String,
-  /// Last change, ms: dates filter on it, and queued or waiting work this old counts as stuck.
-  pub at: u64,
+  /// The bot's name.
+  pub bot_name: String,
+  /// The group chat it runs in; absent in the bot's own chat.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group_id: Option<String>,
+  /// The group chat's name; absent in the bot's own chat.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group_name: Option<String>,
+  /// The chat it runs in.
+  pub thread_id: String,
+  /// Where it is now.
+  pub status: RunState,
+  /// What started it.
+  pub trigger: RunTrigger,
+  /// What it was asked, on one line; empty for a bot's introduction.
+  pub prompt_snippet: String,
+  /// When it last changed, RFC 3339: when it settled, for a settled run.
+  pub updated_at: String,
 }
 
 /// How the app is coloured.
@@ -509,8 +511,6 @@ pub struct WorkspaceState {
   pub spaces: Vec<Space>,
   /// Every organization.
   pub organizations: Vec<Organization>,
-  /// Every run, newest first.
-  pub runs: Vec<Run>,
   /// Every skill.
   pub skills: Vec<Skill>,
   /// Every artifact.
@@ -571,6 +571,18 @@ impl BotDecoder {
 
   /// Decodes `text` as a page of a routine's runs, newest first (`/api/v1/routines/{id}/runs`).
   pub fn routine_runs(text: String) -> Result<Vec<RoutineRun>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+}
+
+/// Decodes what the space runs endpoint answers with.
+#[module]
+pub struct ActivityDecoder;
+
+#[module]
+impl ActivityDecoder {
+  /// Decodes `text` as a space's runs (`/api/v1/spaces/{id}/runs`).
+  pub fn runs(text: String) -> Result<Vec<RunActivity>, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }

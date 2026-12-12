@@ -254,6 +254,50 @@ SELECT thread_id, id, bot_id, status, error, error_kind, trigger, user_id FROM r
 WHERE space_id = sqlc.arg(space_id) AND status = ANY(sqlc.arg(statuses)::text[])
 ORDER BY created_at;
 
+-- When a space's latest run in one of `statuses` settled: a run that started and settled between two reads of the space's runs that
+-- work or wait still moves it.
+-- name: GetSpaceLastSettled :one
+SELECT completed_at FROM runs
+WHERE space_id = sqlc.arg(space_id) AND status = ANY(sqlc.arg(statuses)::text[])
+ORDER BY completed_at DESC NULLS LAST
+LIMIT 1;
+
+-- A space's runs in one of `statuses`, newest change first, as Activity lists them: each with its bot's name, its group's name in a
+-- group thread, a routine's sealed instruction for a routine's run, and the sealed words of the message it answers (a retry's, the
+-- message the run it tries again answered).
+-- name: ListActiveSpaceRuns :many
+SELECT r.id, r.space_id, r.thread_id, r.bot_id, (b.definition->>'name')::text AS bot_name, t.name AS group_name, r.status, r.trigger,
+  r.updated_at AS changed_at, r.task_id, k.prompt, m.id AS message_id, m.blocks AS message_blocks
+FROM runs r
+JOIN threads t ON t.id = r.thread_id
+JOIN bots b ON b.id = r.bot_id
+LEFT JOIN tasks k ON k.id = r.task_id AND r.trigger = 'routine'
+LEFT JOIN messages m ON m.thread_id = r.thread_id
+  AND m.id = COALESCE(r.source_message_id, (SELECT o.source_message_id FROM runs o WHERE o.id = r.retry_of_run_id))
+WHERE r.space_id = sqlc.arg(space_id) AND r.status = ANY(sqlc.arg(statuses)::text[])
+ORDER BY r.updated_at DESC, r.id DESC;
+
+-- Each thread's latest run of a space in one of `statuses`, latest settled first, for the `chat_limit` threads that settled last, as
+-- Activity lists them (the columns of ListActiveSpaceRuns, the time it settled as its change).
+-- name: ListRecentSpaceRuns :many
+WITH latest AS (
+  SELECT DISTINCT ON (x.thread_id) x.id, x.space_id, x.thread_id, x.bot_id, x.task_id, x.status, x.trigger, x.source_message_id,
+    x.retry_of_run_id, COALESCE(x.completed_at, x.updated_at) AS changed_at, x.updated_at
+  FROM runs x
+  WHERE x.space_id = sqlc.arg(space_id) AND x.status = ANY(sqlc.arg(statuses)::text[])
+  ORDER BY x.thread_id, COALESCE(x.completed_at, x.updated_at) DESC, x.updated_at DESC, x.id DESC
+)
+SELECT r.id, r.space_id, r.thread_id, r.bot_id, (b.definition->>'name')::text AS bot_name, t.name AS group_name, r.status, r.trigger,
+  r.changed_at, r.task_id, k.prompt, m.id AS message_id, m.blocks AS message_blocks
+FROM latest r
+JOIN threads t ON t.id = r.thread_id
+JOIN bots b ON b.id = r.bot_id
+LEFT JOIN tasks k ON k.id = r.task_id AND r.trigger = 'routine'
+LEFT JOIN messages m ON m.thread_id = r.thread_id
+  AND m.id = COALESCE(r.source_message_id, (SELECT o.source_message_id FROM runs o WHERE o.id = r.retry_of_run_id))
+ORDER BY r.changed_at DESC, r.updated_at DESC, r.id DESC
+LIMIT sqlc.arg(chat_limit)::bigint;
+
 -- The space a thread belongs to.
 -- name: GetThreadSpace :one
 SELECT space_id FROM threads WHERE id = sqlc.arg(thread_id);

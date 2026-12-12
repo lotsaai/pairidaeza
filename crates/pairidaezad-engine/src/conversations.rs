@@ -3,7 +3,10 @@
 
 use bot_runtime::{MessageId, RunId, Runtime, Sent, SpaceId, ThreadId};
 use futures_util::{Stream, TryStreamExt};
-use protocol::{AnswerAsk, Chat, ChatActivity, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
+use protocol::{
+  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunsQuery, SendMessage, SpaceChange,
+  ThreadMessage,
+};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -85,21 +88,21 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(self.runtime.page(caller, &thread, query).await?)
   }
 
-  /// What the caller's chat list shows of each of their chats in a space: runs that work or wait, newest words, unread.
+  /// The runs of a space its Activity lists, as `query` asks: those that work or wait, or each chat's latest settled run.
   ///
   /// # Errors
-  /// Returns an unknown-identifier error for a space identifier that is not a UUID, or a database, decryption or stored-data error.
-  pub async fn activity(&self, caller: &Identity, space_id: &str) -> Result<Vec<ChatActivity>> {
+  /// Returns an unknown-identifier error for a space identifier that is not a UUID, not found for a space the caller is not a member
+  /// of, or a database, decryption or stored-data error.
+  pub async fn activity(&self, caller: &Identity, space_id: &str, query: &RunsQuery) -> Result<Vec<RunActivity>> {
     let space: SpaceId = space_id.parse().map_err(Error::UnknownId)?;
-    Ok(self.runtime.activity(caller, &space).await?)
+    Ok(self.runtime.activity(caller, &space, query).await?)
   }
 
-  /// The activity of every chat of a space the caller sees, then each chat's again whenever its log gains an event. The stream ends
-  /// when the reader stops polling it.
+  /// A change each time a run of a space changes status. The stream ends when the reader stops polling it.
   ///
   /// # Errors
-  /// Returns a database or stored-data error; the stream yields them too.
-  pub async fn space_events(&self, caller: &Identity, space_id: &str) -> Result<impl Stream<Item = Result<ChatActivity>> + Send + use<R>> {
+  /// Returns not found for a space the caller is not a member of, or a database or stored-data error; the stream yields them too.
+  pub async fn space_events(&self, caller: &Identity, space_id: &str) -> Result<impl Stream<Item = Result<SpaceChange>> + Send + use<R>> {
     let space: SpaceId = space_id.parse().map_err(Error::UnknownId)?;
     Ok(self.runtime.space_events(caller, &space).await?.map_err(Error::from))
   }

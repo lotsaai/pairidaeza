@@ -1,5 +1,5 @@
 import { batch, cleanup, type InitializedResource, type Resource, resource, signal } from "nsh";
-import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type RoutineRun, type Run } from "pairidaeza/native";
+import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type RoutineRun } from "pairidaeza/native";
 import { RequestError, send, sessionUser, type User } from "../../lib/auth";
 import { workspace } from "../../lib/fixtures";
 import { changeChats, chats, takeCurrentChats } from "../../lib/sidebar";
@@ -8,7 +8,7 @@ import { artifactsWithout, showArtifacts } from "../artifacts";
 import { currentSpaceId } from "../spaces";
 import { type Bot, type BotDefinition, definition, newDefinition } from "./definition";
 
-export type { Page, Routine, RoutineRun, Run } from "pairidaeza/native";
+export type { Page, Routine, RoutineRun } from "pairidaeza/native";
 export type { Bot, BotDefinition, ComputerMode } from "./definition";
 
 /** Group chats hold this many bots. */
@@ -30,13 +30,12 @@ interface BotWrite {
 }
 const botWrites = new Map<string, BotWrite>();
 
-// Pages and runs remain in the fixture document.
+// Pages remain in the fixture document.
 /** The bot read while someone is signed in (`useBots`); none while signed out. */
 const botsRead = signal<InitializedResource<Bot[]> | null>(null);
 const bots = (): Bot[] => botsRead()?.() ?? [];
 const updateBots = (update: (all: Bot[]) => Bot[]) => botsRead()?.mutate(update(bots()));
 const pages = signal<Page[]>([]);
-const runs = signal<Run[]>([]);
 /** Bots whose deletion is on its way: their rows dim until the server answers. */
 const deleting = signal<ReadonlySet<string>>(new Set());
 /** Why a bot's last save failed, by bot id; a bot saved since has no entry. */
@@ -78,10 +77,8 @@ export const refreshBots = () => botsRead()?.refetch();
 
 /** Takes fixture-backed bot documents from the workspace. */
 export function loadBotDocuments(bootstrap: Bootstrap): void {
-  const state = bootstrap.documents.workspace.state;
   if (!workspace.load(bootstrap.user.id, bootstrap.documents.workspace)) return;
-  pages.set(state.pages);
-  runs.set(state.runs);
+  pages.set(bootstrap.documents.workspace.state.pages);
 }
 
 /** One bot, or undefined (tracked where read). */
@@ -95,9 +92,6 @@ export const allBots = () => bots();
 
 /** Every page (tracked where read). */
 export const allPages = () => pages();
-
-/** Every run, newest first (tracked where read). */
-export const allRuns = () => runs();
 
 /** Whether a bot's deletion is on its way (tracked where read). */
 export const isDeleting = (id: string) => deleting().has(id);
@@ -199,7 +193,7 @@ export function saveBotAgain(id: string): Promise<void> {
   return write ? startBotWrite(id, write) : Promise.resolve();
 }
 
-/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, runs, pages and files; the server deletes its
+/** Deletes a bot on its endpoint, then what belongs to it: its own chat, messages, pages and files; the server deletes its runs and
  * routines. The server takes the bot out of groups and dissolves one left under two bots. Bots it created stay. The default bot
  * cannot be deleted. Its row dims until the server answers. */
 export async function deleteBot(id: string): Promise<void> {
@@ -219,27 +213,15 @@ export async function deleteBot(id: string): Promise<void> {
     const kept = new Set(current.map((c) => c.id));
     const gone = new Set(before.filter((c) => !kept.has(c.id)).map((c) => c.id));
     forgetTranscripts(gone);
-    const next = {
-      runs: runs().filter((r) => r.botId !== id && !gone.has(r.chatId)),
-      pages: pages().filter((p) => p.botId !== id),
-      artifacts: artifactsWithout(id),
-    };
+    const next = { pages: pages().filter((p) => p.botId !== id), artifacts: artifactsWithout(id) };
     await workspace.patch(next);
     batch(() => {
-      runs.set(next.runs);
       pages.set(next.pages);
       showArtifacts(next.artifacts);
     });
   } finally {
     deleting.update((ids) => new Set([...ids].filter((other) => other !== id)));
   }
-}
-
-/** Takes the runs filed under a deleted group chat. */
-export async function forgetRunsOfChat(chatId: string): Promise<void> {
-  const next = runs().filter((r) => r.chatId !== chatId);
-  await workspace.patch({ runs: next });
-  runs.set(next);
 }
 
 /** What a person sets on a routine: the body of its create and of its revisioned save. */
@@ -373,13 +355,16 @@ export async function deleteRoutine(id: string): Promise<void> {
   changeRoutines(routine.botId, (all) => all.filter((r) => r.id !== id));
 }
 
-/** A page of a routine's runs, newest first: the newest, or those older than the run `before`. */
+/** How many runs the first page of a routine's history holds; older pages hold `ROUTINE_RUNS_PAGE`. */
+export const ROUTINE_RUNS_FIRST_PAGE = 5;
+
+/** How many runs an older page of a routine's history holds. */
+export const ROUTINE_RUNS_PAGE = 20;
+
+/** A page of a routine's runs, newest first: the newest few, or a fuller page of those older than the run `before`. */
 export async function routineRuns(id: string, before: string | null, abort?: AbortSignal): Promise<RoutineRun[]> {
-  const query = `limit=${ROUTINE_RUNS_PAGE}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  const query = before ? `limit=${ROUTINE_RUNS_PAGE}&before=${encodeURIComponent(before)}` : `limit=${ROUTINE_RUNS_FIRST_PAGE}`;
   const response = await send(`${routinePath(id)}/runs?${query}`, "GET", undefined, abort);
   if (!response.ok) throw new RequestError("http", response.status);
   return BotDecoder.routineRuns(await response.text());
 }
-
-/** How many runs a page of a routine's history holds. */
-export const ROUTINE_RUNS_PAGE = 20;

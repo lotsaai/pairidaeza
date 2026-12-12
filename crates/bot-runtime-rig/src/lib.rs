@@ -14,6 +14,7 @@ mod reasoning;
 mod recorded;
 mod reply;
 mod routines;
+mod rules;
 mod run;
 mod runtime;
 mod schedule;

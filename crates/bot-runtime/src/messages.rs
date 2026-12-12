@@ -1,7 +1,4 @@
-use std::{
-  fmt::{self, Display, Formatter},
-  str::FromStr,
-};
+use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
 use protocol::{MessageBlock, MessageRole};
@@ -57,61 +54,6 @@ impl Display for MessageId {
   }
 }
 
-/// Who wrote a message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-  /// A person.
-  User,
-  /// A bot.
-  Bot,
-  /// The application.
-  System,
-}
-
-impl AsRef<str> for Role {
-  /// The role as stored.
-  fn as_ref(&self) -> &str {
-    match self {
-      Self::User => "user",
-      Self::Bot => "bot",
-      Self::System => "system",
-    }
-  }
-}
-
-impl FromStr for Role {
-  type Err = Error;
-
-  fn from_str(role: &str) -> Result<Self> {
-    match role {
-      "user" => Ok(Self::User),
-      "bot" => Ok(Self::Bot),
-      "system" => Ok(Self::System),
-      _ => Err(Error::Role { role: role.to_owned() }),
-    }
-  }
-}
-
-impl From<Role> for MessageRole {
-  fn from(role: Role) -> Self {
-    match role {
-      Role::User => Self::User,
-      Role::Bot => Self::Bot,
-      Role::System => Self::System,
-    }
-  }
-}
-
-impl From<MessageRole> for Role {
-  fn from(role: MessageRole) -> Self {
-    match role {
-      MessageRole::User => Self::User,
-      MessageRole::Bot => Self::Bot,
-      MessageRole::System => Self::System,
-    }
-  }
-}
-
 /// One message of a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -120,7 +62,7 @@ pub struct Message {
   /// The conversation it belongs to.
   pub thread_id: ThreadId,
   /// Who wrote it.
-  pub role: Role,
+  pub role: MessageRole,
   /// What it says.
   pub blocks: Vec<MessageBlock>,
   /// The bot that wrote it, while the bot exists.
@@ -165,14 +107,5 @@ mod tests {
   fn identifiers_sort_in_the_order_they_were_made() {
     let at = |seconds| MessageId::from(Uuid::new_v7(Timestamp::from_unix(NoContext, seconds, 0)));
     assert!(at(1_700_000_000) < at(1_700_000_001));
-  }
-
-  #[test]
-  fn roles_round_trip_through_their_stored_text() {
-    for role in [Role::User, Role::Bot, Role::System] {
-      assert_eq!(role.as_ref().parse::<Role>().expect("a stored role"), role);
-      assert_eq!(Role::from(MessageRole::from(role)), role);
-    }
-    assert!(matches!("admin".parse::<Role>(), Err(Error::Role { role }) if role == "admin"));
   }
 }
