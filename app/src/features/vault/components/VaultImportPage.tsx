@@ -21,7 +21,7 @@ export function VaultImportPage(props: {
   csv: VaultCsv;
   saved: readonly VaultItem[];
   onImport: (rows: VaultImportRow[]) => Promise<VaultImportResult>;
-  failureText: () => string;
+  failureText: <T>(error: T) => string;
   onBack: () => void;
 }) {
   // Planned against the list as it is, and kept as sent: the list then refreshes with the imported logins.
@@ -58,9 +58,9 @@ export function VaultImportPage(props: {
     sent.set(current);
     try {
       result.set(await props.onImport(current.rows));
-    } catch {
+    } catch (caught) {
       sent.set(undefined);
-      error.set(props.failureText());
+      error.set(props.failureText(caught));
     } finally {
       busy.set(false);
     }

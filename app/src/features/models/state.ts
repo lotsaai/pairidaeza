@@ -1,15 +1,19 @@
-// The account Models page's data and form state: rakazo's use-model-settings.ts / use-model-connection-form.ts, over the `models` document.
-import { computed, signal } from "nsh";
+// The account Models page's data and form state: rakazo's use-model-settings.ts / use-model-connection-form.ts, over the server's
+// model routes (catalog, connections and roles, each connection's listed models, probe, sign-in).
+import { batch, cleanup, computed, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { failureText } from "../../components/FailureNote";
-import { send } from "../../lib/auth";
-import { mockDocument } from "../../lib/fixtures";
+import { RequestError, send } from "../../lib/auth";
 import type { HeaderRow } from "./components/ModelHeadersEditor";
 import type {
-  Bootstrap,
+  AccountModels,
+  DeploymentModelSettings as DeploymentModel,
   ModelApiProtocol as ApiProtocol,
+  ModelCatalog,
+  ModelCatalogModel,
   ModelChoice as Choice,
   ModelConnection as Connection,
+  ModelMedia as Media,
   ModelMediaOption as MediaOption,
   ModelOAuthBegin,
   ModelOrganization as Organization,
@@ -19,47 +23,102 @@ import type {
   ModelRoutingField as RoutingField,
   ModelSettings,
   ModelSignInSetup as SignInSetup,
-  ModelsState,
   ModelThinkingLevel as ThinkingLevel,
 } from "pairidaeza/native";
-import { ModelsDecoder } from "pairidaeza/native";
+import { ModelsDecoder, SpaceDecoder } from "pairidaeza/native";
+import { allBots, updateBot } from "../bots";
+import { currentSpaceId, spaceById } from "../spaces";
 import { newId } from "../../lib/id";
 
 export type ModelRole = keyof ModelRoles;
 
 const emptyRole: RoleView = { primary: null, backups: [] };
-const document = mockDocument<ModelsState>("models", (text) => ModelsDecoder.decode(text));
-const data = signal<ModelsState>({
-  providers: [],
-  models: [],
-  presets: [],
-  connections: [],
-  roles: { main: emptyRole, approval: emptyRole, computer: emptyRole },
-  me: { needsModel: false, isAdmin: false, hostCredentialProvider: "", hostCredentialSource: "" },
-  media: { image: { options: [], selected: null }, video: { options: [], selected: null } },
-  organization: { connections: [], selectedId: null, canManage: false },
-  deployment: { provider: null, modelId: null, keySaved: false, providers: [] },
-  botsWithOwnModel: [],
-  probeModels: [],
-  probeAnswer: [],
-  signInAnswers: {},
-});
-export function loadModels(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.models)) data.set(bootstrap.documents.models.state);
+const catalogData = signal<ModelCatalog>({ providers: [], presets: [] });
+const account = signal<AccountModels>({ connections: [], roles: { main: emptyRole, approval: emptyRole, computer: emptyRole } });
+/** The models each provider listed for one of the caller's connections to it, by provider. */
+const listed = signal<ReadonlyMap<string, ModelCatalogModel[]>>(new Map());
+const probed = signal<string[]>([]);
+
+/** Reads a route's answer text, rejecting a refused request with its status. */
+async function answer(path: string, method = "GET", body?: object): Promise<string> {
+  const response = await send(path, method, body);
+  if (!response.ok) throw new RequestError("http", response.status);
+  return response.text();
 }
-export const providers = () => data().providers;
-const extraModels = () => data().models;
-export const connections = () => data().connections;
-export const presets = () => data().presets;
-export const roles = () => data().roles;
-export const me = () => data().me;
-export const media = () => data().media;
-export const organization = () => data().organization;
-export const deployment = () => data().deployment;
-export const botsWithOwnModel = () => data().botsWithOwnModel;
-export const probeModels = () => data().probeModels;
-const signInAnswers = () => data().signInAnswers;
-const probeAnswer = () => data().probeAnswer;
+
+/** Lists the models of each provider the caller holds a key for, from one connection of it (decision 2: listed live). */
+async function listConnections(connections: readonly Connection[]) {
+  const keyed = connections.filter((entry) => entry.hasKey && entry.provider !== OPENAI_COMPATIBLE);
+  const answers = await Promise.all(
+    [...new Map(keyed.map((entry) => [entry.provider, entry])).values()].map(async (entry) => {
+      try {
+        const text = await answer(`/api/v1/me/models/${encodeURIComponent(entry.id)}/models`);
+        return [entry.provider, ModelsDecoder.listed(text, entry.provider)] as const;
+      } catch {
+        // A provider that does not answer offers its recommended model only.
+        return null;
+      }
+    }),
+  );
+  listed.set(new Map(answers.filter((entry) => entry !== null)));
+}
+
+/** The space whose own role choices the page edits (rakazo scope "space"); null for the account's. */
+const roleSpace = signal<string | null>(null);
+const spaceModelsPath = (space: string) => `/api/v1/spaces/${encodeURIComponent(space)}/models`;
+
+/** Reads the caller's connections and role choices again, with what their providers list; a space's own roles replace the account's
+ * while the page edits that space. */
+async function refreshAccount() {
+  const next = ModelsDecoder.account(await answer("/api/v1/me/models"));
+  const space = roleSpace();
+  account.set(space ? { ...next, roles: SpaceDecoder.models(await answer(spaceModelsPath(space))).roles } : next);
+  await listConnections(next.connections);
+}
+
+/** Edits space `space`'s own models for as long as the calling component lives; the account's show again after (rakazo
+ * `ModelSettingsOverlay` with scope "space"). */
+export function useSpaceModels(space: string): void {
+  roleSpace.set(space);
+  void refreshAccount();
+  cleanup(() => {
+    roleSpace.set(null);
+    void refreshAccount();
+  });
+}
+
+let loads = 0;
+/** Whether the catalog read is under way, failed or answered (react-query `isError` / `data`), for names that wait on it. */
+const catalogRead = signal<"loading" | "failed" | "loaded">("loading");
+export const catalogStatus = () => catalogRead();
+/** Reads the catalog, the caller's connections and roles, and what each connection's provider lists. */
+export function loadModels(): void {
+  const load = ++loads;
+  void Promise.all([answer("/api/v1/models/catalog"), answer("/api/v1/me/models")]).then(
+    async ([catalogText, accountText]) => {
+      if (load !== loads) return;
+      const next = ModelsDecoder.account(accountText);
+      batch(() => {
+        catalogData.set(ModelsDecoder.catalog(catalogText));
+        account.set(next);
+        catalogRead.set("loaded");
+      });
+      await listConnections(next.connections);
+    },
+    () => {
+      if (load === loads) catalogRead.set("failed");
+    },
+  );
+  // Either one failing leaves its section as it was; the rest of the page does not wait for them.
+  void loadMedia().catch(() => {});
+  const organizationId = currentOrganizationId();
+  if (organizationId) void loadOrganizationModels(organizationId).catch(() => {});
+}
+export const providers = () => catalogData().providers;
+export const connections = () => account().connections;
+export const presets = () => catalogData().presets;
+export const roles = () => account().roles;
+export const probeModels = () => probed();
 
 export const OPENAI_COMPATIBLE = "openai-compatible";
 /** contracts model-connections.ts MAX_MODEL_BACKUPS */
@@ -70,18 +129,6 @@ export const MAX_MODEL_CONNECTION_LABEL = 80;
 export const SEARCH_THRESHOLD = 10;
 /** contracts model-connections.ts MAX_MODEL_CONTEXT_WINDOW / MAX_MODEL_MAX_TOKENS: the largest accepted values. */
 export const MAX_MODEL_CONTEXT_WINDOW = 2_147_483_647;
-/** adapters model-provider-registry.ts `recommendedModel` */
-const RECOMMENDED: Record<string, string> = {
-  "openai-codex": "gpt-6.1-sol",
-  openai: "gpt-6-luna",
-  openrouter: "anthropic/claude-haiku-5.5",
-  anthropic: "claude-haiku-5-5",
-  google: "gemini-4-hydrogen",
-  "google-vertex": "gemini-4-hydrogen",
-  groq: "openai/gpt-oss-120b",
-  minimax: "MiniMax-M3",
-  "cloudflare-workers-ai": "@cf/openai/gpt-oss-20b",
-};
 
 // ---- Catalog and names (contracts model-backups.ts, core model-providers.ts) ----
 
@@ -117,28 +164,22 @@ export const catalog = computed<CatalogEntry[]>(() => {
     ...(p.routingFields ? { routingFields: p.routingFields } : {}),
     ...(p.dataRetentionControl ? { dataRetentionControl: true as const } : {}),
   });
-  const byId = new Map(providers().map((p) => [p.id, p]));
-  return [
-    ...providers().map(head),
-    ...extraModels().flatMap((m) => {
-      const p = byId.get(m.provider);
-      return p
-        ? [
-            {
-              ...head(p),
-              id: m.id,
-              label: m.label,
-              ...(typeof m.images === "boolean" ? { images: m.images } : {}),
-              ...(m.live ? { live: true as const } : {}),
-              ...(m.thinkingLevels ? { thinkingLevels: m.thinkingLevels } : {}),
-            },
-          ]
-        : [];
-    }),
-  ];
+  const facts = (m: ModelCatalogModel) => ({
+    ...(typeof m.images === "boolean" ? { images: m.images } : {}),
+    ...(m.live ? { live: true as const } : {}),
+    ...(m.thinkingLevels ? { thinkingLevels: m.thinkingLevels } : {}),
+  });
+  return providers().flatMap((p) => {
+    const models = listed().get(p.id) ?? [];
+    const own = models.find((m) => m.id === p.model);
+    return [
+      { ...head(p), ...(own ? facts(own) : {}) },
+      ...models.filter((m) => m.id !== p.model).map((m) => ({ ...head(p), id: m.id, label: m.label, ...facts(m) })),
+    ];
+  });
 });
 
-const POPULAR = ["openai-codex", "anthropic", "openai", "openrouter", "google"];
+const POPULAR = ["chatgpt", "anthropic", "openai", "openrouter", "google"];
 /** Popular providers in curated order, then the rest by name. */
 export function popularFirst<T>(items: readonly T[], id: (item: T) => string, name: (item: T) => string): T[] {
   const rank = (item: T) => {
@@ -294,7 +335,7 @@ export function listPatch(current: RoleView, list: Choice[]): Partial<RoleView> 
   return primary && sameChoice(primary, current.primary) ? { backups: list.slice(1) } : { primary, backups: list.slice(1) };
 }
 /** core model-role-settings.ts:16 */
-export const isFirstConnection = () => me().needsModel && connections().length === 0;
+export const isFirstConnection = () => connections().length === 0;
 
 // ---- Settings forms of one model (core model-settings-form.ts) ----
 
@@ -318,6 +359,22 @@ export function roleThinkingLevels(choice: Choice): ThinkingLevel[] {
   const entry = entryFor(choice.provider, choice.modelId);
   if (credential?.provider !== OPENAI_COMPATIBLE) return (entry?.thinkingLevels ?? []).filter((level) => level !== "off");
   return credentialSettings(credential, choice.modelId).reasoning ? compatibleLevels(credential.apiProtocol) : [];
+}
+const LEVEL_ORDER: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** The level a role's model thinks at when nothing picks one, moved to the nearest of `levels`, higher first (core model-settings-form.ts:278). */
+export function roleDefaultThinking(choice: Choice, levels: ThinkingLevel[]): ThinkingLevel {
+  const credential = connectionFor(choice);
+  const own = credential ? credentialSettings(credential, choice.modelId).thinkingLevel : undefined;
+  const level = own ?? (credential?.modelId === choice.modelId ? credential.thinkingLevel : null) ?? "medium";
+  if (level === "off" || levels.includes(level)) return level;
+  const at = LEVEL_ORDER.indexOf(level);
+  return (
+    LEVEL_ORDER.slice(at).find((entry) => levels.includes(entry)) ??
+    LEVEL_ORDER.slice(0, at)
+      .reverse()
+      .find((entry) => levels.includes(entry)) ??
+    level
+  );
 }
 export const settingsThinkingLevels = (credential: Connection, entry: CatalogEntry | undefined): ThinkingLevel[] => [
   "off",
@@ -481,7 +538,7 @@ export function chooseProvider(next: string, preset?: string, target: string | n
   const existing = target ? connections().find((entry) => entry.id === target) : undefined;
   credentialId.set(existing?.id ?? null);
   const entries = catalog().filter((entry) => entry.provider === next);
-  const preferred = RECOMMENDED[next];
+  const preferred = providers().find((entry) => entry.id === next)?.model;
   const model =
     next === OPENAI_COMPATIBLE
       ? (existing?.modelId ?? "")
@@ -564,17 +621,21 @@ export function updateApiProtocol(next: ApiProtocol) {
 }
 
 let probeRevision = 0;
+/** Lists the models the endpoint typed answers with (rakazo `models.probeOpenAiCompatible`): with the typed key, else the saved one. */
 export async function discoverModels() {
   const revision = ++probeRevision;
+  const url = normalizeBaseUrl(baseUrl());
+  if (url === null) return;
   probePending.set(true);
   probeFailure.set(null);
+  const key = apiKey().trim();
+  const saved = credential();
   try {
-    let answer = probeAnswer();
-    await document.patch(() => {
-      answer = probeAnswer();
-      return { probeModels: answer };
+    const text = await answer("/api/v1/models/probe", "POST", {
+      baseUrl: url,
+      ...(key ? { apiKey: key } : saved?.hasKey ? { credentialId: saved.id } : {}),
     });
-    if (revision === probeRevision) data.update((current) => ({ ...current, probeModels: answer }));
+    if (revision === probeRevision) probed.set(ModelsDecoder.probe(text));
   } catch {
     if (revision === probeRevision) probeFailure.set("Could not reach this model server");
   } finally {
@@ -643,7 +704,9 @@ const dropKey = async (id: string) => {
 
 /** Stores one role's models as the server keeps them: the first, then its backups. */
 const storeRole = async (role: ModelRole, view: RoleView) => {
-  const response = await send(`/api/v1/me/models/${role}`, "PUT", { primary: view.primary, backups: view.backups });
+  const space = roleSpace();
+  const path = space ? `${spaceModelsPath(space)}/${role}` : `/api/v1/me/models/${role}`;
+  const response = await send(path, "PUT", { primary: view.primary, backups: view.backups });
   if (!response.ok) throw new Error(`Saving the ${role} model failed (HTTP ${response.status})`);
 };
 
@@ -666,13 +729,13 @@ export async function connectKey({ settingsOnly = false }: { settingsOnly?: bool
     await storeConnection(next, key === "" ? undefined : key);
     const main = wanted?.makeDefault && !settingsOnly ? { ...roles().main, primary: choice } : null;
     if (main) await storeRole("main", main);
-    data.update((current) => ({
-      ...current,
+    account.update((current) => ({
       connections: current.connections.some((item) => item.id === id)
         ? current.connections.map((item) => (item.id === id ? next : item))
         : [...current.connections, next],
       roles: main ? { ...current.roles, main } : current.roles,
     }));
+    if (!existing) void listConnections(connections());
   } catch (cause) {
     error.set(failureText(cause));
     return;
@@ -727,8 +790,7 @@ export async function confirmDisconnect() {
       primary: view.primary?.credentialId === target.id ? null : view.primary,
       backups: view.backups.filter((choice) => choice.credentialId !== target.id),
     });
-    data.update((current) => ({
-      ...current,
+    account.update((current) => ({
       connections: current.connections.filter((item) => item.id !== target.id),
       roles: { main: drop(current.roles.main), approval: drop(current.roles.approval), computer: drop(current.roles.computer) },
     }));
@@ -752,34 +814,36 @@ export async function renameConnection(id: string, label: string) {
   const existing = connections().find((item) => item.id === id);
   if (!existing) return;
   await storeConnection({ ...existing, label });
-  data.update((current) => ({ ...current, connections: current.connections.map((item) => (item.id === id ? { ...item, label } : item)) }));
+  account.update((current) => ({
+    ...current,
+    connections: current.connections.map((item) => (item.id === id ? { ...item, label } : item)),
+  }));
 }
 
 /** One role's list changes. */
 export async function saveRole(role: ModelRole, update: (current: RoleView) => Partial<RoleView>) {
   const before = roles();
   const next = { ...before, [role]: { ...before[role], ...update(before[role]) } };
-  data.update((current) => ({ ...current, roles: next }));
+  account.update((current) => ({ ...current, roles: next }));
   try {
     await storeRole(role, next[role]);
   } catch (cause) {
-    data.update((current) => (current.roles === next ? { ...current, roles: before } : current));
+    account.update((current) => (current.roles === next ? { ...current, roles: before } : current));
     throw cause;
   }
 }
 
+/** The image and video models the caller's connections make, and the one chosen of each (rakazo `models.media`). */
+const mediaData = signal<Media>({ image: { options: [], selected: null }, video: { options: [], selected: null } });
+export const media = () => mediaData();
+/** Reads the media models again. */
+export async function loadMedia() {
+  mediaData.set(ModelsDecoder.media(await answer("/api/v1/me/models/media")));
+}
+/** Chooses the model one kind of media is made with (rakazo `models.setMedia`). */
 export async function saveMedia(role: "image" | "video", option: MediaOption) {
-  await document.patch(() => {
-    const all = media();
-    return { media: { ...all, [role]: { ...all[role], selected: { credentialId: option.credentialId, modelId: option.modelId } } } };
-  });
-  data.update((current) => ({
-    ...current,
-    media: {
-      ...current.media,
-      [role]: { ...current.media[role], selected: { credentialId: option.credentialId, modelId: option.modelId } },
-    },
-  }));
+  const text = await answer(`/api/v1/me/models/media/${role}`, "PUT", { credentialId: option.credentialId, modelId: option.modelId });
+  mediaData.set(ModelsDecoder.media(text));
 }
 
 export async function saveModelSettings(credentialId: string, model: string, settings: ModelSettings) {
@@ -787,97 +851,171 @@ export async function saveModelSettings(credentialId: string, model: string, set
   if (!existing) return;
   const next = { ...existing, modelSettings: { ...existing.modelSettings, [model]: settings } };
   await storeConnection(next);
-  data.update((current) => ({
+  account.update((current) => ({
     ...current,
     connections: current.connections.map((item) => (item.id === credentialId ? next : item)),
   }));
 }
 
-function nextOrganization(
-  org: Organization,
-  change:
-    | { kind: "select"; id: string | null }
-    | { kind: "remove"; id: string }
-    | { kind: "create"; label: string; provider: string; modelId: string; baseUrl?: string },
-): Organization {
-  if (change.kind === "select") return { ...org, selectedId: change.id };
-  if (change.kind === "remove")
-    return {
-      ...org,
-      selectedId: org.selectedId === change.id ? null : org.selectedId,
-      connections: org.connections.filter((item) => item.id !== change.id),
-    };
-  return { ...org, connections: [...org.connections, { id: newId(), label: change.label }] };
+/** Each organization's shared models as last read, by organization id. */
+const organizationViews = signal<ReadonlyMap<string, Organization>>(new Map());
+const noOrganization: Organization = { connections: [], selectedId: null, canManage: false };
+/** An organization's shared models, and the one the caller runs as their main model there. */
+export const organizationModels = (organizationId: string) => organizationViews().get(organizationId) ?? noOrganization;
+/** The organization the current space belongs to, whose shared models its main model list offers. */
+export const currentOrganizationId = () => spaceById(currentSpaceId())?.organizationId ?? "";
+export const organization = () => organizationModels(currentOrganizationId());
+const organizationPath = (id: string) => `/api/v1/organizations/${encodeURIComponent(id)}/models`;
+/** Reads an organization's models again. */
+export async function loadOrganizationModels(organizationId: string) {
+  const view = ModelsDecoder.organization(await answer(organizationPath(organizationId)));
+  organizationViews.update((all) => new Map([...all, [organizationId, view]]));
 }
 
+/** Adds, removes or chooses one of an organization's models (rakazo `models.organizationConnections.*`). */
 export async function saveOrganization(
+  organizationId: string,
   change:
     | { kind: "select"; id: string | null }
     | { kind: "remove"; id: string }
-    | { kind: "create"; label: string; provider: string; modelId: string; baseUrl?: string },
+    | { kind: "create"; label: string; provider: string; modelId: string; apiKey: string; baseUrl?: string },
 ) {
-  let next = organization();
-  await document.patch(() => {
-    next = nextOrganization(organization(), change);
-    return { organization: next };
-  });
-  data.update((current) => ({ ...current, organization: next }));
+  const path = organizationPath(organizationId);
+  if (change.kind === "select") await answer(`${path}/selected`, "PUT", { id: change.id });
+  else if (change.kind === "remove") await answer(`${path}/${encodeURIComponent(change.id)}`, "DELETE");
+  else {
+    const { kind: _, ...body } = change;
+    await answer(path, "POST", body);
+  }
+  await loadOrganizationModels(organizationId);
 }
 
-export async function saveDeployment(next: { provider: string; modelId: string; apiKey: string }) {
-  await document.patch(() => {
-    const current = deployment();
-    return {
-      deployment: next.provider
-        ? { ...current, provider: next.provider, modelId: next.modelId, keySaved: current.keySaved || next.apiKey.trim() !== "" }
-        : { ...current, provider: null, modelId: null, keySaved: false },
-    };
-  });
-  data.update((state) => ({
-    ...state,
-    deployment: next.provider
-      ? {
-          ...state.deployment,
-          provider: next.provider,
-          modelId: next.modelId,
-          keySaved: state.deployment.keySaved || next.apiKey.trim() !== "",
-        }
-      : { ...state.deployment, provider: null, modelId: null, keySaved: false },
-  }));
+// ---- The deployment's default model (rakazo deployment-model-settings.tsx): admins only ----
+
+/** What the main role runs while the caller chose none: the deployment's default, when an admin set one. */
+export const deploymentPrimary = () => account().deploymentPrimary ?? null;
+const DEPLOYMENT_PATH = "/api/v1/admin/deployment-model";
+const deploymentView = signal<DeploymentModel | null>(null);
+/** The deployment's default as an admin last read it; null until read. */
+export const deployment = () => deploymentView();
+/** Reads the deployment's default; the server refuses (403) a caller who is not an admin. */
+export async function loadDeployment() {
+  deploymentView.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH)));
+}
+/** Sets the deployment's default, or "Default" (an empty provider) to remove it and its key; what members without their own model
+ * run is part of every model read, so the caller's models are read again. */
+export async function saveDeployment(draft: { provider: string; modelId: string; apiKey: string }) {
+  const apiKey = draft.apiKey.trim();
+  const body = draft.provider ? { provider: draft.provider, modelId: draft.modelId, ...(apiKey ? { apiKey } : {}) } : { provider: null };
+  deploymentView.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH, "PUT", body)));
+  await refreshAccount();
 }
 
-/** Bots that ignore the main model follow it again. */
+/** Bots of the current space that ignore the main model (rakazo core `botsWithOwnModel`). */
+export const botsWithOwnModel = () => allBots().filter((bot) => bot.spaceId === currentSpaceId() && bot.model !== null);
+/** Bots that ignore the main model follow it again: each one's own model is cleared through its own save. */
 export async function useMainModelForBots() {
-  await document.patch(() => ({ botsWithOwnModel: [] }));
-  data.update((current) => ({ ...current, botsWithOwnModel: [] }));
+  await Promise.all(botsWithOwnModel().map((bot) => updateBot(bot.id, { model: null })));
 }
 
 // ---- Subscription sign-in: the server starts it and answers with a code or a page. ----
 
-export async function beginSelectedSubscriptionSignIn() {
+/** The sign-in in flight: a poll or paste for any other one changes nothing. */
+let signInId: string | null = null;
+let pendingSignIn: { wanted: Intent | null; saved: string } | null = null;
+
+/** The sign-in finished: the connection it saved is read back with the rest of the caller's models. */
+async function signedIn(wanted: Intent | null, saved: string) {
+  signInId = null;
+  oauth.set(null);
+  pasteCode.set("");
+  await refreshAccount();
+  credentialId.set(saved);
   const chosen = selected();
   if (!chosen) return;
+  const choice: Choice = { provider: chosen.provider, modelId: chosen.id, credentialId: saved };
+  if (wanted?.makeDefault) await saveRole("main", () => ({ primary: choice }));
+  wanted?.onConnected(choice);
+}
+
+/** Reads a device-code sign-in until the person entered the code, it failed, or another one replaced it. */
+function pollSignIn(id: string, wanted: Intent | null, saved: string) {
+  setTimeout(() => {
+    if (signInId !== id) return;
+    void answer(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}`).then(
+      async (text) => {
+        if (signInId !== id) return;
+        const state = ModelsDecoder.signInState(text);
+        if (state.status === "ready") await signedIn(wanted, saved);
+        else if (state.status === "error") {
+          signInId = null;
+          oauth.set(null);
+          error.set(state.error ?? "Sign-in failed. Try again.");
+        } else pollSignIn(id, wanted, saved);
+      },
+      (cause: Error) => {
+        if (signInId !== id) return;
+        signInId = null;
+        oauth.set(null);
+        error.set(failureText(cause));
+      },
+    );
+  }, 2000);
+}
+
+/** Starts the selected provider's subscription sign-in (rakazo `models.beginOAuth`): a code to enter at the provider, or its page. */
+export async function beginSelectedSubscriptionSignIn() {
+  const chosen = selected();
+  if (!chosen?.signIn) return;
+  const wanted = intent;
+  const saved = credential()?.id ?? newId();
   notice.set(null);
+  error.set(null);
   signingIn.set(true);
   try {
-    await document.patch(() => ({ connections: connections() }));
+    const text = await answer("/api/v1/me/model-sign-ins", "POST", {
+      provider: chosen.signIn,
+      credentialId: saved,
+      label: credential()?.label ?? selectedProviderName(),
+    });
+    const begin = ModelsDecoder.signIn(text);
+    signInId = begin.loginId;
+    oauth.set(begin);
+    if (begin.mode === "device-code") pollSignIn(begin.loginId, wanted, saved);
+    pendingSignIn = { wanted, saved };
   } catch (cause) {
     error.set(failureText(cause));
-    return;
   } finally {
     signingIn.set(false);
   }
-  oauth.set(signInAnswers()[chosen.provider] ?? null);
 }
 export function cancelOAuthAttempt() {
+  const id = signInId;
+  signInId = null;
+  pendingSignIn = null;
   oauth.set(null);
   pasteCode.set("");
+  if (id) void send(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}`, "DELETE");
 }
+/** Sends what the person pasted back from the provider's page (rakazo `models.completeOAuth`). */
 export async function submitOAuthCode() {
+  const id = signInId;
+  const started = pendingSignIn;
+  if (!id || !started) return;
+  error.set(null);
+  signingIn.set(true);
   try {
-    await document.patch(() => ({ connections: connections() }));
+    await answer(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}/finish`, "POST", { pasted: pasteCode().trim() });
+    pendingSignIn = null;
+    await signedIn(started.wanted, started.saved);
   } catch (cause) {
-    error.set(failureText(cause));
+    error.set(
+      cause instanceof RequestError && cause.status === 409
+        ? "That code is from another sign-in. Paste the newest one."
+        : failureText(cause),
+    );
+  } finally {
+    signingIn.set(false);
   }
 }
 
@@ -895,9 +1033,15 @@ export function connectFor(role: ModelRole, slot: "primary" | number | "add", ma
 // ---- What the page shows from its roles (ModelSettingsOverlay.tsx:163-170) ----
 
 export const savingConnection = () => pendingKind() === "connect" || pendingKind() === "settings";
-export const mainChoice = () => roles().main.primary ?? roles().main.deploymentPrimary ?? null;
-/** The server answers as runs do. A model it could not check may not see, so the list shows. */
-export const mainSeesImages = () => !mainChoice() || roles().main.seesImages === true;
+export const mainChoice = () => roles().main.primary ?? deploymentPrimary();
+/** Whether the main model reads images: the catalog's facts of it, or the endpoint's own vision list. A model nobody can check may not see, so the list shows. */
+export const mainSeesImages = () => {
+  const choice = mainChoice();
+  if (!choice) return true;
+  const owner = connectionFor(choice);
+  if (owner?.provider === OPENAI_COMPATIBLE) return owner.visionModelIds?.includes(choice.modelId) === true;
+  return entryFor(choice.provider, choice.modelId)?.images === true;
+};
 /** Screen work runs on the main model unless it cannot read images, so the computer-use list shows only then, once one is chosen, or when asked for from the main model's menu. */
 export const showComputer = () =>
   computerOpened() || !mainSeesImages() || Boolean(roles().computer.primary || roles().computer.backups.length);

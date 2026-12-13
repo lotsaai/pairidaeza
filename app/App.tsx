@@ -5,7 +5,8 @@ import "./assets/fonts/IBMPlexMono-Regular.ttf";
 import { batch, mount } from "nsh";
 import type { Bootstrap } from "pairidaeza/native";
 import { clearTranscripts } from "./src/lib/transcripts";
-import { accountLayers, accountSettings, accountSettingsHeaders, loadChosenOrganization, SignedOut } from "./src/features/account";
+import { accountLayers, accountSettings, joinRoutes, loadChosenOrganization, openJoinFromAddress, SignedOut } from "./src/features/account";
+import { adminRoutes, openAdminFromAddress } from "./src/features/admin";
 import { approvalsSettings, loadApprovals } from "./src/features/approvals";
 import { artifactsRoutes, loadArtifacts, loadArtifactsViewMode } from "./src/features/artifacts";
 import { botsSearch, loadBotDocuments, NewBotDialog } from "./src/features/bots";
@@ -20,18 +21,18 @@ import {
   openChat,
 } from "./src/features/conversations";
 import { integrationsLayers, loadIntegrations } from "./src/features/integrations";
-import { loadMemory, memorySettings } from "./src/features/memory";
+import { memorySettings } from "./src/features/memory";
 import { loadModels, modelsSettings } from "./src/features/models";
-import { loadPreferences, loadSidebarDensity, preferencesSettings, useAppearance } from "./src/features/preferences";
+import { labsSettings, loadPreferences, preferencesSettings, useAppearance } from "./src/features/preferences";
 import { SearchPalette } from "./src/features/search";
 import { SettingsModal, settingsSearch } from "./src/features/settings";
 import { Root } from "./src/features/shell";
 import { loadSkills, skillsLayers } from "./src/features/skills";
-import { spacesLayers } from "./src/features/spaces";
+import { inviteRoutes, openInviteFromAddress, openSettingsFromAddress, spacesLayers, spacesSettings } from "./src/features/spaces";
 import { updatesSettings } from "./src/features/updates";
-import { loadUsage, usageSettings } from "./src/features/usage";
-import { loadVault, vaultSettings } from "./src/features/vault";
-import { loadVoice, voiceSettings } from "./src/features/voice";
+import { usageSettings } from "./src/features/usage";
+import { vaultSettings } from "./src/features/vault";
+import { voiceSettings } from "./src/features/voice";
 
 const settingsSections = [
   preferencesSettings,
@@ -43,9 +44,11 @@ const settingsSections = [
   computerSettings,
   usageSettings,
   accountSettings,
+  spacesSettings,
+  labsSettings,
   updatesSettings,
 ];
-const searchSources = [conversationsSearch, botsSearch, settingsSearch];
+const searchSources = [conversationsSearch, botsSearch, settingsSearch(settingsSections)];
 
 const layers = [
   ...conversationsLayers,
@@ -54,7 +57,7 @@ const layers = [
   ...skillsLayers,
   ...integrationsLayers,
   ...accountLayers,
-  () => <SettingsModal sections={settingsSections} headers={accountSettingsHeaders} />,
+  () => <SettingsModal sections={settingsSections} />,
   () => <SearchPalette sources={searchSources} />,
 ];
 
@@ -64,7 +67,6 @@ async function load(bootstrap: Bootstrap) {
   await Promise.all([
     loadChosenOrganization(userId),
     loadChatNavigation(userId),
-    loadSidebarDensity(),
     loadSidebarFolds(),
     loadActivityMode(),
     loadArtifactsViewMode(),
@@ -75,18 +77,25 @@ async function load(bootstrap: Bootstrap) {
     loadSkills(bootstrap);
     loadArtifacts(bootstrap);
     loadPreferences(bootstrap);
-    loadModels(bootstrap);
+    loadModels();
     loadIntegrations(bootstrap);
-    loadApprovals(bootstrap);
-    loadVault(bootstrap);
-    loadMemory(bootstrap);
-    loadVoice(bootstrap);
-    loadComputer(bootstrap);
-    loadUsage(bootstrap);
+    loadApprovals();
+    loadComputer();
   });
+  openAdminFromAddress();
+  openJoinFromAddress();
+  openInviteFromAddress();
+  openSettingsFromAddress();
 }
 
 mount(() => {
   useAppearance();
-  return <Root routes={{ ...conversationsRoutes, ...artifactsRoutes }} layers={layers} signedOut={SignedOut} onLoad={load} />;
+  return (
+    <Root
+      routes={{ ...conversationsRoutes, ...artifactsRoutes, ...adminRoutes, ...joinRoutes, ...inviteRoutes }}
+      layers={layers}
+      signedOut={SignedOut}
+      onLoad={load}
+    />
+  );
 });

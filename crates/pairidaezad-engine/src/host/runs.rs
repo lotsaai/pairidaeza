@@ -1,17 +1,18 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, NewRun, PersonId, Queued,
-  RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput, WorkerId,
+  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, ModelUsage, NewRun, PersonId,
+  Queued, RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput,
+  WorkerId,
 };
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Keyring, Location};
 use pairidaezad_storage::{
   CancelRun, CancelThreadRuns, ClaimRun, CountRetriedAttempts, GetBusyRun, GetMessageRun, GetNewestRun, GetRecentReactionRun, GetRun,
-  GetSpaceLastSettled, GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertTask, ListActiveSpaceRuns, ListActiveSpaceRunsRow,
-  ListRecentSpaceRuns, ListRecentSpaceRunsRow, ListSpaceRuns, ListThreadRuns, LockThread, RecordRunModel, RenewLease, ResumeAnsweredRun,
-  SettleRun, StartRun,
+  GetSpaceLastSettled, GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertRunUsage, InsertTask, ListActiveSpaceRuns,
+  ListActiveSpaceRunsRow, ListRecentSpaceRuns, ListRecentSpaceRunsRow, ListSpaceRuns, ListThreadRuns, LockThread, RecordRunModel,
+  RenewLease, ResumeAnsweredRun, SettleRun, StartRun,
 };
 use protocol::{MessageBlock, RunState, RunTrigger, ThinkingLevel};
 use uuid::Uuid;
@@ -339,6 +340,24 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .provider(Some(provider))
       .model_id(Some(model))
       .thinking_level(thinking.as_deref())
+      .id(*run.id().as_ref())
+      .owner(Some(owner))
+      .fence(i64::from(run.fence()))
+      .build()
+      .query_opt(&self.client)
+      .await?;
+    Ok(recorded.is_some())
+  }
+
+  async fn record_usage(&self, run: &Run<Running>, usage: &ModelUsage) -> Result<bool> {
+    let count = |tokens: Option<u64>| tokens.map(i64::try_from).transpose();
+    let owner = *run.lease().owner.as_ref();
+    let recorded = InsertRunUsage::builder()
+      .input_tokens(count(usage.input_tokens)?)
+      .output_tokens(count(usage.output_tokens)?)
+      .total_tokens(count(usage.total_tokens)?)
+      .cached_tokens(count(usage.cached_tokens)?)
+      .cost_usd(usage.cost_usd)
       .id(*run.id().as_ref())
       .owner(Some(owner))
       .fence(i64::from(run.fence()))

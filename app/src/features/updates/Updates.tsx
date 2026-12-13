@@ -64,7 +64,7 @@ export function UpdatesSettings() {
         <Text role="header" class="text-lg font-medium text-foreground">
           Desktop app
         </Text>
-        <View class="mt-3 flex-row items-center justify-between gap-3">
+        <View class="mt-3 flex-row flex-wrap items-center justify-between gap-3">
           <Text class="text-sm text-muted-foreground">{`v${appVersion}`}</Text>
           <TextButton
             label={

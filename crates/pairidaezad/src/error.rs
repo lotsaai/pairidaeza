@@ -1,7 +1,7 @@
 use axum::{
   Json,
   extract::rejection::{JsonRejection, QueryRejection},
-  http::StatusCode,
+  http::{StatusCode, header::InvalidHeaderValue},
   response::{IntoResponse, Response},
 };
 use pairidaeza_cipher::Error as CipherError;
@@ -118,6 +118,9 @@ pub enum Error {
   /// A required profile field was absent.
   #[error("the provider profile is missing {0}")]
   MissingProfile(&'static str),
+  /// A provider named a voice a response header cannot carry.
+  #[error("invalid response header value")]
+  Header(#[from] InvalidHeaderValue),
 }
 
 impl IntoResponse for Error {
@@ -133,9 +136,76 @@ impl IntoResponse for Error {
         | EngineError::MessageIdClock
         | EngineError::NotAsked
         | EngineError::MissingKey
+        | EngineError::NoSignInCode
+        | EngineError::UnsupportedProvider { .. }
         | EngineError::InvalidRunId { .. }
-        | EngineError::RunIdVersion { .. },
+        | EngineError::RunIdVersion { .. }
+        | EngineError::UnknownTimeZone { .. }
+        | EngineError::Archive(_)
+        | EngineError::ArchiveIo(_)
+        | EngineError::ArchiveRecord(_)
+        | EngineError::ArchiveFormat
+        | EngineError::InvalidVaultDestination
+        | EngineError::VaultUnsupportedAccess
+        | EngineError::InvalidMemorySettings
+        | EngineError::MemoryIndex,
       ) => (StatusCode::BAD_REQUEST, "Invalid request").into_response(),
+      Error::Engine(EngineError::VaultDestinationChanged) => (
+        StatusCode::BAD_REQUEST,
+        "Remove the existing credential before changing its destination",
+      )
+        .into_response(),
+      Error::Engine(EngineError::VaultVariableTaken { name }) => {
+        (StatusCode::BAD_REQUEST, format!("{name} is already exported as the same variable")).into_response()
+      }
+      Error::Engine(EngineError::VaultFull) => (StatusCode::CONFLICT, "Credential limit reached").into_response(),
+      Error::Engine(EngineError::VaultNotInUse) => (StatusCode::CONFLICT, "This Space uses your account's vault").into_response(),
+      Error::Engine(EngineError::DeviceLimit { phone }) => (
+        StatusCode::CONFLICT,
+        if phone {
+          "Remove a phone before adding another"
+        } else {
+          "Remove a computer before adding another"
+        },
+      )
+        .into_response(),
+      Error::Engine(
+        error @ (EngineError::InvitationLimit
+        | EngineError::InvalidDomain { .. }
+        | EngineError::OwnerUnchangeable
+        | EngineError::SpaceOwner
+        | EngineError::SpaceInviteLimit
+        | EngineError::ModelNotLockable
+        | EngineError::SharedLoginAgents
+        | EngineError::SharedLoginOrigin),
+      ) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+      Error::Engine(
+        error @ (EngineError::InvitationEmail
+        | EngineError::DomainNotAllowed { .. }
+        | EngineError::BotCreationLocked
+        | EngineError::ModelLocked),
+      ) => (StatusCode::FORBIDDEN, error.to_string()).into_response(),
+      Error::Engine(error @ EngineError::InvitationNotFound) => (StatusCode::NOT_FOUND, error.to_string()).into_response(),
+      Error::Engine(error @ (EngineError::AlreadyMember | EngineError::SharedLoginAccessChanged)) => {
+        (StatusCode::CONFLICT, error.to_string()).into_response()
+      }
+      Error::Engine(EngineError::MemoryConflict) => {
+        (StatusCode::CONFLICT, "Document changed. Reopen to edit the latest version.").into_response()
+      }
+      Error::Engine(error @ EngineError::ModelListing(_)) => {
+        tracing::warn!(error = ?error, "a provider did not list its models");
+        (StatusCode::BAD_GATEWAY, "The provider did not list its models").into_response()
+      }
+      Error::Engine(error @ EngineError::SignIn(_)) => {
+        tracing::warn!(error = ?error, "a provider did not sign a person in");
+        (StatusCode::BAD_GATEWAY, "The provider did not complete the sign-in").into_response()
+      }
+      Error::Engine(EngineError::SignInState) => (
+        StatusCode::CONFLICT,
+        "The pasted value belongs to another sign-in. Paste the latest one",
+      )
+        .into_response(),
+      Error::Engine(EngineError::NoKey) => (StatusCode::CONFLICT, "The connection holds no key").into_response(),
       Error::Engine(EngineError::Schedule(schedule)) => {
         // The runtime's own words name the pattern or zone the caller sent, and nothing of the server.
         let message = schedule.to_string();
@@ -167,6 +237,32 @@ impl IntoResponse for Error {
       Error::Engine(EngineError::MessageIdTaken) => (StatusCode::CONFLICT, "The message identifier is taken").into_response(),
       Error::Engine(EngineError::AlreadyAnswered) => (StatusCode::CONFLICT, "The question is already answered").into_response(),
       Error::Engine(EngineError::NotRetryable) => (StatusCode::CONFLICT, "The reply cannot be retried").into_response(),
+      Error::Engine(
+        error @ (EngineError::UnknownVoiceProvider
+        | EngineError::NoSpeechModel
+        | EngineError::VoiceNotConnected
+        | EngineError::VoiceSetup { .. }
+        | EngineError::VoiceAccount { .. }
+        | EngineError::VoiceRefused { .. }
+        | EngineError::VoiceNotConfigured { .. }),
+      ) => {
+        // The provider's own words, kept safe to show: they name the key's problem, never the key.
+        let message = error.to_string();
+        (StatusCode::BAD_REQUEST, message).into_response()
+      }
+      Error::Engine(error @ EngineError::VoiceUnavailable(_)) => {
+        tracing::warn!(error = ?error, "a voice provider is unavailable");
+        (
+          StatusCode::SERVICE_UNAVAILABLE,
+          "The voice service is not responding. Try again in a moment.",
+        )
+          .into_response()
+      }
+      Error::Engine(error @ (EngineError::VoiceAnswer { .. } | EngineError::VoiceSay(_))) => {
+        tracing::warn!(error = ?error, "a voice provider's answer cannot be used");
+        let message = error.to_string();
+        (StatusCode::BAD_GATEWAY, message).into_response()
+      }
       error @ (Error::Engine(_)
       | Error::Postgres(_)
       | Error::PostgresConfig(_)

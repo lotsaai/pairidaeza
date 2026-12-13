@@ -31,8 +31,6 @@ export function RoleModelPicker(props: {
   trigger: JSX.Element;
   options: RoleModelOption[];
   providers: ConnectableProvider[];
-  /** The deployment's model, offered to clear the slot back to it; `included` when it pays. */
-  defaultOption?: { label: string; included?: boolean };
   /** The model in use; its row is checked and active when the picker opens, and picking it only closes. */
   current?: Choice;
   onPick: (option: RoleModelOption | null) => void;
@@ -68,7 +66,6 @@ export function RoleModelPicker(props: {
     return found ? optionValue(found) : undefined;
   };
   const items = () => [
-    ...(props.defaultOption && needle() === "" ? [{ id: "default", label: props.defaultOption.label }] : []),
     ...grouped().flatMap(([name, entries]) =>
       entries.map((option) => ({
         id: optionValue(option),
@@ -80,8 +77,7 @@ export function RoleModelPicker(props: {
     ),
     ...visibleProviders().map((provider) => ({ id: connectValue(provider), label: provider.name, group: null as string | null })),
   ];
-  const shortcut = (id: string) =>
-    id === "default" ? (props.defaultOption?.included ? "Included" : "Default") : id.startsWith("connect:") ? "Connect" : null;
+  const shortcut = (id: string) => (id.startsWith("connect:") ? "Connect" : null);
   const close = () => {
     open.set(false);
     if (!fromReopen) return;
@@ -89,11 +85,6 @@ export function RoleModelPicker(props: {
     props.onReopened?.();
   };
   const choose = (id: string) => {
-    if (id === "default") {
-      props.onPick(null);
-      close();
-      return;
-    }
     const provider = props.providers.find((entry) => connectValue(entry) === id);
     if (provider) {
       close();

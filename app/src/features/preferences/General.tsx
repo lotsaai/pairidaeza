@@ -1,80 +1,69 @@
-// Settings > General: rakazo's `GeneralSettingsPanels` (apps/web/src/pages/settings/AccountSettingsOverlay.tsx:83-594) and the rows it renders.
-import { localeSettings, platform, signal, Text, View } from "nsh";
-import { AccountAccess, accountSecurity, LinkSsoRow, type SignInProvider } from "../account";
-import { accountDisplay, displayName } from "../account";
-import { AccountDataSettings } from "../account";
-import { ApiKeysSettings } from "../account";
+// Settings > General: rakazo's `GeneralSettingsPanels` (apps/web/src/pages/settings/AccountSettingsOverlay.tsx:91-496) and the rows it
+// renders.
+import { cleanup, effect, keymap, localeSettings, platform, signal, Text, View } from "nsh";
 import { Field } from "../../components/Field";
 import { Input } from "../../components/Input";
-import { needsServer } from "../../components/needsServer";
-import { PasskeySettings } from "../account";
 import { Segmented } from "../../components/Segmented";
 import { SelectField } from "../../components/SelectField";
 import { SettingsGroup } from "../../components/SettingsGroup";
 import { SettingsNodeRow } from "../../components/SettingsNodeRow";
 import { SettingsRow } from "../../components/SettingsRow";
-import { SuccessPop } from "../../components/SuccessPop";
 import { SwitchSetting } from "../../components/SwitchSetting";
 import { TextButton } from "../../components/TextButton";
-import { TrustedLinkSitesSettings } from "../account";
-import { failureText } from "../../components/FailureNote";
-import { setSidebarDensity, sidebarDensity } from "./state";
-import { type Appearance, currentAppearance, currentPreferences, type Preferences, setAppearance, setPreference } from "./state";
-import { currentAccount } from "../account";
+import { toast } from "../../components/Toast";
+import {
+  AccountDataSettings,
+  accountDisplay,
+  ApiKeysSettings,
+  currentAccount,
+  displayName,
+  McpClientsSettings,
+  renameAccount,
+  TrustedLinkSitesSettings,
+} from "../account";
+import { type Appearance, currentPreferences, type Preferences, savePreference, setPreference, type SidebarDensity } from "./state";
 
-/** Preferences whose save is on its way, and those whose last save failed: a pending one disables its control, a failed one shows
- * its row's message. */
-const savingPrefs = signal<ReadonlySet<keyof Preferences>>(new Set());
-const failedPrefs = signal<ReadonlySet<keyof Preferences>>(new Set());
-const without = <T,>(set: ReadonlySet<T>, item: T) => new Set([...set].filter((other) => other !== item));
-
-/** Changes one preference from its row. */
-async function changePreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
-  savingPrefs.update((keys) => new Set([...keys, key]));
-  failedPrefs.update((keys) => without(keys, key));
-  try {
-    await setPreference(key, value);
-  } catch {
-    failedPrefs.update((keys) => new Set([...keys, key]));
-  } finally {
-    savingPrefs.update((keys) => without(keys, key));
-  }
-}
-
-const appearanceError = signal<string | null>(null);
-async function changeAppearance(value: Appearance) {
-  appearanceError.set(null);
-  try {
-    await setAppearance(value);
-  } catch (error) {
-    appearanceError.set(failureText(error));
-  }
-}
-
-// Account.
+// Account (AccountSettingsOverlay.tsx:104-140, 233-308).
 
 const account = () => accountDisplay(currentAccount(), "You").label;
 const editingName = signal(false);
 const nameDraft = signal("");
 const nameError = signal<string | null>(null);
+const namePending = signal(false);
 
-function saveName() {
+/** The name the form starts with: none when the account shows its email (AccountSettingsOverlay.tsx:297). */
+const savedName = () => (account() === currentAccount().email ? "" : displayName(currentAccount().name, ""));
+
+async function saveName() {
   const next = nameDraft().trim();
-  if (!next || next.length > 80) return;
+  if (namePending() || !next || next.length > 80) return;
   if (!displayName(next, "")) {
     nameError.set("Could not update name");
     return;
   }
   nameError.set(null);
   // Nothing to save, so close without a request that could only fail.
-  if (next === (account() === currentAccount().email ? "" : displayName(currentAccount().name, ""))) {
+  if (next === savedName()) {
     editingName.set(false);
     return;
   }
-  needsServer("Update name");
+  namePending.set(true);
+  try {
+    await renameAccount(next);
+    editingName.set(false);
+  } catch {
+    nameError.set("Could not update name");
+  } finally {
+    namePending.set(false);
+  }
 }
 
 function AccountGroup() {
+  // Escape cancels the edit unless it is saving (AccountSettingsOverlay.tsx:241-246), even from inside the field; the binding takes it
+  // before Settings would close on it.
+  effect(() => {
+    if (editingName() && !namePending()) cleanup(keymap.bind("escape", () => editingName.set(false), { when: "always" }));
+  });
   return (
     <SettingsGroup title="Account">
       <If
@@ -95,7 +84,7 @@ function AccountGroup() {
                 label="Edit"
                 variant="ghost"
                 onPress={() => {
-                  nameDraft.set(account() === currentAccount().email ? "" : displayName(currentAccount().name, ""));
+                  nameDraft.set(savedName());
                   nameError.set(null);
                   editingName.set(true);
                 }}
@@ -104,19 +93,20 @@ function AccountGroup() {
           />
         }
       >
-        {/* Escape cancels the edit (rakazo AccountSettingsOverlay.tsx:240-246); capturing it keeps Settings open. */}
-        <View class="gap-3 px-4 py-4" captureKeys={["escape"]} onKeyDown={(event) => event.key === "Escape" && editingName.set(false)}>
+        <View class="gap-3 px-4 py-4">
           <Field label="Name">
             <Input
+              accessibilityLabel="Name"
               autoComplete="name"
               autoFocus
               maxLength={80}
+              disabled={namePending()}
               value={nameDraft()}
               onChange={({ value }) => {
                 nameDraft.set(value);
                 nameError.set(null);
               }}
-              onSubmit={saveName}
+              onSubmit={() => void saveName()}
             />
           </Field>
           <If when={nameError()}>
@@ -126,9 +116,9 @@ function AccountGroup() {
               </Text>
             )}
           </If>
-          <View class="flex-row items-center gap-3">
-            <TextButton label="Save" variant="primary" disabled={!nameDraft().trim()} onPress={saveName} />
-            <TextButton label="Cancel" variant="ghost" onPress={() => editingName.set(false)} />
+          <View class="flex-row items-center justify-end gap-2">
+            <TextButton label="Cancel" variant="ghost" disabled={namePending()} onPress={() => editingName.set(false)} />
+            <TextButton label="Save" variant="primary" disabled={namePending() || !nameDraft().trim()} onPress={() => void saveName()} />
           </View>
         </View>
       </If>
@@ -136,7 +126,13 @@ function AccountGroup() {
   );
 }
 
-// Preferences.
+// Preferences (AccountSettingsOverlay.tsx:310-419).
+
+/** Changes a preference shown at once; a refused save goes back and says so (rakazo keeps these on the device, so its save never
+ * fails). */
+function change<K extends keyof Preferences>(key: K, value: Preferences[K]) {
+  setPreference(key, value).catch(() => toast("Could not save"));
+}
 
 const appearances: { value: Appearance; label: string }[] = [
   { value: "system", label: "System" },
@@ -144,7 +140,13 @@ const appearances: { value: Appearance; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-/** Each app language named in itself, in the order rakazo lists them (packages/core/src/locale/ui-locale.ts:4-21; order: packages/contracts/src/account/preferences.ts:51-68). */
+const densities: { value: SidebarDensity; label: string }[] = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
+];
+
+/** Each app language named in itself (rakazo `APP_LOCALE_LABELS`, packages/core/src/locale/ui-locale.ts:4-26), in the order of
+ * `UI_LOCALES` (packages/contracts/src/account/preferences.ts:51-73). */
 const languages = [
   { value: "en", title: "English" },
   { value: "de", title: "Deutsch" },
@@ -157,11 +159,16 @@ const languages = [
   { value: "es", title: "Español" },
   { value: "ru", title: "Русский" },
   { value: "fr", title: "Français" },
+  { value: "ar", title: "العربية" },
   { value: "he", title: "עברית" },
+  { value: "id", title: "Bahasa Indonesia" },
+  { value: "it", title: "Italiano" },
   { value: "nl", title: "Nederlands" },
   { value: "ja", title: "日本語" },
   { value: "pl", title: "Polski" },
   { value: "th", title: "ไทย" },
+  { value: "uk", title: "Українська" },
+  { value: "vi", title: "Tiếng Việt" },
 ];
 
 /** The device's IANA timezone as the runtime reports it (rakazo's `localTimezone`; NSH reports it in `localeSettings`). */
@@ -186,12 +193,32 @@ function timezoneOptions(current: string): string[] {
   return [...zones].sort((a, b) => a.localeCompare(b));
 }
 
-const selectedTimezone = () => currentPreferences().timezone || deviceTimezone();
-const timezonePending = () => savingPrefs().has("timezone");
+const botStylePending = signal(false);
+const timezonePending = signal(false);
+const selectedTimezone = () => currentPreferences().timezone ?? deviceTimezone();
 
-function chooseTimezone(next: string) {
+async function chooseBotStyle(next: Preferences["botAvatarSet"]) {
+  if (botStylePending() || next === currentPreferences().botAvatarSet) return;
+  botStylePending.set(true);
+  try {
+    await savePreference("botAvatarSet", next);
+  } catch {
+    toast("Couldn't update bot style");
+  } finally {
+    botStylePending.set(false);
+  }
+}
+
+async function chooseTimezone(next: string) {
   if (timezonePending() || next === currentPreferences().timezone) return;
-  void changePreference("timezone", next);
+  timezonePending.set(true);
+  try {
+    await savePreference("timezone", next);
+  } catch {
+    toast("Couldn't update your timezone");
+  } finally {
+    timezonePending.set(false);
+  }
 }
 
 function PreferencesGroup() {
@@ -201,52 +228,31 @@ function PreferencesGroup() {
         <SettingsRow
           first
           label="Appearance"
-          error={appearanceError()}
-          onDismiss={() => appearanceError.set(null)}
-          control={<Segmented options={appearances} value={currentAppearance()} onChange={(v) => void changeAppearance(v)} />}
+          control={<Segmented options={appearances} value={currentPreferences().appearance} onChange={(v) => change("appearance", v)} />}
         />
         <SettingsRow
           label="Bot style"
           control={
-            <View class="gap-1">
-              <Segmented
-                options={[
-                  { value: "original", label: "Original" },
-                  { value: "pairidaeza", label: "Pairidaeza" },
-                ]}
-                value={currentPreferences().botStyle}
-                onChange={(v) => void changePreference("botStyle", v)}
-              />
-              <If when={failedPrefs().has("botStyle")}>
-                <Text role="alert" class="text-[13px] text-destructive">
-                  Couldn't update bot style
-                </Text>
-              </If>
-            </View>
+            <Segmented
+              options={[
+                { value: "organic", label: "Original" },
+                { value: "pairidaeza", label: "Pairidaeza" },
+              ]}
+              value={currentPreferences().botAvatarSet}
+              onChange={(v) => void chooseBotStyle(v)}
+            />
           }
         />
         <SettingsRow
           label="Sidebar density"
           control={
-            <Segmented
-              options={[
-                { value: "comfortable", label: "Comfortable" },
-                { value: "compact", label: "Compact" },
-              ]}
-              value={sidebarDensity()}
-              onChange={(v) => setSidebarDensity(v)}
-            />
+            <Segmented options={densities} value={currentPreferences().sidebarDensity} onChange={(v) => change("sidebarDensity", v)} />
           }
         />
         <SettingsRow
           label="Language"
           control={
-            <SelectField
-              label="Language"
-              items={languages}
-              value={currentPreferences().language}
-              onChange={(v) => void changePreference("language", v)}
-            />
+            <SelectField label="Language" items={languages} value={currentPreferences().language} onChange={(v) => change("language", v)} />
           }
         />
         <SettingsRow
@@ -257,79 +263,81 @@ function PreferencesGroup() {
               disabled={timezonePending()}
               items={timezoneOptions(selectedTimezone()).map((zone) => ({ value: zone, title: zone.replaceAll("_", " ") }))}
               value={selectedTimezone()}
-              onChange={chooseTimezone}
+              onChange={(zone) => void chooseTimezone(zone)}
             />
           }
         >
-          <>
-            <If when={!sameTimeZone(selectedTimezone(), deviceTimezone())}>
-              <View class="mt-2 flex-row justify-end">
-                <TextButton
-                  label={`Use ${deviceTimezone().replaceAll("_", " ")}`}
-                  disabled={timezonePending()}
-                  onPress={() => chooseTimezone(deviceTimezone())}
-                />
-              </View>
-            </If>
-            <If when={failedPrefs().has("timezone")}>
-              <Text role="alert" class="mt-2 text-right text-[13px] text-destructive">
-                Couldn't update your timezone
-              </Text>
-            </If>
-          </>
+          <If when={!sameTimeZone(selectedTimezone(), deviceTimezone())}>
+            <View class="mt-2 flex-row justify-end">
+              <TextButton
+                label={`Use ${deviceTimezone().replaceAll("_", " ")}`}
+                variant="secondary"
+                disabled={timezonePending()}
+                onPress={() => void chooseTimezone(deviceTimezone())}
+              />
+            </View>
+          </If>
         </SettingsRow>
       </>
     </SettingsGroup>
   );
 }
 
-// Chat and notifications.
+// Chat and notifications (AccountSettingsOverlay.tsx:181-197, 421-465).
 
-/** The preferences rakazo saves through its `chatSave`: one save at a time. */
-const savedPrefs: (keyof Preferences)[] = ["composerModelPicker", "streamReplies", "notificationSounds"];
-const chatSaveDisabled = () => savedPrefs.some((key) => savingPrefs().has(key));
-// Rakazo keeps these three on the device; here the server saves them too, so their failures need the same line.
-const failablePrefs: (keyof Preferences)[] = [...savedPrefs, "sendWithEnter", "showToolActivity", "loadWebImages"];
-const chatSaveFailed = () => failablePrefs.some((key) => failedPrefs().has(key));
+/** Rakazo saves these on the account, one save at a time; the switches wait for it. */
+const chatSavePending = signal(false);
+
+async function chatSave<K extends "composerModelPicker" | "streamReplies" | "notificationSounds">(key: K, value: Preferences[K]) {
+  if (chatSavePending()) return;
+  chatSavePending.set(true);
+  try {
+    await savePreference(key, value);
+  } catch {
+    toast("Could not save");
+  } finally {
+    chatSavePending.set(false);
+  }
+}
 
 function ChatGroup() {
-  const p = currentPreferences;
   return (
     <SettingsGroup title="Chat">
       <>
         <SwitchSetting
           first
           label="Send with Enter"
-          checked={p().sendWithEnter}
-          onChange={(on) => void changePreference("sendWithEnter", on)}
+          checked={currentPreferences().sendWithEnter}
+          onChange={(on) => change("sendWithEnter", on)}
         />
         <SwitchSetting
           label="Model picker in chat"
-          disabled={chatSaveDisabled()}
-          checked={p().composerModelPicker}
-          onChange={(on) => void changePreference("composerModelPicker", on)}
+          disabled={chatSavePending()}
+          checked={currentPreferences().composerModelPicker}
+          onChange={(on) => void chatSave("composerModelPicker", on)}
         />
         <SwitchSetting
           label="Stream replies"
-          disabled={chatSaveDisabled()}
-          checked={p().streamReplies}
-          onChange={(on) => void changePreference("streamReplies", on)}
+          disabled={chatSavePending()}
+          checked={currentPreferences().streamReplies}
+          onChange={(on) => void chatSave("streamReplies", on)}
         />
         <SwitchSetting
-          label="Show tool activity"
-          checked={p().showToolActivity}
-          onChange={(on) => void changePreference("showToolActivity", on)}
+          label="Show tool activity and thinking"
+          checked={currentPreferences().showToolActivity}
+          onChange={(on) => change("showToolActivity", on)}
         />
         <SwitchSetting
           label="Load web images automatically"
-          checked={p().loadWebImages}
-          onChange={(on) => void changePreference("loadWebImages", on)}
+          checked={currentPreferences().loadWebImages}
+          onChange={(on) => change("loadWebImages", on)}
         />
       </>
     </SettingsGroup>
   );
 }
 
+/** Only the desktop app plays the sound (rakazo shows the group with its desktop bridge). */
 function NotificationsGroup() {
   return (
     <If when={platform.desktop}>
@@ -337,170 +345,10 @@ function NotificationsGroup() {
         <SwitchSetting
           first
           label="Sound for alerts that need attention"
-          disabled={chatSaveDisabled()}
+          disabled={chatSavePending()}
           checked={currentPreferences().notificationSounds}
-          onChange={(on) => void changePreference("notificationSounds", on)}
+          onChange={(on) => void chatSave("notificationSounds", on)}
         />
-      </SettingsGroup>
-    </If>
-  );
-}
-
-// Security.
-
-/** The provider's sign-in buttons. The server lists them; this build has none to read, so there are none. */
-const providers = signal<SignInProvider[]>([]);
-
-/** WebAuthn passkeys: the server offers them (rakazo reads this from the browser and `authCapabilities.passkeyRpId`); this build has nothing to ask. */
-const passkeysSupported = true;
-
-const showPassword = () => {
-  const security = accountSecurity();
-  return Boolean(security?.hasPassword && security.passwordChangeEnabled !== false);
-};
-const canLinkSso = () => {
-  const security = accountSecurity();
-  return Boolean(security?.sso && !security.ssoLinked);
-};
-const unlinkedProviders = () => {
-  const linked = accountSecurity()?.linkedProviderIds;
-  return linked ? providers().filter((provider) => provider.id !== "oidc" && !linked.includes(provider.id)) : [];
-};
-
-/** The password dialog's fields, in rakazo's `ChangePasswordRow` (AccountSettingsOverlay.tsx:645-777). */
-const passwordOpen = signal(false);
-const currentPassword = signal("");
-const newPassword = signal("");
-const confirmation = signal("");
-const passwordSaved = signal(false);
-const mismatch = signal(false);
-
-/** The longest password rakazo takes (packages/core/src/account/password-policy.ts:3). */
-const MAX_PASSWORD_LENGTH = 128;
-
-function changePassword() {
-  if (newPassword() !== confirmation()) {
-    mismatch.set(true);
-    return;
-  }
-  mismatch.set(false);
-  passwordSaved.set(false);
-  needsServer("Change password");
-}
-
-function closePassword() {
-  passwordOpen.set(false);
-  currentPassword.set("");
-  newPassword.set("");
-  confirmation.set("");
-  mismatch.set(false);
-}
-
-function SettingsPasswordInput(props: {
-  label: string;
-  autoComplete: "current-password" | "new-password";
-  autoFocus?: boolean;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Field label={props.label}>
-      <Input
-        masked
-        autoComplete={props.autoComplete}
-        autoFocus={props.autoFocus}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={props.value}
-        onChange={({ value }) => props.onChange(value)}
-        onSubmit={changePassword}
-      />
-    </Field>
-  );
-}
-
-function ChangePasswordRow() {
-  return (
-    <SettingsNodeRow
-      first
-      label={<Text class="text-foreground">Password</Text>}
-      control={
-        passwordOpen() ? undefined : (
-          <>
-            <If when={passwordSaved()}>
-              <SuccessPop label="Password updated" />
-            </If>
-            <TextButton
-              label="Change password"
-              variant="secondary"
-              onPress={() => {
-                passwordSaved.set(false);
-                passwordOpen.set(true);
-              }}
-            />
-          </>
-        )
-      }
-    >
-      <If when={passwordOpen()}>
-        {/* Escape closes the form (rakazo AccountSettingsOverlay.tsx:722-727); capturing it keeps Settings open. */}
-        <View class="mt-3" captureKeys={["escape"]} onKeyDown={(event) => event.key === "Escape" && closePassword()}>
-          <View class="gap-3">
-            <SettingsPasswordInput
-              label="Current password"
-              autoComplete="current-password"
-              autoFocus
-              value={currentPassword()}
-              onChange={(value) => currentPassword.set(value)}
-            />
-            <SettingsPasswordInput
-              label="New password"
-              autoComplete="new-password"
-              value={newPassword()}
-              onChange={(value) => newPassword.set(value)}
-            />
-            <SettingsPasswordInput
-              label="Confirm password"
-              autoComplete="new-password"
-              value={confirmation()}
-              onChange={(value) => confirmation.set(value)}
-            />
-          </View>
-          <If when={mismatch()}>
-            <Text role="alert" class="mt-3 text-[13px] text-destructive">
-              Passwords do not match
-            </Text>
-          </If>
-          <View class="mt-4 flex-row items-center gap-3">
-            <TextButton label="Save" variant="primary" disabled={!currentPassword() || !newPassword()} onPress={changePassword} />
-            <TextButton label="Cancel" variant="ghost" onPress={closePassword} />
-          </View>
-        </View>
-      </If>
-    </SettingsNodeRow>
-  );
-}
-
-function SecurityGroup() {
-  return (
-    <If when={showPassword() || canLinkSso() || passkeysSupported || unlinkedProviders().length > 0}>
-      <SettingsGroup title="Security">
-        <>
-          <If when={showPassword()}>
-            <ChangePasswordRow />
-          </If>
-          <If when={canLinkSso()}>
-            <LinkSsoRow
-              first={!showPassword()}
-              provider={accountSecurity()?.sso ? { id: "oidc", name: accountSecurity()?.sso?.name ?? "" } : undefined}
-            />
-          </If>
-          <Each of={unlinkedProviders()} key={(provider) => provider.id}>
-            {(provider, index) => <LinkSsoRow first={index() === 0 && !showPassword() && !canLinkSso()} provider={provider()} />}
-          </Each>
-          <If when={passkeysSupported}>
-            <PasskeySettings first={!showPassword() && !canLinkSso() && unlinkedProviders().length === 0} />
-          </If>
-        </>
       </SettingsGroup>
     </If>
   );
@@ -514,19 +362,11 @@ export function GeneralSettings() {
       <PreferencesGroup />
       <ChatGroup />
       <NotificationsGroup />
-      <If when={chatSaveFailed()}>
-        <Text role="alert" class="text-[13px] text-destructive">
-          Could not save
-        </Text>
-      </If>
       <TrustedLinkSitesSettings />
-      <SecurityGroup />
       <ApiKeysSettings />
+      <McpClientsSettings />
       <SettingsGroup title="Data">
-        <>
-          <AccountDataSettings />
-          <AccountAccess />
-        </>
+        <AccountDataSettings />
       </SettingsGroup>
     </>
   );

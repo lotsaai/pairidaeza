@@ -1,66 +1,102 @@
-import { signal } from "nsh";
-import { ComputerDecoder, type Bootstrap, type ComputerState, type ComputerSize, type ComputerProviderConfig } from "pairidaeza/native";
-import { mockDocument } from "../../lib/fixtures";
+import { batch, signal } from "nsh";
+import { type ComputerSetup, ComputerDecoder, type UserDeviceList } from "pairidaeza/native";
+import { answer } from "../../lib/requests";
 
-export type Scope = "deployment" | "account";
-const empty: ComputerProviderConfig = { provider: "default", defaultProvider: "", values: {}, savedSecrets: {} };
-const state = signal<ComputerState>({
-  sandboxProvider: "",
-  canConfigureComputers: false,
-  computerSettingsEnabled: false,
-  providers: [],
-  deployment: empty,
-  account: empty,
-  thisComputer: false,
-  allowed: false,
-  plainHttp: false,
-  devices: [],
-  cloudComputers: [],
-  availableSizes: [],
-  canManage: false,
-});
-const document = mockDocument<ComputerState>("computer", (text) => ComputerDecoder.decode(text));
-export const computerState = () => state();
-export function loadComputer(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.computer)) state.set(bootstrap.documents.computer.state);
+/** Whether this deployment runs computers and shows their settings (rakazo `Me.sandboxProvider`, `Me.computerSettingsEnabled`); null
+ * until the first read. */
+const setup = signal<ComputerSetup | null>(null);
+/** The computers and phones paired to the account (rakazo `userDevicesQuery`); null until the first read. */
+const deviceList = signal<UserDeviceList | null>(null);
+const devicesFailed = signal(false);
+const devicesReading = signal(false);
+
+export const readSetup = async (): Promise<ComputerSetup> => ComputerDecoder.setup(await answer("/api/v1/me/computers"));
+
+let setupReads = 0;
+let deviceReads = 0;
+
+/** Reads the paired devices again; a failed read keeps the last list and says so (react-query `isError` beside `data`). */
+export function loadDevices(): void {
+  const read = ++deviceReads;
+  devicesReading.set(true);
+  void answer("/api/v1/me/devices").then(
+    (text) => {
+      if (read !== deviceReads) return;
+      batch(() => {
+        deviceList.set(ComputerDecoder.devices(text));
+        devicesFailed.set(false);
+        devicesReading.set(false);
+      });
+    },
+    () => {
+      if (read !== deviceReads) return;
+      batch(() => {
+        devicesFailed.set(true);
+        devicesReading.set(false);
+      });
+    },
+  );
 }
 
-export async function saveProvider(scope: Scope, provider: string, values: Record<string, string>): Promise<void> {
-  let changes: Partial<ComputerState> = {};
-  await document.patch(() => {
-    const current = state();
-    const secrets = (current.providers.find((item) => item.id === provider)?.fields ?? []).filter((field) => field.kind === "secret");
-    const previous = current[scope];
-    const next: ComputerProviderConfig = {
-      ...previous,
-      provider,
-      values: Object.fromEntries(Object.entries(values).filter(([key]) => !secrets.some((field) => field.key === key))),
-      savedSecrets: Object.fromEntries(
-        secrets
-          .filter((field) => values[field.key]?.trim() || (previous.provider === provider && previous.savedSecrets[field.key]))
-          .map((field) => [field.key, true]),
-      ),
-    };
-    changes =
-      scope === "deployment"
-        ? { deployment: next, sandboxProvider: provider === "default" ? previous.defaultProvider : provider }
-        : { account: next };
-    return changes;
-  });
-  state.update((current) => ({ ...current, ...changes }));
+/** Reads what decides whether Settings offers Computers (SettingsOverlay.tsx:143-156): the deployment's setup and the paired devices. */
+export function loadComputer(): void {
+  const read = ++setupReads;
+  void readSetup().then(
+    (next) => {
+      if (read === setupReads) setup.set(next);
+    },
+    // Unread, the setup offers nothing, as a reference account without `Me` would; the next launch or Check again reads it again.
+    () => undefined,
+  );
+  loadDevices();
 }
-export async function setAllowed(value: boolean): Promise<void> {
-  if (state().allowed === value) return;
-  await document.patch(() => ({ allowed: value }));
-  state.update((current) => ({ ...current, allowed: value }));
-}
+
+/** Sets the setup a check read (`onSandboxProviderChange`). */
+export const setSandboxProvider = (sandboxProvider: string) =>
+  setup.update((current) => (current ? { ...current, sandboxProvider } : current));
+
+export const sandboxProvider = () => setup()?.sandboxProvider ?? null;
+export const computerSettingsEnabled = () => setup()?.computerSettingsEnabled ?? false;
+export const devices = () => deviceList()?.devices ?? [];
+export const phones = () => deviceList()?.phones ?? [];
+/** The list has answered at least once (react-query `isSuccess`). */
+export const devicesLoaded = () => deviceList() !== null;
+/** The last read of the list failed (react-query `isError`). */
+export const devicesReadFailed = () => devicesFailed();
+/** The list never answered and its last read failed (ComputerDeviceSettings.tsx:91). */
+export const devicesLoadFailed = () => deviceList() === null && devicesFailed();
+export const devicesFetching = () => devicesReading();
+
+/** Removes the device `id` from the account (rakazo `removeUserDevice`); the list is read again either way, since a failed removal may
+ * still have changed it (ComputerDeviceSettings.tsx:98-106). */
 export async function removeDevice(id: string): Promise<void> {
-  await document.patch(() => ({ devices: state().devices.filter((device) => device.id !== id) }));
-  state.update((current) => ({ ...current, devices: current.devices.filter((device) => device.id !== id) }));
+  try {
+    await answer(`/api/v1/me/devices/${encodeURIComponent(id)}`, "DELETE");
+  } finally {
+    loadDevices();
+  }
 }
-export async function setSize(id: string, size: ComputerSize): Promise<void> {
-  const update = (item: ComputerState["cloudComputers"][number]) =>
-    item.id === id ? { ...item, size: state().availableSizes.includes(size) ? size : item.size, savedSize: size } : item;
-  await document.patch(() => ({ cloudComputers: state().cloudComputers.map(update) }));
-  state.update((current) => ({ ...current, cloudComputers: current.cloudComputers.map(update) }));
+
+// rakazo apps/web/src/lib/computers/computer-sandbox.ts:16-29
+export const computersAreUnavailable = (provider: string | null) => provider === "none" || provider === "";
+export const canChooseOwnComputer = (provider: string | null) =>
+  !!provider && !computersAreUnavailable(provider) && provider !== "desktop" && provider !== "fake";
+
+/** Holds the setup panel open for four seconds after a check finds computers again (SettingsOverlay.tsx:135-137, 187-189). */
+const recoveryHold = signal(false);
+let recoveryTimer: number | undefined;
+export const keepComputerRecovery = () => recoveryHold();
+export function holdComputerRecovery(): void {
+  clearTimeout(recoveryTimer);
+  recoveryHold.set(true);
+  recoveryTimer = setTimeout(() => recoveryHold.set(false), 4000);
 }
+export function releaseComputerRecovery(): void {
+  clearTimeout(recoveryTimer);
+  recoveryHold.set(false);
+}
+
+/** The setup panel shows (SettingsOverlay.tsx:138-142). */
+export const showComputerSetup = () =>
+  computerSettingsEnabled() &&
+  (canChooseOwnComputer(sandboxProvider()) || keepComputerRecovery() || computersAreUnavailable(sandboxProvider()));

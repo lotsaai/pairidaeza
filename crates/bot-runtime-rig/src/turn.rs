@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use bot_runtime::{Bot, Message, ModelConnection, RunFailure, ToolExchange};
+use bot_runtime::{Bot, Message, ModelConnection, ModelUsage, RunFailure, ToolExchange};
 use futures_util::Stream;
 use protocol::{MessageBlock, RunTrigger, ThinkingLevel};
 
@@ -47,7 +47,7 @@ pub(crate) struct Heard {
 }
 
 /// What happens in a run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RunEvent {
   /// A model is about to be called.
   Calling {
@@ -62,6 +62,8 @@ pub(crate) enum RunEvent {
   Thinking,
   /// The reply grew by this text.
   Text(String),
+  /// A call of the model finished, using this much.
+  Used(ModelUsage),
   /// The run ended; the stream's last item.
   Ended(RunEnd),
 }

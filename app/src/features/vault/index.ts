@@ -1,3 +1,3 @@
 export { vaultSettings } from "./feature";
-export { loadVault } from "./state";
 export { formatMinorAmount } from "./vaultModel";
+export { VaultSettings } from "./pages/Vault";

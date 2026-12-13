@@ -20,10 +20,10 @@ export function AddRulePicker(props: { choices: ApprovalRuleChoice[]; disabled: 
         open.set(next);
         if (!next) query.set("");
       }}
-      align="start"
+      align="end"
       flush
       popupClass="w-72 gap-0"
-      trigger={<TextButton label="Add rule" disabled={props.disabled} />}
+      trigger={<TextButton label="Add rule" icon="plus" variant="secondary" disabled={props.disabled} />}
     >
       <CommandMenu
         items={props.choices.map((choice) => ({ id: key(choice), label: choice.label, keywords: [choice.matchValue] }))}

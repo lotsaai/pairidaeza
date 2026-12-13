@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { cleanup, effect, keymap, signal, View } from "nsh";
 import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
 import { failureText } from "../../../components/FailureNote";
@@ -23,17 +23,16 @@ export function ConnectionNameField(props: { credential: Connection; disabled?: 
       )
       .finally(() => saving.set(false));
   };
+  // Escape cancels the rename (rakazo :124-128), even from inside the field; the binding takes it before Settings would close on it.
+  effect(() => {
+    if (name() !== null) cleanup(keymap.bind("escape", () => name.set(null), { when: "always" }));
+  });
   return (
     <If
       when={name() !== null}
-      else={
-        <View class="-ms-2.5">
-          <TextButton label="Rename" variant="ghost" disabled={props.disabled} onPress={() => name.set(props.credential.label)} />
-        </View>
-      }
+      else={<TextButton label="Rename" variant="secondary" disabled={props.disabled} onPress={() => name.set(props.credential.label)} />}
     >
-      {/* Escape cancels the rename (rakazo :124-128); capturing it keeps the Settings dialog from closing on it. */}
-      <View class="w-full" captureKeys={["escape"]} onKeyDown={(event) => event.key === "Escape" && name.set(null)}>
+      <View class="w-80 max-w-full">
         <View class="flex-row gap-2">
           <Input
             class="min-w-0 flex-1"

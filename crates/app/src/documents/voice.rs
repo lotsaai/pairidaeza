@@ -1,129 +1,175 @@
-//! The `voice` namespace document: the speech providers, their voices and models, and what the account chose.
-
-use std::collections::BTreeMap;
+//! What the voice routes answer: the speech providers, the person's connections, what a copy of their voice speaks with, and the voices
+//! and speech models a connection offers.
 
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::ModelOAuthBegin;
-use crate::record::StringRecord;
-
-/// A value the user picks, with the title it shows as.
+/// One of the account's model connections a provider's voice can use in place of a key.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VoiceChoice {
-  /// What is saved when it is picked.
-  pub value: String,
-  /// What the picker shows.
-  pub title: String,
+pub struct VoiceModelConnection {
+  /// The model connection's id.
+  pub id: String,
+  /// How Models names it.
+  pub label: String,
 }
 
-/// One voice catalog entry: the flags that shape the provider's form.
+/// A speech provider and what its connection form needs.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VoiceProvider {
+pub struct VoiceCatalogEntry {
   /// The provider's id.
-  pub value: String,
-  /// The provider's name.
-  pub title: String,
-  /// The provider needs no key.
-  pub keyless: Option<bool>,
-  /// The provider has a speech model to choose.
-  pub speech_model: Option<bool>,
-  /// The provider lists several speech models.
-  pub speech_models: Option<bool>,
-  /// The voice is typed rather than picked.
-  pub freeform_voice: Option<bool>,
-  /// The provider's transcription takes a vocabulary.
+  pub id: String,
+  /// Its name.
+  pub name: String,
+  /// One line on what it offers.
+  pub description: String,
+  /// It transcribes speech too.
+  pub transcribe: bool,
+  /// The connection takes vocabulary hints for transcription.
   pub transcription_vocabulary: Option<bool>,
-  /// The account's model connections this provider's voice can use instead of a key.
-  pub model_connections: Option<Vec<VoiceChoice>>,
-  /// The Models sign-in button text, when voice can use a sign-in and the account has no model connection to it yet.
+  /// It needs no key.
+  pub keyless: Option<bool>,
+  /// The person gives the speech server's address.
+  pub server_endpoint: Option<bool>,
+  /// The connection takes a speech model id.
+  pub speech_model: Option<bool>,
+  /// One of the account's model connections can stand in for the key.
+  pub model_connection: Option<bool>,
+  /// The account's model connections to this provider.
+  pub model_connections: Option<Vec<VoiceModelConnection>>,
+  /// The Models sign-in button text, when voice can use a sign-in and the account has no model connection to the provider yet.
   pub model_sign_in: Option<String>,
+  /// It lists its voices for one language.
+  pub languages: Option<bool>,
+  /// It lists its speech models.
+  pub speech_models: Option<bool>,
+  /// A voice id can be typed.
+  pub freeform_voice: Option<bool>,
 }
 
-/// A sign-in a provider's Models button starts, and the model connection that sign-in saves.
+/// One voice a provider speaks with.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VoiceSignIn {
-  /// The sign-in the server starts.
-  pub begin: ModelOAuthBegin,
-  /// The model connection the sign-in saves.
-  pub saved: VoiceChoice,
+pub struct VoiceInfo {
+  /// The id the provider takes.
+  pub id: String,
+  /// Its name.
+  pub label: String,
+  /// Its accent, language or character.
+  pub description: Option<String>,
 }
 
-/// Everything the voice settings page shows and saves.
+/// One speech model a provider lists.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VoiceState {
-  /// The speech providers.
-  pub providers: Vec<VoiceProvider>,
-  /// Provider id to the voices it offers.
-  pub voices: StringRecord<Vec<VoiceChoice>>,
-  /// Provider id to the speech models it offers.
-  pub speech_models: StringRecord<Vec<VoiceChoice>>,
-  /// Provider id to the sign-in its Models button starts, and the model connection that sign-in saves.
-  pub sign_in: StringRecord<VoiceSignIn>,
-  /// The sign-in in progress.
-  pub oauth: Option<ModelOAuthBegin>,
-  /// The chosen provider.
+pub struct VoiceModelInfo {
+  /// The id the provider takes.
+  pub id: String,
+  /// Its name.
+  pub label: String,
+}
+
+/// A voice connection, never its key, with what the copy chose for it.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VoiceCredential {
+  /// The connection's id.
+  pub id: String,
+  /// The provider's id.
   pub provider: String,
-  /// The providers that are connected.
-  pub connected: Vec<String>,
-  /// Provider id to the model connection its voice uses instead of a key.
-  pub linked: BTreeMap<String, String>,
-  /// The self-hosted server's URL.
-  pub server_url: String,
-  /// The chosen speech model.
+  /// The provider's name.
+  pub provider_name: Option<String>,
+  /// False when it uses a model connection in place of a key.
+  pub has_key: bool,
+  /// The model connection it uses, when it names one.
+  pub model_credential_id: Option<String>,
+  /// The copy speaks with it.
+  pub is_default: bool,
+  /// The voice the copy chose; empty before one is.
+  pub voice_id: String,
+  /// The speech model over the provider's default; empty for the default.
   pub speech_model: String,
-  /// The self-hosted text-to-speech model.
+  /// It transcribes speech too.
+  pub transcribe: bool,
+  /// The self-hosted server's address.
+  pub endpoint: String,
+  /// A separate self-hosted transcription server.
+  pub stt_endpoint: String,
+  /// The self-hosted server's speech model.
   pub tts_model: String,
-  /// The self-hosted speech-to-text model.
+  /// The self-hosted server's transcription model.
   pub stt_model: String,
-  /// The self-hosted transcription server's URL.
-  pub stt_server_url: String,
-  /// The transcription vocabulary.
-  pub vocabulary: String,
-  /// The language is detected.
-  pub auto_language: bool,
-  /// Provider id to the chosen voice.
-  pub voice: BTreeMap<String, String>,
+  /// The self-hosted transcription vocabulary.
+  pub transcription_vocabulary: Option<String>,
 }
 
-/// The `voice` document as the server holds it.
+/// What a copy of the person's voice speaks with.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VoiceDocument {
-  /// The document's revision.
-  pub revision: u64,
-  /// The state at that revision.
-  pub state: VoiceState,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VoiceStatus {
+  /// A provider is connected for it.
+  pub configured: bool,
+  /// It has a voice, so it can speak.
+  pub ready: bool,
+  /// Its provider transcribes speech.
+  pub transcribe: bool,
+  /// The provider it speaks with.
+  pub provider: Option<String>,
+  /// The voice it speaks with.
+  pub voice_id: String,
 }
 
-/// Decodes the voice document a save answers with.
+/// Decodes what the voice routes answer.
 #[module]
 pub struct VoiceDecoder;
 
 #[module]
 impl VoiceDecoder {
-  /// The voice document in `text`.
-  pub fn decode(text: String) -> Result<VoiceDocument, String> {
+  /// The speech providers.
+  pub fn catalog(text: String) -> Result<Vec<VoiceCatalogEntry>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// The person's connections.
+  pub fn credentials(text: String) -> Result<Vec<VoiceCredential>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// One saved connection.
+  pub fn credential(text: String) -> Result<VoiceCredential, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// What a copy speaks with.
+  pub fn status(text: String) -> Result<VoiceStatus, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A connection's voices.
+  pub fn voices(text: String) -> Result<Vec<VoiceInfo>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A connection's speech models.
+  pub fn models(text: String) -> Result<Vec<VoiceModelInfo>, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::{VoiceDecoder, VoiceState};
-
-  const FIXTURE: &str = include_str!("../../../pairidaezad/fixtures/voice.json");
+  use super::VoiceDecoder;
 
   #[test]
-  fn fixture_round_trips() {
-    let state: VoiceState = serde_json::from_str(FIXTURE).unwrap();
-    let text = format!(r#"{{"revision":1,"state":{}}}"#, serde_json::to_string(&state).unwrap());
-    let document = VoiceDecoder::decode(text).unwrap();
-    assert_eq!(document.state, state);
-    VoiceDecoder::decode("{}".into()).unwrap_err();
+  fn a_self_hosted_connection_decodes_without_its_optional_fields() {
+    let credential = VoiceDecoder::credential(
+      r#"{"id":"019b0a00-0000-7000-8000-000000000001","provider":"openai-compatible","hasKey":true,"isDefault":true,"voiceId":"af_heart",
+        "speechModel":"","transcribe":true,"endpoint":"http://127.0.0.1:8880/v1","sttEndpoint":"","ttsModel":"kokoro","sttModel":"whisper"}"#
+        .into(),
+    )
+    .unwrap();
+    assert_eq!((credential.voice_id.as_str(), credential.provider_name), ("af_heart", None));
+    VoiceDecoder::status("{}".into()).unwrap_err();
   }
 }

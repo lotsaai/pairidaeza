@@ -7,23 +7,25 @@ use std::{
 };
 
 use bot_runtime::{
-  Access, Bot, BotId, Error, EventStore, Host, MessageId, MessageStore, NewRun, Result, Run, RunId, RunStore, Runtime, Sent, Session,
-  Settings, SpaceId, ThreadEvent, ThreadId, ThreadStore, Work,
+  Access, Bot, BotId, Error, EventStore, Host, MessageId, MessageStore, NewRun, PendingSignIn, ProviderAccess, Result, Run, RunId,
+  RunStore, Runtime, Sent, Session, Settings, SignIn, SpaceId, ThreadEvent, ThreadId, ThreadStore, Work,
 };
 use futures_util::{Stream, future::join_all, stream};
 use jiff::Timestamp;
 use protocol::{
-  AnswerAsk, Chat, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunState, RunTrigger,
-  RunUpdate, RunsQuery, SendMessage, SpaceChange, ThreadMessage,
+  AnswerAsk, Chat, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, RunActivity,
+  RunState, RunTrigger, RunUpdate, RunsQuery, SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
 };
+use secrecy::SecretString;
 use tokio::sync::{Notify, broadcast::Sender};
 use uuid::Uuid;
 
 use crate::{
+  Error as RigError,
   conversations::{Answer, Posted},
   follow::{Following, Watching},
   provider::Providers,
-  rules,
+  rules, sign_in,
   wire::{Hosted, Shown},
 };
 
@@ -89,6 +91,32 @@ impl<H: Host> Runtime for RigRuntime<H> {
 
   fn serves(&self, provider: &str) -> bool {
     Providers::serves(provider)
+  }
+
+  fn providers(&self) -> Vec<String> {
+    Providers::served()
+  }
+
+  fn media_models(&self, provider: &str, kind: MediaKind) -> Vec<String> {
+    Providers::media_models(provider, kind)
+  }
+
+  async fn models(&self, access: &ProviderAccess) -> Result<Vec<ListedModel>> {
+    Providers::models(access).await.map_err(|error| match error {
+      RigError::UnsupportedProvider { provider } => Error::UnsupportedProvider { provider },
+      other => Error::ModelListing {
+        provider: access.provider.clone(),
+        source: Box::new(other),
+      },
+    })
+  }
+
+  async fn sign_in(&self, provider: SignInProvider, mode: SignInMode) -> Result<SignIn> {
+    sign_in::start(provider, mode).await
+  }
+
+  async fn finish_sign_in(&self, pending: &PendingSignIn, pasted: &str) -> Result<SecretString> {
+    sign_in::finish(pending, pasted).await
   }
 
   async fn send(&self, caller: &H::Caller, thread: &ThreadId, request: SendMessage) -> Result<Sent> {

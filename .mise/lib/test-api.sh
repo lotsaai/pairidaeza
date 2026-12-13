@@ -19,7 +19,8 @@ start_test_api() {
 	test_api_database_url="${PAIRIDAEZA_TEST_DATABASE_URL%/*}/pairidaeza_test_$$_$RANDOM"
 	DATABASE_URL=$test_api_database_url sqlx database create
 	DATABASE_URL=$test_api_database_url sqlx migrate run --source crates/pairidaezad-storage/postgres/migrations
-	RUST_LOG=warn PAIRIDAEZA_DATABASE_URL=$test_api_database_url PAIRIDAEZA_ADDR=$test_api_addr target/debug/pairidaezad &
+	RUST_LOG=warn PAIRIDAEZA_DATABASE_URL=$test_api_database_url PAIRIDAEZA_ADDR=$test_api_addr \
+		PAIRIDAEZA_ADMIN_EMAILS=${TEST_USER_EMAIL:?} PAIRIDAEZA_COMPUTER_SETTINGS_ENABLED=true target/debug/pairidaezad &
 	test_api_pid=$!
 	curl --fail --silent --show-error --retry 100 --retry-delay 1 --retry-connrefused --retry-max-time 60 "$PAIRIDAEZA_API_URL/healthz"
 	# Another server on the port answers the health check too: the run's own API must still be running.
@@ -42,8 +43,9 @@ test_session_sign_in() {
 }
 
 # Adds the bots the tests start from, in the test user's default space, then their transcripts: after test_session_sign_in, which
-# records the user. psql runs in the postgres daemon's container, which mise labels with the daemon's id. The transcripts are sealed
-# like sent messages, so the API's own code stores them (crates/pairidaezad/tests/test_transcripts.rs), then the runs Activity lists,
+# records the user. psql runs in the postgres daemon's container, which mise labels with the daemon's id. The transcripts and the
+# space's shared memory are sealed like sent messages and a bot's memory tool's writes, so the API's own code stores them
+# (crates/pairidaezad/tests/test_transcripts.rs and test_memory.rs), then the runs Activity lists,
 # some of which answer those messages (seed-test-runs.sql). Then gives the test user the
 # main model their messages run on: the test model mise.toml names (PAIRIDAEZA_TEST_MODEL_*), saved through the API as the Models
 # page saves a connection. Then the routines the routine tests start from, created through the API as the routine editor creates
@@ -54,7 +56,7 @@ seed_test_api() {
 	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-api.sql
 	PAIRIDAEZA_DATABASE_URL=$test_api_database_url cargo nextest run --workspace --cargo-quiet --run-ignored ignored-only \
-		-E 'test(import_test_transcripts)'
+		-E 'test(import_test_transcripts) | test(import_test_memory)'
 	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-runs.sql
 	token=$(jq --raw-output .accessToken target/test-session/tokens.json)
@@ -94,7 +96,7 @@ seed_routine() {
 
 # Runs every acceptance scenario against the run's API, seeded ones included, and records their exchanges for the browser UI tests to
 # replay. They are written apart and replace app/testing/recordings only once every scenario passed, with the hash of what they were
-# recorded from (.mise/lib/recordings.py), so the recordings are always one whole run. What the web app sends the browser server
+# recorded from (`mise run recordings:stamp`), so the recordings are always one whole run. What the web app sends the browser server
 # (sign-out) goes to the run's own, on the second browser session: signing out destroys it. After seed_test_api and
 # test_web_session_sign_in.
 record_api() {
@@ -106,7 +108,7 @@ record_api() {
 	rm -rf app/testing/recordings
 	mkdir -p app/testing/recordings
 	mv "$recorded"/*.recording.json app/testing/recordings/
-	python .mise/lib/recordings.py stamp
+	mise run recordings:stamp
 }
 
 # Starts the run's browser server in front of the run's API, with its sessions in the run's database. After start_test_api.

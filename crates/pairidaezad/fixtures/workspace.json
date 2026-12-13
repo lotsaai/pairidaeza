@@ -109,7 +109,7 @@
           "role": "owner"
         }
       ],
-      "openInvites": 0
+      "role": "owner"
     }
   ],
   "organizations": [
@@ -187,20 +187,5 @@
     "name": "Alex Rivera",
     "email": "alex@example.com"
   },
-  "appearance": "system",
-  "defaultModel": "balanced",
-  "preferences": {
-    "botStyle": "original",
-    "language": "en",
-    "timezone": "America/Los_Angeles",
-    "sendWithEnter": true,
-    "composerModelPicker": false,
-    "notificationSounds": true,
-    "streamReplies": false,
-    "showToolActivity": true,
-    "loadWebImages": false,
-    "letBotsUseComputer": true,
-    "autoUpdate": true
-  },
-  "approvalMode": "auto"
+  "defaultModel": "balanced"
 }

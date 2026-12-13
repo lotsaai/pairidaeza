@@ -161,7 +161,7 @@ export function ConnectionControls() {
         </If>
         <If when={selected()?.auth === "oauth" && !subscriptionSignIn()}>
           <Text class="text-[13px] text-muted-foreground">
-            This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider.
+            This subscription sign-in is not available in Pairidaeza yet. Use a deployment credential or choose another provider.
           </Text>
         </If>
       </View>

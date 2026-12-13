@@ -1,9 +1,12 @@
 //! Real API routes and provider-backed account data.
 
-use crate::{Decoder, auth, bots, credentials, messages, mock_api::MockDocuments, routines, runs, search, tenancy, threads, workspace};
+use crate::{
+  Decoder, account, approvals, auth, bots, computers, credentials, memory, messages, mock_api::MockDocuments, organizations, routines,
+  runs, search, sign_ins::SignIns, spaces, tenancy, threads, usage, vault, voice, workspace,
+};
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
 use bot_runtime_rig::RigRuntime;
-use pairidaezad_engine::{Engine as HostedEngine, Identity, PostgresHost};
+use pairidaezad_engine::{Admins, Engine as HostedEngine, Identity, PostgresHost};
 use serde::Deserialize;
 use std::sync::Arc;
 #[cfg(test)]
@@ -44,6 +47,14 @@ pub(crate) struct Api {
   pub(crate) userinfo: String,
   pub(crate) documents: MockDocuments,
   pub(crate) engine: Engine,
+  /// Who administers the deployment.
+  pub(crate) admins: Admins,
+  /// Whether people see the deployment's computer settings.
+  pub(crate) computer_settings_enabled: bool,
+  /// Where the web app is served, which invitation links open.
+  pub(crate) web_url: String,
+  /// The sign-ins people started and have not finished reading.
+  pub(crate) sign_ins: SignIns,
   /// Cancelled when the server stops, which ends the event streams it serves.
   pub(crate) stop: CancellationToken,
 }
@@ -57,15 +68,24 @@ impl FromRef<Api> for Decoder<AccessClaims> {
 impl Api {
   pub(crate) fn router(self) -> Router {
     let versioned = OpenApiRouter::new()
+      .merge(account::router())
+      .merge(approvals::router())
       .merge(auth::router())
       .merge(bots::router())
+      .merge(computers::router())
       .merge(credentials::router())
+      .merge(memory::router())
       .merge(messages::router())
+      .merge(organizations::router())
       .merge(routines::router())
       .merge(runs::router())
       .merge(search::router())
+      .merge(spaces::router())
       .merge(tenancy::router())
       .merge(threads::router())
+      .merge(usage::router())
+      .merge(vault::router())
+      .merge(voice::router())
       .merge(workspace::router());
     let (router, document) = OpenApiRouter::with_openapi(ApiDoc::openapi())
       .routes(routes!(health))
@@ -165,6 +185,10 @@ mod tests {
         listener("host=127.0.0.1 dbname=unused sslmode=disable").unwrap(),
         RigRuntime::new,
       ),
+      admins: Admins::default(),
+      computer_settings_enabled: false,
+      web_url: "http://web.test".to_owned(),
+      sign_ins: SignIns::default(),
       stop: CancellationToken::new(),
     }
     .router()
@@ -283,6 +307,36 @@ mod tests {
       .collect();
     assert_eq!(parameters, ["id", "filter", "status"]);
     let schemas = ["RunActivity", "RunTrigger", "SpaceChange"];
+    assert!(
+      schemas.iter().all(|schema| document["components"]["schemas"][schema].is_object()),
+      "{schemas:?}"
+    );
+  }
+
+  #[tokio::test]
+  async fn documentation_lists_every_sign_in_route_and_schema() {
+    let response = router()
+      .await
+      .oneshot(Request::builder().uri("/api/v1/openapi.json").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let listed = |path: &str, method: &str| document["paths"][path][method].is_object();
+    let routes = [
+      ("/api/v1/me/model-sign-ins", "post"),
+      ("/api/v1/me/model-sign-ins/{id}", "get"),
+      ("/api/v1/me/model-sign-ins/{id}", "delete"),
+      ("/api/v1/me/model-sign-ins/{id}/finish", "post"),
+    ];
+    let schemas = [
+      "StartModelSignIn",
+      "SignInMode",
+      "ModelSignIn",
+      "FinishModelSignIn",
+      "ModelSignInState",
+      "SignInProvider",
+    ];
+    assert!(routes.iter().all(|(path, method)| listed(path, method)), "{routes:?}");
     assert!(
       schemas.iter().all(|schema| document["components"]["schemas"][schema].is_object()),
       "{schemas:?}"

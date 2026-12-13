@@ -18,8 +18,8 @@ pub use self::{
   events::EventStore,
   messages::{BotMessage, MessageStore, PersonMessage, Quoted, TranscriptEntry, Writer},
   routines::RoutineStore,
-  runs::{ActivityRun, BotRun, Claimed, FiredRoutine, MessageRun, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
-  settings::{Member, ModelConnection, Settings},
+  runs::{ActivityRun, BotRun, Claimed, FiredRoutine, MessageRun, ModelUsage, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
+  settings::{Credential, Member, ModelConnection, ProviderAccess, Settings},
   steering::{Held, SteeringStore},
   threads::{LockedThread, ThreadStore},
 };

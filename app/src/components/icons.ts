@@ -21,6 +21,7 @@ import check from "../../assets/icons/check.svg";
 import chevronDown from "../../assets/icons/chevron-down.svg";
 import chevronLeft from "../../assets/icons/chevron-left.svg";
 import chevronRight from "../../assets/icons/chevron-right.svg";
+import circleAlert from "../../assets/icons/circle-alert.svg";
 import circleUserRound from "../../assets/icons/circle-user-round.svg";
 import clock from "../../assets/icons/clock.svg";
 import copy from "../../assets/icons/copy.svg";
@@ -34,13 +35,16 @@ import folderInput from "../../assets/icons/folder-input.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
 import image from "../../assets/icons/image.svg";
 import info from "../../assets/icons/info.svg";
+import layers from "../../assets/icons/layers.svg";
 import layoutGrid from "../../assets/icons/layout-grid.svg";
+import link from "../../assets/icons/link.svg";
 import listFilter from "../../assets/icons/list-filter.svg";
 import list from "../../assets/icons/list.svg";
 import lock from "../../assets/icons/lock.svg";
 import logOut from "../../assets/icons/log-out.svg";
 import loaderCircle from "../../assets/icons/loader-circle.svg";
 import maximize2 from "../../assets/icons/maximize-2.svg";
+import minus from "../../assets/icons/minus.svg";
 import messageSquareDot from "../../assets/icons/message-square-dot.svg";
 import monitor from "../../assets/icons/monitor.svg";
 import moreHorizontal from "../../assets/icons/more-horizontal.svg";
@@ -79,6 +83,9 @@ import mail from "../../assets/icons/mail.svg";
 import mapPin from "../../assets/icons/map-pin.svg";
 import squareTerminal from "../../assets/icons/square-terminal.svg";
 import bot from "../../assets/icons/bot.svg";
+import gripVertical from "../../assets/icons/grip-vertical.svg";
+import unplug from "../../assets/icons/unplug.svg";
+import flaskConical from "../../assets/icons/flask-conical.svg";
 
 export const icons = {
   braces,
@@ -91,6 +98,9 @@ export const icons = {
   "map-pin": mapPin,
   "square-terminal": squareTerminal,
   bot,
+  "grip-vertical": gripVertical,
+  unplug,
+  "flask-conical": flaskConical,
   "arrow-left": arrowLeft,
   "arrow-down": arrowDown,
   smile,
@@ -113,6 +123,7 @@ export const icons = {
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
+  "circle-alert": circleAlert,
   "circle-user-round": circleUserRound,
   clock,
   copy,
@@ -126,13 +137,16 @@ export const icons = {
   "folder-open": folderOpen,
   image,
   info,
+  layers,
   "layout-grid": layoutGrid,
+  link,
   "list-filter": listFilter,
   list,
   lock,
   "loader-circle": loaderCircle,
   "log-out": logOut,
   "maximize-2": maximize2,
+  minus,
   "message-square-dot": messageSquareDot,
   monitor,
   "more-horizontal": moreHorizontal,

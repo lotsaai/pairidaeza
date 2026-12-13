@@ -31,10 +31,10 @@ export function AddProvider(props: {
         <Button
           accessibilityLabel="Add provider"
           disabled={props.disabled}
-          class="w-full flex-row items-center gap-2 px-3 py-3 hover:bg-accent/50 disabled:opacity-40"
+          class="group w-full flex-row items-center gap-2 px-3 py-3 disabled:opacity-40"
         >
           <Icon name="plus" size={16} tone="muted-foreground" />
-          <Text class="text-sm text-muted-foreground">Add provider</Text>
+          <Text class="text-sm text-muted-foreground group-hover:text-foreground">Add provider</Text>
         </Button>
       }
     >

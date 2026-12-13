@@ -3,4 +3,4 @@
 /** The page's origin on the web; `undefined` on native targets. */
 declare var origin: string | undefined;
 /** The top-level browsing context on the web; `undefined` on native targets. */
-declare var top: { location: { assign(url: string): void } } | undefined;
+declare var top: { location: { assign(url: string): void; readonly pathname: string; readonly search: string } } | undefined;

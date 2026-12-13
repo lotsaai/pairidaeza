@@ -2,17 +2,28 @@
 //! scenario's name is its recording's (`app/testing/recordings/<name>.recording.json`), which that test imports.
 
 mod account;
+mod admin;
 mod api;
 mod app;
+mod approvals;
 mod async_ui;
 mod bots;
+mod computers;
 mod create;
+mod general;
+mod labs;
+mod memory;
 mod mobile;
 mod models;
+mod organization;
 mod search;
 mod shell;
 mod sidebar;
+mod spaces;
 mod transcript;
+mod usage;
+mod vault;
+mod voice;
 
 use std::pin::Pin;
 
@@ -41,10 +52,21 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Scenario> {
     mobile::SCENARIOS,
     shell::SCENARIOS,
     account::SCENARIOS,
+    general::SCENARIOS,
+    approvals::SCENARIOS,
+    vault::SCENARIOS,
+    memory::SCENARIOS,
+    voice::SCENARIOS,
+    computers::SCENARIOS,
+    usage::SCENARIOS,
+    labs::SCENARIOS,
     bots::SCENARIOS,
     sidebar::SCENARIOS,
     transcript::SCENARIOS,
     models::SCENARIOS,
+    organization::SCENARIOS,
+    spaces::SCENARIOS,
+    admin::SCENARIOS,
     search::SCENARIOS,
     api::SCENARIOS,
     async_ui::SCENARIOS,
@@ -61,6 +83,27 @@ async fn open_only(api: &mut Api) -> Result<()> {
 /// The app opens and the test opens the chat `title`.
 async fn open_chat(api: &mut Api, title: &str) -> Result<()> {
   Session::open(api).await?.open_chat(api, title).await.map(drop)
+}
+
+/// What Settings > General reads as it opens: the lists its groups show.
+async fn general_lists(api: &mut Api) -> Result<()> {
+  api.get::<Value>("/api/v1/me/trusted-sites").await?;
+  api.get::<Value>("/api/v1/me/api-keys").await?;
+  api.get::<Value>("/api/v1/me/mcp-clients").await.map(drop)
+}
+
+/// The app opens, then Settings at General, where every settings test starts.
+async fn settings_session(api: &mut Api) -> Result<Session> {
+  let session = Session::open(api).await?;
+  general_lists(api).await?;
+  Ok(session)
+}
+
+/// Settings opened on a phone at General, then Organization: General's lists, then the organization's members.
+async fn phone_settings(api: &mut Api) -> Result<()> {
+  let session = Session::open(api).await?;
+  general_lists(api).await?;
+  api.get::<Value>(&format!("/api/v1/orgs/{}/members", session.org)).await.map(drop)
 }
 
 /// Installs Notion, then uninstalls it when `remove` (app/src/features/integrations/catalog.ts).

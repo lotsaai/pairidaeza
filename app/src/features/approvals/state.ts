@@ -1,69 +1,47 @@
-import { signal } from "nsh";
-import {
-  ApprovalsDecoder,
-  type ApprovalMode,
-  type ApprovalRule,
-  type ApprovalsState,
-  type Bootstrap,
-  type SpendingLimit,
-} from "pairidaeza/native";
-import { mockDocument } from "../../lib/fixtures";
+import { batch, signal } from "nsh";
+import { type ApprovalMode, type ApprovalModeSettings, ApprovalsDecoder } from "pairidaeza/native";
+import { answer, errorText } from "../../lib/requests";
 
-const document = mockDocument<ApprovalsState>("approvals", (text) => ApprovalsDecoder.decode(text));
-const state = signal<ApprovalsState>({
-  mode: "ask",
-  checkerAvailable: false,
-  rules: [],
-  tools: [],
-  explicitApproval: {},
-  spending: { shown: false, limit: null, spent: 0 },
-  payments: [],
-});
+/** The account's approval mode as the server last answered it; null until the first read. */
+const settings = signal<ApprovalModeSettings | null>(null);
+const reading = signal(false);
+const readFailure = signal<string | null>(null);
 
-export function loadApprovals(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.approvals)) state.set(bootstrap.documents.approvals.state);
+let reads = 0;
+/** Reads the account's approval mode, which Settings and the Models page show. */
+export function loadApprovals(): void {
+  const read = ++reads;
+  batch(() => {
+    reading.set(true);
+    readFailure.set(null);
+  });
+  void answer("/api/v1/me/approvals/mode").then(
+    (text) => {
+      if (read !== reads) return;
+      batch(() => {
+        settings.set(ApprovalsDecoder.mode(text));
+        reading.set(false);
+      });
+    },
+    (error) => {
+      if (read !== reads) return;
+      batch(() => {
+        readFailure.set(errorText(error, "Could not load approval rules"));
+        reading.set(false);
+      });
+    },
+  );
 }
 
-export const approvalMode = () => state().mode;
-export const checkerAvailable = () => state().checkerAvailable;
-export const rules = () => state().rules;
-export const tools = () => state().tools;
-export const explicitApproval = () => state().explicitApproval;
-export const spending = () => state().spending;
-export const payments = () => state().payments;
+/** The account's approval mode; null until it is read. */
+export const approvalMode = () => settings()?.mode ?? null;
+/** The mode with whether an approval model is set (rakazo `autoReview.get`). */
+export const approvalSettings = () => settings();
+/** The mode is being read and none was read yet (react-query `isPending`). */
+export const approvalModeLoading = () => reading() && settings() === null;
+export const approvalModeFailure = () => readFailure();
 
+/** Saves the account's approval mode and shows what the server answers. */
 export async function setMode(mode: ApprovalMode): Promise<void> {
-  if (approvalMode() === mode) return;
-  await document.patch(() => ({ mode }));
-  state.update((current) => ({ ...current, mode }));
-}
-
-export async function putRule(rule: ApprovalRule): Promise<void> {
-  let next: ApprovalRule[] = [];
-  await document.patch(() => {
-    next = [
-      ...rules().filter((other) => other.matchKind !== rule.matchKind || other.matchValue.toLowerCase() !== rule.matchValue.toLowerCase()),
-      rule,
-    ];
-    return { rules: next };
-  });
-  state.update((current) => ({ ...current, rules: next }));
-}
-
-export async function removeRule(rule: ApprovalRule): Promise<void> {
-  let next: ApprovalRule[] = [];
-  await document.patch(() => {
-    next = rules().filter((other) => !(other.matchKind === rule.matchKind && other.matchValue === rule.matchValue));
-    return { rules: next };
-  });
-  state.update((current) => ({ ...current, rules: next }));
-}
-
-export async function setSpendingLimit(limit: SpendingLimit | null): Promise<void> {
-  let next = spending();
-  await document.patch(() => {
-    next = { ...spending(), limit, spent: limit ? spending().spent : 0 };
-    return { spending: next };
-  });
-  state.update((current) => ({ ...current, spending: next }));
+  settings.set(ApprovalsDecoder.mode(await answer("/api/v1/me/approvals/mode", "PUT", { mode })));
 }

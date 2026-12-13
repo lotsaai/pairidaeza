@@ -1,23 +1,12 @@
-import { locale, signal, Text, View } from "nsh";
-import { needsServer } from "../../../components/needsServer";
+import { locale, openUrl, signal, Text, View } from "nsh";
+import { type AuditEvent, AccountDecoder, OrganizationDecoder } from "pairidaeza/native";
+import { apiUrl } from "../../../lib/auth";
+import { answer, errorText } from "../../../lib/requests";
 import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { TextButton } from "../../../components/TextButton";
 
-/** One recorded action (rakazo's `AuditEvent`, packages/contracts/src/account/audit-events.ts:15-35). */
-interface AuditEvent {
-  id: string;
-  createdAt: string;
-  actorType: "user" | "bot" | "system";
-  actorId: string | null;
-  actorLabel: string | null;
-  /** A stable dotted name such as `tool.call` or `credential.deleted`. */
-  action: string;
-  targetType: string | null;
-  targetId: string | null;
-  targetLabel: string | null;
-  outcome: "success" | "failure" | "denied";
-  metadata: Record<string, string | number | boolean | null>;
-}
+/** Events one read asks for (AuditLog.tsx:12). */
+const PAGE_SIZE = 50;
 
 /** Metadata keys that name what changed or what was decided (rakazo's `IDENTIFYING_KEYS`, AuditLog.tsx:15). */
 const IDENTIFYING_KEYS = ["connectorId", "connectionId", "provider", "serverId", "id", "botId", "name", "decision"];
@@ -30,21 +19,72 @@ function detailLabels(event: AuditEvent): string[] {
   return [...new Set(labels)];
 }
 
-/** The events read so far, newest first. The server holds them; this build has none to read, so the list starts empty. `null` is "not read yet". */
-const events = signal<AuditEvent[] | null>([]);
+/** The events read so far, newest first; null until the first page answers. */
+const events = signal<AuditEvent[] | null>(null);
 /** The cursor of the next page, null on the last. */
 const nextCursor = signal<string | null>(null);
 const loadError = signal<string | null>(null);
+const loadingMore = signal(false);
+const exporting = signal(false);
 const exportError = signal<string | null>(null);
+/** Counts reads: only the newest may land. */
+let latestRead = 0;
 
-/** The organization's activity log, newest first, on its own page (rakazo's `AuditLog`, apps/web/src/components/audit/AuditLog.tsx). */
-export function AuditLog(props: { onBack: () => void }) {
+const logPath = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}/audit-events`;
+
+async function readPage(organizationId: string, cursor: string | null) {
+  const read = ++latestRead;
+  const query = `?limit=${PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+  try {
+    const page = OrganizationDecoder.auditEvents(await answer(`${logPath(organizationId)}${query}`));
+    if (read !== latestRead) return;
+    events.set(cursor ? [...(events() ?? []), ...page.events] : page.events);
+    nextCursor.set(page.nextCursor ?? null);
+    loadError.set(null);
+  } catch (error) {
+    if (read === latestRead) loadError.set(errorText(error, "Could not load the log."));
+  }
+}
+
+/** A download in the browser, not a fetch, so the browser saves the file itself; the one-time token stands for the sign-in. */
+async function download(organizationId: string) {
+  exporting.set(true);
+  exportError.set(null);
+  try {
+    const { token } = AccountDecoder.exportToken(await answer(`${logPath(organizationId)}/export-token`, "POST"));
+    await openUrl(apiUrl(`/api/v1/audit-events/export?token=${encodeURIComponent(token)}`));
+  } catch (error) {
+    exportError.set(errorText(error, "Could not export the log."));
+    // A refused export may mean access was removed: reading the log again tells that reader.
+    void readPage(organizationId, null);
+  } finally {
+    exporting.set(false);
+  }
+}
+
+/**
+ * The organization's activity log, newest first, on its own page (rakazo's `AuditLog`, apps/web/src/components/audit/AuditLog.tsx).
+ * The server decides whose events it holds: everyone's for owners and admins, the reader's own for other members.
+ */
+export function AuditLog(props: { organizationId: string; onBack: () => void }) {
+  // Events are not kept once the page closes, so a reader whose access was removed meanwhile stops seeing them.
+  events.set(null);
+  nextCursor.set(null);
+  loadError.set(null);
+  exportError.set(null);
+  void readPage(props.organizationId, null);
   return (
-    <View class="gap-4">
+    <View class="gap-4" testID="audit-log">
       <SettingsPageHeader
         title="Activity log"
         onBack={props.onBack}
-        trailing={<TextButton label="Export" disabled={events() === null || loadError() !== null} onPress={() => needsServer("Export")} />}
+        trailing={
+          <TextButton
+            label="Export"
+            disabled={exporting() || events() === null || loadError() !== null}
+            onPress={() => void download(props.organizationId)}
+          />
+        }
       />
       <If when={loadError()}>
         {(message) => (
@@ -61,7 +101,7 @@ export function AuditLog(props: { onBack: () => void }) {
         )}
       </If>
       <If when={(events()?.length ?? 0) > 0}>
-        <View class="overflow-hidden rounded-xl border border-border">
+        <View class="overflow-hidden rounded-xl border border-border" accessibilityLabel="Activity log">
           <Each of={events() ?? []} key={(event) => event.id}>
             {(event, index) => (
               <View class={`px-4 py-3 ${index() === 0 ? "" : "border-t border-border"}`}>
@@ -88,9 +128,18 @@ export function AuditLog(props: { onBack: () => void }) {
         </View>
       </If>
       <If when={nextCursor()}>
-        <View class="items-start">
-          <TextButton label="Load more" onPress={() => needsServer("Load more")} />
-        </View>
+        {(cursor) => (
+          <View class="items-start">
+            <TextButton
+              label="Load more"
+              disabled={loadingMore()}
+              onPress={() => {
+                loadingMore.set(true);
+                void readPage(props.organizationId, cursor()).finally(() => loadingMore.set(false));
+              }}
+            />
+          </View>
+        )}
       </If>
     </View>
   );

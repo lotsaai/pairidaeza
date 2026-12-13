@@ -7,12 +7,12 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"Say hello in one short sentence.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"Say hello in one short sentence.","role":"user"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
 then:
   status: 401
   header:
   - name: content-type
     value: application/json
   - name: x-request-id
-    value: 4c310566-4092-4068-9084-d6be180e5f18
+    value: 40358e31-2387-4901-bbfe-683b494614a2
   body: '{"error":"Unauthorized"}'

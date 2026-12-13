@@ -2,15 +2,17 @@ use crate::{
   Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result,
   api::{Api, Engine},
   mock_api::MockDocuments,
+  sign_ins::SignIns,
 };
 use axum::Router;
 use bot_runtime_rig::RigRuntime;
 use jsonwebtoken::{Algorithm, Validation};
 use openidconnect::core::CoreProviderMetadata;
-use pairidaezad_engine::{ImportedMessage, Transcripts};
+use pairidaezad_engine::{Admins, ImportedMessage, Transcripts};
 use pairidaezad_storage::{listener, postgres_pool};
 use reqwest::redirect::Policy;
 use secrecy::ExposeSecret;
+use serde::Deserialize;
 use std::{fs, path::Path, sync::Arc, time::Duration};
 use telemetry::HttpTelemetry;
 use tokio::task::JoinHandle;
@@ -46,6 +48,37 @@ pub async fn import_transcript(config: &Config, path: &Path) -> Result<()> {
   Ok(imported?)
 }
 
+/// A document a bot wrote to its space's shared memory, as a memory file holds it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RememberedDocument {
+  /// The bot that wrote it.
+  bot: String,
+  /// Where it is kept.
+  path: String,
+  /// Its text.
+  content: String,
+}
+
+/// Writes the shared memory documents in the JSON file at `path` (an array of `bot`, `path` and `content`), each as its bot's memory
+/// tool writes it, sealed with the configured keys, into the configured database.
+///
+/// # Errors
+/// Returns a file, JSON, configuration, database or cipher failure, or a bot that does not exist.
+pub async fn import_memory(config: &Config, path: &Path) -> Result<()> {
+  let documents: Vec<RememberedDocument> = serde_json::from_slice(&fs::read(path)?)?;
+  let engine = engine(config).await?;
+  let imported = async {
+    for document in &documents {
+      engine.memory.remember(&document.bot, &document.path, &document.content).await?;
+    }
+    Ok::<_, Error>(())
+  }
+  .await;
+  engine.keys.shutdown().await;
+  imported
+}
+
 /// Gives every keyring a new data key version that seals from now on; older versions keep opening until
 /// [`reseal_stored_values`] moves the stored values. Answers how many keyrings rotated.
 ///
@@ -78,7 +111,8 @@ pub async fn rewrap_data_keys(config: &Config) -> Result<u64> {
   Ok(rewrapped?)
 }
 
-/// Seals again, under its keyring's active data key version, every message, model credential and task prompt sealed under another.
+/// Seals again, under its keyring's active data key version, every message, model credential, task prompt, vault value, memory
+/// document, memory provider secret and voice connection secret sealed under another.
 /// Answers how many values were sealed again.
 ///
 /// # Errors
@@ -90,7 +124,17 @@ pub async fn reseal_stored_values(config: &Config) -> Result<u64> {
     let messages = engine.transcripts.reseal().await?;
     let credentials = engine.credentials.reseal().await?;
     let prompts = engine.runs.reseal().await?;
-    Ok::<_, Error>(messages.saturating_add(credentials).saturating_add(prompts))
+    let vault = engine.vault.reseal().await?;
+    let memory = engine.memory.reseal().await?;
+    let voice = engine.voice.reseal().await?;
+    Ok::<_, Error>(
+      messages
+        .saturating_add(credentials)
+        .saturating_add(prompts)
+        .saturating_add(vault)
+        .saturating_add(memory)
+        .saturating_add(voice),
+    )
   }
   .await;
   engine.keys.shutdown().await;
@@ -152,6 +196,9 @@ fn spawn_reindex(transcripts: Transcripts, stop: CancellationToken) -> JoinHandl
 pub async fn application(config: &Config) -> Result<(Router, Background)> {
   let documents = MockDocuments::new()?;
   let engine = engine(config).await?;
+  let admins = Admins::new(&config.admin_emails);
+  let computer_settings_enabled = config.computer_settings_enabled;
+  let web_url = config.web_url.clone();
   engine.keys.check().await?;
   let added = engine.keys.add_beacon_versions().await?;
   if added > 0 {
@@ -199,6 +246,10 @@ pub async fn application(config: &Config) -> Result<(Router, Background)> {
     userinfo,
     documents,
     engine,
+    admins,
+    computer_settings_enabled,
+    web_url,
+    sign_ins: SignIns::default(),
     stop,
   };
   Ok((HttpTelemetry::router(api.router()), background))

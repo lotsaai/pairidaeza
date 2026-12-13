@@ -12,7 +12,7 @@ use pairidaeza_search::SearchIndex;
 use crate::host::Postgres;
 
 pub use messages::ImportedMessage;
-pub(crate) use messages::{CHAT_PREVIEW_CHARS, snippet};
+pub(crate) use messages::{CHAT_PREVIEW_CHARS, RestoredMessage, snippet};
 
 /// The conversations of the spaces a caller belongs to; a caller reaches a thread only through membership of its space.
 #[derive(Clone, Debug)]

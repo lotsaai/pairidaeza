@@ -67,15 +67,18 @@ test("a reaction shows under its message", async () => {
   await app.waitFor("🎉");
 });
 
-// Each of these makes a bot, so its chat starts empty and holds only the messages the test sent.
+// Each of these makes a bot, so its chat holds only its introduction and the messages the test sent. A reply arriving re-renders the
+// transcript and ends the hover, so each waits for the introduction and for the reply before hovering.
 test("in a new bot's chat, a reply is quoted above the message it sends", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: freshQuoter });
   const name = "Fresh quoter";
   await createBot(app, name);
+  await app.waitFor("id:bot-reply", REPLY);
   const words = "what does next week look like?";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
+  await app.waitUntil(() => app.count("id:bot-reply") >= 2, REPLY);
   await app.hover(`text:${words}`);
   await app.waitFor("role:button[Reply]");
   await app.press("role:button[Reply]");
@@ -84,23 +87,25 @@ test("in a new bot's chat, a reply is quoted above the message it sends", async 
   await app.press("role:button[Send]");
   await app.waitFor(`↩ You: ${words}`);
   await app.waitFor("role:button[Cancel reply]", { state: "gone" });
-});
+}, 90_000);
 
 test("in a new bot's chat, a reaction shows under its message", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: freshReactor });
   const name = "Fresh reactor";
   await createBot(app, name);
+  await app.waitFor("id:bot-reply", REPLY);
   const words = "what does next month look like?";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
+  await app.waitUntil(() => app.count("id:bot-reply") >= 2, REPLY);
   await app.hover(`text:${words}`);
   await app.waitFor("role:button[React]");
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");
   await app.waitFor("role:button[🎉]", { state: "gone" });
   await app.waitFor("🎉");
-});
+}, 90_000);
 
 test("a new bot gets its own chat, where it introduces itself", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800, recording: recruiter });
@@ -175,15 +180,15 @@ test("settings open as a dialog with sections beside the page", async () => {
   await app.waitFor("role:button[Close user settings]", { state: "gone" });
 });
 
-test("on a phone, settings sections are pages with a way back", async () => {
+test("on a phone, settings sections are tabs above the page with a way back", async () => {
   const app = await open("./App.tsx", { width: 390, height: 844, recording: phoneSettings });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
-  await app.press("role:button[Organization]");
+  await app.press("label:Settings >> role:button[Organization]");
   await app.waitFor("text:Members");
-  await app.back();
-  await app.waitFor("role:button[Updates]");
-  await app.press("role:button[Back to workspace]");
+  await app.press("label:Settings >> role:button[General]");
+  await app.waitFor("text:Send with Enter");
+  await app.press("role:button[Close user settings]");
   await app.waitFor("role:button[Account]");
 });
 
@@ -220,7 +225,9 @@ test("a template makes a bot with its prompt and opens its chat", async () => {
   await app.waitFor("text:It becomes the bot's instructions.");
   await app.press("role:button[Create bot]");
   await app.waitFor("text:Message Claude Proxy");
-});
+  // Its introduction lands before the test ends, so no run of it reorders the activity list the next test presses in.
+  await app.waitFor("id:bot-reply", REPLY);
+}, 60_000);
 
 test("activity lists what needs an answer and opens its chat", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800, recording: activity });

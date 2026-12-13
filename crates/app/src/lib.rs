@@ -18,8 +18,9 @@ mod workspace;
 use auth::NativeAuth;
 use bootstrap::Decode;
 use documents::{
-  ActivityDecoder, ApprovalsDecoder, BotDecoder, ChatDecoder, ComputerDecoder, IntegrationsDecoder, MemoryDecoder, ModelsDecoder,
-  TemplatesDecoder, TenancyDecoder, UsageDecoder, VaultDecoder, VoiceDecoder, WorkspaceDecoder,
+  AccountDecoder, ActivityDecoder, ApprovalsDecoder, BotDecoder, ChatDecoder, ComputerDecoder, IntegrationsDecoder, MemoryDecoder,
+  ModelsDecoder, OrganizationDecoder, SpaceDecoder, TemplatesDecoder, TenancyDecoder, UsageDecoder, VaultDecoder, VoiceDecoder,
+  WorkspaceDecoder,
 };
 pub use error::{Error, Result};
 use ids::Ids;
@@ -38,6 +39,7 @@ fn native(registry: &mut Registry) {
     .module::<Kept>()
     .module::<Ids>()
     .module::<WorkspaceDecoder>()
+    .module::<AccountDecoder>()
     .module::<BotDecoder>()
     .module::<ActivityDecoder>()
     .module::<ChatDecoder>()
@@ -48,6 +50,8 @@ fn native(registry: &mut Registry) {
     .module::<VaultDecoder>()
     .module::<UsageDecoder>()
     .module::<ComputerDecoder>()
+    .module::<OrganizationDecoder>()
+    .module::<SpaceDecoder>()
     .module::<ApprovalsDecoder>()
     .module::<IntegrationsDecoder>()
     .module::<TemplatesDecoder>()

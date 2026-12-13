@@ -296,6 +296,8 @@ pub enum RunFailure {
   Rate,
   /// The provider rejected the key.
   Auth,
+  /// The person's sign-in to the provider ended: they must sign in again.
+  SignIn,
   /// The provider cannot run this model.
   Model,
   /// The conversation is too long for the model.
@@ -318,10 +320,11 @@ pub enum RunFailure {
 
 impl RunFailure {
   /// Every failure.
-  pub const ALL: [Self; 12] = [
+  pub const ALL: [Self; 13] = [
     Self::Credit,
     Self::Rate,
     Self::Auth,
+    Self::SignIn,
     Self::Model,
     Self::Context,
     Self::Output,
@@ -341,6 +344,7 @@ impl AsRef<str> for RunFailure {
       Self::Credit => "credit",
       Self::Rate => "rate",
       Self::Auth => "auth",
+      Self::SignIn => "sign_in",
       Self::Model => "model",
       Self::Context => "context",
       Self::Output => "output",
@@ -361,7 +365,7 @@ impl RunFailure {
     match self {
       Self::Credit => Some(RunErrorKind::Credit),
       Self::Rate => Some(RunErrorKind::Rate),
-      Self::Auth => Some(RunErrorKind::Auth),
+      Self::Auth | Self::SignIn => Some(RunErrorKind::Auth),
       Self::Model => Some(RunErrorKind::Model),
       Self::Context => Some(RunErrorKind::Context),
       Self::Output => Some(RunErrorKind::Output),
@@ -376,6 +380,7 @@ impl RunFailure {
       Self::Credit => "Your model provider account is out of credits. Add credits or choose another model.",
       Self::Rate => "Your model provider is rate limiting requests. Try again shortly.",
       Self::Auth => "Your model provider rejected the API key. Check your connection settings.",
+      Self::SignIn => "Your sign-in to your model provider has ended. Sign in again in Settings.",
       Self::Model => "Your model provider can't run this model.",
       Self::Context => "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",
       Self::Output => "The model returned an unusable response. Try again.",
@@ -393,7 +398,7 @@ impl RunFailure {
   #[must_use]
   pub fn recovery(self) -> Option<RunErrorRecovery> {
     match self {
-      Self::Auth | Self::ModelRequired => Some(RunErrorRecovery::Connection),
+      Self::Auth | Self::SignIn | Self::ModelRequired => Some(RunErrorRecovery::Connection),
       Self::Credit | Self::Model | Self::Context | Self::Output => Some(RunErrorRecovery::Model),
       Self::Rate | Self::Overloaded | Self::Unreachable | Self::Timeout | Self::Provider | Self::Internal => None,
     }

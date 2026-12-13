@@ -1,7 +1,7 @@
 //! Bots: the actors of a space and their durable definitions.
 
 use deadpool_postgres::{GenericClient, Pool, Transaction};
-use pairidaezad_storage::{DeleteBot, GetBot, InsertBot, InsertDefaultBot, ListBots, UpdateBot};
+use pairidaezad_storage::{DeleteBot, GetBot, GetBotCreationLock, GetSpacePolicyModel, InsertBot, InsertDefaultBot, ListBots, UpdateBot};
 use protocol::{BotDefinition, CreateBot, SaveBot, StoredBot};
 use uuid::Uuid;
 
@@ -71,15 +71,27 @@ impl Bots {
     row.map(|row| Ok(stored_bot!(row))).transpose()
   }
 
-  /// Save a bot at the requested revision.
+  /// Save a bot at the requested revision. While its space runs every bot on one model, the bot's own model may only be cleared or
+  /// kept (rakazo `refuseLockedModelChange`).
   ///
   /// # Errors
-  /// Returns a conflict, missing bot, database, or stored-data error.
+  /// Returns a conflict, missing bot, locked model, database, or stored-data error.
   pub async fn save(&self, caller: &Identity, id: &str, request: SaveBot) -> Result<StoredBot> {
     let id: Uuid = id.named()?;
     let revision = i64::try_from(request.revision)?;
-    let definition = serde_json::to_value(request.definition)?;
     let client = self.pool.get().await?;
+    if let Some(model) = &request.definition.model {
+      let current = self.get_with(&client, caller, id).await?.ok_or(Error::NotFound)?;
+      let locked = GetSpacePolicyModel::builder()
+        .space_id(current.space_id.named::<Uuid>()?)
+        .build()
+        .query_opt(&client)
+        .await?;
+      if locked.is_some() && current.definition.model.as_ref() != Some(model) {
+        return Err(Error::ModelLocked);
+      }
+    }
+    let definition = serde_json::to_value(request.definition)?;
     let row = UpdateBot::builder()
       .definition(&definition)
       .issuer(&caller.issuer)
@@ -125,8 +137,21 @@ impl Bots {
       .space_id(space_id)
       .build()
       .query_opt(transaction)
-      .await?
-      .ok_or(Error::InvalidRelationship)?;
+      .await?;
+    let Some(row) = row else {
+      let lock = GetBotCreationLock::builder()
+        .issuer(&caller.issuer)
+        .subject(&caller.subject)
+        .space_id(space_id)
+        .build()
+        .query_opt(transaction)
+        .await?;
+      return Err(if lock.is_some_and(|lock| lock.locked) {
+        Error::BotCreationLocked
+      } else {
+        Error::InvalidRelationship
+      });
+    };
     Ok(stored_bot!(row))
   }
 

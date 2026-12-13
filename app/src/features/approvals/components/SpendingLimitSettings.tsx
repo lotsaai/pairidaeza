@@ -1,17 +1,14 @@
-import { signal, Text, View } from "nsh";
-import { failureText } from "../../../components/FailureNote";
-import { FailureNote } from "../../../components/FailureNote";
+import { resource, signal, Text, View } from "nsh";
+import { ApprovalsDecoder, type SpendingCurrency, type SpendingLimit, type SpendingPayment, type SpendingPeriod } from "pairidaeza/native";
 import { Input } from "../../../components/Input";
-import { formatRelativeTime } from "../../../lib/relativeTime";
 import { SelectField } from "../../../components/SelectField";
 import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsRow } from "../../../components/SettingsRow";
 import { TextButton } from "../../../components/TextButton";
+import { toast } from "../../../components/Toast";
+import { formatRelativeTime } from "../../../lib/relativeTime";
+import { answer, errorText } from "../../../lib/requests";
 import { formatMinorAmount } from "../../vault";
-
-import type { SpendingCurrency, SpendingLimit, SpendingPayment, SpendingPeriod, SpendingStatus } from "pairidaeza/native";
-
-export type { SpendingCurrency, SpendingLimit, SpendingPayment, SpendingPeriod, SpendingStatus };
 
 // rakazo packages/contracts/src/billing/payments.ts:124, :132
 const SPENDING_CURRENCIES: SpendingCurrency[] = ["usd", "eur", "gbp", "ils"];
@@ -66,7 +63,7 @@ function RecentPayments(props: { payments: SpendingPayment[] }) {
   const shown = () => (all() ? props.payments : props.payments.slice(0, FIRST_PAYMENTS));
   return (
     <SettingsRow label="Recent payments">
-      <View>
+      <View testID="spending-payments">
         <Each of={shown()} key={(payment) => payment.id}>
           {(payment, index) => (
             <View class={`flex-row items-baseline justify-between gap-4 py-2 ${index() === 0 ? "" : "border-t border-border"}`}>
@@ -93,115 +90,131 @@ function RecentPayments(props: { payments: SpendingPayment[] }) {
 }
 
 /** The account's spending limit, once the user has a way to pay (rakazo `SpendingLimitSettings`). */
-export function SpendingLimitSettings(props: {
-  status: SpendingStatus;
-  payments: SpendingPayment[];
-  /** Saves the limit, or removes it with null; rejects when the server refuses. */
-  onSave: (limit: SpendingLimit | null) => Promise<void>;
-}) {
+export function SpendingLimitSettings() {
+  const status = resource(async ({ signal: abort }) =>
+    ApprovalsDecoder.spending(await answer("/api/v1/me/spending-limit", "GET", undefined, abort)),
+  );
+  // Payments are read once the setting shows.
+  const payments = resource(
+    () => status()?.shown,
+    async (_, { signal: abort }) => ApprovalsDecoder.payments(await answer("/api/v1/me/spending-limit/payments", "GET", undefined, abort)),
+  );
   const editing = signal<SpendingLimit | null>(null);
   const amountText = signal("");
   const saving = signal(false);
-  const failure = signal<string | null>(null);
-  let retry: SpendingLimit | null = null;
-  const amount = () => parseLimitInput(amountText());
 
   function spentText({ currency, period }: SpendingLimit) {
-    const shown = formatMinorAmount(props.status.spent, currency);
+    const shown = formatMinorAmount(status()?.spent ?? 0, currency);
     if (period === "day") return `${shown} spent today`;
     if (period === "week") return `${shown} spent this week`;
     if (period === "month") return `${shown} spent this month`;
     return `${shown} spent`;
   }
   function edit() {
-    const limit = props.status.limit;
+    const limit = status()?.limit;
     editing.set(limit ?? { amount: 0, currency: "usd", period: "month" });
     amountText.set(limit ? String(limit.amount / 100) : "");
-    failure.set(null);
   }
-  async function run(next: SpendingLimit | null) {
+  async function save(next: SpendingLimit | null) {
     if (saving()) return;
-    retry = next;
     saving.set(true);
-    failure.set(null);
     try {
-      await props.onSave(next);
+      status.mutate(ApprovalsDecoder.spending(await answer("/api/v1/me/spending-limit", "PUT", { limit: next })));
       editing.set(null);
     } catch (error) {
-      failure.set(failureText(error));
+      toast(errorText(error, "Could not save spending limit"));
     } finally {
       saving.set(false);
     }
   }
   function submit() {
     const current = editing();
-    const value = amount();
-    if (current && value !== null) void run({ ...current, amount: value });
+    const value = parseLimitInput(amountText());
+    if (current && value !== null) void save({ ...current, amount: value });
   }
 
   return (
-    <If when={props.status.shown}>
-      <SettingsGroup>
-        <SettingsRow
-          first
-          label="Spending limit"
-          control={
-            editing() ? undefined : (
-              <>
-                <Text class="text-[13px] text-muted-foreground">{props.status.limit ? summary(props.status.limit) : "None"}</Text>
-                <TextButton label={props.status.limit ? "Edit" : "Set"} onPress={edit} />
-              </>
-            )
-          }
-        >
-          <If when={props.status.limit && !editing()}>
-            <Text class="-mt-1 text-[13px] text-muted-foreground">{props.status.limit ? spentText(props.status.limit) : ""}</Text>
-          </If>
-          <If when={editing()}>
-            {(current) => (
-              <View class="flex-row flex-wrap items-center gap-2">
-                <Input
-                  accessibilityLabel="Amount"
-                  keyboardType="decimal-pad"
-                  class="w-28"
-                  value={amountText()}
-                  readonly={saving()}
-                  autoFocus
-                  onChange={({ value }) => amountText.set(value)}
-                  onSubmit={submit}
-                />
-                <SelectField
-                  label="Currency"
-                  class="w-24"
-                  items={currencies}
-                  value={current().currency}
-                  disabled={saving()}
-                  onChange={(value) => editing.update((limit) => (limit ? { ...limit, currency: value as SpendingCurrency } : limit))}
-                />
-                <SelectField
-                  label="Resets"
-                  class="w-32"
-                  items={periods}
-                  value={current().period}
-                  disabled={saving()}
-                  onChange={(value) => editing.update((limit) => (limit ? { ...limit, period: value as SpendingPeriod } : limit))}
-                />
-                <TextButton label="Save" variant="primary" disabled={saving() || amount() === null} onPress={submit} />
-                <TextButton label="Cancel" variant="ghost" disabled={saving()} onPress={() => editing.set(null)} />
-                <If when={props.status.limit}>
-                  <TextButton label="Remove" variant="danger" disabled={saving()} onPress={() => void run(null)} />
-                </If>
-              </View>
-            )}
-          </If>
-          <If when={failure()}>
-            <FailureNote message={failure() ?? ""} onDismiss={() => failure.set(null)} onRetry={() => void run(retry)} />
-          </If>
-        </SettingsRow>
-        <If when={props.payments.length > 0}>
-          <RecentPayments payments={props.payments} />
-        </If>
-      </SettingsGroup>
+    <If when={status()?.shown ? status() : undefined}>
+      {(shown) => (
+        <View testID="spending-limit">
+          <SettingsGroup>
+            <SettingsRow
+              first
+              label="Spending limit"
+              control={
+                editing() ? undefined : (
+                  <>
+                    <If when={shown().limit} else={<Text class="text-[13px] text-muted-foreground">None</Text>}>
+                      {(limit) => <Text class="text-[13px] text-muted-foreground">{summary(limit())}</Text>}
+                    </If>
+                    <TextButton label={shown().limit ? "Edit" : "Set"} variant="secondary" onPress={edit} />
+                  </>
+                )
+              }
+            >
+              <If when={editing() ? undefined : shown().limit}>
+                {(limit) => <Text class="-mt-1 text-[13px] text-muted-foreground">{spentText(limit())}</Text>}
+              </If>
+              <If when={editing()}>
+                {(current) => (
+                  <View class="gap-2">
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <Input
+                        accessibilityLabel="Amount"
+                        keyboardType="decimal-pad"
+                        class="w-28"
+                        value={amountText()}
+                        readonly={saving()}
+                        autoFocus
+                        onChange={({ value }) => amountText.set(value)}
+                        onSubmit={submit}
+                      />
+                      <SelectField
+                        label="Currency"
+                        class="w-24"
+                        items={currencies}
+                        value={current().currency}
+                        disabled={saving()}
+                        onChange={(value) => editing.update((limit) => (limit ? { ...limit, currency: value as SpendingCurrency } : limit))}
+                      />
+                      <SelectField
+                        label="Resets"
+                        class="w-32"
+                        items={periods}
+                        value={current().period}
+                        disabled={saving()}
+                        onChange={(value) => editing.update((limit) => (limit ? { ...limit, period: value as SpendingPeriod } : limit))}
+                      />
+                    </View>
+                    {/* The destructive action stands alone at the start; the rest gather at the end, the primary last (FormActions). */}
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <If when={shown().limit}>
+                        <TextButton
+                          label="Remove"
+                          icon="trash"
+                          variant="destructive-secondary"
+                          disabled={saving()}
+                          onPress={() => void save(null)}
+                        />
+                      </If>
+                      <View class="ms-auto min-w-0 flex-row flex-wrap items-center justify-end gap-2">
+                        <TextButton label="Cancel" variant="ghost" disabled={saving()} onPress={() => editing.set(null)} />
+                        <TextButton
+                          label="Save"
+                          variant="primary"
+                          disabled={saving() || parseLimitInput(amountText()) === null}
+                          onPress={submit}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                )}
+              </If>
+            </SettingsRow>
+            <If when={payments()?.length ? payments() : undefined}>{(list) => <RecentPayments payments={list()} />}</If>
+          </SettingsGroup>
+        </View>
+      )}
     </If>
   );
 }

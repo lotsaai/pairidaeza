@@ -593,21 +593,26 @@ dependencies = [
 name = "bot-runtime-rig"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bot-runtime",
  "bot-runtime-testsupport",
  "futures-util",
  "http",
  "jiff 1.1.1",
+ "oauth2",
  "protocol",
  "rig-agent",
  "rig-core",
  "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "uuid",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -4565,29 +4570,36 @@ dependencies = [
 name = "pairidaezad-engine"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bot-runtime",
  "bot-runtime-rig",
  "bot-runtime-testsupport",
  "deadpool-postgres",
  "futures-util",
+ "getrandom 0.4.4",
  "jiff 1.1.1",
+ "lazy-regex",
  "pairidaeza-cipher",
  "pairidaeza-search",
  "pairidaeza-secrets",
  "pairidaezad-storage",
  "protocol",
+ "reqwest",
  "secrecy",
  "secret-vault-value",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "test-context",
  "thiserror 2.0.21",
  "tokio",
  "tokio-postgres",
  "tokio-util",
  "tracing",
+ "unicode-normalization",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -5119,6 +5131,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "url",
  "utoipa",
  "validator",
 ]
@@ -8639,6 +8652,12 @@ name = "xmlwriter"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

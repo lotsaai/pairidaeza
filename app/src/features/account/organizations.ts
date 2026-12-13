@@ -73,15 +73,23 @@ export async function renameOrganization(id: string, name: string): Promise<void
   if (organizations().find((o) => o.id === id) === shown) replace(id, saved);
 }
 
+/** Reads the organizations again, after their members changed (rakazo's `organizationsQuery` made stale). */
+export const refreshOrganizations = () => organizationsRead()?.refetch();
+
+/** Reads the organizations, spaces, bots, chats and sections again, after something changed many of them at once. */
+export function refreshWorkspace(): void {
+  organizationsRead()?.refetch();
+  refreshSpaces();
+  refreshBots();
+  refreshChats();
+  refreshSections();
+}
+
 /** Deletes an organization other than the user's personal one, with its spaces and bots; the workspace reloads without them. */
 export async function deleteOrganization(id: string): Promise<void> {
   const organization = organizations().find((o) => o.id === id);
   if (!organization || organization.isPersonal) return;
   const response = await send(organizationPath(id), "DELETE");
   if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
-  organizationsRead()?.refetch();
-  refreshSpaces();
-  refreshBots();
-  refreshChats();
-  refreshSections();
+  refreshWorkspace();
 }

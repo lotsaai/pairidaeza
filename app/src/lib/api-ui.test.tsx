@@ -24,12 +24,11 @@ test("a save refused because another device wrote first fails with a note and ch
   await stale.waitFor("ready");
   const other = await start("../../testing/api-test-app.tsx", { recording: conflict });
   await other.waitFor("ready");
-  await other.press("role:button[First]");
-  // "Saved" shows before the press too: wait for the PATCH to go out, then for its answer.
-  await other.waitUntil(() => other.requests().some((request) => request.method === "PATCH"));
-  await other.waitFor("Saved");
-  const items = stale.shows("text:Items: openai,added") ? "text:Items: openai,added" : "text:Items: openai";
-  await stale.press("role:button[Add item]");
+  await other.press("role:button[Note]");
+  await other.waitFor("text:Note: noted");
+  await stale.press("role:button[Note]");
   await stale.waitFor("This changed on another device. Try again.");
-  await stale.waitFor(items);
+  await stale.waitFor("text:Note: original");
+  await other.press("role:button[Reset]");
+  await other.waitFor("text:Note: original");
 });

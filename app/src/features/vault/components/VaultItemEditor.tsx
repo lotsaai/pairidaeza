@@ -114,8 +114,8 @@ export function VaultItemEditorPage(props: {
   contacts?: BillingContact[];
   onBack: () => void;
   onSave: (result: VaultEditorResult) => Promise<void>;
-  /** The message for a failed save. */
-  failureText: () => string;
+  /** The message for a failed save, from why it failed. */
+  failureText: <T>(error: T) => string;
 }) {
   // What the form starts with is read once; the bots offered may arrive later (below).
   const initial = props.initial;
@@ -274,10 +274,10 @@ export function VaultItemEditorPage(props: {
     try {
       await props.onSave(saving);
       props.onBack();
-    } catch {
+    } catch (caught) {
       // Kept, so saving again after fixing the password doesn't remove the key.
       otp.set(typedKey);
-      error.set(props.failureText());
+      error.set(props.failureText(caught));
     } finally {
       busy.set(false);
     }

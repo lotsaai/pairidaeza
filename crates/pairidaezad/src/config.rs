@@ -28,6 +28,17 @@ pub struct Config {
   /// Which key provider wraps the data keys that seal stored content.
   #[config(nested)]
   pub keys: KeySettings,
+  /// The email addresses whose owners administer the deployment once their identity provider verified them, comma-separated:
+  /// they set the default model members without their own run on.
+  #[config(env = "PAIRIDAEZA_ADMIN_EMAILS", parse_env = list_by_comma, default = [])]
+  pub admin_emails: Vec<String>,
+  /// Whether people see Settings > Computers' setup: where new computers run, and the notice while computers are off on this server
+  /// (rakazo `COMPUTER_SETTINGS_ENABLED`).
+  #[config(env = "PAIRIDAEZA_COMPUTER_SETTINGS_ENABLED", default = false)]
+  pub computer_settings_enabled: bool,
+  /// Where the web app is served: invitation links open it there (rakazo `webOrigin`).
+  #[config(env = "PAIRIDAEZA_WEB_URL", default = "http://127.0.0.1:17811")]
+  pub web_url: String,
 }
 
 /// Zitadel issuer, audience, and JWT verification policy.

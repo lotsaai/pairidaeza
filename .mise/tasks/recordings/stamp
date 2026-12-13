@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+#MISE description="Record the hash of what the API recordings were recorded from (run by record:api)"
+#MISE dir="{{config_root}}"
+#MISE hide=true
+
+set -euo pipefail
+
+exec python .mise/lib/recordings.py stamp

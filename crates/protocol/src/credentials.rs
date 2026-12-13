@@ -241,7 +241,7 @@ impl Debug for SaveModelCredential {
   }
 }
 
-/// A saved connection, without its key.
+/// A saved connection, without its key or sign-in.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelConnectionView {
@@ -251,14 +251,178 @@ pub struct ModelConnectionView {
   pub provider: String,
   /// What it is called.
   pub label: String,
-  /// Whether a key is saved; always, for a stored connection.
+  /// Whether a key is saved: `false` for a connection signed in to its provider.
   pub has_key: bool,
   /// The endpoint's base URL.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub base_url: Option<String>,
-  /// Its other settings.
+  /// Its other settings; `authKind` and `reconnectRequired` say how the server holds it.
   #[serde(flatten)]
   pub settings: ModelConnectionSettings,
+}
+
+/// A provider people sign in to with their subscription instead of giving a key.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SignInProvider {
+  /// ChatGPT.
+  Chatgpt,
+  /// Claude Pro or Max.
+  Claude,
+  /// GitHub Copilot.
+  Copilot,
+}
+
+impl SignInProvider {
+  /// Every provider people sign in to.
+  pub const ALL: [Self; 3] = [Self::Chatgpt, Self::Claude, Self::Copilot];
+
+  /// How a sign-in to it goes when the request names no way.
+  pub const fn default_mode(self) -> SignInMode {
+    match self {
+      Self::Chatgpt | Self::Copilot => SignInMode::DeviceCode,
+      Self::Claude => SignInMode::RedirectUrl,
+    }
+  }
+
+  /// Whether people can sign in to it in `mode`.
+  pub const fn offers(self, mode: SignInMode) -> bool {
+    matches!(
+      (self, mode),
+      (Self::Chatgpt, _) | (Self::Claude, SignInMode::RedirectUrl) | (Self::Copilot, SignInMode::DeviceCode)
+    )
+  }
+}
+
+impl AsRef<str> for SignInProvider {
+  /// The provider id of the connection a sign-in saves: a Claude sign-in saves an `anthropic` connection.
+  fn as_ref(&self) -> &str {
+    match self {
+      Self::Chatgpt => "chatgpt",
+      Self::Claude => "anthropic",
+      Self::Copilot => "copilot",
+    }
+  }
+}
+
+/// How the person completes a sign-in: by entering a code on the provider's page, or by pasting back the address the provider's
+/// page sent their browser to, or the code it shows.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInMode {
+  /// A code the person enters on the provider's page.
+  DeviceCode,
+  /// The redirect address or code the person pastes back.
+  RedirectUrl,
+}
+
+/// Starts signing the caller in to a provider; the finished sign-in creates or replaces their connection `credentialId`, keeping its
+/// settings.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[validate(schema(function = "offered_mode", skip_on_field_errors = false))]
+pub struct StartModelSignIn {
+  /// The provider to sign in to.
+  pub provider: SignInProvider,
+  /// The connection the sign-in saves, scoped to the caller: a UUID.
+  #[validate(regex(path = *CREDENTIAL_ID))]
+  pub credential_id: String,
+  /// What the connection is called, at most 80 characters.
+  #[serde(default)]
+  #[validate(length(max = 80))]
+  pub label: String,
+  /// How the person completes it, one the provider offers; the provider's default when absent (a device code for ChatGPT and
+  /// Copilot, a pasted redirect address for Claude).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mode: Option<SignInMode>,
+}
+
+impl StartModelSignIn {
+  /// How the person completes it.
+  pub fn mode(&self) -> SignInMode {
+    self.mode.unwrap_or_else(|| self.provider.default_mode())
+  }
+}
+
+/// Refuses a way of signing in its provider does not offer.
+fn offered_mode(start: &StartModelSignIn) -> Result<(), ValidationError> {
+  if start.provider.offers(start.mode()) {
+    Ok(())
+  } else {
+    Err(ValidationError::new("sign_in_mode"))
+  }
+}
+
+/// A sign-in the server started, by how the person completes it, until it expires.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ModelSignIn {
+  /// The person enters a code on the provider's page.
+  #[serde(rename_all = "camelCase")]
+  DeviceCode {
+    /// The sign-in's identifier, scoped to the caller: a UUID.
+    id: String,
+    /// The provider being signed in to.
+    provider: SignInProvider,
+    /// The HTTPS page where the person enters the code.
+    verification_uri: String,
+    /// The code the person enters there.
+    user_code: String,
+    /// How long the sign-in waits for the person, in seconds.
+    expires_in_seconds: u64,
+  },
+  /// The person opens the provider's page, then pastes back the address their browser was sent to, or the code the page shows,
+  /// to `POST /me/model-sign-ins/{id}/finish`.
+  #[serde(rename_all = "camelCase")]
+  RedirectUrl {
+    /// The sign-in's identifier, scoped to the caller: a UUID.
+    id: String,
+    /// The provider being signed in to.
+    provider: SignInProvider,
+    /// The provider's HTTPS sign-in page.
+    authorize_url: String,
+    /// How long the sign-in waits for the pasted value, in seconds.
+    expires_in_seconds: u64,
+  },
+}
+
+/// What the person pasted back from the provider's sign-in page: the address their browser was sent to, its query, the
+/// `code#state` the page shows, or a bare code. Not checked here: the derived validators would copy the code into their error, and
+/// the sign-in refuses a value that holds no code.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FinishModelSignIn {
+  /// The pasted value.
+  pub pasted: String,
+}
+
+impl Debug for FinishModelSignIn {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.debug_struct("FinishModelSignIn").finish_non_exhaustive()
+  }
+}
+
+/// Where a sign-in is.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum ModelSignInState {
+  /// Waiting for the person to enter the code or paste the redirect address.
+  Pending,
+  /// Signed in: the connection is saved.
+  Ready,
+  /// The sign-in did not finish.
+  Error {
+    /// What the person reads; the same for every failure.
+    error: String,
+  },
+}
+
+/// The sign-in a request path names.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Validate)]
+pub struct SignInPath {
+  /// The sign-in's identifier: a UUID.
+  #[validate(regex(path = *CREDENTIAL_ID))]
+  pub id: String,
 }
 
 /// What a person runs a model for.
@@ -378,6 +542,49 @@ pub struct SpaceModelRoles {
   pub roles: ModelRoles,
 }
 
+/// The caller's models: their connections without secrets and the models they run for each purpose across their account.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountModels {
+  /// The caller's connections, oldest first.
+  pub connections: Vec<ModelConnectionView>,
+  /// The models the caller runs for each purpose across their account.
+  pub roles: ModelRoles,
+  /// What the main role runs while the caller chose no model of their own: the deployment's default model, when an admin set one
+  /// (rakazo `ModelRoleView.deploymentPrimary`).
+  pub deployment_primary: Option<ModelChoice>,
+}
+
+/// What the model catalog knows of a model a provider lists.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelFacts {
+  /// The context window in tokens, when the catalog names it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub context_window: Option<u32>,
+  /// Whether it reads images.
+  pub images: bool,
+  /// Whether it reasons.
+  pub reasoning: bool,
+  /// The thinking levels it takes, `off` first when its thinking can be turned off; empty when it does not reason, absent when the
+  /// catalog does not say.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_levels: Option<Vec<ThinkingLevel>>,
+}
+
+/// A model a connection's provider lists.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListedModel {
+  /// The provider's model identifier.
+  pub id: String,
+  /// Its name: the provider's, else the catalog's, else its identifier.
+  pub name: String,
+  /// What the catalog knows of it; absent for a model the catalog does not list.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub facts: Option<ModelFacts>,
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -461,6 +668,33 @@ mod tests {
     assert_eq!(
       (settings.for_model("gpt-a").max_tokens, settings.for_model("gpt-b").max_tokens),
       (Some(64), Some(1000))
+    );
+  }
+
+  #[test]
+  fn a_sign_in_takes_only_a_way_its_provider_offers_and_defaults_to_the_providers_own() {
+    let start = |provider, mode| StartModelSignIn {
+      provider,
+      credential_id: "019b0a00-0000-7000-8000-000000000601".into(),
+      label: String::new(),
+      mode,
+    };
+    let offered = [
+      (SignInProvider::Chatgpt, Some(SignInMode::RedirectUrl)),
+      (SignInProvider::Chatgpt, None),
+      (SignInProvider::Claude, None),
+      (SignInProvider::Copilot, Some(SignInMode::DeviceCode)),
+    ];
+    let refused = [
+      (SignInProvider::Claude, Some(SignInMode::DeviceCode)),
+      (SignInProvider::Copilot, Some(SignInMode::RedirectUrl)),
+    ];
+
+    assert!(offered.iter().all(|&(provider, mode)| start(provider, mode).validate().is_ok()));
+    assert!(refused.iter().all(|&(provider, mode)| start(provider, mode).validate().is_err()));
+    assert_eq!(
+      SignInProvider::ALL.map(|provider| start(provider, None).mode()),
+      [SignInMode::DeviceCode, SignInMode::RedirectUrl, SignInMode::DeviceCode]
     );
   }
 }

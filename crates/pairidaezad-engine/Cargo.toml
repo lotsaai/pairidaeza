@@ -7,23 +7,31 @@ publish.workspace = true
 license = "UNLICENSED"
 
 [dependencies]
+base64.workspace = true
 bot-runtime.workspace = true
 deadpool-postgres.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
+lazy-regex.workspace = true
 pairidaeza-cipher.workspace = true
 pairidaeza-search.workspace = true
 pairidaezad-storage.workspace = true
 protocol.workspace = true
+reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "process", "sync", "time"] }
 tokio-postgres.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
 uuid.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 bot-runtime-rig.workspace = true
@@ -32,7 +40,6 @@ pairidaeza-secrets.workspace = true
 secret-vault-value.workspace = true
 test-context.workspace = true
 tokio.workspace = true
-url.workspace = true
 
 [lints]
 workspace = true

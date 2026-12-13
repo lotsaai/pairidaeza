@@ -1,480 +1,622 @@
-import { signal, Text, View } from "nsh";
-import { failureText } from "../../../components/FailureNote";
-import { DatalistInput } from "../components/DatalistInput";
+import { cleanup, signal, Sound, View } from "nsh";
+import type { VoiceCatalogEntry, VoiceCredential, VoiceInfo, VoiceModelInfo, VoiceStatus } from "pairidaeza/native";
 import { Disclosure } from "../../../components/Disclosure";
-import { FailureNote } from "../../../components/FailureNote";
 import { Field } from "../../../components/Field";
+import { IconButton } from "../../../components/IconButton";
 import { Input } from "../../../components/Input";
+import { Notice } from "../../../components/Notice";
 import { SelectField } from "../../../components/SelectField";
+import { SettingsGroup } from "../../../components/SettingsGroup";
+import { SettingsRow } from "../../../components/SettingsRow";
 import { Spinner } from "../../../components/Spinner";
-import { SwitchField } from "../components/SwitchField";
+import { SwitchSetting } from "../../../components/SwitchSetting";
 import { TextButton } from "../../../components/TextButton";
-import { VoiceModelConnectionActions, type VoiceSignIn } from "./VoiceModelConnectionActions";
-import { connectProvider, disconnectProvider, finishSignIn, setVoiceSetting, startSignIn, voiceState } from "../state";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
+import { currentPreferences, setPreference } from "../../preferences";
+import { setSettingsBusy } from "../../settings";
+import { DatalistInput } from "../components/DatalistInput";
+import {
+  type ConnectRequest,
+  connect as connectVoice,
+  disconnect as disconnectVoice,
+  readCatalog,
+  readCredentials,
+  readModels,
+  readStatus,
+  readVoices,
+  setSpeechModel as saveSpeechModelRequest,
+  setVoice as saveVoice,
+  speak,
+  voiceSpace,
+} from "../state";
+import { VoiceModelConnectionActions } from "./VoiceModelConnectionActions";
 
-/** The self-hosted server's connection fields: typed into the form, saved when the provider is connected. */
-type FormField = "serverUrl" | "ttsModel" | "sttModel" | "sttServerUrl" | "vocabulary";
-
+// Ported from rakazo VoiceSettingsOverlay.tsx (account scope); line numbers below are that file's.
 const SELF_HOSTED = "openai-compatible";
+const URL_PLACEHOLDER = "http://192.168.1.10:8880/v1";
+const DEFAULT_TTS_MODEL = "mlx-community/Kokoro-82M-bf16";
+const DEFAULT_STT_MODEL = "mlx-community/whisper-large-v3-turbo-asr-fp16";
+const MIN_KEY_LENGTH = 8;
+const SAMPLE = "Hi, this is how I'll sound when I read replies out loud.";
+// The Speech model picker's "Default" item stands for the empty model; the picker ignores an empty item value.
+const DEFAULT_MODEL = "default";
 
-const providers = () => voiceState().providers;
-const voices = () => voiceState().voices;
-const speechModels = () => voiceState().speechModels;
-const oauth = () => voiceState().oauth;
-const provider = () => voiceState().provider;
-const connected = () => voiceState().connected;
-const linked = () => voiceState().linked;
-const serverUrl = () => voiceState().serverUrl;
-const speechModel = () => voiceState().speechModel;
-const ttsModel = () => voiceState().ttsModel;
-const sttModel = () => voiceState().sttModel;
-const sttServerUrl = () => voiceState().sttServerUrl;
-const vocabulary = () => voiceState().vocabulary;
-const autoLanguage = () => voiceState().autoLanguage;
-const voice = () => voiceState().voice;
-const setProvider = (value: string) => setVoiceSetting("provider", value);
-const setSpeechModel = (value: string) => setVoiceSetting("speechModel", value);
-const setVoice = (id: string, value: string) => setVoiceSetting("voice", { ...voice(), [id]: value });
-const setAutoLanguage = (value: boolean) => setVoiceSetting("autoLanguage", value);
-const cancelSignIn = () => setVoiceSetting("oauth", null);
+type Pending = "connect" | "disconnect" | "voice" | "test" | null;
 
-export function VoiceSettings() {
-  /** The API key typed for each provider; choosing another provider drops them. */
-  const keyDrafts = signal<Record<string, string>>({});
-  const apiKey = () => keyDrafts()[provider()] ?? "";
-  /** The transcription server's key, typed per provider the same way. */
-  const sttKeyDrafts = signal<Record<string, string>>({});
-  const sttApiKey = () => sttKeyDrafts()[provider()] ?? "";
-  /** The self-hosted fields typed since the form was last filled from what is saved. */
-  const form = signal<Partial<Record<FormField, string>>>({});
-  const serverUrlText = () => form().serverUrl ?? serverUrl();
-  const ttsModelText = () => form().ttsModel ?? ttsModel();
-  const sttModelText = () => form().sttModel ?? sttModel();
-  const vocabularyText = () => form().vocabulary ?? vocabulary();
-  const sttServerUrlText = () => form().sttServerUrl ?? sttServerUrl();
-  const typeInto = (field: FormField, value: string) => form.update((drafts) => ({ ...drafts, [field]: value }));
-  /** The voice and the speech model as typed, saved when the field is left. */
-  const voiceDraft = signal<string | null>(null);
-  const speechModelDraft = signal<string | null>(null);
-  const pasteCode = signal("");
-  const playing = signal(false);
-  /** The provider whose key form was asked for while a model connection is on offer. */
-  const keyShownFor = signal<string | null>(null);
-  const notice = signal<string | null>(null);
-  const pending = signal<"connect" | "disconnect" | "start" | "finish" | null>(null);
+/** The base URL as the server stores it (rakazo `normalizeOpenAiCompatibleBaseUrl`), or null while it is not one yet. */
+function normalized(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    let path = url.pathname.replace(/\/+$/u, "").replace(/\/(?:chat\/completions|completions|responses|models|embeddings)$/iu, "");
+    if (!path.split("/").some((segment) => /^v\d+[a-z]*$/u.test(segment))) path = path ? `${path}/v1` : "/v1";
+    return `${url.origin}${path}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Settings > Voice, or a space's own voice with `spaceId`, embedded in that space's settings (VoiceSettingsOverlay.tsx `scope`);
+ * embedded, its busy state goes to `onBusyChange` instead of settings. */
+export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
+  const inSpace = props.spaceId !== undefined;
+  voiceSpace.set(props.spaceId ?? null);
+  const reportBusy = props.onBusyChange ?? setSettingsBusy;
+  const catalog = signal<VoiceCatalogEntry[]>([]);
+  const credentials = signal<VoiceCredential[]>([]);
+  const status = signal<VoiceStatus | null>(null);
+  const provider = signal("");
+  const voices = signal<{ provider: string; voices: VoiceInfo[] }>({ provider: "", voices: [] });
+  const models = signal<{ provider: string; models: VoiceModelInfo[] }>({ provider: "", models: [] });
+  const apiKey = signal("");
+  const voiceId = signal("");
+  const speechModel = signal("");
+  const baseUrl = signal("");
+  const ttsModel = signal("");
+  const sttModel = signal("");
+  // Undefined shows the saved vocabulary of the server that receives the recording (rakazo `savedVoiceTranscriptionVocabulary`).
+  const vocabulary = signal<string | undefined>(undefined);
+  const sttBaseUrl = signal("");
+  const sttApiKey = signal("");
+  const loading = signal(true);
+  const pending = signal<Pending>(null);
   const error = signal<string | null>(null);
-  const retry = signal<(() => void) | null>(null);
-  const showError = <T,>(failure: T) => {
-    retry.set(null);
-    error.set(failureText(failure));
-  };
-  const clearDrafts = (id: string) => {
-    keyDrafts.update(({ [id]: _dropped, ...rest }) => rest);
-    sttKeyDrafts.update(({ [id]: _dropped, ...rest }) => rest);
-    form.set({});
-  };
-  async function connectVoice(id: string, via?: string, values?: Partial<Record<FormField, string>>) {
-    pending.set("connect");
-    error.set(null);
-    const typed =
-      values && Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === "vocabulary" ? value : value.trim()]));
-    try {
-      await connectProvider(id, via, typed);
-      clearDrafts(id);
-      notice.set(`Connected ${providers().find((item) => item.value === id)?.title ?? id}.`);
-    } catch (failure) {
-      showError(failure);
-      retry.set(() => void connectVoice(id, via, values));
-    } finally {
-      pending.set(null);
-    }
-  }
-  async function disconnectVoice(id: string) {
-    pending.set("disconnect");
-    error.set(null);
-    try {
-      await disconnectProvider(id);
-      clearDrafts(id);
-    } catch (failure) {
-      showError(failure);
-      retry.set(() => void disconnectVoice(id));
-    } finally {
-      pending.set(null);
-    }
-  }
-  async function start(id: string) {
-    pending.set("start");
-    error.set(null);
-    try {
-      await startSignIn(id);
-    } catch (failure) {
-      showError(failure);
-      retry.set(() => void start(id));
-    } finally {
-      pending.set(null);
-    }
-  }
-  async function finish(id: string) {
-    pending.set("finish");
-    error.set(null);
-    try {
-      await finishSignIn(id);
-      pasteCode.set("");
-      clearDrafts(id);
-      notice.set(`Connected ${providers().find((item) => item.value === id)?.title ?? id}.`);
-    } catch (failure) {
-      showError(failure);
-      retry.set(() => void finish(id));
-    } finally {
-      pending.set(null);
-    }
-  }
+  // With a model connection on offer, the key form stays folded until asked for.
+  const keyShownFor = signal<string | null>(null);
+  let voicesRequest = 0;
+  cleanup(() => {
+    reportBusy(false);
+    voiceSpace.set(null);
+  });
 
-  // The Speech model picker's "Default" item stands for the empty model; the picker ignores an empty item value.
-  const DEFAULT_MODEL = "default";
-  const URL_PLACEHOLDER = "http://192.168.1.10:8880/v1";
-
-  const signInStarting = () => pending() === "start";
-  const signingIn = () => Boolean(oauth()) || signInStarting();
-  const signIn: VoiceSignIn = {
-    get oauth() {
-      return oauth() ?? null;
-    },
-    get pending() {
-      return signInStarting();
-    },
-    get pasteCode() {
-      return pasteCode();
-    },
-    setPasteCode: (code) => pasteCode.set(code),
-    start: (id) => void start(id),
-    cancel: () => void cancelSignIn().catch(showError),
-    submitCode: () => void finish(provider()),
+  const busy = () => pending() !== null;
+  const markPending = (next: Pending) => {
+    pending.set(next);
+    reportBusy(next !== null);
   };
-  const entry = () => providers().find((item) => item.value === provider()) ?? providers()[0];
-  const isConnected = () => connected().includes(provider());
-  const bound = () => linked()[provider()];
-  const isLinked = () => bound() !== undefined;
-  const selfHosted = () => provider() === SELF_HOSTED;
-  const keyless = () => Boolean(entry()?.keyless);
-  // A connect, disconnect or sample running anywhere keeps the form still.
-  const busy = () => pending() !== null || playing();
-  // A model connection already serving this voice is not offered again; a sign-in is offered only while there is none.
-  const modelConnections = () => (entry()?.modelConnections ?? []).filter((item) => item.value !== bound());
-  const modelSignIn = () => (entry()?.modelConnections?.length ? undefined : (entry()?.modelSignIn ?? undefined));
-  const offersModelConnection = () => modelConnections().length > 0 || Boolean(modelSignIn());
-  const keyFolded = () => !isLinked() && !isConnected() && offersModelConnection() && keyShownFor() !== provider();
-  const hiddenSelfHosted = () => !providers().some((item) => item.value === SELF_HOSTED) && connected().includes(SELF_HOSTED);
-  const canConnect = () => keyless() || (selfHosted() ? serverUrlText().trim().length > 0 : apiKey().trim().length >= 8);
-  const connect = () => void connectVoice(provider(), undefined, selfHosted() ? form() : undefined);
-  const voiceList = () => voices()[provider()] ?? [];
-  const voiceId = () => voice()[provider()] ?? "";
+  const selected = () => catalog().find((entry) => entry.id === provider()) ?? catalog()[0];
+  const credential = () => credentials().find((entry) => entry.provider === provider());
+  const providerVoices = () => (voices().provider === provider() ? voices().voices : []);
+  const speechModelChoices = () => (models().provider === provider() ? models().models : []);
+  const selfHosted = () => selected()?.id === SELF_HOSTED;
+  const keyless = () => Boolean(selected()?.keyless);
   // A provider that lists its models lists each model's voices, so typing is the way out only when a model names none.
-  const typedVoice = () => Boolean(entry()?.freeformVoice) && (!entry()?.speechModels || voiceList().length === 0);
-  const voiceOptions = () => (voiceList().length ? voiceList() : voiceId() ? [{ value: voiceId(), title: voiceId() }] : []);
-  const commitVoice = (text: string) => {
-    const next = text.trim();
-    voiceDraft.set(null);
-    if (next && next !== voiceId()) void setVoice(provider(), next).catch(showError);
+  const typedVoice = () => Boolean(selected()?.freeformVoice) && (!selected()?.speechModels || providerVoices().length === 0);
+  const hiddenSelfHosted = () =>
+    !catalog().some((entry) => entry.id === SELF_HOSTED) && credentials().some((entry) => entry.provider === SELF_HOSTED);
+  const voiceOptions = () =>
+    (providerVoices().length ? providerVoices() : voiceId() ? [{ id: voiceId(), label: voiceId(), description: null }] : []).map(
+      (voice) => ({
+        value: voice.id,
+        title: voice.description ? `${voice.label} (${voice.description})` : voice.label,
+      }),
+    );
+  // Offers a Models connection and omits the one already serving voice (rakazo `voiceConnectionForm`).
+  const choices = () => selected()?.modelConnections ?? [];
+  const linked = () => {
+    const bound = credential()?.modelCredentialId;
+    return credential()?.hasKey === false && (bound ? choices().some((choice) => choice.id === bound) : choices().length > 0);
   };
-  const modelChoices = () => (entry()?.speechModels && isConnected() ? (speechModels()[provider()] ?? []) : []);
-  const speechModelOptions = () => [
-    { value: DEFAULT_MODEL, title: "Default" },
-    ...(speechModel() && !modelChoices().some((item) => item.value === speechModel())
-      ? [{ value: speechModel(), title: speechModel() }]
-      : []),
-    ...modelChoices(),
-  ];
-  const saveSpeechModel = () => {
-    const draft = speechModelDraft();
-    if (draft === null) return;
-    speechModelDraft.set(null);
-    const next = draft.trim();
-    if (next !== speechModel()) void setSpeechModel(next).catch(showError);
+  const modelConnections = () => {
+    const bound = credential()?.modelCredentialId;
+    if (linked() && bound) return choices().filter((choice) => choice.id !== bound);
+    if (linked() && !bound && choices().length === 1) return [];
+    return choices();
   };
+  const modelSignIn = () => (choices().length ? undefined : (selected()?.modelSignIn ?? undefined));
+  const serverEndpoint = () => Boolean(selected()?.serverEndpoint ?? credential()?.endpoint);
+  const canConnect = () => keyless() || (serverEndpoint() ? baseUrl().trim().length > 0 : apiKey().trim().length >= MIN_KEY_LENGTH);
+  const offersModelConnection = () => modelConnections().length > 0 || Boolean(modelSignIn());
+  const keyFolded = () => !linked() && !credential()?.hasKey && offersModelConnection() && keyShownFor() !== selected()?.id;
+  const savedVocabulary = () => {
+    const saved = credential();
+    if (!saved?.transcriptionVocabulary) return "";
+    return normalized(sttBaseUrl().trim() || baseUrl()) === (saved.sttEndpoint || saved.endpoint) ? saved.transcriptionVocabulary : "";
+  };
+
+  /** Fills the form from the provider's saved connection; voices load without blocking the form (rakazo `showProvider`). */
+  async function showProvider(next: string, saved: VoiceCredential[]) {
+    const request = ++voicesRequest;
+    const cred = saved.find((entry) => entry.provider === next);
+    provider.set(next);
+    voices.set({ provider: next, voices: [] });
+    voiceId.set(cred?.voiceId ?? "");
+    speechModel.set(cred?.speechModel ?? "");
+    baseUrl.set(cred?.endpoint ?? "");
+    ttsModel.set(cred?.ttsModel ?? "");
+    sttModel.set(cred?.sttModel ?? "");
+    vocabulary.set(undefined);
+    sttBaseUrl.set(cred?.sttEndpoint ?? "");
+    if (!cred) return;
+    const entry = catalog().find((item) => item.id === next);
+    if (entry?.speechModels)
+      void readModels(next).then(
+        (listed) => models.set({ provider: next, models: listed }),
+        () => undefined,
+      );
+    const listed = await readVoices(next);
+    if (request !== voicesRequest) return;
+    voices.set({ provider: next, voices: listed });
+    if (!cred.voiceId && listed[0]) voiceId.set(listed[0].id);
+  }
+
+  /** Reads the catalog, connections and status again, keeping the provider on screen (rakazo `refresh`). */
+  async function refresh(next?: string) {
+    const [nextCatalog, nextCredentials, nextStatus] = await Promise.all([readCatalog(), readCredentials(), readStatus()]);
+    catalog.set(nextCatalog);
+    credentials.set(nextCredentials);
+    status.set(nextStatus);
+    const chosen =
+      [next, provider(), nextStatus.provider].find((id) => id && nextCatalog.some((entry) => entry.id === id)) ?? nextCatalog[0]?.id ?? "";
+    await showProvider(chosen, nextCredentials);
+  }
+
+  void refresh()
+    .catch((failure) => error.set(errorText(failure, "Could not load voice settings")))
+    .finally(() => loading.set(false));
+
+  async function chooseProvider(next: string) {
+    apiKey.set("");
+    sttApiKey.set("");
+    error.set(null);
+    const cred = credentials().find((entry) => entry.provider === next);
+    // A keyless option has nothing to connect; choosing it turns voice on (VoiceSettingsOverlay.tsx:296-317).
+    if (catalog().find((entry) => entry.id === next)?.keyless && cred?.voiceId && status()?.provider !== next) {
+      markPending("voice");
+      try {
+        status.set(await saveVoice(cred.voiceId, next));
+      } catch (failure) {
+        error.set(errorText(failure, "Could not save that voice"));
+        return;
+      } finally {
+        markPending(null);
+      }
+    }
+    await showProvider(next, credentials()).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+  }
+
+  /** Connects with the key form, or through the account's model connection when given one. */
+  async function connect(modelCredentialId?: string) {
+    const entry = selected();
+    if (!entry || (!modelCredentialId && !canConnect())) return;
+    error.set(null);
+    const request: ConnectRequest = {
+      apiKey: modelCredentialId ? "" : apiKey().trim(),
+      ...(modelCredentialId ? { modelCredentialId } : {}),
+      ...(voiceId() ? { voiceId: voiceId() } : {}),
+      ...(entry.speechModel ? { speechModel: speechModel().trim() } : {}),
+      ...(selfHosted()
+        ? {
+            baseUrl: baseUrl().trim(),
+            ...(ttsModel().trim() ? { ttsModel: ttsModel().trim() } : {}),
+            ...(sttModel().trim() ? { sttModel: sttModel().trim() } : {}),
+            ...(entry.transcriptionVocabulary && vocabulary() !== undefined ? { transcriptionVocabulary: vocabulary() } : {}),
+            sttBaseUrl: sttBaseUrl().trim(),
+            sttApiKey: sttApiKey().trim(),
+          }
+        : {}),
+    };
+    markPending("connect");
+    try {
+      try {
+        await connectVoice(entry.id, request);
+      } catch (failure) {
+        error.set(errorText(failure, "Could not connect this voice provider"));
+        return;
+      }
+      apiKey.set("");
+      sttApiKey.set("");
+      toast(`Connected ${entry.name}`);
+      // The connect is saved; a failed read after it only leaves the form behind.
+      await refresh(entry.id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+    } finally {
+      markPending(null);
+    }
+  }
+
+  async function disconnect(id = credential()?.provider) {
+    if (!id) return;
+    error.set(null);
+    markPending("disconnect");
+    try {
+      try {
+        await disconnectVoice(id);
+      } catch (failure) {
+        error.set(errorText(failure, "Could not disconnect this voice provider"));
+        return;
+      }
+      apiKey.set("");
+      sttApiKey.set("");
+      await refresh(id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+    } finally {
+      markPending(null);
+    }
+  }
+
+  async function chooseVoice(next: string) {
+    voiceId.set(next);
+    if (!credential()) return;
+    markPending("voice");
+    error.set(null);
+    try {
+      try {
+        status.set(await saveVoice(next, selected()?.id));
+      } catch (failure) {
+        error.set(errorText(failure, "Could not save that voice"));
+        return;
+      }
+      await refresh(selected()?.id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+    } finally {
+      markPending(null);
+    }
+  }
+
+  async function saveSpeechModel(value = speechModel()) {
+    const saved = credential();
+    const entry = selected();
+    if (!saved || !entry?.speechModel) return;
+    const next = value.trim();
+    if (next === saved.speechModel) return;
+    error.set(null);
+    markPending("voice");
+    try {
+      const updated = await saveSpeechModelRequest(entry.id, next);
+      speechModel.set(updated.speechModel);
+      // The server moved the voice to one the new model has.
+      voiceId.set(updated.voiceId);
+      credentials.update((all) => all.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (failure) {
+      error.set(errorText(failure, "Could not save that speech model"));
+      return;
+    } finally {
+      markPending(null);
+    }
+    if (entry.speechModels) {
+      const request = ++voicesRequest;
+      await readVoices(entry.id).then(
+        (listed) => request === voicesRequest && voices.set({ provider: entry.id, voices: listed }),
+        (failure) => {
+          if (request !== voicesRequest) return;
+          voices.set({ provider: entry.id, voices: [] });
+          error.set(errorText(failure, "Could not load voice settings"));
+        },
+      );
+    }
+  }
+
+  async function testVoice() {
+    error.set(null);
+    markPending("test");
+    try {
+      const { audio, servedVoice } = await speak(SAMPLE);
+      const sound = await Sound.load(audio);
+      sound.play();
+      toast(
+        servedVoice ? `That voice isn't offered by this server, so it used ${servedVoice} instead.` : "If you heard that, voice is ready.",
+      );
+    } catch (failure) {
+      error.set(errorText(failure, "Could not play a test clip"));
+    } finally {
+      markPending(null);
+    }
+  }
+
   return (
-    <View>
-      <If when={providers().length === 0}>
+    <View class="gap-4" testID="voice-settings">
+      <If when={loading() && catalog().length === 0}>
         <View class="items-center py-10" accessibilityLabel="Loading voice providers…">
-          <Spinner size={20} />
+          <Spinner size={20} tone="muted-foreground" />
         </View>
       </If>
-      <FailureNote class="mb-4" message={error()} onDismiss={() => error.set(null)} onRetry={retry() ?? undefined} />
-      <If when={notice()}>{(text) => <Text class="mb-4 text-sm text-success">{text()}</Text>}</If>
-      <If when={providers().length > 0}>
-        <Field label="Provider">
-          <SelectField
-            label="Provider"
-            class="w-full"
-            value={provider()}
-            disabled={busy() || signingIn()}
-            items={providers().map((item) => ({
-              value: item.value,
-              title: `${item.title}${connected().includes(item.value) ? " (Connected)" : ""}`,
-            }))}
-            onChange={(value) => {
-              notice.set(null);
-              keyDrafts.set({});
-              sttKeyDrafts.set({});
-              form.set({});
-              voiceDraft.set(null);
-              speechModelDraft.set(null);
-              void setProvider(value).catch(showError);
-            }}
-          />
-        </Field>
-        <If when={hiddenSelfHosted()}>
-          <View class="flex-row">
-            <TextButton
-              variant="ghost"
-              label="Disconnect Self-hosted"
-              disabled={busy()}
-              onPress={() => {
-                notice.set(null);
-                void disconnectVoice(SELF_HOSTED);
-              }}
-            />
-          </View>
-        </If>
-        <VoiceModelConnectionActions
-          provider={provider()}
-          choices={modelConnections()}
-          signInLabel={modelSignIn()}
-          linked={isLinked()}
-          disabled={busy() || signingIn()}
-          signIn={signIn}
-          onChoose={(id) => {
-            void connectVoice(provider(), id);
-          }}
-        />
-        <If when={keyFolded()}>
-          <View class="mt-5">
-            <Disclosure
-              variant="summary"
-              labelClass="text-[13px] leading-[1.5] text-muted-foreground"
-              label="Or paste an API key"
-              open={false}
-              onToggle={() => keyShownFor.set(provider())}
-            >
-              <View />
-            </Disclosure>
-          </View>
-        </If>
-        <If when={selfHosted()}>
-          <View class="mt-5">
-            <Field label="Server URL">
-              <Input
-                accessibilityLabel="Server URL"
-                keyboardType="url"
-                value={serverUrlText()}
-                onChange={({ value }) => typeInto("serverUrl", value)}
-                placeholder={URL_PLACEHOLDER}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-              />
-            </Field>
-          </View>
-        </If>
-        <If when={!keyless() && !isLinked() && !keyFolded()}>
-          <View class="mt-5">
-            <Field label="API key">
-              <Input
-                accessibilityLabel="API key"
-                masked
-                value={apiKey()}
-                onChange={({ value }) => keyDrafts.update((drafts) => ({ ...drafts, [provider()]: value }))}
-                placeholder={selfHosted() ? "Optional" : isConnected() ? "Paste a replacement key" : "Paste your API key"}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="new-password"
-              />
-            </Field>
-          </View>
-        </If>
-        <If when={selfHosted()}>
-          <View class="mt-5">
-            <Field label="Speech model">
-              <Input
-                accessibilityLabel="Speech model"
-                value={ttsModelText()}
-                onChange={({ value }) => typeInto("ttsModel", value)}
-                placeholder="mlx-community/Kokoro-82M-bf16"
-                maxLength={200}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-              />
-            </Field>
-          </View>
-          <View class="mt-5">
-            <Field label="Transcription model">
-              <Input
-                accessibilityLabel="Transcription model"
-                value={sttModelText()}
-                onChange={({ value }) => typeInto("sttModel", value)}
-                placeholder="mlx-community/whisper-large-v3-turbo-asr-fp16"
-                maxLength={200}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-              />
-            </Field>
-          </View>
-          <If when={entry()?.transcriptionVocabulary}>
-            <View class="mt-5">
-              <Field label="Transcription vocabulary">
-                <Input
-                  accessibilityLabel="Transcription vocabulary"
-                  value={vocabularyText()}
-                  onChange={({ value }) => typeInto("vocabulary", value)}
-                  placeholder="Names and terms (optional)"
-                  maxLength={500}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                />
-              </Field>
-            </View>
-          </If>
-          <View class="mt-5">
-            <Field label="Transcription server URL">
-              <Input
-                accessibilityLabel="Transcription server URL"
-                keyboardType="url"
-                value={sttServerUrlText()}
-                onChange={({ value }) => typeInto("sttServerUrl", value)}
-                placeholder={serverUrlText().trim() || URL_PLACEHOLDER}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-              />
-            </Field>
-          </View>
-          <If when={sttServerUrlText().trim().length > 0}>
-            <View class="mt-5">
-              <Field label="Transcription API key">
-                <Input
-                  accessibilityLabel="Transcription API key"
-                  masked
-                  value={sttApiKey()}
-                  onChange={({ value }) => sttKeyDrafts.update((drafts) => ({ ...drafts, [provider()]: value }))}
-                  placeholder="Optional"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="new-password"
-                />
-              </Field>
-            </View>
-          </If>
-        </If>
-        <If when={!((keyless() && isConnected()) || isLinked() || keyFolded())}>
-          <View class="mt-3 flex-row">
-            <TextButton
-              variant={offersModelConnection() ? "default" : "primary"}
-              label={keyless() ? "Turn on" : isConnected() ? (selfHosted() ? "Reconnect" : "Replace key") : "Connect"}
-              disabled={busy() || signingIn() || !canConnect()}
-              loading={pending() === "connect"}
-              busyLabel="Connecting…"
-              onPress={connect}
-            />
-          </View>
-        </If>
-        <If when={isConnected()}>
-          <View class="mt-3 flex-row">
-            <TextButton
-              label={keyless() ? "Turn off" : "Disconnect"}
-              disabled={busy() || signingIn()}
-              loading={pending() === "disconnect"}
-              busyLabel="Disconnecting…"
-              onPress={() => {
-                notice.set(null);
-                void disconnectVoice(provider());
-              }}
-            />
-          </View>
-          <View class="mt-6">
-            <Field label="Voice">
-              <If
-                when={typedVoice()}
-                else={
+      <If when={error()}>{(message) => <Notice>{message()}</Notice>}</If>
+      <If when={catalog().length > 0}>
+        <SettingsGroup>
+          <>
+            <SettingsRow
+              first
+              label="Provider"
+              control={
+                <>
                   <SelectField
-                    label="Voice"
-                    class="w-full"
-                    value={voiceId()}
+                    label="Provider"
+                    value={provider()}
                     disabled={busy()}
-                    items={voiceOptions()}
-                    onChange={(value) => void setVoice(provider(), value).catch(showError)}
+                    items={catalog().map((entry) => ({
+                      value: entry.id,
+                      title: credentials().some((cred) => cred.provider === entry.id) ? `${entry.name} (Connected)` : entry.name,
+                    }))}
+                    onChange={(next) => void chooseProvider(next)}
                   />
-                }
-              >
-                <DatalistInput
-                  label="Voice"
-                  class="w-full"
-                  items={voiceOptions()}
-                  value={voiceDraft() ?? voiceId()}
-                  disabled={busy()}
-                  onInput={(text) => voiceDraft.set(text)}
-                  onCommit={commitVoice}
-                />
-              </If>
-            </Field>
-          </View>
-          <If when={entry()?.speechModel}>
-            <View class="mt-6">
-              <Field label="Speech model">
-                <If
-                  when={modelChoices().length > 0}
-                  else={
-                    <Input
-                      accessibilityLabel="Speech model"
-                      readonly={busy()}
-                      value={speechModelDraft() ?? speechModel()}
-                      onChange={({ value }) => speechModelDraft.set(value)}
-                      onBlur={saveSpeechModel}
-                      placeholder="Optional"
-                      maxLength={64}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      autoComplete="off"
+                  {/* A space's own copy picks among the account's connections; only the account connects or disconnects (:368, :609). */}
+                  <If when={credential() && !inSpace}>
+                    <TextButton
+                      variant="secondary"
+                      label={pending() === "disconnect" ? "Disconnecting…" : keyless() ? "Turn off" : "Disconnect"}
+                      disabled={busy()}
+                      onPress={() => void disconnect()}
                     />
-                  }
-                >
-                  <SelectField
-                    label="Speech model"
-                    class="w-full"
-                    value={speechModel() || DEFAULT_MODEL}
-                    disabled={busy()}
-                    items={speechModelOptions()}
-                    onChange={(value) => void setSpeechModel(value === DEFAULT_MODEL ? "" : value).catch(showError)}
-                  />
+                  </If>
+                </>
+              }
+            >
+              <View class="mt-3">
+                <If when={hiddenSelfHosted() && !inSpace}>
+                  <View class="flex-row">
+                    <TextButton
+                      variant="ghost"
+                      label="Disconnect Self-hosted"
+                      disabled={busy()}
+                      onPress={() => void disconnect(SELF_HOSTED)}
+                    />
+                  </View>
                 </If>
-              </Field>
-            </View>
-          </If>
-          <View class="mt-4 flex-row">
-            <TextButton
-              variant="secondary"
-              label={playing() ? "Playing…" : "Hear a sample"}
-              disabled={busy()}
-              onPress={() => {
-                notice.set(null);
-                playing.set(true);
-                setTimeout(() => {
-                  playing.set(false);
-                  notice.set("If you heard that, voice is ready.");
-                }, 1200);
-              }}
-            />
-          </View>
-        </If>
+                <If when={!inSpace || !credential()}>
+                  <VoiceModelConnectionActions
+                    choices={modelConnections()}
+                    linked={linked()}
+                    disabled={busy()}
+                    onChoose={(id) => void connect(id)}
+                  />
+                  <If when={keyFolded()}>
+                    <View class="mt-5">
+                      <Disclosure
+                        variant="summary"
+                        labelClass="text-[13px] leading-[1.5] text-muted-foreground"
+                        label="Or paste an API key"
+                        open={false}
+                        onToggle={() => keyShownFor.set(selected()?.id ?? null)}
+                      >
+                        <View />
+                      </Disclosure>
+                    </View>
+                  </If>
+                  <If when={selfHosted()}>
+                    <View class="mt-5">
+                      <Field label="Server URL">
+                        <Input
+                          accessibilityLabel="Server URL"
+                          keyboardType="url"
+                          value={baseUrl()}
+                          onChange={({ value }) => baseUrl.set(value)}
+                          placeholder={URL_PLACEHOLDER}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </View>
+                  </If>
+                  <If when={!(keyless() || linked() || keyFolded())}>
+                    <View class="mt-5">
+                      <Field label="API key">
+                        <Input
+                          accessibilityLabel="API key"
+                          masked
+                          value={apiKey()}
+                          onChange={({ value }) => apiKey.set(value)}
+                          placeholder={selfHosted() ? "Optional" : credential() ? "Paste a replacement key" : "Paste your API key"}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="new-password"
+                        />
+                      </Field>
+                    </View>
+                  </If>
+                  <If when={selfHosted()}>
+                    <View class="mt-5">
+                      <Field label="Speech model">
+                        <Input
+                          accessibilityLabel="Speech model"
+                          value={ttsModel()}
+                          onChange={({ value }) => ttsModel.set(value)}
+                          placeholder={DEFAULT_TTS_MODEL}
+                          maxLength={200}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </View>
+                    <View class="mt-5">
+                      <Field label="Transcription model">
+                        <Input
+                          accessibilityLabel="Transcription model"
+                          value={sttModel()}
+                          onChange={({ value }) => sttModel.set(value)}
+                          placeholder={DEFAULT_STT_MODEL}
+                          maxLength={200}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </View>
+                    <If when={selected()?.transcriptionVocabulary}>
+                      <View class="mt-5">
+                        <Field label="Transcription vocabulary">
+                          <Input
+                            accessibilityLabel="Transcription vocabulary"
+                            value={vocabulary() ?? savedVocabulary()}
+                            onChange={({ value }) => vocabulary.set(value)}
+                            placeholder="Names and terms (optional)"
+                            maxLength={500}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoComplete="off"
+                          />
+                        </Field>
+                      </View>
+                    </If>
+                    <View class="mt-5">
+                      <Field label="Transcription server URL">
+                        <Input
+                          accessibilityLabel="Transcription server URL"
+                          keyboardType="url"
+                          value={sttBaseUrl()}
+                          onChange={({ value }) => sttBaseUrl.set(value)}
+                          placeholder={baseUrl().trim() || URL_PLACEHOLDER}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </View>
+                    <If when={sttBaseUrl().trim().length > 0}>
+                      <View class="mt-5">
+                        <Field label="Transcription API key">
+                          <Input
+                            accessibilityLabel="Transcription API key"
+                            masked
+                            value={sttApiKey()}
+                            onChange={({ value }) => sttApiKey.set(value)}
+                            placeholder="Optional"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoComplete="new-password"
+                          />
+                        </Field>
+                      </View>
+                    </If>
+                  </If>
+                  <If when={!((keyless() && credential()) || linked() || keyFolded())}>
+                    <View class="mt-3 flex-row">
+                      <TextButton
+                        variant={offersModelConnection() ? "default" : "primary"}
+                        label={
+                          pending() === "connect"
+                            ? "Connecting…"
+                            : keyless()
+                              ? "Turn on"
+                              : credential() && selfHosted()
+                                ? "Reconnect"
+                                : credential()
+                                  ? "Replace key"
+                                  : "Connect"
+                        }
+                        disabled={busy() || !canConnect()}
+                        onPress={() => void connect()}
+                      />
+                    </View>
+                  </If>
+                </If>
+              </View>
+            </SettingsRow>
+            <If when={credential()}>
+              <SettingsRow
+                label="Voice"
+                control={
+                  <>
+                    <If
+                      when={typedVoice()}
+                      else={
+                        <SelectField
+                          label="Voice"
+                          value={voiceId()}
+                          disabled={busy()}
+                          items={voiceOptions()}
+                          onChange={(next) => void chooseVoice(next)}
+                        />
+                      }
+                    >
+                      <DatalistInput
+                        label="Voice"
+                        class="w-56"
+                        items={voiceOptions()}
+                        value={voiceId()}
+                        disabled={busy()}
+                        onInput={(text) => voiceId.set(text)}
+                        onCommit={(text) => {
+                          const next = text.trim();
+                          if (next && next !== credential()?.voiceId) void chooseVoice(next);
+                        }}
+                      />
+                    </If>
+                    <IconButton
+                      icon="play"
+                      label={pending() === "test" ? "Playing…" : "Hear a sample"}
+                      loading={pending() === "test"}
+                      disabled={busy() || !status()?.ready}
+                      onPress={() => void testVoice()}
+                    />
+                  </>
+                }
+              />
+            </If>
+            <If when={credential() && selected()?.speechModel}>
+              <SettingsRow
+                label="Speech model"
+                control={
+                  <If
+                    when={selected()?.speechModels && speechModelChoices().length > 0}
+                    else={
+                      <View class="w-56">
+                        <Input
+                          accessibilityLabel="Speech model"
+                          readonly={busy()}
+                          value={speechModel()}
+                          onChange={({ value }) => speechModel.set(value)}
+                          onBlur={() => void saveSpeechModel()}
+                          placeholder="Optional"
+                          maxLength={64}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                        />
+                      </View>
+                    }
+                  >
+                    <SelectField
+                      label="Speech model"
+                      value={speechModel() || DEFAULT_MODEL}
+                      disabled={busy()}
+                      items={[
+                        { value: DEFAULT_MODEL, title: "Default" },
+                        ...(speechModel() && !speechModelChoices().some((model) => model.id === speechModel())
+                          ? [{ value: speechModel(), title: speechModel() }]
+                          : []),
+                        ...speechModelChoices().map((model) => ({ value: model.id, title: model.label })),
+                      ]}
+                      onChange={(next) => {
+                        const value = next === DEFAULT_MODEL ? "" : next;
+                        speechModel.set(value);
+                        void saveSpeechModel(value);
+                      }}
+                    />
+                  </If>
+                }
+              />
+            </If>
+            <If when={!inSpace}>
+              <SwitchSetting
+                label="Detect call language automatically"
+                checked={currentPreferences().callAutoLanguage}
+                onChange={(on) => void setPreference("callAutoLanguage", on).catch(() => toast("Could not save"))}
+              />
+            </If>
+          </>
+        </SettingsGroup>
       </If>
-      <SwitchField
-        class="mt-6"
-        label="Detect call language automatically"
-        checked={autoLanguage()}
-        onChange={(checked) => void setAutoLanguage(checked).catch(showError)}
-      />
     </View>
   );
 }

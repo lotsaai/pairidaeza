@@ -14,7 +14,7 @@ use confique::Config as _;
 use pairidaezad_storage::postgres_pool;
 use secrecy::ExposeSecret;
 use telemetry::{HttpTelemetry, Service, Telemetry};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use webui::Config;
 
 fn main() -> eyre::Result<()> {
@@ -48,8 +48,15 @@ fn run() -> eyre::Result<()> {
     let pages = match &config.dev_server {
       Some(server) => dev_server::pages(server)?,
       None => {
-        File::open(config.web_dist.join("index.html"))?;
-        Router::new().fallback_service(ServeDir::new(&config.web_dist))
+        let index = config.web_dist.join("index.html");
+        File::open(&index)?;
+        // The admin, join and invite pages are reached by their address; the application reads it once loaded.
+        Router::new()
+          .route_service("/admin", ServeFile::new(&index))
+          .route_service("/admin/defaults", ServeFile::new(&index))
+          .route_service("/join/{token}", ServeFile::new(&index))
+          .route_service("/invite/{token}", ServeFile::new(&index))
+          .fallback_service(ServeDir::new(&config.web_dist))
       }
     };
     let listener = tokio::net::TcpListener::bind(config.listen).await?;

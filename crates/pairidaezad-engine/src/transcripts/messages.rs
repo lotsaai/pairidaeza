@@ -60,6 +60,29 @@ pub struct ImportedMessage {
   pub minutes_ago: u32,
 }
 
+/// A message an account import brings into a thread it made, under a new identifier, with the time it was first written.
+#[derive(Debug, Clone)]
+pub(crate) struct RestoredMessage {
+  /// Its new UUIDv7 identifier.
+  pub(crate) id: Uuid,
+  /// The space of its thread.
+  pub(crate) space_id: Uuid,
+  /// The thread it belongs to.
+  pub(crate) thread_id: Uuid,
+  /// Who wrote it.
+  pub(crate) role: MessageRole,
+  /// The bot that wrote it, for a bot's message.
+  pub(crate) bot_id: Option<Uuid>,
+  /// The person that wrote it, for a person's message: the one importing.
+  pub(crate) author_user_id: Option<Uuid>,
+  /// What it says.
+  pub(crate) blocks: Vec<MessageBlock>,
+  /// The message of the same thread it answers, already restored.
+  pub(crate) reply_to_message_id: Option<Uuid>,
+  /// When it was first written.
+  pub(crate) created_at: Timestamp,
+}
+
 impl Transcripts {
   /// The blocks a message's sealed bytes hold, read from the message `id` of `thread_id` in `space_id`.
   pub(super) async fn open_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, sealed: Vec<u8>) -> Result<Vec<MessageBlock>> {
@@ -123,6 +146,43 @@ impl Transcripts {
         return Err(Error::InvalidRelationship);
       }
     }
+    Ok(())
+  }
+
+  /// Store a message an account import brings, sealed and indexed like a sent one.
+  ///
+  /// # Errors
+  /// Returns an invalid relationship when the thread is gone or the reply names no message of it, or a database, encryption or
+  /// analysis error.
+  pub(crate) async fn restore(&self, message: &RestoredMessage) -> Result<()> {
+    let client = self.pool.get().await?;
+    let sealed = self
+      .seal_blocks(message.space_id, message.id, message.thread_id, &message.blocks)
+      .await?;
+    let tokens = self
+      .index
+      .tokens(message.space_id, Spoken::from(message.blocks.as_slice()).0)
+      .await?;
+    let kinds: Vec<String> = message.blocks.iter().map(|block| block.kind().to_owned()).collect();
+    InsertMessage::builder()
+      .id(message.id)
+      .role(role_text(message.role))
+      .blocks(&sealed)
+      .block_kinds(&kinds)
+      .bot_id(message.bot_id)
+      .author_user_id(message.author_user_id)
+      .reply_to_message_id(message.reply_to_message_id)
+      .created_at(Some(&message.created_at))
+      .run_id(None)
+      .tool_history(None)
+      .partial(false)
+      .search_tokens(&tokens.tokens)
+      .analyzer_version(tokens.version)
+      .thread_id(message.thread_id)
+      .build()
+      .query_opt(&client)
+      .await?
+      .ok_or(Error::InvalidRelationship)?;
     Ok(())
   }
 

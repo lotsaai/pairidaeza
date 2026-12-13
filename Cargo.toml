@@ -15,20 +15,21 @@ axum = "0.8"
 axum-extra = { version = "0.12.6", features = ["typed-header", "cookie"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login", branch = "main", default-features = false }
 axum-tracing-opentelemetry = { version = "0.42.1", features = ["tracing_level_info"] }
+base64 = "0.23"
 bot-runtime = { path = "crates/bot-runtime" }
 bot-runtime-rig = { path = "crates/bot-runtime-rig" }
 bot-runtime-testsupport = { path = "crates/bot-runtime-testsupport" }
 cbor4ii = { version = "1", features = ["serde1", "use_std"] }
 charabia = { version = "0.10.0", default-features = false, features = [
-  "chinese",
-  "hebrew",
-  "thai",
-  "greek",
-  "khmer",
-  "vietnamese",
-  "swedish-recomposition",
-  "turkish",
-  "german-segmentation",
+    "chinese",
+    "hebrew",
+    "thai",
+    "greek",
+    "khmer",
+    "vietnamese",
+    "swedish-recomposition",
+    "turkish",
+    "german-segmentation",
 ] }
 clap = { version = "4", features = ["derive"] }
 confique = { version = "0.4.0", features = ["toml"] }
@@ -40,6 +41,7 @@ eyre = "0.6"
 fantoccini = { version = "0.22.1", default-features = false }
 futures-core = "0.3"
 futures-util = "0.3"
+getrandom = "0.4"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
@@ -79,6 +81,7 @@ secret-vault = { version = "3.3", features = ["hashicorp-vault"] }
 secret-vault-value = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 snowball_stemmers_rs = "1.1.0"
 telemetry = { path = "crates/telemetry" }
 test-context = "0.5.8"
@@ -94,6 +97,7 @@ tower-sessions = { version = "0.15.0", default-features = false, features = ["ax
 tracing = "0.1"
 tracing-opentelemetry = { version = "0.34.0", features = ["metrics"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
+unicode-normalization = "0.1.26"
 url = "2"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-axum = "0.3"
@@ -101,6 +105,8 @@ utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = { version = "1", features = ["serde", "v7"] }
 validator = { version = "0.21", features = ["derive"] }
 webpki-root-certs = "1"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
 warnings = "deny"

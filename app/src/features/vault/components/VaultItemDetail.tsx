@@ -4,7 +4,6 @@ import { IconButton } from "../../../components/IconButton";
 import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { TextButton } from "../../../components/TextButton";
 import { useCopyText } from "../../../components/useCopyText";
-import { VaultItemActivity, VaultItemUses } from "./VaultItemActivity";
 import {
   cardExpiry,
   type CardSecret,
@@ -20,7 +19,6 @@ import {
   type VaultItem,
   vaultKind,
   type VaultRevealed,
-  type VaultUse,
 } from "../vaultModel";
 import { VaultTile } from "./VaultTile";
 
@@ -72,14 +70,10 @@ function DetailRow(props: { row: Row; first: boolean; action?: JSX.Element }) {
  * confirms it's them, and Edit and Remove (rakazo `VaultItemDetail`).
  */
 export function VaultItemDetail(props: {
-  /** An account item seen from a Space that keeps its own vault, whose bots never use it. */
-  ownVault: boolean;
   item: VaultItem;
   /** Saved contacts' titles by name, for a card's billing address. */
   contactTitles: Record<string, string>;
-  uses: VaultUse[];
   busy: boolean;
-  error: string | null;
   /** Back to the list. */
   onClose: () => void;
   /** Resolves with the value, or null when the person didn't confirm. */
@@ -101,7 +95,6 @@ export function VaultItemDetail(props: {
   const revealed = signal<VaultRevealed | null>(null);
   const revealing = signal(false);
   const confirmingRemove = signal(false);
-  const usesOpen = signal(false);
   let attempt = 0;
   cleanup(() => {
     attempt += 1;
@@ -244,10 +237,10 @@ export function VaultItemDetail(props: {
     const access = itemKind
       ? vaultBotsLine({
           blockable: hasVaultAccess(itemKind),
-          policy: item.policy ?? undefined,
-          allBots: item.allBots ?? undefined,
-          botIds: item.botIds ?? undefined,
-          unusedHere: props.ownVault,
+          policy: item.policy,
+          allBots: item.allBots,
+          botIds: item.botIds,
+          unusedHere: false,
           chosen,
         })
       : "";
@@ -267,58 +260,48 @@ export function VaultItemDetail(props: {
   );
 
   return (
-    <If when={!usesOpen()} else={<VaultItemUses title={props.item.title} uses={props.uses} onBack={() => usesOpen.set(false)} />}>
-      <View class="gap-4" testID="vault-item-detail">
-        <SettingsPageHeader
-          title={props.item.title}
-          leading={<VaultTile kind={kind()} title={props.item.title} origin={props.item.origin} />}
-          subtitle={itemKindLabel()}
-          onBack={() => !props.busy && props.onClose()}
-        />
-        <If when={rows().length > 0}>
-          <View>
-            <Each of={rows()} key={(row) => row.key}>
-              {(row, index) => <DetailRow row={row()} first={index() === 0} action={row().show ? showButton() : undefined} />}
-            </Each>
+    <View class="gap-4" testID="vault-item-detail">
+      <SettingsPageHeader
+        title={props.item.title}
+        leading={<VaultTile kind={kind()} title={props.item.title} origin={props.item.origin} />}
+        subtitle={itemKindLabel()}
+        onBack={() => !props.busy && props.onClose()}
+      />
+      <If when={rows().length > 0}>
+        <View>
+          <Each of={rows()} key={(row) => row.key}>
+            {(row, index) => <DetailRow row={row()} first={index() === 0} action={row().show ? showButton() : undefined} />}
+          </Each>
+        </View>
+      </If>
+      <If
+        when={confirmingRemove()}
+        else={
+          <View class="flex-row gap-2">
+            <If when={auth()}>
+              <TextButton label="Edit" variant="secondary" disabled={props.busy || revealing()} onPress={() => void edit()} />
+            </If>
+            <View class="flex-1" />
+            <TextButton
+              label="Remove"
+              variant="danger"
+              disabled={props.busy}
+              onPress={() => {
+                hide();
+                confirmingRemove.set(true);
+              }}
+            />
           </View>
-        </If>
-        <VaultItemActivity uses={props.uses} onOpen={() => usesOpen.set(true)} />
-        <If when={props.error}>
-          {(error) => (
-            <Text role="alert" class="text-[13px] text-destructive">
-              {error()}
-            </Text>
-          )}
-        </If>
-        <If
-          when={confirmingRemove()}
-          else={
-            <View class="flex-row gap-2">
-              <If when={auth()}>
-                <TextButton label="Edit" variant="secondary" disabled={props.busy || revealing()} onPress={() => void edit()} />
-              </If>
-              <View class="flex-1" />
-              <TextButton
-                label="Remove"
-                variant="danger"
-                disabled={props.busy}
-                onPress={() => {
-                  hide();
-                  confirmingRemove.set(true);
-                }}
-              />
-            </View>
-          }
-        >
-          <View class="gap-2">
-            <Text class="text-[13px] text-foreground">{`Remove ${props.item.title}? Bots will no longer be able to use it.`}</Text>
-            <View class="flex-row gap-2">
-              <TextButton label="Remove" variant="destructive" disabled={props.busy} onPress={() => void props.onRemove()} />
-              <TextButton label="Cancel" variant="ghost" disabled={props.busy} onPress={() => confirmingRemove.set(false)} />
-            </View>
+        }
+      >
+        <View class="gap-2">
+          <Text class="text-[13px] text-foreground">{`Remove ${props.item.title}? Bots will no longer be able to use it.`}</Text>
+          <View class="flex-row gap-2">
+            <TextButton label="Remove" variant="destructive" disabled={props.busy} onPress={() => void props.onRemove()} />
+            <TextButton label="Cancel" variant="ghost" disabled={props.busy} onPress={() => confirmingRemove.set(false)} />
           </View>
-        </If>
-      </View>
-    </If>
+        </View>
+      </If>
+    </View>
   );
 }

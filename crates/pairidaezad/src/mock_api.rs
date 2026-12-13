@@ -87,14 +87,7 @@ impl MockDocuments {
     let mut documents = BTreeMap::new();
     for (name, contents) in [
       ("workspace", include_str!("../fixtures/workspace.json")),
-      ("memory", include_str!("../fixtures/memory.json")),
-      ("models", include_str!("../fixtures/models.json")),
       ("templates", include_str!("../fixtures/templates.json")),
-      ("usage", include_str!("../fixtures/usage.json")),
-      ("vault", include_str!("../fixtures/vault.json")),
-      ("voice", include_str!("../fixtures/voice.json")),
-      ("approvals", include_str!("../fixtures/approvals.json")),
-      ("computer", include_str!("../fixtures/computer.json")),
       ("integrations", include_str!("../fixtures/integrations.json")),
     ] {
       let state: Map<String, Value> = serde_json::from_str(contents)?;
@@ -123,7 +116,7 @@ mod tests {
         .await;
       assert!(matches!(result, Err((StatusCode::BAD_REQUEST, None))));
     }
-    let changes = serde_json::Map::from_iter([("appearance".into(), serde_json::json!("dark"))]);
+    let changes = serde_json::Map::from_iter([("defaultModel".into(), serde_json::json!("model-ada"))]);
     documents
       .update(
         "issuer".into(),
@@ -135,8 +128,8 @@ mod tests {
       .unwrap();
     let alice = documents.snapshot("issuer".into(), "alice".into()).await;
     let bob = documents.snapshot("issuer".into(), "bob".into()).await;
-    assert_eq!(alice["workspace"].state["appearance"], "dark");
+    assert_eq!(alice["workspace"].state["defaultModel"], "model-ada");
     assert_eq!(bob["workspace"].revision, 0);
-    assert_ne!(bob["workspace"].state["appearance"], "dark");
+    assert_ne!(bob["workspace"].state["defaultModel"], "model-ada");
   }
 }

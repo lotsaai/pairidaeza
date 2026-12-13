@@ -6,21 +6,36 @@
 //! the host: a default space starts with the default bot and its conversation, a new bot starts a conversation, and a deleted bot
 //! takes its conversation and its place in groups with it.
 
-use bot_runtime::{Bot, BotId, Host, Runtime, Session, SpaceId, Work};
+use bot_runtime::{Bot, BotId, Host, PendingSignIn, ProviderAccess, Runtime, Session, SignIn, SpaceId, Work};
 use deadpool_postgres::{Pool, Transaction};
 use futures_util::FutureExt;
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
 use pairidaezad_storage::Listener;
-use protocol::{BotDefinition, Create, CreateBot, Organization, SaveModelCredential, StoredBot, User};
+use protocol::{
+  AddOrganizationModel, BotDefinition, Create, CreateBot, DeploymentModelOption, DeploymentModelProvider, DeploymentModelSettings,
+  DeploymentModelUpdate, JoinedOrganization, ListedModel, MediaKind, MediaModels, MediaOption, MediaSelection, MediaView, ModelCatalog,
+  Organization, ProbeModels, ProviderAuth, SaveModelCredential, StartModelSignIn, StoredBot, User,
+};
+use reqwest::Client;
+use secrecy::SecretString;
+use serde_json::json;
 use uuid::Uuid;
 
+/// The provider of an endpoint the person runs at their own address.
+const OPENAI_COMPATIBLE: &str = "openai-compatible";
+
 use crate::{
-  Bots, Credentials, Error, Identity, KeyManagement, Result, Runs, Tenancy, Transcripts,
+  Accounts, Admins, Approvals, Bots, Credentials, Error, Identity, KeyManagement, Memory, Organizations, Result, Runs, Spaces, Tenancy,
+  Transcripts, Usage, Vault, Voice,
   host::{Postgres, PostgresHost, PostgresStore},
   ids::Named,
+  organizations::{AuditEntry, record},
   tenancy::DefaultSpace,
 };
+
+/// The name of the space someone gets when they join an organization (rakazo `OWN_SPACE_NAME`).
+const OWN_SPACE_NAME: &str = "Personal";
 
 /// The application's services over one database, cipher and search index, and the bot runtime `R` they host.
 #[derive(Clone, Debug)]
@@ -37,6 +52,22 @@ pub struct Engine<R> {
   pub keys: KeyManagement,
   /// The sealed task prompts of each space.
   pub runs: Runs,
+  /// Each person's own name, preferences, trusted sites, API keys, MCP clients and export tokens.
+  pub accounts: Accounts,
+  /// Each person's approval mode and rules, in their account and the spaces that have their own, and their spending limit.
+  pub approvals: Approvals,
+  /// Each person's vault items, in their account's vault and the spaces that have their own, sealed under their keyring or the space's.
+  pub vault: Vault,
+  /// Each space's shared memory documents and each person's memory provider connection.
+  pub memory: Memory,
+  /// Each person's voice connections and the choices of each copy of their voice.
+  pub voice: Voice,
+  /// Each organization's members, invitations, allowed domains, activity log and shared logins.
+  pub organizations: Organizations,
+  /// Each space's members, invite links and policy.
+  pub spaces: Spaces,
+  /// Each person's own usage of models, from the calls their runs recorded.
+  pub usage: Usage,
   pub(crate) runtime: R,
   pub(crate) host: PostgresHost,
 }
@@ -52,6 +83,14 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       transcripts: Transcripts::new(pool.clone(), cipher.clone(), index),
       credentials: Credentials::new(pool.clone(), cipher.clone()),
       keys: KeyManagement::new(pool.clone(), cipher.clone()),
+      accounts: Accounts::new(pool.clone()),
+      approvals: Approvals::new(pool.clone()),
+      vault: Vault::new(pool.clone(), cipher.clone()),
+      memory: Memory::new(pool.clone(), cipher.clone()),
+      voice: Voice::new(pool.clone(), cipher.clone(), Client::new()),
+      organizations: Organizations::new(pool.clone(), cipher.clone()),
+      spaces: Spaces::new(pool.clone()),
+      usage: Usage::new(pool.clone()),
       runs: Runs::new(pool, cipher),
       runtime: runtime(host.clone()),
       host,
@@ -90,8 +129,54 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     let mut work = session.begin().await?;
     let space = self.tenancy.found_team_organization(work.client(), user_id, &request.name).await?;
     self.seed_default_space(&mut work, &space, user_id).await?;
+    record(
+      work.client(),
+      AuditEntry {
+        organization_id: space.organization_id,
+        actor_id: user_id,
+        action: "organization.created",
+        target_type: "organization",
+        target_id: space.organization_id.to_string(),
+        target_label: Some(&request.name),
+        metadata: json!({}),
+      },
+    )
+    .await?;
     work.commit().await?;
     self.tenancy.organization(session.client(), user_id, space.organization_id).await
+  }
+
+  /// Joins the organization an invitation's `token` is for, as a member with a space of their own to land in (rakazo
+  /// `acceptOrganizationInvitation`): claiming the invitation, the membership and the space commit together.
+  ///
+  /// # Errors
+  /// Returns an invitation, address, domain or already-member error, or a database error.
+  pub async fn accept_invitation(&self, caller: &Identity, token: &str) -> Result<JoinedOrganization> {
+    let mut session = self.host.session().await?;
+    let work = session.begin().await?;
+    let joined = self.organizations.join(work.client(), caller, token).await?;
+    let space_id = self
+      .tenancy
+      .insert_space(work.client(), joined.organization_id, joined.user_id, OWN_SPACE_NAME, false)
+      .await?;
+    record(
+      work.client(),
+      AuditEntry {
+        organization_id: joined.organization_id,
+        actor_id: joined.user_id,
+        action: "organization.member.joined",
+        target_type: "invitation",
+        target_id: joined.invitation_id.to_string(),
+        target_label: None,
+        metadata: json!({}),
+      },
+    )
+    .await?;
+    work.commit().await?;
+    Ok(JoinedOrganization {
+      organization_id: joined.organization_id.to_string(),
+      space_id: space_id.to_string(),
+    })
   }
 
   /// Store the caller's model connection `id`, refusing a provider the bot runtime does not serve.
@@ -105,6 +190,224 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       });
     }
     self.credentials.save(caller, id, request).await
+  }
+
+  /// The models the provider of the caller's connection `id` lists with its key, each with what the runtime's catalog knows of it.
+  ///
+  /// # Errors
+  /// Returns not found for a connection that is not the caller's, an unsupported-provider error, a listing error when the provider
+  /// does not list them, or the errors of opening the connection.
+  pub async fn connection_models(&self, caller: &Identity, id: &str) -> Result<Vec<ListedModel>> {
+    let access = self.credentials.access(caller, id).await?;
+    Ok(self.runtime.models(&access).await?)
+  }
+
+  /// The providers the bot runtime calls models of or people sign in to, in the order the Models page offers them, and the hosted
+  /// OpenAI-compatible endpoints the server knows.
+  ///
+  /// # Panics
+  /// Never: the catalog is checked by its test.
+  pub fn model_catalog(&self) -> ModelCatalog {
+    #[expect(clippy::expect_used, reason = "the compiled-in catalog is checked by its test")]
+    let mut catalog: ModelCatalog = serde_json::from_str(include_str!("catalog.json")).expect("the model catalog parses");
+    catalog
+      .providers
+      .retain(|provider| provider.sign_in.is_some() || self.runtime.serves(&provider.id));
+    catalog
+  }
+
+  /// The models the OpenAI-compatible endpoint `probe` names lists, with the key given, else the key of the caller's connection
+  /// named, else none.
+  ///
+  /// # Errors
+  /// Returns not found for a named connection that is not the caller's, a no-key error for a signed-in one, or a listing error
+  /// when the endpoint does not list them.
+  pub async fn probe_models(&self, caller: &Identity, probe: ProbeModels) -> Result<Vec<ListedModel>> {
+    let api_key = match (probe.api_key.filter(|key| !key.trim().is_empty()), &probe.credential_id) {
+      (Some(key), _) => SecretString::from(key),
+      (None, Some(id)) => self.credentials.access(caller, id).await?.api_key,
+      (None, None) => SecretString::from(String::new()),
+    };
+    let access = ProviderAccess {
+      provider: OPENAI_COMPATIBLE.to_owned(),
+      base_url: Some(probe.base_url),
+      api_key,
+    };
+    Ok(self.runtime.models(&access).await?)
+  }
+
+  /// The models the caller's key connections make each kind of media with, as the runtime offers them by provider, and the one
+  /// chosen of each while its connection still makes it.
+  ///
+  /// # Errors
+  /// Returns not found when the caller has no user record, a cipher error when a secret does not open, or a database error.
+  pub async fn media_models(&self, caller: &Identity) -> Result<MediaModels> {
+    let connections = self.credentials.connections(caller).await?;
+    let chosen = self.credentials.media_choices(caller).await?;
+    let view = |kind: MediaKind| {
+      let options: Vec<MediaOption> = connections
+        .iter()
+        .filter(|connection| connection.has_key)
+        .flat_map(|connection| {
+          self
+            .runtime
+            .media_models(&connection.provider, kind)
+            .into_iter()
+            .map(|model_id| MediaOption {
+              provider: connection.provider.clone(),
+              label: model_id.clone(),
+              model_id,
+              credential_id: connection.id.clone(),
+              connection_label: connection.label.clone(),
+            })
+        })
+        .collect();
+      let selected = chosen
+        .iter()
+        .find(|(stored, selection)| {
+          stored == kind.as_ref()
+            && options
+              .iter()
+              .any(|option| option.credential_id == selection.credential_id && option.model_id == selection.model_id)
+        })
+        .map(|(_, selection)| selection.clone());
+      MediaView { options, selected }
+    };
+    Ok(MediaModels {
+      image: view(MediaKind::Image),
+      video: view(MediaKind::Video),
+    })
+  }
+
+  /// Choose the model the caller makes `kind` of media with, one of the options [`Self::media_models`] offers; answers the media
+  /// models after.
+  ///
+  /// # Errors
+  /// Returns an invalid relationship for a model none of the caller's connections makes, or the errors of reading and saving.
+  pub async fn save_media(&self, caller: &Identity, kind: MediaKind, selection: MediaSelection) -> Result<MediaModels> {
+    let current = self.media_models(caller).await?;
+    let offered = match kind {
+      MediaKind::Image => &current.image,
+      MediaKind::Video => &current.video,
+    };
+    if !offered
+      .options
+      .iter()
+      .any(|option| option.credential_id == selection.credential_id && option.model_id == selection.model_id)
+    {
+      return Err(Error::InvalidRelationship);
+    }
+    self.credentials.save_media(caller, kind, &selection).await?;
+    self.media_models(caller).await
+  }
+
+  /// Share a connection with an organization's members, refusing a provider the bot runtime does not serve.
+  ///
+  /// # Errors
+  /// Returns an unsupported-provider error, or the errors of [`Credentials::add_organization_model`].
+  pub async fn add_organization_model(&self, caller: &Identity, organization_id: &str, request: AddOrganizationModel) -> Result<()> {
+    if !self.runtime.serves(&request.provider) {
+      return Err(Error::UnsupportedProvider {
+        provider: request.provider,
+      });
+    }
+    self.credentials.add_organization_model(caller, organization_id, request).await
+  }
+
+  /// The providers an admin connects the deployment's default model to with a key, each with the model the catalog recommends
+  /// (rakazo `deploymentModelProviders`): those the runtime serves with a key alone.
+  fn deployment_providers(&self) -> Vec<DeploymentModelProvider> {
+    self
+      .model_catalog()
+      .providers
+      .into_iter()
+      .filter(|provider| {
+        provider.auth != Some(ProviderAuth::Oauth)
+          && provider.sign_in.is_none()
+          && provider.routing_fields.is_none()
+          && provider.id != OPENAI_COMPATIBLE
+          && !provider.model.is_empty()
+      })
+      .map(|provider| DeploymentModelProvider {
+        // shortcut: one model per provider, the catalog's recommended one; list more once the catalog carries them.
+        models: vec![DeploymentModelOption {
+          id: provider.model,
+          label: provider.label,
+        }],
+        id: provider.id,
+        name: provider.name,
+      })
+      .collect()
+  }
+
+  /// The deployment's default model as an admin sees it, with the providers they can choose; a default whose provider is no longer
+  /// offered shows as none, its key still saved so it can be removed.
+  ///
+  /// # Errors
+  /// Returns forbidden for a caller who is not an admin, or a database error.
+  pub async fn deployment_model(&self, caller: &Identity, admins: &Admins) -> Result<DeploymentModelSettings> {
+    let saved = self.credentials.admin_deployment_choice(caller, admins).await?;
+    let providers = self.deployment_providers();
+    let active = saved
+      .as_ref()
+      .filter(|choice| providers.iter().any(|provider| provider.id == choice.provider));
+    Ok(DeploymentModelSettings {
+      provider: active.map(|choice| choice.provider.clone()),
+      model_id: active.map(|choice| choice.model_id.clone()),
+      key_saved: saved.is_some(),
+      providers,
+    })
+  }
+
+  /// Sets the model members without their own run on, with the key that pays for it, or removes it with a null provider (rakazo
+  /// `updateDeploymentModelSettings`). Runs read it when they start. Answers the settings after.
+  ///
+  /// # Errors
+  /// Returns forbidden for a caller who is not an admin, an unsupported-provider error for a provider not offered, an invalid
+  /// relationship for a model it does not run, a missing-key error, or the errors of saving.
+  pub async fn update_deployment_model(
+    &self,
+    caller: &Identity,
+    admins: &Admins,
+    update: DeploymentModelUpdate,
+  ) -> Result<DeploymentModelSettings> {
+    match update.provider {
+      None => self.credentials.clear_deployment_model(caller, admins).await?,
+      Some(provider) => {
+        let offered = self.deployment_providers();
+        let Some(entry) = offered.iter().find(|entry| entry.id == provider) else {
+          return Err(Error::UnsupportedProvider { provider });
+        };
+        let model_id = update.model_id.ok_or(Error::InvalidRelationship)?;
+        if !entry.models.iter().any(|model| model.id == model_id) {
+          return Err(Error::InvalidRelationship);
+        }
+        self
+          .credentials
+          .save_deployment_model(caller, admins, &provider, &model_id, update.api_key.map(SecretString::from))
+          .await?;
+      }
+    }
+    self.deployment_model(caller, admins).await
+  }
+
+  /// Starts signing a person in as `start` asks: answers the device code and where to enter it, with the rest of the sign-in, which
+  /// [`Credentials::save_sign_in`] stores once it ends; or the provider's page, with what [`Self::finish_sign_in`] needs.
+  ///
+  /// # Errors
+  /// Returns a sign-in error when the provider gives no code.
+  pub async fn start_sign_in(&self, start: &StartModelSignIn) -> Result<SignIn> {
+    Ok(self.runtime.sign_in(start.provider, start.mode()).await?)
+  }
+
+  /// Finishes the caller's browser sign-in `pending` with the value they `pasted`, and stores it as the connection `start` names.
+  ///
+  /// # Errors
+  /// Returns a no-code or another-state error for a value the person must paste again, a sign-in error when the provider refused,
+  /// or the errors of saving.
+  pub async fn finish_sign_in(&self, caller: &Identity, start: &StartModelSignIn, pending: &PendingSignIn, pasted: &str) -> Result<()> {
+    let credential = self.runtime.finish_sign_in(pending, pasted).await?;
+    self.credentials.save_sign_in(caller, start, credential).await
   }
 
   /// Create a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space. When a model is
@@ -224,5 +527,22 @@ mod tests {
       (1, 1),
       "one default bot with its own conversation, however many sign-ins raced"
     );
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn the_catalog_offers_the_served_providers_and_the_subscriptions_people_sign_in_to(database: &mut Database) {
+    let catalog = database.engine.model_catalog();
+    let ids: Vec<&str> = catalog.providers.iter().map(|provider| provider.id.as_str()).collect();
+    for id in ["chatgpt", "anthropic", "openai", "openai-compatible"] {
+      assert!(ids.contains(&id), "{id} is not offered: {ids:?}");
+    }
+    assert!(
+      catalog
+        .providers
+        .iter()
+        .all(|provider| provider.sign_in.is_some() || database.engine.runtime.serves(&provider.id))
+    );
+    assert!(!catalog.presets.is_empty());
   }
 }

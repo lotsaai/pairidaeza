@@ -16,14 +16,17 @@ use axum_extra::{
   headers::{Authorization, authorization::Bearer},
 };
 use pairidaezad_engine::Identity;
-use protocol::{Chat, ModelConnectionView, ModelRole, ModelRoles, Organization, OrganizationRole, Section, StoredBot, User};
+use protocol::{Chat, Organization, OrganizationRole, Preferences, Section, StoredBot, User};
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct Bootstrap {
+  /// The caller as their identity provider describes them, with the name they chose in place of the provider's.
   user: User,
+  /// The caller's preferences.
+  preferences: Preferences,
   documents: MockSnapshot,
 }
 
@@ -42,9 +45,10 @@ struct Durable {
 
 impl Api {
   async fn durable(&self, claims: &AccessClaims, token: &str) -> Result<Durable> {
-    let user = self.user(claims, token).await?;
+    let mut user = self.user(claims, token).await?;
     let organizations = self.organizations(claims, &user).await?;
     let identity = Identity::from(claims.clone());
+    user.name = self.engine.accounts.profile(&identity).await?.name;
     let bots = self.engine.bots.list(&identity).await?;
     let chats = self.engine.transcripts.chats(&identity).await?;
     let sections = self.engine.transcripts.sections(&identity).await?;
@@ -81,7 +85,7 @@ fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
         .collect();
       json!({
         "id": space.id, "organizationId": space.organization_id, "name": space.name, "isDefault": space.is_default,
-        "revision": space.revision, "members": members, "openInvites": 0,
+        "revision": space.revision, "members": members, "role": space.role,
       })
     })
     .collect();
@@ -102,30 +106,6 @@ fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
   Ok(())
 }
 
-/// Puts the caller's stored connections and role choices into the `models` document, keeping the fields of each role the server does
-/// not store.
-fn overlay_models(document: &mut MockDocument, connections: &[ModelConnectionView], roles: &ModelRoles) -> Result<()> {
-  document.state.insert("connections".into(), serde_json::to_value(connections)?);
-  let stored = serde_json::to_value(roles)?;
-  let mut views = match document.state.remove("roles") {
-    Some(Value::Object(views)) => views,
-    _ => Map::new(),
-  };
-  for role in ModelRole::ALL {
-    let name = role.as_ref();
-    let mut view = match views.remove(name) {
-      Some(Value::Object(view)) => view,
-      _ => Map::new(),
-    };
-    if let Some(Value::Object(choices)) = stored.get(name) {
-      view.extend(choices.clone());
-    }
-    views.insert(name.into(), Value::Object(view));
-  }
-  document.state.insert("roles".into(), Value::Object(views));
-  Ok(())
-}
-
 #[utoipa::path(get, path = "/data/bootstrap", operation_id = "bootstrapWorkspace", tag = "Workspace",
   security(("bearer" = [])), responses((status = 200, body = Bootstrap), (status = 401, body = String), (status = 500, body = String)))]
 async fn bootstrap(
@@ -134,18 +114,12 @@ async fn bootstrap(
   TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
 ) -> Result<Json<Bootstrap>> {
   let durable = api.durable(&claims, bearer.token()).await?;
-  let identity = Identity::from(claims.clone());
-  let connections = api.engine.credentials.connections(&identity).await?;
-  let roles = api.engine.credentials.roles(&identity).await?;
+  let preferences = api.engine.accounts.preferences(&Identity::from(claims.clone())).await?;
   let mut documents = api.documents.snapshot(claims.iss, claims.sub).await;
   overlay(documents.get_mut("workspace").ok_or(Error::MissingFixture("workspace"))?, &durable)?;
-  overlay_models(
-    documents.get_mut("models").ok_or(Error::MissingFixture("models"))?,
-    &connections,
-    &roles,
-  )?;
   Ok(Json(Bootstrap {
     user: durable.user,
+    preferences,
     documents,
   }))
 }
@@ -296,7 +270,7 @@ mod tests {
     assert_eq!(document.state["account"]["name"], "Real user");
     assert_eq!(
       document.state["spaces"],
-      json!([{ "id": "space-1", "organizationId": "org-1", "name": "Personal", "isDefault": true, "revision": 3, "openInvites": 0,
+      json!([{ "id": "space-1", "organizationId": "org-1", "name": "Personal", "isDefault": true, "revision": 3, "role": "owner",
         "members": [{ "id": "user-1", "name": "Real user", "email": "user@example.com", "role": "owner" }] }])
     );
     assert_eq!(

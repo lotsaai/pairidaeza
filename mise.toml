@@ -68,7 +68,8 @@ jq = "latest"
 image = "docker.io/timescale/timescaledb-ha:pg18"
 # Telemetry off: its job runs in every database made from template1, test databases included, and holds one for seconds after
 # DROP DATABASE ... WITH (FORCE) tells it to stop, so the drop fails.
-command = ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.telemetry_level=off"]
+# Each parallel test opens its own database with a pool, a keyring store and a listener; 100 is too few for one per core.
+command = ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.telemetry_level=off", "-c", "max_connections=400"]
 port = 5432
 proxy = false
 env = { POSTGRES_HOST_AUTH_METHOD = "trust", POSTGRES_INITDB_ARGS = "--encoding=UTF-8 --locale=C.UTF-8" }
@@ -159,7 +160,7 @@ PAIRIDAEZA_TEST_DATABASE_URL = "postgres://postgres@localhost:5432/postgres"
 # of the variable that holds its key. Nothing else names the vendor.
 PAIRIDAEZA_TEST_MODEL_PROVIDER = "ollama"
 PAIRIDAEZA_TEST_MODEL_BASE_URL = "https://ollama.com"
-PAIRIDAEZA_TEST_MODEL = "beam"
+PAIRIDAEZA_TEST_MODEL = "deepseek-v4.1-flash"
 PAIRIDAEZA_TEST_MODEL_KEY_VAR = "OLLAMA_API_KEY"
 PAIRIDAEZA_AUTH__ISSUER = "https://auth.lotsa.ai"
 PAIRIDAEZA_AUTH__CLIENT_ID = "399106586653524654"

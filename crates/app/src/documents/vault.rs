@@ -1,12 +1,12 @@
-//! The `vault` namespace document: the items the account saved, what their owner may reveal, and how bots used them.
+//! What the vault routes answer: the items of a vault, a revealed value, and what an import saved.
 
 use nsh_core::{
   element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
   prelude::*,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::from_str;
 
-use crate::record::StringRecord;
 use crate::union::{declare, first};
 
 /// The kinds of credential that take no more than their kind.
@@ -228,7 +228,15 @@ pub struct VaultRevealedValue {
   pub value: String,
 }
 
-/// A saved value shown to its owner: a login's fields, a card, or the value.
+/// A saved contact shown to its owner.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VaultRevealedContact {
+  /// The contact.
+  pub contact: ContactFields,
+}
+
+/// A saved value shown to its owner: a login's fields, a card, a contact, or the value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum VaultRevealed {
@@ -236,6 +244,8 @@ pub enum VaultRevealed {
   Login(VaultRevealedLogin),
   /// A card.
   Card(VaultRevealedCard),
+  /// A contact.
+  Contact(VaultRevealedContact),
   /// A single value.
   Value(VaultRevealedValue),
 }
@@ -245,12 +255,13 @@ impl JsValue for VaultRevealed {
     let variants = [
       VaultRevealedLogin::ts_type(types),
       VaultRevealedCard::ts_type(types),
+      VaultRevealedContact::ts_type(types),
       VaultRevealedValue::ts_type(types),
     ];
     declare(
       types,
       "VaultRevealed",
-      "A saved value shown to its owner: a login's fields, a card, or the value.",
+      "A saved value shown to its owner: a login's fields, a card, a contact, or the value.",
       &variants,
     )
   }
@@ -262,6 +273,7 @@ impl JsValue for VaultRevealed {
       &[
         |v| VaultRevealedLogin::from_js(v).map(Self::Login),
         |v| VaultRevealedCard::from_js(v).map(Self::Card),
+        |v| VaultRevealedContact::from_js(v).map(Self::Contact),
         |v| VaultRevealedValue::from_js(v).map(Self::Value),
       ],
     )
@@ -271,6 +283,7 @@ impl JsValue for VaultRevealed {
     match self {
       Self::Login(revealed) => revealed.to_js(host),
       Self::Card(revealed) => revealed.to_js(host),
+      Self::Contact(revealed) => revealed.to_js(host),
       Self::Value(revealed) => revealed.to_js(host),
     }
   }
@@ -290,7 +303,7 @@ pub struct VaultPreview {
   pub contact: Option<ContactFields>,
 }
 
-/// What the owner can see about a saved credential: never the protected value.
+/// What the owner can see about a saved item: never its value (`/api/v1/me/vault/items`).
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultItem {
@@ -298,7 +311,7 @@ pub struct VaultItem {
   pub name: String,
   /// The site it is for.
   pub origin: String,
-  /// How it authenticates.
+  /// How it authenticates; none when its stored settings can't be read.
   pub auth: Option<VaultAuth>,
   /// The title it shows.
   pub title: String,
@@ -307,100 +320,128 @@ pub struct VaultItem {
   /// What shows without revealing it.
   pub preview: Option<VaultPreview>,
   /// What bots may do with it.
-  pub policy: Option<VaultPolicy>,
+  pub policy: VaultPolicy,
   /// Every bot may use it.
-  pub all_bots: Option<bool>,
+  pub all_bots: bool,
   /// The bots that may use it when not every bot may.
-  pub bot_ids: Option<Vec<String>>,
+  pub bot_ids: Vec<String>,
   /// The other sites a login is saved for.
   pub also_on: Option<Vec<String>>,
+  /// When it was saved.
+  pub created_at: String,
+  /// When it last changed.
+  pub updated_at: String,
 }
 
-/// The chat a use happened in.
+/// Why an imported row was not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VaultImportReason {
+  /// Its site is not an HTTPS address.
+  NotHttps,
+  /// It has no password.
+  NoPassword,
+  /// It is saved already.
+  Duplicate,
+  /// It can't be saved as a login.
+  Invalid,
+  /// The vault is full.
+  Limit,
+}
+
+/// How many rows an import left out, by why.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VaultUseChat {
-  /// The chat's title.
-  pub title: String,
+pub struct VaultImportSkipped {
+  /// Rows whose site is not HTTPS.
+  pub not_https: u32,
+  /// Rows without a password.
+  pub no_password: u32,
+  /// Rows saved already.
+  pub duplicate: u32,
+  /// Rows that can't be a login.
+  pub invalid: u32,
+  /// Rows that did not fit.
+  pub limit: u32,
 }
 
-/// A time a bot used an item.
+/// A sent row that was not saved.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VaultUse {
-  /// When, as an ISO timestamp.
-  pub at: String,
-  /// The bot.
-  pub bot_name: String,
-  /// The site it was used on.
-  pub site: Option<String>,
-  /// The chat it happened in.
-  pub chat: Option<VaultUseChat>,
+pub struct VaultImportMiss {
+  /// Its place in the rows sent.
+  pub index: u32,
+  /// Why it was not saved.
+  pub reason: VaultImportReason,
 }
 
-/// An email address a bot has.
+/// What an import saved (`/api/v1/me/vault/import`).
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BotEmail {
-  /// The bot's id.
-  pub bot_id: String,
-  /// The bot's name.
-  pub bot_name: String,
-  /// The address.
-  pub address: String,
+pub struct VaultImportResult {
+  /// How many logins were added.
+  pub added: u32,
+  /// How many rows were not, by why.
+  pub skipped: VaultImportSkipped,
+  /// Each row not saved.
+  pub not_saved: Vec<VaultImportMiss>,
 }
 
-/// Everything the Vault settings page shows and saves.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VaultState {
-  /// This Space keeps its own vault.
-  pub own_vault: bool,
-  /// The saved items.
-  pub items: Vec<VaultItem>,
-  /// Item handle to the value its owner may reveal.
-  pub secrets: StringRecord<VaultRevealed>,
-  /// Item handle to the times bots used it.
-  pub uses: StringRecord<Vec<VaultUse>>,
-  /// The bots' email addresses.
-  pub bot_emails: Vec<BotEmail>,
-}
-
-/// The `vault` document as the server holds it.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VaultDocument {
-  /// The document's revision.
-  pub revision: u64,
-  /// The state at that revision.
-  pub state: VaultState,
-}
-
-/// Decodes the vault document a save answers with.
+/// Decodes what the vault routes answer.
 #[module]
 pub struct VaultDecoder;
 
 #[module]
 impl VaultDecoder {
-  /// The vault document in `text`.
-  pub fn decode(text: String) -> Result<VaultDocument, String> {
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+  /// A vault's items.
+  pub fn items(text: String) -> Result<Vec<VaultItem>, String> {
+    from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A saved item.
+  pub fn item(text: String) -> Result<VaultItem, String> {
+    from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A revealed value.
+  pub fn revealed(text: String) -> Result<VaultRevealed, String> {
+    from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// What an import saved.
+  pub fn imported(text: String) -> Result<VaultImportResult, String> {
+    from_str(&text).map_err(|e| e.to_string())
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::{VaultAuth, VaultDecoder, VaultState};
-
-  const FIXTURE: &str = include_str!("../../../pairidaezad/fixtures/vault.json");
+  use super::{VaultAuth, VaultDecoder, VaultRevealed};
 
   #[test]
-  fn fixture_round_trips() {
-    let state: VaultState = serde_json::from_str(FIXTURE).unwrap();
-    let text = format!(r#"{{"revision":1,"state":{}}}"#, serde_json::to_string(&state).unwrap());
-    let document = VaultDecoder::decode(text).unwrap();
-    assert_eq!(document.state, state);
-    VaultDecoder::decode("{}".into()).unwrap_err();
+  fn reads_the_routes_answers_and_refuses_unknown_fields() {
+    let items = VaultDecoder::items(
+      r#"[{"name":"help-desk","origin":"https://help.example.com","auth":{"type":"login"},"title":"Help desk","note":"",
+        "preview":{"username":"ada"},"policy":"ask","allBots":false,"botIds":["b"],"alsoOn":[],"createdAt":"t","updatedAt":"t"},
+        {"name":"x","origin":"","auth":null,"title":"x","note":"","policy":"allow","allBots":true,"botIds":[],"createdAt":"t",
+        "updatedAt":"t"}]"#
+        .into(),
+    )
+    .unwrap();
+    assert_eq!(
+      items[0].preview.as_ref().and_then(|preview| preview.username.as_deref()),
+      Some("ada")
+    );
+    assert_eq!(items[1].auth, None);
+    assert!(matches!(
+      VaultDecoder::revealed(r#"{"contact":{"name":"Ada"}}"#.into()),
+      Ok(VaultRevealed::Contact(_))
+    ));
+    assert!(matches!(
+      VaultDecoder::revealed(r#"{"value":"k"}"#.into()),
+      Ok(VaultRevealed::Value(_))
+    ));
+    VaultDecoder::item(r#"{"name":"x"}"#.into()).unwrap_err();
   }
 
   #[test]

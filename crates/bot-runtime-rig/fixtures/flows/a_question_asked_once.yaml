@@ -7,30 +7,58 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Assistant\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else.","role":"user"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 0bf95524-8180-4b49-846d-ea5bf2fdd437
+    value: 9aa7c891-f423-43a1-8485-76eee8f1be66
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to ask"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" them a"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" question using"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the ask_user tool, and"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" write nothing else. I"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" need to call"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" tool"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with the question about"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Monday or Friday"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":". I"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should not add"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" any additional text"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" outside the tool call"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_4vgt76ub","function":{"index":0,"name":"ask_user","arguments":{"options":["Monday","Friday"],"question":"Which day suits you better?"}}}]},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1675399543,"prompt_eval_count":158,"prompt_eval_cached_count":128,"eval_count":84}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" wants"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" ask"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" which"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" day"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" suits"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" them"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Monday"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" or"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Friday"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" using"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" ask"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"_user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" tool"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" and"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" write"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" nothing"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" else"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\n\""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"write"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" nothing"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" else"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" —"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" so"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" I"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" just"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" call"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" tool"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" without"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" extra"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" text"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_mbawj1pz","function":{"index":0,"name":"ask_user","arguments":{"question":"Which day suits you better, Monday or Friday?","options":["Monday","Friday"]}}}]},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":467270713,"prompt_eval_count":443,"prompt_eval_cached_count":314,"eval_count":111}

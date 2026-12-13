@@ -7,17 +7,94 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.\n\nThis is one scheduled run of your routine: do the work now, and do not schedule it again. If only the person can unblock you, ask for the specific action you need.","role":"system"},{"content":"Say hello in one short sentence.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.\n\nThis is one scheduled run of your routine: do the work now, and do not schedule it again. If only the person can unblock you, ask for the specific action you need.","role":"system"},{"content":"Say hello in one short sentence.","role":"user"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 6db94721-f71c-4dc0-bca5-6218c1517d21
+    value: 2f29d8ff-d318-4c62-8cb3-f1d83b35be6f
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to say"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" hello in one short sentence."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello!"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":2624204262,"prompt_eval_count":182,"prompt_eval_cached_count":0,"eval_count":121}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" wants"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" say"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" hello"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" in"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" one"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" short"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" sentence"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" No"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" decision"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" needed"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Just"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" respond"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\nWait"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" —"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" my"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" instructions"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" say"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" each"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" person"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'s"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" message"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" starts"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" their"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" name"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'s"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" message"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" here"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"..."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" there"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'s"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" no"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" name"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" given"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" H"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"mm"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" the"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" message"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" is"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" \""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"Say"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" hello"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" in"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" one"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" short"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" sentence"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":".\""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" There"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'s"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" no"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" name"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" prefix"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" I"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'ll"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" just"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" respond"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" without"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" needing"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" ask"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"_user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\nKeep"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" it"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" short"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"Hello"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"!"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":504347613,"prompt_eval_count":467,"prompt_eval_cached_count":0,"eval_count":82}

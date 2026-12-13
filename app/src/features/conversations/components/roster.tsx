@@ -14,7 +14,7 @@ import { formatRosterTime } from "../../../lib/relativeTime";
 import { nameSection, openChatId } from "../navigation";
 import { sidebarDensity } from "../../preferences";
 import { sidebarRail, wide } from "../../shell";
-import { spaceSettingsId } from "../../spaces";
+import { openSpaceSettings } from "../../spaces";
 import {
   allSections,
   botsOfChat,
@@ -198,7 +198,7 @@ function SpaceActions(props: { spaceId: string; name: string }) {
         </View>
       }
     >
-      <MenuRow icon="settings" label="Settings" onSelect={() => spaceSettingsId.set(props.spaceId)} />
+      <MenuRow icon="settings" label="Settings" onSelect={() => openSpaceSettings(props.spaceId)} />
       <If when={!spaceById(props.spaceId)?.isDefault}>
         <MenuRow icon="trash" label="Delete space" destructive onSelect={() => void confirmDeleteSpace(props.spaceId)} />
       </If>

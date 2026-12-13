@@ -25,11 +25,15 @@ Each remaining piece is its own plan, sized by the design it needs rather than b
 | Plan | Scope | Design it must settle | Depends on |
 |---|---|---|---|
 | `routines.md` | A bot repeats a task on a schedule: Run now, pause and resume, history | Who owns scheduling (the runtime owns all queueing), cron and timezone, missed slots after downtime, one fire per slot, the failure pause, where a routine's output goes, whether a bot can schedule its own routines | `bot-runtime.md` steps 1 to 4 |
-| Activity (not written) | `GET /runs` and the Activity view; runs and the ask flows leave the fixture | What it adds to the space activity route that exists; listing per space or per person; paging | `routines.md`, so routine runs are listed from the start |
+| Activity: done as `routines.md` R6 | `GET /spaces/{id}/runs`, the space change stream and the Activity view | Settled in R6 | `routines.md` |
 | `client-state.md` | The client on signals only (was T6) | No recorded status; its first step is an audit | T1 |
 | `user-settings.md` | Preferences and appearance per user (was T7) | None beyond the shape | T1 |
 | `membership.md` | Invites, guests, removal and leaving (was T8) | Email delivery, which nothing sends today; handing a leaver's bots, chats and routines to the owner | T3, `routines.md` |
-| Settings backends (not written) | The settings each page still keeps in the mock: model connection records (`models`), voice, integrations; catalogs become static server data | One plan per page; each decides its tables and which settings follow the person into a space | none |
+| Settings backends: models (`settings-models.md`) | Model connections, roles, catalog, probe and OAuth sign-in leave the `models` document | Decisions recorded in the plan | none |
+| Organization models (not written) | Org-wide model connections an admin adds for every member (`organization` in the `models` document); the reference's `OrganizationModelConnection` | Who may add one; how a member's run picks it against their own connections; sealing under the organization's keyring | `settings-models.md` |
+| Deployment model (S3, implemented) | The deployment's own default model and key, `deployment_model`, the key sealed under the `deployment` keyring; the reference's `DeploymentSettings` | Admins are the verified emails `PAIRIDAEZA_ADMIN_EMAILS` names (rakazo `RAKAZO_ADMIN_EMAILS`) | `settings-port.md` |
+| Media models (not written) | Image and video model choice (`media` in the `models` document) | Which providers Rig reaches for images and video; what runs them, since no tool generates media today | `settings-models.md` |
+| Other settings backends (not written) | Voice and integrations, still in the mock; catalogs become server data | One plan per page; each decides its tables and which settings follow the person into a space | none |
 | Delete the mock | `mock_api.rs`, the document patch route, `fixtures/workspace.json`, `app/src/lib/fixtures.ts`, `WorkspaceState`, `WorkspaceDecoder`. Pages stay until a plan moves them | None: by then it is deletion only | every plan above |
 
 ```mermaid

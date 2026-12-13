@@ -1,86 +1,73 @@
-import { signal } from "nsh";
-import { type Bootstrap, MemoryDecoder, type MemoryScope, type MemoryState } from "pairidaeza/native";
-import { mockDocument } from "../../lib/fixtures";
+import { openUrl } from "nsh";
+import { AccountDecoder, type MemoryConfig, MemoryDecoder, type MemoryDoc, type MemoryProvider, type MemoryScope } from "pairidaeza/native";
+import { apiUrl, RequestError } from "../../lib/auth";
+import { answer } from "../../lib/requests";
 
-const document = mockDocument<MemoryState>("memory", (text) => MemoryDecoder.decode(text));
-const state = signal<MemoryState>({ providers: [], config: null, docs: [] });
+/** The memory provider of the account, or of space `space` when given (rakazo `memory.*Provider` with scope "account" or "space"). */
+const provider = (space?: string) => (space ? `/api/v1/spaces/${encodeURIComponent(space)}/memory/provider` : "/api/v1/me/memory/provider");
+const spaceMemory = (space: string) => `/api/v1/spaces/${encodeURIComponent(space)}/memory`;
+const document = (space: string, id: string) => `${spaceMemory(space)}/${encodeURIComponent(id)}`;
 
-export function loadMemory(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.memory)) state.set(bootstrap.documents.memory.state);
+/** The providers a connection can be made to, with the settings form each one asks for. */
+export async function readProviders(abort?: AbortSignal): Promise<MemoryProvider[]> {
+  return MemoryDecoder.providers(await answer("/api/v1/memory/providers", "GET", undefined, abort));
 }
 
-export const providers = () => state().providers;
-export const config = () => state().config;
-export const docs = () => state().docs;
-
-function connectionLabel(provider: string, settings: Record<string, string>): string {
-  const selfHosted = `Self-hosted (${settings.baseUrl})`;
-  switch (provider) {
-    case "supermemory":
-      return settings.mode === "cloud" ? "Supermemory Cloud" : selfHosted;
-    case "serenity":
-      return `${settings.brainLabel?.trim() || (settings.endpoint ?? "Serenity")}, ${settings.allowWrites === "true" ? "read/write" : "recall only"}`;
-    case "honcho":
-      return settings.mode === "local"
-        ? [selfHosted, settings.workspaceId].filter(Boolean).join(", ")
-        : settings.workspaceId
-          ? `Honcho Cloud (${settings.workspaceId})`
-          : "Honcho Cloud";
-    case "hindsight":
-      return settings.mode === "local" ? selfHosted : "Hindsight Cloud";
-    default:
-      return "Mnemoverse";
-  }
+/** The connection, `null` when nothing is connected. */
+export async function readConfig(space?: string, abort?: AbortSignal): Promise<MemoryConfig | null> {
+  return MemoryDecoder.connection(await answer(provider(space), "GET", undefined, abort)).config ?? null;
 }
 
-export async function connect(provider: string, settings: Record<string, string>, scope: MemoryScope): Promise<void> {
-  const next = { provider, settings, defaultMemoryScope: scope, connectionLabel: connectionLabel(provider, settings) };
-  await document.patch(() => ({ config: next }));
-  state.update((current) => ({ ...current, config: next }));
+/** Connects a provider, replacing the connection there was. */
+export async function connect(
+  space: string | undefined,
+  id: string,
+  draft: { settings: Record<string, string>; credentials: Record<string, string> },
+  defaultMemoryScope: MemoryScope,
+): Promise<MemoryConfig> {
+  return MemoryDecoder.config(await answer(provider(space), "PUT", { provider: id, ...draft, defaultMemoryScope }));
 }
 
-export async function update(settings: Record<string, string>): Promise<void> {
-  const current = config();
-  if (!current) return;
-  let next = current;
-  await document.patch(() => {
-    const latest = config() ?? current;
-    next = { ...latest, settings, connectionLabel: connectionLabel(latest.provider, settings) };
-    return { config: next };
-  });
-  state.update((value) => ({ ...value, config: next }));
+/** Changes the connected provider's settings; secrets left empty keep the stored ones. */
+export async function update(
+  space: string | undefined,
+  draft: { settings: Record<string, string>; credentials: Record<string, string> },
+): Promise<MemoryConfig> {
+  return MemoryDecoder.config(await answer(provider(space), "PATCH", draft));
 }
 
-export async function setScope(scope: MemoryScope): Promise<void> {
-  const current = config();
-  if (!current) return;
-  let next = current;
-  await document.patch(() => {
-    next = { ...(config() ?? current), defaultMemoryScope: scope };
-    return { config: next };
-  });
-  state.update((value) => ({ ...value, config: next }));
+/** Sets whether new bots keep their own memory or share it. */
+export async function setScope(space: string | undefined, defaultMemoryScope: MemoryScope): Promise<MemoryConfig> {
+  return MemoryDecoder.config(await answer(`${provider(space)}/scope`, "PUT", { defaultMemoryScope }));
 }
 
-export async function disconnect(): Promise<void> {
-  await document.patch(() => ({ config: null }));
-  state.update((value) => ({ ...value, config: null }));
+/** Disconnects the provider. */
+export async function disconnect(space?: string): Promise<void> {
+  await answer(provider(space), "DELETE");
 }
 
-export async function saveDoc(id: string, content: string): Promise<void> {
-  let next = docs();
-  await document.patch(() => {
-    next = docs().map((doc) => (doc.id === id ? { ...doc, content, revision: doc.revision + 1 } : doc));
-    return { docs: next };
-  });
-  state.update((value) => ({ ...value, docs: next }));
+/** A space's shared memory documents (rakazo `memory.list` with scope "user"). */
+export async function readDocs(space: string, abort?: AbortSignal): Promise<MemoryDoc[]> {
+  return MemoryDecoder.docs(await answer(spaceMemory(space), "GET", undefined, abort));
 }
 
-export async function removeDoc(id: string): Promise<void> {
-  let next = docs();
-  await document.patch(() => {
-    next = docs().filter((doc) => doc.id !== id);
-    return { docs: next };
-  });
-  state.update((value) => ({ ...value, docs: next }));
+/** Saves a document's text from the revision it was edited from; another save since then refuses it as a conflict. */
+export async function saveDoc(space: string, id: string, content: string, expectedRevision: number | undefined): Promise<MemoryDoc> {
+  return MemoryDecoder.doc(
+    await answer(document(space, id), "PUT", { content, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }),
+  );
 }
+
+/** Removes a document. */
+export async function removeDoc(space: string, id: string): Promise<void> {
+  await answer(document(space, id), "DELETE");
+}
+
+/** Downloads the document as it is saved now: the browser fetches it with a one-time token in place of the sign-in. */
+export async function downloadDoc(space: string, id: string): Promise<void> {
+  const { token } = AccountDecoder.exportToken(await answer(`${document(space, id)}/download-token`, "POST"));
+  await openUrl(apiUrl(`/api/v1/memory/download?token=${encodeURIComponent(token)}`));
+}
+
+/** The save was refused because the document changed since it was read. */
+export const isConflict = <T>(error: T) => error instanceof RequestError && error.status === 409;

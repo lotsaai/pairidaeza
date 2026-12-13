@@ -1,34 +1,28 @@
-import { signal } from "nsh";
-import type { Bootstrap, UsageBreakdown, UsageState } from "pairidaeza/native";
+import { resource } from "nsh";
+import { type UsageBreakdown, UsageDecoder, type UsageRange } from "pairidaeza/native";
+import { answer } from "../../lib/requests";
 
-const empty: UsageBreakdown = {
-  bots: [],
-  modelOptions: [],
-  totals: { runs: 0, inputTokens: null, outputTokens: null, totalTokens: null, costUsd: null, modelCalls: 0 },
-  models: [],
-  routines: [],
-  overTimeUnit: "day",
-  overTime: [],
+/** What the page narrows usage to (rakazo `UsageBreakdownInput`): a space, a bot and a model only when one is picked. */
+export type UsageSelection = {
+  range: UsageRange;
+  spaceId: string | null;
+  botId: string | null;
+  model: { provider: string; model: string } | null;
 };
-const usage = signal<UsageState>({
-  plans: [],
-  creditsUsd: null,
-  media: null,
-  catalog: [],
-  breakdown: empty,
-  monthlyOverTime: [],
-  filtered: { totals: empty.totals, models: [], routines: [], overTime: [] },
-});
 
-/** Takes usage from a workspace load. */
-export function loadUsage(bootstrap: Bootstrap): void {
-  usage.set(bootstrap.documents.usage.state);
-}
+const usagePath = (selection: UsageSelection) => {
+  const query = [`range=${encodeURIComponent(selection.range)}`];
+  if (selection.spaceId) query.push(`spaceId=${encodeURIComponent(selection.spaceId)}`);
+  if (selection.botId) query.push(`botId=${encodeURIComponent(selection.botId)}`);
+  if (selection.model) {
+    query.push(`provider=${encodeURIComponent(selection.model.provider)}`, `model=${encodeURIComponent(selection.model.model)}`);
+  }
+  return `/api/v1/me/usage?${query.join("&")}`;
+};
 
-export const plans = () => usage().plans;
-export const creditsUsd = () => usage().creditsUsd;
-export const media = () => usage().media;
-export const catalog = () => usage().catalog;
-export const base = () => usage().breakdown;
-export const monthlyOverTime = () => usage().monthlyOverTime;
-export const filtered = () => usage().filtered;
+/** The server's breakdown of `selection`, read again whenever it changes, for as long as the calling component lives. The last answer
+ * stays while the next loads (react-query `keepPreviousData`); `loading()` says it is the previous selection's. */
+export const useUsage = (selection: () => UsageSelection) =>
+  resource(selection, async (current, { signal }): Promise<UsageBreakdown> =>
+    UsageDecoder.breakdown(await answer(usagePath(current), "GET", undefined, signal)),
+  );

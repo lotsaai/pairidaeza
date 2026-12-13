@@ -1,95 +1,66 @@
 import { signal } from "nsh";
-import { VoiceDecoder, type Bootstrap, type VoiceState } from "pairidaeza/native";
-import { mockDocument } from "../../lib/fixtures";
+import { RequestError, send } from "../../lib/auth";
+import { answer } from "../../lib/requests";
+import {
+  type VoiceCatalogEntry,
+  type VoiceCredential,
+  VoiceDecoder,
+  type VoiceInfo,
+  type VoiceModelInfo,
+  type VoiceStatus,
+} from "pairidaeza/native";
 
-const document = mockDocument<VoiceState>("voice", (text) => VoiceDecoder.decode(text));
-const state = signal<VoiceState>({
-  providers: [],
-  voices: {},
-  speechModels: {},
-  signIn: {},
-  oauth: null,
-  provider: "",
-  connected: [],
-  linked: {},
-  serverUrl: "",
-  speechModel: "",
-  ttsModel: "",
-  sttModel: "",
-  sttServerUrl: "",
-  vocabulary: "",
-  autoLanguage: true,
-  voice: {},
-});
+/** The account's voice, or a space's own for the caller while `voiceSpace` names it (rakazo `voice.*` with scope "account" or
+ * "space"). Disconnecting is the account's: a space has no disconnect route. */
+export const voiceSpace = signal<string | null>(null);
+const ME = "/api/v1/me/voice";
+const base = () => {
+  const space = voiceSpace();
+  return space ? `/api/v1/spaces/${encodeURIComponent(space)}/voice` : ME;
+};
+const provider = (id: string) => `${base()}/providers/${encodeURIComponent(id)}`;
 
-export function loadVoice(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.voice)) state.set(bootstrap.documents.voice.state);
+export const readCatalog = async (abort?: AbortSignal): Promise<VoiceCatalogEntry[]> =>
+  VoiceDecoder.catalog(await answer("/api/v1/voice/catalog", "GET", undefined, abort));
+export const readCredentials = async (abort?: AbortSignal): Promise<VoiceCredential[]> =>
+  VoiceDecoder.credentials(await answer(`${base()}/credentials`, "GET", undefined, abort));
+export const readStatus = async (abort?: AbortSignal): Promise<VoiceStatus> =>
+  VoiceDecoder.status(await answer(`${base()}/status`, "GET", undefined, abort));
+export const readVoices = async (id: string): Promise<VoiceInfo[]> => VoiceDecoder.voices(await answer(`${provider(id)}/voices`));
+export const readModels = async (id: string): Promise<VoiceModelInfo[]> => VoiceDecoder.models(await answer(`${provider(id)}/models`));
+
+/** What a connect sends: the key or model connection, and the self-hosted server's fields. */
+export type ConnectRequest = {
+  apiKey: string;
+  modelCredentialId?: string;
+  voiceId?: string;
+  speechModel?: string;
+  baseUrl?: string;
+  ttsModel?: string;
+  sttModel?: string;
+  transcriptionVocabulary?: string;
+  sttBaseUrl?: string;
+  sttApiKey?: string;
+};
+
+export const connect = async (id: string, request: ConnectRequest): Promise<VoiceCredential> =>
+  VoiceDecoder.credential(await answer(provider(id), "PUT", request));
+export async function disconnect(id: string): Promise<void> {
+  await answer(`${ME}/providers/${encodeURIComponent(id)}`, "DELETE");
 }
-export const voiceState = () => state();
+export const setVoice = async (voiceId: string, providerId?: string): Promise<VoiceStatus> =>
+  VoiceDecoder.status(await answer(`${base()}/voice`, "PUT", { voiceId, ...(providerId ? { provider: providerId } : {}) }));
+export const setSpeechModel = async (id: string, speechModel: string): Promise<VoiceCredential> =>
+  VoiceDecoder.credential(await answer(`${provider(id)}/speech-model`, "PUT", { speechModel }));
 
-const revisions = new Map<keyof VoiceState, number>();
-export async function setVoiceSetting<K extends keyof VoiceState>(key: K, value: VoiceState[K]): Promise<void> {
-  const before = state()[key];
-  if (before === value) return;
-  const revision = (revisions.get(key) ?? 0) + 1;
-  revisions.set(key, revision);
-  state.update((current) => ({ ...current, [key]: value }));
+/** Speaks `text` with the voice: the audio, and the voice the server spoke with when it used another. */
+export async function speak(text: string): Promise<{ audio: Uint8Array; servedVoice: string | null }> {
+  let response: Response;
   try {
-    await document.patch({ [key]: value });
-  } catch (error) {
-    if (revisions.get(key) === revision) state.update((current) => ({ ...current, [key]: before }));
-    throw error;
+    response = await send(`${base()}/speak`, "POST", { text });
+  } catch {
+    throw new RequestError("network");
   }
+  if (!response.ok) throw new RequestError("http", response.status);
+  return { audio: new Uint8Array(await response.arrayBuffer()), servedVoice: response.headers.get("x-voice-id") };
 }
-
-/** Runs `compute` on the store's state when the PATCH's turn comes, sends its changes, and keeps them once the server confirmed. */
-async function confirmed(compute: (current: VoiceState) => Partial<VoiceState>): Promise<void> {
-  let changes: Partial<VoiceState> = {};
-  await document.patch(() => (changes = compute(state())));
-  state.update((value) => ({ ...value, ...changes }));
-}
-
-export const connectProvider = (
-  id: string,
-  via?: string,
-  form?: Partial<Pick<VoiceState, "serverUrl" | "ttsModel" | "sttModel" | "sttServerUrl" | "vocabulary">>,
-): Promise<void> =>
-  confirmed((current) => {
-    const { [id]: _unlinked, ...linked } = current.linked;
-    const first = current.voices[id]?.[0]?.value;
-    return {
-      ...form,
-      connected: current.connected.includes(id) ? current.connected : [...current.connected, id],
-      linked: via ? { ...linked, [id]: via } : linked,
-      voice: current.voice[id] || !first ? current.voice : { ...current.voice, [id]: first },
-    };
-  });
-
-export const disconnectProvider = (id: string): Promise<void> =>
-  confirmed((current) => {
-    const { [id]: _unlinked, ...linked } = current.linked;
-    const { [id]: _voice, ...voice } = current.voice;
-    return {
-      connected: current.connected.filter((item) => item !== id),
-      linked,
-      voice,
-      ...(id === "openai-compatible" ? { serverUrl: "", ttsModel: "", sttModel: "", sttServerUrl: "", vocabulary: "" } : {}),
-    };
-  });
-
-export const startSignIn = (id: string): Promise<void> => confirmed((current) => ({ oauth: current.signIn[id]?.begin ?? null }));
-
-export const finishSignIn = (id: string): Promise<void> =>
-  confirmed((current) => {
-    const saved = current.signIn[id]?.saved;
-    return saved
-      ? {
-          oauth: null,
-          providers: current.providers.map((item) =>
-            item.value === id ? { ...item, modelConnections: [...(item.modelConnections ?? []), saved] } : item,
-          ),
-          connected: current.connected.includes(id) ? current.connected : [...current.connected, id],
-          linked: { ...current.linked, [id]: saved.value },
-        }
-      : { oauth: null };
-  });

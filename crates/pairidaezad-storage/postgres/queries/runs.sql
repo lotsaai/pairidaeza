@@ -110,6 +110,17 @@ UPDATE runs SET model_provider = sqlc.arg(provider), model_id = sqlc.arg(model_i
 WHERE id = sqlc.arg(id)::uuid AND status = 'running' AND lease_owner = sqlc.arg(owner) AND lease_fence = sqlc.arg(fence)::bigint
 RETURNING id;
 
+-- Records one call of the model a running run recorded last, under its fence, with the run's space, person, bot and routine.
+-- name: InsertRunUsage :one
+INSERT INTO run_usage (organization_id, space_id, user_id, bot_id, run_id, routine_id, provider, model, input_tokens, output_tokens,
+  total_tokens, cached_tokens, cost_usd)
+SELECT r.organization_id, r.space_id, r.user_id, r.bot_id, r.id, r.routine_id, r.model_provider, r.model_id, sqlc.narg(input_tokens)::bigint,
+  sqlc.narg(output_tokens)::bigint, sqlc.narg(total_tokens)::bigint, sqlc.narg(cached_tokens)::bigint, sqlc.narg(cost_usd)::double precision
+FROM runs r
+WHERE r.id = sqlc.arg(id)::uuid AND r.status = 'running' AND r.lease_owner = sqlc.arg(owner) AND r.lease_fence = sqlc.arg(fence)::bigint
+  AND r.model_provider IS NOT NULL AND r.model_id IS NOT NULL
+RETURNING id;
+
 -- Ends a running run as `status`, when it is still the worker's under its fence, and its attempt with it. A run waiting on a person
 -- releases its lease and keeps its task open; a run queued again waits until `wake_at`.
 -- name: SettleRun :one

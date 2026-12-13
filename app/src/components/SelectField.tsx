@@ -32,7 +32,7 @@ export function SelectField(props: {
     <Select
       items={props.items}
       value={props.value}
-      onChange={({ value }) => value && props.onChange(value)}
+      onChange={({ value }) => value !== null && props.onChange(value)}
       disabled={props.disabled}
       accessibilityLabel={props.label}
       searchable={props.searchable}

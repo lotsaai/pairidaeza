@@ -2,6 +2,7 @@ use std::{error::Error as StdError, result::Result as StdResult};
 
 use croner::CronError;
 use jiff::Error as JiffError;
+use protocol::SignInProvider;
 use thiserror::Error;
 use uuid::Error as UuidError;
 
@@ -135,6 +136,37 @@ pub enum Error {
   /// The routine changed since the caller read it.
   #[error("the routine changed since it was read")]
   StaleRevision,
+  /// The runtime calls no model of the provider.
+  #[error("no model adapter serves provider {provider:?}")]
+  UnsupportedProvider {
+    /// The provider named.
+    provider: String,
+  },
+  /// The provider did not list its models.
+  #[error("provider {provider:?} did not list its models")]
+  ModelListing {
+    /// The provider asked.
+    provider: String,
+    /// The runtime's failure.
+    #[source]
+    source: Box<dyn StdError + Send + Sync + 'static>,
+  },
+  /// Signing in to a provider failed: it gave no device code, the person refused or let the code expire, the provider refused the
+  /// sign-in or the code exchange, or it gave no credential.
+  #[error("signing in to {provider:?} failed")]
+  SignIn {
+    /// The provider signed in to.
+    provider: SignInProvider,
+    /// The runtime's failure.
+    #[source]
+    source: Box<dyn StdError + Send + Sync + 'static>,
+  },
+  /// The value pasted back from a sign-in page holds no code.
+  #[error("the pasted value holds no sign-in code")]
+  NoSignInCode,
+  /// The value pasted back from a sign-in page names another sign-in's state.
+  #[error("the pasted value belongs to another sign-in")]
+  SignInState,
   /// The bot already has as many active routines as a bot may.
   #[error("a bot may have at most {max} active routines")]
   RoutineLimit {

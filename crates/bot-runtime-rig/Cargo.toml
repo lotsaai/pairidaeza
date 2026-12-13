@@ -7,23 +7,28 @@ publish.workspace = true
 license = "UNLICENSED"
 
 [dependencies]
+base64.workspace = true
 bot-runtime.workspace = true
 futures-util.workspace = true
+http.workspace = true
 jiff.workspace = true
+oauth2.workspace = true
 protocol.workspace = true
 rig-agent.workspace = true
 rig-core = { workspace = true, features = ["reqwest"] }
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
+xxhash-rust.workspace = true
 
 [dev-dependencies]
 bot-runtime-testsupport.workspace = true
-http.workspace = true
 rig-core = { workspace = true, features = ["reqwest", "test-utils"] }
 tokio.workspace = true
 

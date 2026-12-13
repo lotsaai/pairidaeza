@@ -21,7 +21,7 @@ enum Command {
   RotateKeys,
   /// Wrap every stored data key again under the newest master key version, so an older version can be removed.
   RewrapKeys,
-  /// Seal every stored message, model credential and task prompt again under its keyring's active data key version.
+  /// Seal every stored message, model credential, task prompt and vault value again under its keyring's active data key version.
   Reseal,
 }
 
@@ -61,7 +61,7 @@ fn run(command: Option<Command>) -> eyre::Result<()> {
       }
       Some(Command::Reseal) => {
         let resealed = reseal_stored_values(&config).await?;
-        tracing::info!(resealed, "messages, credentials and task prompts sealed again");
+        tracing::info!(resealed, "messages, credentials, task prompts and vault values sealed again");
         return Ok(());
       }
       None => {}

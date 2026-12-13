@@ -1,38 +1,42 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View, type ViewRef } from "nsh";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "nsh/base";
+import type { UsageBot, UsageRange } from "pairidaeza/native";
 import { Field } from "../../../components/Field";
-import { ProgressBar } from "../components/ProgressBar";
+import { Notice } from "../../../components/Notice";
+import { SectionHeading } from "../../../components/SectionHeading";
 import { Segmented } from "../../../components/Segmented";
 import { SelectField } from "../../../components/SelectField";
+import { Spinner } from "../../../components/Spinner";
 import { Tooltip } from "../../../components/Tooltip";
-import type { UsageState } from "pairidaeza/native";
-import { base, catalog, creditsUsd, filtered, media, monthlyOverTime, plans } from "../state";
+import { catalog, catalogStatus, media } from "../../models";
+import { allSpaces } from "../../spaces";
+import { useUsage } from "../state";
 
-type Range = "today" | "7d" | "30d" | "all";
-
+// rakazo's usageFormatters (usage-model-labels.ts:45-60), in English.
 const number = (value: number | null | undefined) => (value == null ? "—" : value.toLocaleString("en-US"));
 const usd = (value: number) => `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const cost = (value: number | null | undefined) => (value == null ? "—" : value > 0 && value < 0.01 ? `<${usd(0.01)}` : usd(value));
-
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayLabel = (date: string, monthly: boolean) => {
   const at = new Date(`${date}T00:00:00Z`);
   return monthly ? `${months[at.getUTCMonth()]} ${at.getUTCFullYear()}` : `${months[at.getUTCMonth()]} ${at.getUTCDate()}`;
 };
 
-/** A short wait until `at`, such as "2h 30m" or "3d 4h" (rakazo's formatTimeUntil, in English). */
-function timeUntil(hours: number): string {
-  const minutes = Math.max(1, Math.ceil(hours * 60));
-  if (minutes < 60) return `${minutes}m`;
-  const whole = Math.floor(minutes / 60);
-  return whole < 24 ? `${whole}h ${minutes % 60}m` : `${Math.floor(whole / 24)}d ${whole % 24}h`;
-}
-
-// rakazo's usage-model-labels.ts
+// rakazo's usage-model-labels.ts:12-43,71-122
+type CatalogName = { provider: string; id: string; label: string; providerName?: string };
 const modelKey = ({ provider, model }: { provider: string; model: string }) => JSON.stringify([provider, model]);
 const canonicalProvider = (provider: string) => (provider === "azure-openai-responses" ? "azure" : provider);
-function modelLabels(models: { provider: string; model: string }[], entries: UsageState["catalog"], fallbackLabel: string) {
-  const catalogModels = new Map<string, UsageState["catalog"][number]>();
+/** The chat catalog and the image and video models, which have their own catalog. */
+const usageCatalog = (): CatalogName[] => [
+  ...catalog(),
+  ...[...media().image.options, ...media().video.options].map((option) => ({
+    provider: option.provider,
+    id: option.modelId,
+    label: option.label,
+  })),
+];
+function modelLabels(models: { provider: string; model: string }[], entries: CatalogName[], fallbackLabel: string) {
+  const catalogModels = new Map<string, CatalogName>();
   const providerNames = new Map<string, string>();
   for (const entry of entries) {
     const provider = canonicalProvider(entry.provider);
@@ -70,129 +74,137 @@ function modelLabels(models: { provider: string; model: string }[], entries: Usa
   return { options, byKey: new Map(options.map((model) => [model.key, model])), labelsFor };
 }
 
-const rangeOptions: { value: Range; label: string }[] = [
+const botLabel = (bot: Pick<UsageBot, "name" | "deleted">) =>
+  !bot.name ? "Deleted bot" : bot.deleted ? `${bot.name} (deleted)` : bot.name;
+
+/** The bars' heights in percent of the tallest; a day whose tokens are unknown fills the bar in a muted colour (usageHistoryBars). */
+function bars<Point extends { totalTokens?: number | null }>(points: readonly Point[]) {
+  const maximum = points.reduce((max, point) => Math.max(max, point.totalTokens ?? 0), 1);
+  return points.map((point) => {
+    const tokens = point.totalTokens;
+    return {
+      ...point,
+      unknownTokens: tokens == null,
+      barHeight: tokens == null ? 100 : tokens === 0 ? 0 : Math.max(4, Math.round((tokens / maximum) * 100)),
+    };
+  });
+}
+
+const rangeOptions: { value: UsageRange; label: string }[] = [
   { value: "today", label: "Today" },
   { value: "7d", label: "7 days" },
   { value: "30d", label: "30 days" },
   { value: "all", label: "All time" },
 ];
-const periodLabel = { session: "Session", week: "Weekly", month: "Monthly" } as const;
-const planRow = "px-4 py-3";
-
-function WindowUsage(props: { period: "session" | "week" | "month"; usedPercent: number; resetsInHours: number }) {
-  const used = () => Math.round(props.usedPercent);
-  const reset = () => timeUntil(props.resetsInHours);
-  return (
-    <View class="min-w-0 flex-1">
-      <View class="flex-row items-baseline justify-between gap-2">
-        <Text class="shrink truncate text-[13px] text-muted-foreground">{periodLabel[props.period]}</Text>
-        <Text class="text-[13px] tabular-nums text-foreground">{used()}%</Text>
-      </View>
-      <View class="mt-1.5">
-        <ProgressBar value={used()} label={periodLabel[props.period]} />
-      </View>
-      <If when={reset()}>{(text) => <Text class="mt-1.5 truncate text-xs text-muted-foreground">{`Resets in ${text()}`}</Text>}</If>
-    </View>
-  );
-}
-
-/** Each subscription's allowances and the credit balance; nothing for a member with no subscription or credits (rakazo's PlanUsage). */
-function PlanUsage() {
-  return (
-    <If when={plans().length > 0 || creditsUsd() !== null || media() !== null}>
-      <View class="mb-3 rounded-xl border border-border">
-        <Each of={plans()} key={(plan) => plan.credentialId}>
-          {(plan, index) => (
-            <View class={`${planRow} ${index() === 0 ? "" : "border-t border-border"}`}>
-              <View class="mb-2.5 flex-row items-baseline justify-between gap-3">
-                <Text class="font-medium text-foreground">{plan().name}</Text>
-                <If when={plan().label !== plan().name}>
-                  <Text class="min-w-0 shrink truncate text-[13px] text-muted-foreground">{plan().label}</Text>
-                </If>
-              </View>
-              <View class="flex-row flex-wrap gap-x-5 gap-y-3">
-                <Each of={plan().windows} key={(window) => window.period}>
-                  {(window) => (
-                    <View class="min-w-[45%] flex-1">
-                      <WindowUsage period={window().period} usedPercent={window().usedPercent} resetsInHours={window().resetsInHours} />
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </View>
-          )}
-        </Each>
-        <If when={creditsUsd() !== null}>
-          {() => (
-            <View class={`flex-row items-baseline justify-between gap-3 ${planRow} ${plans().length > 0 ? "border-t border-border" : ""}`}>
-              <Text class="font-medium text-foreground">Credits</Text>
-              <Text class="text-sm tabular-nums text-foreground">{`${usd(creditsUsd() ?? 0)} left`}</Text>
-            </View>
-          )}
-        </If>
-        <If when={media()}>
-          {(balance) => (
-            <View
-              class={`flex-row items-baseline justify-between gap-3 ${planRow} ${plans().length > 0 || creditsUsd() !== null ? "border-t border-border" : ""}`}
-            >
-              <Text class="font-medium text-foreground">Images and video</Text>
-              <Text class="text-sm tabular-nums text-foreground">{`${usd(balance().leftCents / 100)} of ${usd(balance().limitCents / 100)} left`}</Text>
-            </View>
-          )}
-        </If>
-      </View>
-    </If>
-  );
-}
 
 const headCell = "px-2 py-2.5";
 const numCell = "flex-1 items-end px-2 py-2";
 const numText = "text-right text-sm tabular-nums text-foreground";
 const headText = "text-sm font-medium text-muted-foreground";
 
-/** Settings > Usage: the filters, the totals, usage over time and the tables (rakazo's UsageSettingsPanel). */
-function UsagePanel() {
-  const range = signal<Range>("30d");
-  const selectedBot = signal("all");
-  const selectedModel = signal("all");
-  // The server answers per selection; this mock answers as rakazo's e2e route does (apps/web/e2e/account/usage-limits.spec.ts:215-240).
-  const data = () => {
-    const narrowed = selectedBot() === "bot-1" && range() === "7d";
-    return { ...base(), overTime: range() === "30d" ? monthlyOverTime() : base().overTime, ...(narrowed ? filtered() : {}) };
+/** Settings > Usage: the filters, the totals, usage over time and the tables (rakazo's UsageSettingsPanel.tsx:39-377). */
+export function UsageSettings() {
+  const range = signal<UsageRange>("30d");
+  // Usage is the account's; a Space is picked only to break it down.
+  const selectedSpace = signal<string | null>(null);
+  // A Space left while this is open goes back to all of them.
+  const spaceId = () => {
+    const chosen = selectedSpace();
+    return allSpaces().length > 1 && allSpaces().some((space) => space.id === chosen) ? chosen : null;
   };
-  const labels = () => modelLabels(data().modelOptions, catalog(), "Unlisted model");
+  const selectedBot = signal<UsageBot | null>(null);
+  const selectedModel = signal<{ key: string; label: string } | null>(null);
+  const botId = () => selectedBot()?.id ?? "all";
+  const modelId = () => selectedModel()?.key ?? "all";
+
+  const usage = useUsage(() => {
+    const key = modelId();
+    const model = key === "all" ? null : (JSON.parse(key) as [string, string]);
+    return {
+      range: range(),
+      spaceId: spaceId(),
+      botId: botId() === "all" ? null : botId(),
+      model: model ? { provider: model[0], model: model[1] } : null,
+    };
+  });
+  const isError = () => usage.error() !== undefined;
+  // A failed read shows no answer; one loading again shows the previous selection's until it answers.
+  const data = () => (isError() ? undefined : usage());
+  const isPlaceholderData = () => usage.loading() && data() !== undefined;
+
+  const fallbackLabel = () =>
+    catalogStatus() === "loaded" ? "Unlisted model" : catalogStatus() === "failed" ? "Model name unavailable" : "Loading model name…";
+
+  // The lists keep the previous result while the next one loads; the numbers never do, nor after a failed read.
+  const fresh = () => (isPlaceholderData() || isError() ? undefined : data());
+  const bots = () => {
+    const chosen = selectedBot();
+    return data()?.bots ?? (chosen ? [chosen] : []);
+  };
+  const models = () => fresh()?.models ?? [];
+  const routines = () => {
+    const rows = fresh()?.routines ?? [];
+    return rows.some((row) => row.id) ? rows : [];
+  };
+  const overTime = () => fresh()?.overTime ?? [];
+  const totals = () => fresh()?.totals;
+  const monthly = () => (data()?.overTimeUnit ?? "day") === "month";
+  const labels = () => modelLabels(data()?.modelOptions ?? [], usageCatalog(), fallbackLabel());
+  const modelOptions = () => {
+    const chosen = selectedModel();
+    return data() ? labels().options : chosen ? [chosen] : [];
+  };
+
   // A new date range can drop the selected bot or model from the lists: go back to all.
-  const botId = () => (selectedBot() !== "all" && data().bots.some((bot) => bot.id === selectedBot()) ? selectedBot() : "all");
-  const modelId = () =>
-    selectedModel() !== "all" && labels().options.some((option) => option.key === selectedModel()) ? selectedModel() : "all";
-  const monthly = () => data().overTimeUnit === "month";
-  const maxTokens = () => Math.max(1, ...data().overTime.map((point) => point.totalTokens ?? 0));
-  const every = () => data().overTime.length <= 8;
-  const axisPoints = () =>
-    every() ? data().overTime : [data().overTime[0], data().overTime[data().overTime.length - 1]].filter((point) => point != null);
+  effect(() => {
+    const answer = data();
+    if (!answer || isPlaceholderData()) return;
+    if (botId() !== "all" && !answer.bots.some((bot) => bot.id === botId())) selectedBot.set(null);
+    if (modelId() !== "all" && !modelOptions().some((model) => model.key === modelId())) selectedModel.set(null);
+  });
+
+  const every = () => overTime().length <= 8;
+  const axisPoints = () => {
+    const points = overTime();
+    return every() ? points : [points[0], points[points.length - 1]].filter((point) => point != null);
+  };
   const stats = () => [
-    { label: "Runs", value: number(data().totals.runs) },
-    { label: "Tokens", value: `${number(data().totals.totalTokens)}${data().totals.tokensPartial ? "+" : ""}` },
-    { label: "Cost", value: cost(data().totals.costUsd) },
+    { label: "Runs", value: number(totals()?.runs) },
+    { label: "Tokens", value: `${number(totals()?.totalTokens)}${totals()?.tokensPartial ? "+" : ""}` },
+    { label: "Cost", value: cost(totals()?.costUsd) },
   ];
-  const routines = () => (data().routines.some((row) => row.id) ? data().routines : []);
+
+  // The panel takes the focus as the section opens (SettingsOverlay.tsx:199-201, 295-297).
+  let panel: ViewRef | undefined;
+  effect(() => panel?.focus());
+
   return (
-    <View class="gap-4">
+    <View ref={(node: ViewRef) => (panel = node)} focusable testID="usage-settings" class="gap-4">
       <View class="flex-row flex-wrap items-end gap-3">
+        <If when={allSpaces().length > 1}>
+          <View class="min-w-[180px] flex-1">
+            <Field label="Space">
+              <SelectField
+                label="Space"
+                class="w-fit"
+                value={spaceId() ?? "all"}
+                onChange={(id) => {
+                  selectedSpace.set(id === "all" ? null : id);
+                  selectedBot.set(null);
+                }}
+                items={[{ value: "all", title: "All Spaces" }, ...allSpaces().map((space) => ({ value: space.id, title: space.name }))]}
+              />
+            </Field>
+          </View>
+        </If>
         <View class="min-w-[180px] flex-1">
           <Field label="Bot">
             <SelectField
               label="Bot"
               class="w-fit"
               value={botId()}
-              onChange={(id) => selectedBot.set(id)}
-              items={[
-                { value: "all", title: "All bots" },
-                ...data().bots.map((bot) => ({
-                  value: bot.id,
-                  title: bot.name == null ? "Deleted bot" : bot.deleted ? `${bot.name} (deleted)` : bot.name,
-                })),
-              ]}
+              onChange={(id) => selectedBot.set(bots().find((bot) => bot.id === id) ?? null)}
+              items={[{ value: "all", title: "All bots" }, ...bots().map((bot) => ({ value: bot.id, title: botLabel(bot) }))]}
             />
           </Field>
         </View>
@@ -202,17 +214,20 @@ function UsagePanel() {
               label="Model"
               class="w-fit"
               value={modelId()}
-              onChange={(key) => selectedModel.set(key)}
-              items={[
-                { value: "all", title: "All models" },
-                ...labels().options.map((option) => ({ value: option.key, title: option.label })),
-              ]}
+              onChange={(key) => selectedModel.set(modelOptions().find((model) => model.key === key) ?? null)}
+              items={[{ value: "all", title: "All models" }, ...modelOptions().map((model) => ({ value: model.key, title: model.label }))]}
             />
           </Field>
         </View>
         <View class="min-w-[220px]">
           <Field label="Date range">
-            <Segmented class="w-full" value={range()} options={rangeOptions} onChange={(next) => range.set(next)} />
+            <Segmented
+              class="w-full"
+              accessibilityLabel="Date range"
+              value={range()}
+              options={rangeOptions}
+              onChange={(next) => range.set(next)}
+            />
           </Field>
         </View>
       </View>
@@ -228,20 +243,15 @@ function UsagePanel() {
         </Each>
       </View>
 
-      <If when={data().overTime.length > 0}>
+      <If when={overTime().length > 0}>
         <View class="rounded-xl border border-border px-4 py-3">
-          <Text role="header" class="mb-3 text-xs font-medium text-muted-foreground">
+          <SectionHeading variant="label" class="mb-3">
             Usage over time
-          </Text>
-          <View class="h-24 flex-row items-end gap-1">
-            <Each of={data().overTime} key={(point) => point.date}>
+          </SectionHeading>
+          <View testID="usage-bars" class="h-24 flex-row items-end gap-1">
+            <Each of={bars(overTime())} key={(point) => point.date}>
               {(point) => {
                 const label = () => `${dayLabel(point().date, monthly())}: ${number(point().totalTokens)} tokens, ${cost(point().costUsd)}`;
-                const unknown = () => point().totalTokens == null;
-                const height = () => {
-                  const value = point().totalTokens ?? 0;
-                  return unknown() ? 100 : value === 0 ? 0 : Math.max(4, Math.round((value / maxTokens()) * 100));
-                };
                 return (
                   <View
                     role="button"
@@ -251,15 +261,19 @@ function UsagePanel() {
                     class="h-full min-w-0 flex-1 justify-end rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <View
-                      class={`w-full rounded-sm ${unknown() ? "bg-muted" : "bg-foreground/70"}`}
-                      style={{ height: (96 * height()) / 100 }}
+                      class={`w-full rounded-sm ${point().unknownTokens ? "bg-muted" : "bg-foreground/70"}`}
+                      style={{ height: (96 * point().barHeight) / 100 }}
                     />
                   </View>
                 );
               }}
             </Each>
           </View>
-          <View importantForAccessibility="no-hide-descendants" class={`mt-1 flex-row ${every() ? "gap-1" : "justify-between"}`}>
+          <View
+            testID="usage-axis"
+            importantForAccessibility="no-hide-descendants"
+            class={`mt-1 flex-row ${every() ? "gap-1" : "justify-between"}`}
+          >
             <Each of={axisPoints()} key={(point) => point.date}>
               {(point, index) => (
                 <Text
@@ -277,7 +291,20 @@ function UsagePanel() {
         </View>
       </If>
 
-      <If when={data().models.length > 0} else={<Text class="text-[13px] text-muted-foreground">No usage for this selection.</Text>}>
+      <If
+        when={models().length > 0}
+        else={
+          isError() ? (
+            <Notice>Could not load usage.</Notice>
+          ) : !fresh() ? (
+            <View class="items-center py-4" accessibilityLabel="Loading usage…">
+              <Spinner size={20} />
+            </View>
+          ) : (
+            <Text class="text-[13px] text-muted-foreground">No usage for this selection.</Text>
+          )
+        }
+      >
         <View class="rounded-xl border border-border px-2">
           <Table accessibilityLabel="Usage by model">
             <TableHeader>
@@ -295,13 +322,13 @@ function UsagePanel() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <Each of={data().models} key={(row) => `${row.provider}:${row.model}`}>
+              <Each of={models()} key={(row) => `${row.provider}:${row.model}`}>
                 {(row, index) => {
                   const display = () => labels().byKey.get(modelKey(row()));
                   const names = () => labels().labelsFor(row());
                   const providerLabel = () => (display() ? display()?.providerLabel : names().providerLabel);
                   return (
-                    <TableRow class={`flex-row ${index() === data().models.length - 1 ? "" : "border-b border-border"}`}>
+                    <TableRow class={`flex-row ${index() === models().length - 1 ? "" : "border-b border-border"}`}>
                       <TableCell class={`flex-[2] ${headCell}`}>
                         <Text class="text-sm text-foreground">{display()?.label ?? names().modelLabel}</Text>
                         <If when={providerLabel()}>{(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}</If>
@@ -352,7 +379,7 @@ function UsagePanel() {
                 {(row, index) => (
                   <TableRow class={`flex-row ${index() === routines().length - 1 ? "" : "border-b border-border"}`}>
                     <TableCell class={`flex-[2] ${headCell}`}>
-                      <Text class="text-sm text-foreground">{row().id ? row().name : "Chats and other work"}</Text>
+                      <Text class="text-sm text-foreground">{row().id ? (row().name ?? "") : "Chats and other work"}</Text>
                       <If when={row().botName}>{(name) => <Text class="text-xs text-muted-foreground">{name()}</Text>}</If>
                     </TableCell>
                     <TableCell class={numCell}>
@@ -371,16 +398,6 @@ function UsagePanel() {
           </Table>
         </View>
       </If>
-    </View>
-  );
-}
-
-/** Usage settings: the plan allowances, then the usage breakdown. */
-export function UsageSettings() {
-  return (
-    <View>
-      <PlanUsage />
-      <UsagePanel />
     </View>
   );
 }

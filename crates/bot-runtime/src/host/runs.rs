@@ -47,6 +47,21 @@ impl<'a> NewRun<'a> {
   }
 }
 
+/// What one model call of a run used, as the provider counted it; a figure the provider did not report is `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModelUsage {
+  /// Every input token, cached ones included.
+  pub input_tokens: Option<u64>,
+  /// Every output token, reasoning included.
+  pub output_tokens: Option<u64>,
+  /// Input and output together.
+  pub total_tokens: Option<u64>,
+  /// The part of the input read from the provider's cache.
+  pub cached_tokens: Option<u64>,
+  /// What the call cost in US dollars, when its whole cost is known.
+  pub cost_usd: Option<f64>,
+}
+
 /// The routine a queued run fires, and its slot. Built only by [`NewRun::routine`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FiredRoutine {
@@ -210,6 +225,9 @@ pub trait RunStore: HostTypes {
     model: &str,
     thinking: Option<ThinkingLevel>,
   ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+
+  /// Records one model call of a running run, on the model [`RunStore::record_model`] recorded last. `false` when its lease is lost.
+  fn record_usage(&self, run: &Run<Running>, usage: &ModelUsage) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// How many attempts of a run failed in a way worth trying again.
   fn retried(&self, run: RunId) -> impl Future<Output = Result<u64, Self::Error>> + Send;

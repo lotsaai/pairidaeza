@@ -1,4 +1,4 @@
-//! A bot's thinking level, as Rig's reasoning setting.
+//! A bot's thinking level, as Rig's reasoning setting, and Rig's effort levels as thinking levels.
 
 use protocol::ThinkingLevel;
 use rig_core::completion::{Effort, Reasoning};
@@ -18,5 +18,21 @@ impl From<Thinking> for Reasoning {
       ThinkingLevel::Xhigh => Effort::XHigh.into(),
       ThinkingLevel::Max => Effort::Max.into(),
     }
+  }
+}
+
+impl Thinking {
+  /// The thinking level of Rig's `effort`, or `None` for an effort a later Rig adds that no thinking level names yet.
+  pub(crate) fn of(effort: Effort) -> Option<Self> {
+    let level = match effort {
+      Effort::Minimal => ThinkingLevel::Minimal,
+      Effort::Low => ThinkingLevel::Low,
+      Effort::Medium => ThinkingLevel::Medium,
+      Effort::High => ThinkingLevel::High,
+      Effort::XHigh => ThinkingLevel::Xhigh,
+      Effort::Max => ThinkingLevel::Max,
+      _ => return None,
+    };
+    Some(Self(level))
   }
 }

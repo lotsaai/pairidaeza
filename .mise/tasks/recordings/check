@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+#MISE description="Fail when the API recordings are older than what they record, or a recording is replayed by no UI test"
+#MISE dir="{{config_root}}"
+
+set -euo pipefail
+
+exec python .mise/lib/recordings.py check

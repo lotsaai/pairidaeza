@@ -1,4 +1,4 @@
-//! The `memory` namespace document: the memory providers, the connection the account made, and the shared memory documents.
+//! What the memory routes answer: the memory providers, the account's provider connection, and a space's shared memory documents.
 
 use std::collections::BTreeMap;
 
@@ -111,7 +111,7 @@ pub struct MemoryProvider {
   pub fields: Vec<MemorySettingsField>,
 }
 
-/// The memory connection the account made.
+/// A memory provider connection, without its secrets.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryConfig {
@@ -123,9 +123,19 @@ pub struct MemoryConfig {
   pub default_memory_scope: MemoryScope,
   /// One line naming the connection.
   pub connection_label: String,
+  /// When it was last saved.
+  pub updated_at: String,
 }
 
-/// A shared memory document.
+/// The connection of one copy, none when nothing is connected.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemoryConnection {
+  /// The connection.
+  pub config: Option<MemoryConfig>,
+}
+
+/// One of a space's shared memory documents.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryDoc {
@@ -135,56 +145,57 @@ pub struct MemoryDoc {
   pub path: String,
   /// Its text.
   pub content: String,
-  /// Its revision.
+  /// How many times it was saved.
   pub revision: u64,
+  /// When it was last saved.
+  pub updated_at: String,
 }
 
-/// Everything the memory settings page shows and saves.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MemoryState {
-  /// The memory providers.
-  pub providers: Vec<MemoryProvider>,
-  /// The connection, if there is one.
-  pub config: Option<MemoryConfig>,
-  /// The space's shared memory documents.
-  pub docs: Vec<MemoryDoc>,
-}
-
-/// The `memory` document as the server holds it.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryDocument {
-  /// The document's revision.
-  pub revision: u64,
-  /// The state at that revision.
-  pub state: MemoryState,
-}
-
-/// Decodes the memory document a save answers with.
+/// Decodes what the memory routes answer.
 #[module]
 pub struct MemoryDecoder;
 
 #[module]
 impl MemoryDecoder {
-  /// The memory document in `text`.
-  pub fn decode(text: String) -> Result<MemoryDocument, String> {
+  /// The memory providers.
+  pub fn providers(text: String) -> Result<Vec<MemoryProvider>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A copy's connection, or none.
+  pub fn connection(text: String) -> Result<MemoryConnection, String> {
+    let config: Option<MemoryConfig> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(MemoryConnection { config })
+  }
+
+  /// A saved connection.
+  pub fn config(text: String) -> Result<MemoryConfig, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A space's shared memory documents.
+  pub fn docs(text: String) -> Result<Vec<MemoryDoc>, String> {
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+  }
+
+  /// A saved document.
+  pub fn doc(text: String) -> Result<MemoryDoc, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::{MemoryDecoder, MemoryState};
-
-  const FIXTURE: &str = include_str!("../../../pairidaezad/fixtures/memory.json");
+  use super::MemoryDecoder;
 
   #[test]
-  fn fixture_round_trips() {
-    let state: MemoryState = serde_json::from_str(FIXTURE).unwrap();
-    let text = format!(r#"{{"revision":1,"state":{}}}"#, serde_json::to_string(&state).unwrap());
-    let document = MemoryDecoder::decode(text).unwrap();
-    assert_eq!(document.state, state);
-    MemoryDecoder::decode("{}".into()).unwrap_err();
+  fn nothing_connected_decodes_as_no_connection() {
+    assert_eq!(MemoryDecoder::connection("null".into()).unwrap().config, None);
+    let connected = MemoryDecoder::connection(
+      r#"{"provider":"mnemoverse","settings":{},"defaultMemoryScope":"shared","connectionLabel":"Mnemoverse","updatedAt":"2026-12-14T00:00:00Z"}"#
+        .into(),
+    )
+    .unwrap();
+    assert_eq!(connected.config.unwrap().provider, "mnemoverse");
   }
 }

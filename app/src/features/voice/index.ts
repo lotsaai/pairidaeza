@@ -1,2 +1,2 @@
 export { voiceSettings } from "./feature";
-export { loadVoice } from "./state";
+export { VoiceSettings } from "./pages/Voice";

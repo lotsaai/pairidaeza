@@ -63,6 +63,11 @@ id!(
   RoutineId
 );
 
+id!(
+  /// A model connection's identifier, scoped to the person whose connection it is.
+  ConnectionId
+);
+
 impl From<BotId> for ThreadId {
   /// The bot's own conversation, which has the bot's identifier.
   fn from(bot: BotId) -> Self {

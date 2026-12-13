@@ -7,7 +7,7 @@ use std::{
   path::Path,
 };
 
-use bot_runtime::ModelConnection;
+use bot_runtime::{Credential, ModelConnection};
 use rig_cassette::http::{CassetteSpec, ProviderCassette, recorded_interaction_bodies};
 use secrecy::SecretString;
 
@@ -100,7 +100,7 @@ impl Recorded {
       provider: Self::setting("PAIRIDAEZA_TEST_MODEL_PROVIDER"),
       base_url: Some(base_url),
       model: Self::setting("PAIRIDAEZA_TEST_MODEL"),
-      api_key: SecretString::from(key),
+      credential: Credential::ApiKey(SecretString::from(key)),
       thinking: None,
       max_tokens: None,
     }

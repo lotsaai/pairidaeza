@@ -32,6 +32,8 @@ Not included, with reasons. **Notify:** there is no notification channel, and a 
 
 ## PRs in landing order
 
+Operator review of R1 to R6, their deviations included: approved 2026-12-12. Still open: R2's perf box and its routine flow recording, and R4's Live box.
+
 ```mermaid
 flowchart LR
   R1[R1 contract] --> R2[R2 store and scheduler]

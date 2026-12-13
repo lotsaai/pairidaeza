@@ -82,12 +82,14 @@ test("in a new bot's chat, mobile message actions quote a reply and retain a rea
   const app = await open("./App.tsx", { recording: freshActions });
   const name = "Pocket quoter";
   await createBotOnPhone(app, name);
+  // A reply arriving re-renders the transcript and ends the hover: wait for the introduction, then for the reply to what is sent.
+  await app.waitFor("id:bot-reply", { timeout: 30_000 });
   const words = "what does tomorrow look like?";
-  // The message just sent, by its words: the bot's introduction comes from the real model and may land above or below it at any moment.
   const sent = "role:group[/^what does tomorrow look like\\?/]";
   await app.type(`text:Message ${name}`, words);
   await app.press("role:button[Send]");
   await app.waitFor("text:Sending…", { state: "gone" });
+  await app.waitUntil(() => app.count("id:bot-reply") >= 2, { timeout: 30_000 });
   await hoverWhereMouse(app, `text:${words}`);
   await app.waitFor(`${sent} >> role:button[React]`);
   await app.press(`${sent} >> role:button[React]`);
@@ -107,7 +109,7 @@ test("in a new bot's chat, mobile message actions quote a reply and retain a rea
   await app.press("role:button[Back]");
   await app.press(`role:button[${name}]`);
   await app.waitFor("text:👍");
-});
+}, 90_000);
 
 test("mobile bot creation validates its name and survives a fresh session", async () => {
   const app = await open("./App.tsx", { recording: botCreation });
@@ -129,14 +131,12 @@ test("mobile bot creation validates its name and survives a fresh session", asyn
   await fresh.waitFor(`text:Message ${name}`);
 });
 
-test("mobile settings sections return to the list and workspace", async () => {
+test("mobile settings show a section's page under its tab and back returns to the workspace", async () => {
   const app = await open("./App.tsx", { recording: settings });
   await app.press("role:button[Account]");
   await app.press("text:Settings");
-  await app.press("role:button[Organization]");
+  await app.press("label:Settings >> role:button[Organization]");
   await app.waitFor("text:Members");
-  await app.back();
-  await app.waitFor("role:button[Updates]");
   await app.back();
   await app.waitFor("role:button[Account]");
 });

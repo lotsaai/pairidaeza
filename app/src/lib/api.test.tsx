@@ -8,8 +8,10 @@ import snapshot from "../../testing/recordings/api-snapshot.recording.json";
 import type { Recording } from "../../testing/replay";
 import { hold, release, start } from "../../testing/test-app";
 
-// The tests share this file's API (.mise/lib/test-api.sh) and run in order: each starts from what the ones before it saved.
-// The seeded `voice` document starts with no `serverUrl` and `openai` connected.
+// The tests share this file's API (.mise/lib/test-api.sh) and run in order; each puts back what it saved with Reset. The test user
+// starts with the language `en` (no value chosen) and no trusted site.
+
+// A save answered after sign-out leaves `third` saved; the next test's Reset puts the language back.
 
 async function layer(recording: Recording) {
   const app = await start("../../testing/api-test-app.tsx", { recording });
@@ -17,27 +19,40 @@ async function layer(recording: Recording) {
   return app;
 }
 
-/** How many `voice` saves the app sent. */
-const patches = (app: App) => app.requests().filter(({ method }) => method === "PATCH").length;
+/** How many requests of `method` the app sent. */
+const sent = (app: App, method: string) => app.requests().filter((request) => request.method === method).length;
+
+/** Puts back what the test saved, and waits for it. */
+async function reset(app: App) {
+  await app.press("role:button[Reset]");
+  await app.waitFor("text:Value: ");
+  await app.waitFor("text:Items: none");
+  await app.waitFor("Saved");
+}
 
 test("bootstrap reaches the configured route from the app origin", async () => {
   const app = await layer(bootstrap);
-  await app.waitFor("text:Items: openai");
-  expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual(["GET /api/v1/data/bootstrap"]);
+  await app.waitFor("text:Items: none");
+  expect(app.requests().map(({ method, url }) => `${method} ${new URL(url).pathname.replace(/spaces\/[^/]+/u, "spaces/:id")}`)).toEqual([
+    "GET /api/v1/data/bootstrap",
+    "GET /api/v1/me/trusted-sites",
+    "GET /api/v1/spaces/:id/memory",
+  ]);
 });
 
 test("a save answered after sign-out changes nothing on screen", async () => {
   const app = await start("../../testing/api-test-app.tsx", { recording: signOut });
-  await app.waitFor("ready");
+  await app.waitFor("text:Note: original");
   await hold(app);
   await app.press("role:button[Third]");
   await app.waitFor("Saving");
   await app.press("role:button[Sign out]");
-  await app.waitFor("text:Items: openai", { state: "gone" });
+  // Signing out clears what the workspace showed: the space's note.
+  await app.waitFor("text:Note: none");
   await release(app);
   await app.waitFor("Saved");
   expect(app.shows("text:Value: third")).toBe(false);
-  expect(app.shows("text:Items: openai")).toBe(false);
+  expect(app.shows("text:Note: none")).toBe(true);
 });
 
 test("an optimistic change shows at once while its save is held", async () => {
@@ -46,11 +61,12 @@ test("an optimistic change shows at once while its save is held", async () => {
   await app.press("role:button[Second]");
   await app.waitFor("text:Value: second");
   await app.waitFor("Saving");
-  expect(patches(app)).toBe(1);
+  expect(sent(app, "PATCH")).toBe(1);
   await release(app);
   await app.waitFor("Saved");
   const fresh = await layer(optimistic);
   await fresh.waitFor("text:Value: second");
+  await reset(fresh);
 });
 
 test("rapid changes save in order and end with the latest value", async () => {
@@ -60,12 +76,13 @@ test("rapid changes save in order and end with the latest value", async () => {
   await app.press("role:button[Second]");
   await app.press("role:button[Third]");
   await app.waitFor("text:Value: third");
-  expect(patches(app)).toBe(1);
+  expect(sent(app, "PATCH")).toBe(1);
   await release(app);
-  await app.waitUntil(() => patches(app) === 3);
+  await app.waitUntil(() => sent(app, "PATCH") === 3);
   await app.waitFor("Saved");
   const fresh = await layer(rapid);
   await fresh.waitFor("text:Value: third");
+  await reset(fresh);
 });
 
 test("a pessimistic create shows its pending state, refuses a second press and appears once confirmed", async () => {
@@ -75,13 +92,14 @@ test("a pessimistic create shows its pending state, refuses a second press and a
   await app.waitFor("role:button[Adding…]");
   expect(app.enabled("role:button[Adding…]")).toBe(false);
   await expect(app.press("role:button[Adding…]")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
-  expect(app.shows("text:Items: openai,added")).toBe(false);
-  expect(patches(app)).toBe(1);
+  expect(app.shows("text:Items: added.example")).toBe(false);
+  expect(sent(app, "POST")).toBe(1);
   await release(app);
-  await app.waitFor("text:Items: openai,added");
+  await app.waitFor("text:Items: added.example");
   await app.waitFor("role:button[Add item]");
   expect(app.enabled("role:button[Add item]")).toBe(true);
-  expect(patches(app)).toBe(1);
+  expect(sent(app, "POST")).toBe(1);
+  await reset(app);
 });
 
 test("a snapshot that answers after a newer save is ignored", async () => {
@@ -94,4 +112,5 @@ test("a snapshot that answers after a newer save is ignored", async () => {
   await app.waitFor("Saved");
   await release(app, "GET");
   expect(app.shows("text:Value: second")).toBe(true);
+  await reset(app);
 });

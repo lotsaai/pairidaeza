@@ -3,10 +3,7 @@
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::documents::{
-  ApprovalsDocument, ComputerDocument, IntegrationsDocument, MemoryDocument, ModelsDocument, TemplatesDocument, UsageDocument,
-  VaultDocument, VoiceDocument, WorkspaceDocument,
-};
+use crate::documents::{IntegrationsDocument, Preferences, TemplatesDocument, WorkspaceDocument};
 
 /// The signed-in user, as the provider verified them.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
@@ -43,20 +40,6 @@ pub struct User {
 pub struct Documents {
   /// Chats, spaces, routines and the rest of the workspace.
   pub workspace: WorkspaceDocument,
-  /// Model providers, connections and roles.
-  pub models: ModelsDocument,
-  /// Voice settings.
-  pub voice: VoiceDocument,
-  /// Memory settings.
-  pub memory: MemoryDocument,
-  /// The vault.
-  pub vault: VaultDocument,
-  /// Usage and plans.
-  pub usage: UsageDocument,
-  /// Computers.
-  pub computer: ComputerDocument,
-  /// Approvals.
-  pub approvals: ApprovalsDocument,
   /// Connected apps and plugins.
   pub integrations: IntegrationsDocument,
   /// Bot templates.
@@ -67,8 +50,10 @@ pub struct Documents {
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bootstrap {
-  /// The signed-in user.
+  /// The signed-in user, with the name they chose.
   pub user: User,
+  /// The user's preferences.
+  pub preferences: Preferences,
   /// Every namespace's document.
   pub documents: Documents,
 }

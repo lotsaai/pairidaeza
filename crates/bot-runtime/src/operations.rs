@@ -1,10 +1,18 @@
-use futures_core::Stream;
-use protocol::{
-  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunsQuery, SendMessage, SpaceChange,
-  ThreadMessage,
+use std::{
+  fmt::{self, Debug, Formatter},
+  pin::Pin,
 };
 
-use crate::{Bot, BotId, Host, MessageId, Result, Routine, RoutineDraft, RoutineId, RoutineRun, RunId, Session, SpaceId, ThreadId};
+use futures_core::Stream;
+use protocol::{
+  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, RunActivity, RunsQuery,
+  SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
+};
+use secrecy::SecretString;
+
+use crate::{
+  Bot, BotId, Host, MessageId, ProviderAccess, Result, Routine, RoutineDraft, RoutineId, RoutineRun, RunId, Session, SpaceId, ThreadId,
+};
 
 /// A person's message as the runtime accepted it.
 #[derive(Clone, Debug)]
@@ -15,6 +23,59 @@ pub struct Sent {
   pub created: bool,
 }
 
+/// A device-code sign-in the runtime started with a provider: what the person enters where, and the rest of the sign-in.
+pub struct DeviceSignIn {
+  /// The page where the person enters the code.
+  pub verification_uri: String,
+  /// The code the person enters there.
+  pub user_code: String,
+  /// The rest of the sign-in: waits for the person to enter the code, then answers the sign-in as the runtime keeps it, which the
+  /// host seals into the person's connection. Fails when the person refused, the code expired or the provider failed. Nothing runs
+  /// until it is polled, and dropping it ends the sign-in.
+  pub signed_in: Pin<Box<dyn Future<Output = Result<SecretString>> + Send>>,
+}
+
+impl Debug for DeviceSignIn {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    f.debug_struct("DeviceSignIn")
+      .field("verification_uri", &self.verification_uri)
+      .finish_non_exhaustive()
+  }
+}
+
+/// A sign-in the person completes in their browser and pastes back: the provider's page to open, and what the runtime needs to
+/// finish it from the pasted value.
+#[derive(Debug)]
+pub struct BrowserSignIn {
+  /// The provider's sign-in page.
+  pub authorize_url: String,
+  /// What finishing it needs; the host keeps it until the person pastes the value back.
+  pub pending: PendingSignIn,
+}
+
+/// A browser sign-in waiting for its pasted value: the provider, the state the pasted value must carry, the PKCE verifier the
+/// code is exchanged with, and the redirect address the provider was given.
+#[derive(Clone, Debug)]
+pub struct PendingSignIn {
+  /// The provider signed in to.
+  pub provider: SignInProvider,
+  /// The state the authorize page was sent; a pasted value naming another is refused.
+  pub state: String,
+  /// The PKCE verifier.
+  pub verifier: SecretString,
+  /// The redirect address the authorize page was sent, which the exchange repeats.
+  pub redirect_uri: String,
+}
+
+/// A sign-in the runtime started, by how the person completes it.
+#[derive(Debug)]
+pub enum SignIn {
+  /// The person enters a code on the provider's page.
+  Device(DeviceSignIn),
+  /// The person opens the provider's page and pastes back where it sent them.
+  Browser(BrowserSignIn),
+}
+
 /// A bot runtime: everything that runs bot-based conversations, over the host it is given.
 pub trait Runtime: Send + Sync + 'static {
   /// The host it runs in.
@@ -22,6 +83,26 @@ pub trait Runtime: Send + Sync + 'static {
 
   /// Whether the runtime can call models of `provider`.
   fn serves(&self, provider: &str) -> bool;
+
+  /// Every provider [`Self::serves`] accepts, by the identifier a connection names it with, in order.
+  fn providers(&self) -> Vec<String>;
+
+  /// The models `access`'s provider serves with its key, in the order the provider lists them, each with what the runtime's model
+  /// catalog knows of it. Refuses a provider the runtime does not serve, and answers the provider's failure to list them as a
+  /// listing error; no other list stands in for the provider's.
+  fn models(&self, access: &ProviderAccess) -> impl Future<Output = Result<Vec<ListedModel>>> + Send;
+
+  /// The models `provider` makes `kind` of media with, by the identifier the provider names them with; none when it makes none.
+  fn media_models(&self, provider: &str, kind: MediaKind) -> Vec<String>;
+
+  /// Starts signing a person in to `provider` in `mode`: answers once the provider gave a device code, or with the provider's
+  /// page for a browser sign-in. Fails with a sign-in error when the provider gives no code or does not offer `mode`.
+  fn sign_in(&self, provider: SignInProvider, mode: SignInMode) -> impl Future<Output = Result<SignIn>> + Send;
+
+  /// Finishes the browser sign-in `pending` with the value the person `pasted`: answers the sign-in as the runtime keeps it, which
+  /// the host seals into the person's connection. Refuses a value that holds no code, or that names another sign-in's state (the
+  /// person pastes again); fails with a sign-in error when the provider refused the sign-in or the code exchange.
+  fn finish_sign_in(&self, pending: &PendingSignIn, pasted: &str) -> impl Future<Output = Result<SecretString>> + Send;
 
   /// Sends the caller's message to a thread they reach and, in the same unit of work, gives the bots it reaches their work: a new run,
   /// or the message held for a bot's busy run. A bare "stop" stops the thread's runs; a reaction to a bot's message may wake that bot;

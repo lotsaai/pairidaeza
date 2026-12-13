@@ -1,64 +1,93 @@
-import { Picker, type PickedFile, signal, Text, View } from "nsh";
+import { cleanup, effect, Picker, type PickedFile, resource, signal, Text, View } from "nsh";
 import { Button, MenuItem } from "nsh/base";
-import { dropItem, importLogins, putItem, vaultState } from "../state";
+import type { VaultItem, VaultRevealed } from "pairidaeza/native";
 import { AppMenu } from "../../../components/AppMenu";
-import { BotEmailAddresses } from "../components/BotEmailAddresses";
+import { FilterChip } from "../../../components/FilterChip";
 import { Icon } from "../../../components/Icon";
 import { ListSearchInput } from "../../../components/ListSearchInput";
-import { menuRowClass } from "../../../components/MenuRow";
 import { MenuDivider } from "../../../components/MenuDivider";
-import { FilterChip } from "../../../components/FilterChip";
+import { menuRowClass } from "../../../components/MenuRow";
+import { Notice } from "../../../components/Notice";
+import { SectionHeading } from "../../../components/SectionHeading";
+import { TextButton } from "../../../components/TextButton";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
+import { setSettingsBusy } from "../../settings";
 import { VaultImportPage } from "../components/VaultImportPage";
 import { VaultItemDetail } from "../components/VaultItemDetail";
 import { VaultItemEditorPage } from "../components/VaultItemEditor";
 import { VaultTile } from "../components/VaultTile";
+import { importLogins, putItem, readItems, removeItem, revealItem } from "../state";
 import { parseVaultCsv, sendVaultImport, VAULT_IMPORT_FILE_LIMIT, type VaultCsv, type VaultImportRow } from "../vaultImport";
 import {
   type BillingContact,
-  type CardSecret,
   kindMany,
   kindOne,
   newHeading,
   VAULT_KINDS,
   vaultBotsChoosable,
-  vaultBotsNote,
   type VaultEditorInitial,
-  type VaultItem,
+  type VaultEditorResult,
   vaultItemSubtitle,
   type VaultKind,
   vaultKind,
-  type VaultRevealed,
-  vaultOwnSpaceNote,
 } from "../vaultModel";
-import { allSpaces } from "../../spaces";
 
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
 
+/** Lowercasing can create new composable sequences, so normalize again afterward (VaultSettings.tsx:57-60). */
+const vaultSearchKey = (value: string) => value.normalize("NFC").toLowerCase().normalize("NFC");
+
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 type Importing = { read: number; csv: VaultCsv };
 
-const ownVault = () => vaultState().ownVault;
-const items = () => vaultState().items;
-const secrets = () => vaultState().secrets;
-const uses = () => vaultState().uses;
-const botEmails = () => vaultState().botEmails;
-
-/** The items in the account's vault. */
-export function VaultSettings() {
-  const busy = signal(false);
-
+/** The items in the account's vault, whose bots are chosen across every Space that uses it, or a space's own with `spaceId` (rakazo
+ * `VaultSettings`, scope "account" or "space"). Embedded, its busy state goes to `onBusyChange` instead of settings. */
+export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
+  const list = resource(({ signal: abort }) => readItems(props.spaceId, abort));
+  const items = () => list() ?? [];
   const filter = signal<VaultKind | "all">("all");
   const search = signal("");
   const opened = signal<string | null>(null);
   const editing = signal<Editing | null>(null);
   const importing = signal<Importing | null>(null);
-  const detailError = signal<string | null>(null);
+  const busy = signal(false);
+  // The list could not be read again after a change, so it may be out of date.
+  const rereadFailed = signal(false);
   // Counts file picks: only the last one's read is shown, whichever finishes first.
   let reads = 0;
+  // A reveal whose item closed while it waited is dropped.
+  let revealAttempt = 0;
 
-  /** Leaves the opened item. */
-  const closeItem = () => opened.set(null);
+  // Saving keeps settings open on this page until it ends (VaultSettings.tsx:105-108).
+  const reportBusy = props.onBusyChange ?? setSettingsBusy;
+  effect(() => reportBusy(busy()));
+  cleanup(() => reportBusy(false));
+
+  async function refresh(): Promise<boolean> {
+    try {
+      list.mutate(await readItems(props.spaceId));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function save(result: VaultEditorResult) {
+    busy.set(true);
+    let saved: VaultItem;
+    try {
+      saved = await putItem(props.spaceId, result);
+    } finally {
+      busy.set(false);
+    }
+    const fresh = await refresh();
+    rereadFailed.set(!fresh);
+    // Which bots may use it is shown as saved even when the list can't be read again, so it never reads as blocked once bots can use it.
+    if (!fresh && (result.policy || result.allBots !== undefined))
+      list.mutate([...items().filter((row) => row.name !== saved.name), saved]);
+  }
 
   // Read on this device: the export file itself is never uploaded.
   async function readExport() {
@@ -78,40 +107,54 @@ export function VaultSettings() {
   }
 
   async function importRows(rows: VaultImportRow[]) {
-    return sendVaultImport(rows, (batch) => importLogins(batch));
+    busy.set(true);
+    try {
+      return await sendVaultImport(rows, (batch) => importLogins(props.spaceId, batch));
+    } finally {
+      busy.set(false);
+      await refresh();
+    }
   }
 
   async function reveal(name: string): Promise<VaultRevealed | null> {
-    detailError.set(null);
-    const shown = secrets()[name];
-    if (!shown) {
-      detailError.set("Could not show the credential");
+    const attempt = revealAttempt;
+    try {
+      const shown = await revealItem(props.spaceId, name);
+      return attempt === revealAttempt ? shown : null;
+    } catch (error) {
+      if (attempt === revealAttempt) toast(errorText(error, "Could not show the credential"));
       return null;
     }
-    return shown;
+  }
+
+  /** Leaves the opened item; a reveal still waiting for it is dropped. */
+  function closeItem() {
+    revealAttempt += 1;
+    opened.set(null);
   }
 
   async function remove(name: string) {
     if (busy()) return false;
-    detailError.set(null);
     busy.set(true);
     try {
-      await dropItem(name);
-      closeItem();
-      return true;
-    } catch {
-      detailError.set("Could not remove the credential");
+      await removeItem(props.spaceId, name);
+    } catch (error) {
+      toast(errorText(error, "Could not remove the credential"));
       return false;
     } finally {
       busy.set(false);
     }
+    closeItem();
+    if (!(await refresh())) {
+      list.mutate(items().filter((row) => row.name !== name));
+      rereadFailed.set(true);
+    }
+    return true;
   }
 
   function startEdit(item: VaultItem, revealed?: VaultRevealed) {
     const auth = item.auth;
     if (!auth) return;
-    const login = revealed && "fields" in revealed ? revealed : undefined;
-    const card: CardSecret | undefined = revealed && "card" in revealed ? revealed.card : undefined;
     // The item stays opened underneath, so saving or going back returns to it.
     editing.set({
       kind: vaultKind(auth.type),
@@ -122,11 +165,13 @@ export function VaultSettings() {
         note: item.note,
         origin: item.origin,
         auth,
-        ...(login ? { loginFields: login.fields.map((field) => ({ ...field })), otp: login.otp ?? undefined } : {}),
-        ...(card ? { card } : {}),
+        ...(revealed && "fields" in revealed
+          ? { loginFields: revealed.fields.map((field) => ({ ...field })), otp: revealed.otp ?? undefined }
+          : {}),
+        ...(revealed && "card" in revealed ? { card: revealed.card } : {}),
         ...(item.preview?.contact ? { contact: item.preview.contact } : {}),
-        ...(item.policy ? { policy: item.policy } : {}),
-        ...(typeof item.allBots === "boolean" ? { access: { allBots: item.allBots, botIds: item.botIds ?? [] } } : {}),
+        policy: item.policy,
+        access: { allBots: item.allBots, botIds: item.botIds },
         ...(item.alsoOn ? { alsoOn: item.alsoOn } : {}),
       },
     });
@@ -136,7 +181,7 @@ export function VaultSettings() {
   const newItem = (kind: VaultKind): Editing => ({
     kind,
     mode: "new",
-    ...(vaultBotsChoosable(items()) ? { initial: { access: { allBots: true, botIds: [] } } } : {}),
+    ...(vaultBotsChoosable(list()) ? { initial: { access: { allBots: true, botIds: [] } } } : {}),
   });
 
   const contacts = (): BillingContact[] =>
@@ -147,43 +192,27 @@ export function VaultSettings() {
     return found;
   };
   const kindsShown = () => VAULT_KINDS.filter((kind) => counts().has(kind));
-  const activeFilter = () => (filter() !== "all" && counts().has(filter() as VaultKind) ? filter() : "all");
+  const activeFilter = () => {
+    const current = filter();
+    return current !== "all" && counts().has(current) ? current : "all";
+  };
   const searching = () => items().length >= SEARCH_FROM;
-  const needle = () => (searching() ? search().trim().toLowerCase() : "");
+  const needle = () => (searching() ? vaultSearchKey(search().trim()) : "");
   const shown = () =>
     items().filter(
       (item) =>
         (activeFilter() === "all" || (item.auth && vaultKind(item.auth.type) === activeFilter())) &&
-        (!needle() || [item.title, vaultItemSubtitle(item), item.origin, item.name].some((text) => text.toLowerCase().includes(needle()))),
+        (!needle() ||
+          [item.title, vaultItemSubtitle(item), item.origin, item.name].some((text) => vaultSearchKey(text).includes(needle()))),
     );
   const openedItem = () => items().find((item) => item.name === opened());
-
-  // Bots are chosen in the Space they're in, and a Space with its own vault never uses the account's.
-  const noBots = () => ownVault();
-  const botsNote = () => vaultBotsNote({ ownVault: ownVault(), otherSpaces: !noBots() && allSpaces().length > 1 });
-  // Bots are offered once it's known this Space can use them, even in an editor already open.
-  const editingInitial = (): VaultEditorInitial | undefined => {
-    const initial = editing()?.initial;
-    return initial && { ...initial, access: noBots() ? undefined : initial.access, ...(initial.access ? { botsNote: botsNote() } : {}) };
-  };
+  const itemKind = (item: VaultItem) => (item.auth ? vaultKind(item.auth.type) : null);
+  // A review plans against the Vault as read, so it waits for a good read.
+  const listRead = () => list() !== undefined && list.error() === undefined;
 
   function NewMenu() {
     return (
-      <AppMenu
-        align="end"
-        trigger={
-          <Button
-            testID="vault-new"
-            accessibilityLabel="New"
-            disabled={busy()}
-            class="min-h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 active:bg-primary/80 disabled:opacity-40"
-          >
-            <Icon name="plus" size={14} tone="primary-foreground" />
-            <Text class="text-sm font-medium text-primary-foreground">New</Text>
-            <Icon name="chevron-down" size={14} tone="primary-foreground" />
-          </Button>
-        }
-      >
+      <AppMenu align="end" trigger={<TextButton testID="vault-new" label="New" icon="plus" variant="secondary" disabled={busy()} />}>
         <>
           <Each of={VAULT_KINDS as VaultKind[]} key={(kind) => kind}>
             {(kind) => (
@@ -199,7 +228,7 @@ export function VaultSettings() {
             )}
           </Each>
           <MenuDivider />
-          <MenuItem testID="vault-import" onSelect={() => void readExport()} class={menuRowClass}>
+          <MenuItem testID="vault-import" disabled={!listRead()} onSelect={() => void readExport()} class={menuRowClass}>
             <Icon name="file-up" size={16} tone="muted-foreground" />
             <Text class="flex-1 text-sm text-popover-foreground">Import CSV</Text>
           </MenuItem>
@@ -211,35 +240,38 @@ export function VaultSettings() {
   function VaultList() {
     return (
       <View class="gap-3" testID="vault">
-        <View class="flex-row flex-wrap items-center gap-2">
-          <If when={kindsShown().length > 1}>
-            <View class="min-w-0 flex-row flex-wrap gap-1" accessibilityLabel="Show">
-              <Each of={["all", ...kindsShown()] as (VaultKind | "all")[]} key={(kind) => kind}>
-                {(kind) => (
-                  <FilterChip
-                    variant="ghost"
-                    testID={`vault-filter-${kind()}`}
-                    label={kind() === "all" ? "All" : kindMany[kind() as VaultKind]}
-                    count={kind() === "all" ? items().length : (counts().get(kind() as VaultKind) ?? 0)}
-                    selected={activeFilter() === kind()}
-                    onPress={() => filter.set(kind())}
-                  />
-                )}
-              </Each>
-            </View>
-          </If>
-          <View class="flex-1" />
-          <If when={searching()}>
-            <View class="w-44">
-              <ListSearchInput query={search()} onQueryChange={(query) => search.set(query)} label="Search Vault" placeholder="Search" />
-            </View>
-          </If>
+        <View class="flex-row items-center justify-between gap-3">
+          <SectionHeading variant="heading">Items</SectionHeading>
           <NewMenu />
         </View>
-        <If when={ownVault()}>
-          <Text class="text-[13px] text-muted-foreground" testID="vault-own-space-note">
-            {vaultOwnSpaceNote()}
-          </Text>
+        <If when={kindsShown().length > 1 || searching()}>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <If when={kindsShown().length > 1}>
+              <View class="min-w-0 flex-row flex-wrap gap-1" accessibilityLabel="Show">
+                <Each of={["all", ...kindsShown()] as (VaultKind | "all")[]} key={(kind) => kind}>
+                  {(kind) => (
+                    <FilterChip
+                      variant="ghost"
+                      testID={`vault-filter-${kind()}`}
+                      label={kind() === "all" ? "All" : kindMany[kind() as VaultKind]}
+                      count={kind() === "all" ? items().length : (counts().get(kind() as VaultKind) ?? 0)}
+                      selected={activeFilter() === kind()}
+                      onPress={() => filter.set(kind())}
+                    />
+                  )}
+                </Each>
+              </View>
+            </If>
+            <View class="flex-1" />
+            <If when={searching()}>
+              <View class="w-44">
+                <ListSearchInput query={search()} onQueryChange={(query) => search.set(query)} label="Search Vault" placeholder="Search" />
+              </View>
+            </If>
+          </View>
+        </If>
+        <If when={list.error() !== undefined || rereadFailed()}>
+          <Notice>Could not load credentials.</Notice>
         </If>
         <If
           when={shown().length > 0}
@@ -255,10 +287,7 @@ export function VaultSettings() {
                 <Button
                   testID="vault-credential-row"
                   accessibilityLabel={item().title}
-                  onPress={() => {
-                    detailError.set(null);
-                    opened.set(item().name);
-                  }}
+                  onPress={() => opened.set(item().name)}
                   class={`w-full flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-accent focus:bg-accent ${index() === 0 ? "" : "border-t border-border"}`}
                 >
                   <VaultTile kind={itemKind(item())} title={item().title} origin={item().origin} />
@@ -287,12 +316,9 @@ export function VaultSettings() {
             </Each>
           </View>
         </If>
-        <BotEmailAddresses emails={botEmails()} />
       </View>
     );
   }
-
-  const itemKind = (item: VaultItem) => (item.auth ? vaultKind(item.auth.type) : null);
 
   return (
     // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
@@ -306,12 +332,9 @@ export function VaultSettings() {
               {(item) => (
                 <View testID="vault">
                   <VaultItemDetail
-                    ownVault={ownVault()}
                     item={item()}
                     contactTitles={Object.fromEntries(contacts().map((contact) => [contact.name, contact.title]))}
-                    uses={uses()[item().name] ?? []}
                     busy={busy()}
-                    error={detailError()}
                     onClose={closeItem}
                     onReveal={() => reveal(item().name)}
                     onEdit={(revealed) => startEdit(item(), revealed)}
@@ -328,7 +351,10 @@ export function VaultSettings() {
                 csv={current().csv}
                 saved={items()}
                 onImport={importRows}
-                failureText={() => "Could not import\nSome logins may have been saved. Importing the file again skips them."}
+                failureText={(error) =>
+                  // On two lines: joining the two would need punctuation each language writes its way.
+                  `${errorText(error, "Could not import")}\nSome logins may have been saved. Importing the file again skips them.`
+                }
                 onBack={() => {
                   reads += 1;
                   importing.set(null);
@@ -345,11 +371,11 @@ export function VaultSettings() {
             kind={current().kind}
             mode={current().mode}
             heading={current().mode === "edit" ? (current().initial?.title ?? kindOne[current().kind]) : newHeading[current().kind]}
-            initial={editingInitial()}
+            initial={current().initial}
             contacts={contacts()}
             onBack={() => editing.set(null)}
-            onSave={putItem}
-            failureText={() => "Could not save the credential"}
+            onSave={save}
+            failureText={(error) => errorText(error, "Could not save the credential")}
           />
         </View>
       )}

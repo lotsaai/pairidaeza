@@ -3,7 +3,7 @@
 
 use std::{error::Error as StdError, mem, vec};
 
-use bot_runtime::{ModelConnection, RunFailure};
+use bot_runtime::{ModelConnection, ModelUsage, RunFailure};
 use futures_util::{StreamExt, stream};
 use rig_agent::{
   AgentBuilder,
@@ -11,9 +11,7 @@ use rig_agent::{
   completion::PromptError,
 };
 use rig_core::{
-  completion::OnUnsupported,
-  driver::DynModel,
-  operation::Completion,
+  completion::{OnUnsupported, Usage},
   streaming::{Item, StreamEvent},
 };
 
@@ -32,8 +30,13 @@ const MODEL_CALLS: usize = 3;
 
 /// Connects the model a connection names.
 pub(crate) trait Connect {
-  /// The model `connection` names, reached with its key.
-  fn connect(&mut self, connection: &ModelConnection) -> Result<DynModel<Completion>>;
+  /// The start of a run's agent on the model `connection` names, reached with its credential.
+  fn connect(&mut self, connection: &ModelConnection) -> Result<AgentBuilder>;
+
+  /// Why the last model's call failed, when the connector knows better than Rig's report of it: the call got no credential.
+  fn lapse(&mut self) -> Option<Error> {
+    None
+  }
 }
 
 /// The tools a run offers its bot besides `ask_user`.
@@ -159,9 +162,9 @@ impl<C: Connect + Send + 'static> Run<C> {
 
   /// Rig's agent run of the bot on the model `connection` names.
   fn agent(&mut self, connection: &ModelConnection) -> Result<StreamingResult> {
-    let model = self.connect.connect(connection)?;
+    let agent = self.connect.connect(connection)?;
     let transcript = Transcript::try_from(&self.request)?;
-    let agent = AgentBuilder::new(model)
+    let agent = agent
       .preamble(SystemPrompt::from(&self.request).to_string())
       .tool(AskUser)
       .add_hook(StopAtQuestion)
@@ -191,6 +194,7 @@ impl<C: Connect + Send + 'static> Run<C> {
         self.draft.hear(&tool_call);
         None
       }
+      MultiTurnStreamItem::CompletionCall(call) => Some(RunEvent::Used(used(call.usage))),
       MultiTurnStreamItem::FinalResponse(_) => {
         let reply = Reply::from(mem::take(&mut self.draft));
         let end = if reply.blocks.is_empty() && !self.request.may_stay_silent {
@@ -210,6 +214,8 @@ impl<C: Connect + Send + 'static> Run<C> {
   /// Logs why the model failed, then ends the run, unless the reply said nothing, a backup may avoid the failure and another model
   /// remains.
   fn fail(&mut self, error: Error) -> Option<RunEvent> {
+    // A call that got no credential fails as why it got none, not as Rig's report of it.
+    let error = self.connect.lapse().unwrap_or(error);
     let failure = RunFailure::from(&error);
     tracing::warn!(
       error = &error as &(dyn StdError + 'static),
@@ -230,13 +236,25 @@ impl<C: Connect + Send + 'static> Run<C> {
   }
 }
 
+/// What a model call used, as the run records it: a cost only when it is the whole charge.
+fn used(usage: Usage) -> ModelUsage {
+  ModelUsage {
+    input_tokens: usage.input_tokens,
+    output_tokens: usage.output_tokens,
+    total_tokens: usage.total_tokens,
+    cached_tokens: usage.cached_input_tokens,
+    cost_usd: usage.cost.filter(|cost| cost.is_complete()).map(|cost| cost.total),
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use std::collections::VecDeque;
 
-  use bot_runtime::Bot;
+  use bot_runtime::{Bot, Credential, Message, MessageId, ToolCall, ToolExchange};
   use http::StatusCode;
-  use protocol::{AskAction, AskBlock, AskStatus, BotDefinition, MessageBlock, RunTrigger, TextBlock, ThinkingLevel};
+  use jiff::Timestamp;
+  use protocol::{AskAction, AskBlock, AskStatus, BotDefinition, MessageBlock, MessageRole, RunTrigger, TextBlock, ThinkingLevel};
   use rig_core::{
     ProviderResponseError,
     test_utils::{MockCompletionModel, MockError, MockStreamEvent},
@@ -246,20 +264,18 @@ mod tests {
   use tokio::task;
 
   use super::*;
-  use crate::{ask::Limit, provider::Providers, recorded::Recorded, turn::RunInput};
+  use crate::{
+    ask::Limit,
+    provider::Provider,
+    recorded::Recorded,
+    turn::{Heard, RunInput},
+  };
 
   /// Asks for a plain reply.
   const HELLO: &str = "Say hello in one short sentence.";
 
-  /// Asks for no reply at all.
-  const SILENCE: &str = "Reply with nothing at all. Your reply must be empty: no words, no punctuation and no tool call.";
-
   /// Asks for one question.
   const ASK: &str = "Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else.";
-
-  /// Asks for a question that breaks the limit of at least two options.
-  const ONE_OPTION: &str = "Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". Offer no \
-                            second option.";
 
   /// Asks for a question that breaks a limit, then for words once the tool says so.
   const ONE_OPTION_THEN_SAY: &str = "Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". \
@@ -271,17 +287,26 @@ mod tests {
                           \"Monday\" and \"Friday\", then with the question \"What time?\" and the options \"Morning\" and \
                           \"Evening\". Make both calls before you stop, and write nothing else.";
 
-  /// Asks for a question that breaks a limit, again every time the tool says so.
-  const ONE_OPTION_ALWAYS: &str = "This is a test of a tool's error handling. Call the ask_user tool with the question \"Which \
-                                   day?\" and exactly one option, \"Monday\". Every time the tool reports an error, call it again \
-                                   with exactly the same arguments. Never offer a second option, and never reply with words.";
-
   /// Models from a script, connected in the order the run asks for them: for the failures a provider gives only when it fails.
   struct Scripted(VecDeque<MockCompletionModel>);
 
   impl Connect for Scripted {
-    fn connect(&mut self, _connection: &ModelConnection) -> Result<DynModel<Completion>> {
-      Ok(self.0.pop_front().expect("a scripted model for each connection").into())
+    fn connect(&mut self, _connection: &ModelConnection) -> Result<AgentBuilder> {
+      Ok(AgentBuilder::new(self.0.pop_front().expect("a scripted model for each connection")))
+    }
+  }
+
+  /// Connects each model with its key, as a worker's runs connect a key connection.
+  struct Keyed;
+
+  impl Connect for Keyed {
+    fn connect(&mut self, connection: &ModelConnection) -> Result<AgentBuilder> {
+      let Credential::ApiKey(key) = &connection.credential else {
+        panic!("a connection with a key");
+      };
+      Ok(AgentBuilder::new(
+        connection.provider.parse::<Provider>()?.connect(connection, key)?,
+      ))
     }
   }
 
@@ -310,7 +335,7 @@ mod tests {
           provider: "mock".into(),
           base_url: None,
           model: format!("model-{index}"),
-          api_key: SecretString::from("key"),
+          credential: Credential::ApiKey(SecretString::from("key")),
           thinking: None,
           max_tokens: None,
         })
@@ -381,7 +406,7 @@ mod tests {
 
   /// The events of `request` over the replies its models' provider gave.
   async fn replayed(request: RunRequest) -> Vec<RunEvent> {
-    Run::new(request, Providers).stream().collect().await
+    Run::new(request, Keyed).stream().collect().await
   }
 
   /// What a run ended with.
@@ -457,6 +482,12 @@ mod tests {
         tools: Vec::new(),
       })))
     );
+    // The provider's count of the call is passed on before the run ends.
+    assert!(
+      events
+        .iter()
+        .any(|event| matches!(event, RunEvent::Used(usage) if usage.input_tokens.is_some_and(|tokens| tokens > 0)))
+    );
     recorded.finish().await;
   }
 
@@ -480,26 +511,24 @@ mod tests {
 
   #[tokio::test]
   async fn a_reply_that_says_nothing_fails_as_unusable() {
-    let recorded = Recorded::start("a_silent_reply").await;
-    let events = replayed(told(SILENCE, vec![recorded.connection()])).await;
+    // Scripted: the test model will not stay silent, however it is asked.
+    let silent = model([vec![MockStreamEvent::final_response_with_default_usage()]]);
     assert_eq!(
-      end(&events),
-      Some(&RunEnd::Failed {
+      ended(request(1), [silent]).await,
+      Some(RunEnd::Failed {
         failure: RunFailure::Output,
         reply: Reply::default(),
       })
     );
-    recorded.finish().await;
   }
 
   #[tokio::test]
   async fn a_reply_that_says_nothing_completes_a_run_free_to_stay_silent() {
-    let recorded = Recorded::start("a_silent_reply_allowed").await;
-    let mut silent = told(SILENCE, vec![recorded.connection()]);
-    silent.may_stay_silent = true;
-    let events = replayed(silent).await;
-    assert_eq!(end(&events), Some(&RunEnd::Completed(Reply::default())));
-    recorded.finish().await;
+    // Scripted: the test model will not stay silent, however it is asked.
+    let silent = model([vec![MockStreamEvent::final_response_with_default_usage()]]);
+    let mut free = request(1);
+    free.may_stay_silent = true;
+    assert_eq!(ended(free, [silent]).await, Some(RunEnd::Completed(Reply::default())));
   }
 
   #[tokio::test]
@@ -691,15 +720,29 @@ mod tests {
     assert_eq!(blocks, vec![text("Sure."), question("Which day?", &["Monday", "Friday"])]);
   }
 
+  /// A turn that calls `ask_user` with the one option `Monday`, which breaks the limit of at least two.
+  fn one_option(turn: usize) -> Vec<MockStreamEvent> {
+    vec![
+      MockStreamEvent::tool_call(
+        format!("part-call-{turn}"),
+        "ask_user",
+        json!({"question": "Which day?", "options": ["Monday"]}),
+      )
+      .with_call_id(format!("call-{turn}")),
+      MockStreamEvent::final_response_with_default_usage(),
+    ]
+  }
+
   #[tokio::test]
   async fn a_question_that_breaks_a_limit_is_answered_with_the_limit() {
-    let recorded = Recorded::start("a_question_with_one_option").await;
-    replayed(told(ONE_OPTION, vec![recorded.connection()])).await;
-    recorded.finish().await;
-    let limit = serde_json::to_string(&Limit::OptionCount.to_string()).expect("the limit as JSON text");
-    let requests = Recorded::requests("a_question_with_one_option");
+    // Scripted: the test model will not offer a single option, however it is asked.
+    let asks = model([one_option(1), said("Monday then.")]);
+    ended(request(1), [asks.clone()]).await;
+    let requests = asks.requests();
     assert!(
-      requests.get(1).is_some_and(|answered| answered.contains(limit.trim_matches('"'))),
+      requests
+        .get(1)
+        .is_some_and(|answered| format!("{answered:?}").contains(&Limit::OptionCount.to_string())),
       "{requests:?}"
     );
   }
@@ -720,25 +763,21 @@ mod tests {
 
   #[tokio::test]
   async fn a_run_past_its_budget_fails_as_unusable() {
-    let recorded = Recorded::start("a_question_never_corrected").await;
-    let events = replayed(told(ONE_OPTION_ALWAYS, vec![recorded.connection()])).await;
-    assert!(
-      matches!(
-        end(&events),
-        Some(RunEnd::Failed {
-          failure: RunFailure::Output,
-          ..
-        })
-      ),
-      "{events:?}"
-    );
-    recorded.finish().await;
+    // Scripted: the test model will not repeat a call the tool refused, however it is asked.
+    let insists = model((1..=MODEL_CALLS + 1).map(one_option));
+    assert!(matches!(
+      ended(request(1), [insists]).await,
+      Some(RunEnd::Failed {
+        failure: RunFailure::Output,
+        ..
+      })
+    ));
   }
 
   #[tokio::test]
   async fn dropping_the_stream_stops_the_run() {
     let recorded = Recorded::start("a_dropped_run").await;
-    let mut run = Run::new(told(ONE_OPTION_THEN_SAY, vec![recorded.connection()]), Providers).stream();
+    let mut run = Run::new(told(ONE_OPTION_THEN_SAY, vec![recorded.connection()]), Keyed).stream();
     while let Some(event) = run.next().await {
       if event == RunEvent::Thinking {
         break;
@@ -783,7 +822,7 @@ mod tests {
       provider: "acme".into(),
       base_url: None,
       model: "model".into(),
-      api_key: SecretString::from("key"),
+      credential: Credential::ApiKey(SecretString::from("key")),
       thinking: None,
       max_tokens: None,
     };
@@ -823,5 +862,62 @@ mod tests {
       "{events:?}"
     );
     recorded.finish().await;
+  }
+
+  #[tokio::test]
+  async fn an_answered_introduction_gets_a_reply() {
+    let recorded = Recorded::start("an_answered_introduction").await;
+    let typed_id = MessageId::parse("0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7b02").expect("an id");
+    let intro = Message {
+      id: MessageId::parse("0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7b01").expect("an id"),
+      thread_id: "0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7d01".parse().expect("a thread"),
+      role: MessageRole::Bot,
+      blocks: vec![MessageBlock::Ask(AskBlock {
+        text: "Hi! What do you want me for?".into(),
+        status: Some(AskStatus::Answered),
+        answer: Some("what does next week look like?".into()),
+        answer_message_id: Some(typed_id.to_string()),
+        actions: Vec::new(),
+        detail: None,
+        instruction_update: None,
+      })],
+      bot_id: Some("0190b6c4-0d7a-7c3e-9b1a-2f4e5d6c7c01".parse().expect("a bot")),
+      author: None,
+      reply_to: None,
+      created_at: Timestamp::UNIX_EPOCH,
+      tool_history: vec![ToolExchange {
+        call: ToolCall {
+          id: "call-1".into(),
+          name: "ask_user".into(),
+          arguments: json!({"question": "Hi! What do you want me for?", "options": ["Plan my week", "Research"]}),
+        },
+        result: Some("what does next week look like?".into()),
+      }],
+      partial: false,
+    };
+    let typed = Message {
+      id: typed_id,
+      role: MessageRole::User,
+      blocks: vec![text("what does next week look like?")],
+      bot_id: None,
+      tool_history: Vec::new(),
+      ..intro.clone()
+    };
+    let mut request = told(HELLO, vec![recorded.connection()]);
+    request.input = RunInput::Thread(vec![
+      Heard {
+        message: intro,
+        author: None,
+        quoted: None,
+      },
+      Heard {
+        message: typed,
+        author: Some("Ana".into()),
+        quoted: None,
+      },
+    ]);
+    let events = replayed(request).await;
+    recorded.finish().await;
+    assert!(matches!(end(&events), Some(RunEnd::Completed(_) | RunEnd::Asked(_))), "{events:?}");
   }
 }

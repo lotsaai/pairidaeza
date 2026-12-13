@@ -1,6 +1,8 @@
 //! The journeys of `app/App.test.tsx`.
 
-use super::{Scenario, notion, open_chat, open_only};
+use serde_json::Value;
+
+use super::{Scenario, general_lists, notion, open_chat, open_only, phone_settings};
 use crate::{
   Result,
   journeys::{
@@ -76,12 +78,12 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   Scenario {
     name: "app-settings-dialog",
     seeded: true,
-    run: |api| Box::pin(open_only(api)),
+    run: |api| Box::pin(settings_dialog(api)),
   },
   Scenario {
     name: "app-phone-settings",
     seeded: true,
-    run: |api| Box::pin(open_only(api)),
+    run: |api| Box::pin(phone_settings(api)),
   },
   Scenario {
     name: "app-integrations-count",
@@ -128,11 +130,13 @@ async fn answer(api: &mut Api, title: &str, quoted: &str, text: &str) -> Result<
   send_message(api, &session.chat(title)?.id, text, Some(&quoted)).await.map(drop)
 }
 
-/// Creates a bot, sends it `words`, then answers that message with `text`.
+/// Creates a bot and waits for its introduction, sends it `words` and waits for the reply, then answers that message with `text`.
 async fn fresh_answer(api: &mut Api, name: &str, words: &str, text: &str) -> Result<()> {
   let mut session = Session::open(api).await?;
-  let (bot, _) = session.create_bot(api, name).await?;
+  let (bot, mut opened) = session.create_bot(api, name).await?;
+  bot_reply(api, &mut opened.events).await?;
   let sent = send_message(api, &bot.id, words, None).await?;
+  bot_reply(api, &mut opened.events).await?;
   send_message(api, &bot.id, text, Some(&sent)).await.map(drop)
 }
 
@@ -179,7 +183,16 @@ async fn integrations_count(api: &mut Api) -> Result<()> {
   notion(&mut session, api, true).await
 }
 
+/// Makes a bot from a template and waits for its introduction, so no run of it is left working for the journeys after it.
 async fn template(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
-  session.create_bot_from_template(api, "Claude Proxy").await.map(drop)
+  let (_, mut opened) = session.create_bot_from_template(api, "Claude Proxy").await?;
+  bot_reply(api, &mut opened.events).await
+}
+
+/// Opens Settings at General, then Usage.
+async fn settings_dialog(api: &mut Api) -> Result<()> {
+  Session::open(api).await?;
+  general_lists(api).await?;
+  api.get::<Value>("/api/v1/me/usage?range=30d").await.map(drop)
 }

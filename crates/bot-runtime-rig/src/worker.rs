@@ -6,12 +6,13 @@
 use std::{
   collections::HashMap,
   mem,
+  sync::Arc,
   time::{Duration, Instant},
 };
 
 use bot_runtime::{
-  Access, BotId, BotMessage, Claimed, Error, EventKind, Host, LockedThread, MessageId, MessageStore, NewRun, Page, Result, Run, RunFailure,
-  RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId, TranscriptEntry, Work, WorkerId,
+  Access, BotId, BotMessage, Claimed, Error, EventKind, Host, LockedThread, MessageId, MessageStore, ModelUsage, NewRun, Page, Result, Run,
+  RunFailure, RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId, TranscriptEntry, Work, WorkerId,
 };
 use futures_util::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
@@ -20,11 +21,12 @@ use uuid::Uuid;
 
 use crate::{
   conversations::StoreOf,
-  provider::Providers,
+  provider::Connections,
   rules,
   run::Run as ModelRun,
   runtime::RigRuntime,
   schedule::ScheduleTools,
+  sign_in::Lapse,
   turn::{Reply, RunEnd, RunEvent, RunInput, RunRequest, RunStream},
   wire::{Hosted, Said},
 };
@@ -181,6 +183,16 @@ impl<H: Host> RigRuntime<H> {
   async fn record_model(&self, run: &Claimed, provider: &str, model: &str, thinking: Option<ThinkingLevel>) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     if session.record_model(&run.run, provider, model, thinking).await.hosted()? {
+      Ok(())
+    } else {
+      Err(Error::LeaseLost)
+    }
+  }
+
+  /// Records, under the run's fence, what a call of its model used.
+  async fn record_usage(&self, run: &Claimed, usage: &ModelUsage) -> Result<()> {
+    let session = self.host.session().await.hosted()?;
+    if session.record_usage(&run.run, usage).await.hosted()? {
       Ok(())
     } else {
       Err(Error::LeaseLost)
@@ -428,7 +440,12 @@ impl<H: Host> RigRuntime<H> {
       models,
       may_stay_silent: run.may_stay_silent,
     };
-    let model_run = ModelRun::new(request, Providers);
+    let connections = Connections {
+      host: Arc::clone(&self.host),
+      person: run.person,
+      lapse: Lapse::default(),
+    };
+    let model_run = ModelRun::new(request, connections);
     // A conversational turn may schedule work; a routine's run does not schedule itself again, and an introduction first learns
     // what the bot is for, as in the reference product.
     let model_run = if rules::is_conversational(run.trigger) {
@@ -462,6 +479,7 @@ impl<H: Host> RigRuntime<H> {
       };
       match event {
         Some(RunEvent::Calling { provider, model, thinking }) => self.record_model(run, &provider, &model, thinking).await?,
+        Some(RunEvent::Used(usage)) => self.record_usage(run, &usage).await?,
         Some(RunEvent::Thinking) => self.thinking(run).await?,
         Some(RunEvent::Text(text)) => progress.grow(&text).await?,
         Some(RunEvent::Ended(end)) => {

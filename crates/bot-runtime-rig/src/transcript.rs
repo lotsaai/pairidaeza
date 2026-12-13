@@ -49,6 +49,9 @@ impl Transcript {
       })
       .collect();
     let mut messages = Vec::with_capacity(heard.len());
+    // The bot's turns before anyone spoke open the thread (an introduction): their prompt is not in it, so their question goes to the
+    // model as words and its answer as the person's turn, never as a tool call the conversation does not show being asked for.
+    let mut opening = true;
     for Heard { message, author, quoted } in heard {
       let mut text = message
         .blocks
@@ -60,6 +63,17 @@ impl Transcript {
         text = format!("(replying to \"{quoted}\") {text}");
       }
       match message.role {
+        MessageRole::Bot if opening && message.bot_id.as_ref() == Some(bot) => {
+          if message.partial {
+            text = format!("{text}\n{PARTIAL_NOTE}");
+          }
+          if !text.is_empty() {
+            messages.push(RigMessage::from(vec![AssistantContent::text(text)]));
+          }
+          for result in message.tool_history.iter().filter_map(|exchange| exchange.result.as_ref()) {
+            messages.push(RigMessage::user(format!("The person answered: {result}")));
+          }
+        }
         MessageRole::Bot if message.bot_id.as_ref() == Some(bot) => {
           if message.partial {
             text = format!("{text}\n{PARTIAL_NOTE}");
@@ -89,9 +103,15 @@ impl Transcript {
           }
           messages.extend(results);
         }
-        MessageRole::Bot => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Another bot")))),
+        MessageRole::Bot => {
+          opening = false;
+          messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Another bot"))));
+        }
         MessageRole::User if answers.contains(message.id.to_string().as_str()) => {}
-        MessageRole::User => messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Someone")))),
+        MessageRole::User => {
+          opening = false;
+          messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Someone"))));
+        }
         MessageRole::System => {}
       }
     }
@@ -200,32 +220,57 @@ mod tests {
     )
   }
 
+  /// The person's first words, which make every bot turn after them part of the conversation, not its opening.
+  fn spoken_first() -> Heard {
+    heard(message(0, MessageRole::User, "Hello", None), Some("Ana"))
+  }
+
   #[test]
   fn the_bots_own_reply_is_its_turn_with_the_tool_calls_it_made() {
     let mut own = message(1, MessageRole::Bot, "Let me check.", Some(BOT));
     own.tool_history = vec![ask("call-1", None)];
     let transcript = read(vec![
+      spoken_first(),
       heard(own, None),
       heard(message(2, MessageRole::User, "Hi", None), Some("Ana")),
     ]);
-    assert_eq!(transcript.history, vec![own_turn("Let me check.", &[ask("call-1", None)])]);
+    assert_eq!(
+      transcript.history,
+      vec![RigMessage::user("Ana: Hello"), own_turn("Let me check.", &[ask("call-1", None)])]
+    );
   }
 
   #[test]
   fn an_answered_question_follows_its_call_as_the_persons_answer() {
-    let transcript = read(vec![heard(asked(None), None)]);
+    let transcript = read(vec![spoken_first(), heard(asked(None), None)]);
     assert_eq!(transcript.prompt, answer("call-1", "The person answered: Friday"));
   }
 
   #[test]
   fn a_typed_answer_reaches_the_model_only_as_its_questions_result() {
     let typed = message(2, MessageRole::User, "Friday", None);
+    let transcript = read(vec![spoken_first(), heard(asked(Some(&typed.id)), None), heard(typed, Some("Ana"))]);
+    assert_eq!(
+      (transcript.history, transcript.prompt),
+      (
+        vec![
+          RigMessage::user("Ana: Hello"),
+          own_turn("Let me check.\n\nWhich day?", &[ask("call-1", Some("Friday"))])
+        ],
+        answer("call-1", "The person answered: Friday")
+      )
+    );
+  }
+
+  #[test]
+  fn an_answered_opening_question_is_the_bots_words_then_the_persons_turn() {
+    let typed = message(2, MessageRole::User, "Friday", None);
     let transcript = read(vec![heard(asked(Some(&typed.id)), None), heard(typed, Some("Ana"))]);
     assert_eq!(
       (transcript.history, transcript.prompt),
       (
-        vec![own_turn("Let me check.\n\nWhich day?", &[ask("call-1", Some("Friday"))])],
-        answer("call-1", "The person answered: Friday")
+        vec![RigMessage::from(vec![AssistantContent::text("Let me check.\n\nWhich day?")])],
+        RigMessage::user("The person answered: Friday")
       )
     );
   }

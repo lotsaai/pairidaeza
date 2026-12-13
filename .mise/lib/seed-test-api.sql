@@ -147,3 +147,11 @@ FROM users u
 JOIN organizations o ON o.personal_user_id = u.id
 JOIN spaces s ON s.organization_id = o.id AND s.is_default
 JOIN bots b ON b.space_id = s.id AND b.is_default;
+
+-- A payment the Finance bot made, so Settings > Approvals shows the spending limit (no route records a payment yet: a bot's approved
+-- purchase does). app/src/features/approvals/approvals.test.tsx only reads it.
+INSERT INTO payments (id, user_id, bot_id, site, amount, currency, created_at)
+SELECT '019b0a00-0000-7000-8000-000000000501', u.id, '019b0a00-0000-7000-8000-000000000006', 'groceries.example.com', 2340, 'usd',
+  '2026-11-28T06:00:00Z'
+FROM users u
+JOIN organizations o ON o.personal_user_id = u.id;

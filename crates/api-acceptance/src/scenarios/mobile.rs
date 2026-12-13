@@ -4,7 +4,7 @@ use protocol::MessageBlock;
 use reqwest::Method;
 use serde_json::json;
 
-use super::{Scenario, notion, open_chat, open_only};
+use super::{Scenario, notion, open_chat, phone_settings};
 use crate::{
   Result,
   journeys::{
@@ -43,7 +43,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   Scenario {
     name: "mobile-settings",
     seeded: true,
-    run: |api| Box::pin(open_only(api)),
+    run: |api| Box::pin(phone_settings(api)),
   },
   Scenario {
     name: "mobile-bot-details",
@@ -158,11 +158,14 @@ async fn actions(api: &mut Api) -> Result<()> {
   session.open_chat_id(api, &chat).await.map(drop)
 }
 
-/// The same in a bot made on the phone: a message of its own to act on.
+/// The same in a bot made on the phone: a message of its own to act on, sent once its introduction landed and acted on once its reply
+/// did.
 async fn fresh_actions(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
-  let (bot, _) = session.create_bot(api, "Pocket quoter").await?;
+  let (bot, mut opened) = session.create_bot(api, "Pocket quoter").await?;
+  bot_reply(api, &mut opened.events).await?;
   let sent = send_message(api, &bot.id, "what does tomorrow look like?", None).await?;
+  bot_reply(api, &mut opened.events).await?;
   send_message(api, &bot.id, "👍", Some(&sent)).await?;
   send_message(api, &bot.id, "move it to Friday", Some(&sent)).await?;
   session.open_chat_id(api, &bot.id).await.map(drop)

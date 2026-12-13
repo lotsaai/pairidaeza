@@ -55,17 +55,23 @@ export async function loadSessionToken(): Promise<boolean> {
   return tokens !== null;
 }
 
+/** The address of `path` on the API, for what opens outside the app (a download in the browser). */
+export const apiUrl = (path: string) => `${baseUrl}${path}`;
+
+/** Sends one request: a `Blob` body as it is (a zip to import), any other body as JSON. */
 export async function authenticatedRequest<Body>(path: string, method = "GET", body?: Body, signal?: AbortSignal): Promise<Response> {
+  const raw = body instanceof Blob ? body : undefined;
   const send = () => {
     const headers: Record<string, string> = {};
     if (tokens) headers.Authorization = `Bearer ${tokens.accessToken}`;
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (raw) headers["Content-Type"] = raw.type || "application/octet-stream";
+    else if (body !== undefined) headers["Content-Type"] = "application/json";
     if (platform.os === "web" && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") headers["X-Pairidaeza-Request"] = "1";
-    return fetch(`${baseUrl}${path}`, {
+    return fetch(apiUrl(path), {
       method,
       headers,
       credentials: "same-origin",
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
     });
   };

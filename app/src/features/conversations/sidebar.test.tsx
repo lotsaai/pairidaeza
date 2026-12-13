@@ -314,8 +314,8 @@ test("rowAt finds the row a drag ends over", () => {
 test("with several spaces a group keeps its space name over the section, and an empty space keeps a header", () => {
   const member = { id: "u", name: "A", email: "a@x", role: "owner" as const };
   const spaces = [
-    { id: "p", organizationId: "o", name: "Personal", isDefault: true, revision: 0, members: [member], openInvites: 0 },
-    { id: "q", organizationId: "o", name: "Support", isDefault: false, revision: 0, members: [member], openInvites: 0 },
+    { id: "p", organizationId: "o", name: "Personal", isDefault: true, revision: 0, members: [member], role: "owner" as const },
+    { id: "q", organizationId: "o", name: "Support", isDefault: false, revision: 0, members: [member], role: "owner" as const },
   ];
   const chat = { id: "c", botIds: ["c"], title: "C", preview: "", time: "", spaceId: "p" };
   const groups = sidebarGroups({ spaces, chats: [chat], sections: [{ id: "s1", spaceId: "p", name: "Ops" }], query: "" });

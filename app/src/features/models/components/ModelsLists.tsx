@@ -1,11 +1,9 @@
 import { MenuRow } from "../../../components/MenuRow";
 import { approvalMode } from "../../approvals";
-import { DeploymentModelSettings } from "./DeploymentModelSettings";
 import { MediaModelSettings } from "./MediaModelSettings";
 import { ModelError } from "./ModelError";
 import { ModelNotice } from "./ModelNotice";
 import { ModelRoleSettings } from "./ModelRoleSettings";
-import { OrganizationModelSettings } from "./OrganizationModelSettings";
 import { PanelFrame } from "./PanelFrame";
 import { ProvidersSection } from "./ProvidersSection";
 import { SpaceBotsModelButton } from "./SpaceBotsModelButton";
@@ -18,7 +16,6 @@ import {
   isFirstConnection,
   mainChoice,
   mainSeesImages,
-  me,
   notice,
   openModel,
   openProvider,
@@ -31,14 +28,12 @@ const mainKey = () => {
   return choice ? choiceKey(choice) : "";
 };
 
-/** The lists: roles, providers and what an admin sets for everyone (ModelSettingsOverlay.tsx:377). */
-export function ModelsLists() {
-  // The approval model only judges actions in Auto, so it shows only then (ModelSettingsOverlay.tsx:197).
+/** The lists (ModelSettingsOverlay.tsx:365-465), with the reference's conditions; `space` edits that space's own roles. */
+export function ModelsLists(props: { space?: boolean } = {}) {
   return (
     <>
       <ModelError message={error() && !connectionAt() ? error() : null} />
       <ModelNotice message={!connectionAt() ? notice() : null} />
-      <OrganizationModelSettings />
       <ModelRoleSettings
         modelRole="main"
         title="Main model"
@@ -50,9 +45,10 @@ export function ModelsLists() {
         panel={panelAt("main")}
         thinking
         // Waits for the main role so its first key is what was already saved.
-        headerAction={!me().needsModel ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
+        headerAction={!isFirstConnection() ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
         primaryMenuItems={showComputer() ? undefined : <MenuRow label="Computer-use model…" onSelect={() => computerOpened.set(true)} />}
       />
+      {/* The approval model only judges actions in Auto (ModelSettingsOverlay.tsx:410). */}
       <If when={!isFirstConnection() && approvalMode() === "auto"}>
         <ModelRoleSettings
           modelRole="approval"
@@ -75,14 +71,12 @@ export function ModelsLists() {
           panel={panelAt("computer")}
         />
       </If>
-      <If when={!isFirstConnection()}>
+      {/* No space has media models of its own here; Providers are the account's (ModelSettingsOverlay.tsx:454). */}
+      <If when={!isFirstConnection() && !props.space}>
         <MediaModelSettings />
       </If>
-      <If when={!isFirstConnection()}>
+      <If when={!isFirstConnection() && !props.space}>
         <ProvidersSection panel={panelAt("providers:add")} />
-      </If>
-      <If when={me().isAdmin}>
-        <DeploymentModelSettings />
       </If>
     </>
   );

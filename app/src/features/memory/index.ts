@@ -1,2 +1,3 @@
 export { memorySettings } from "./feature";
-export { loadMemory } from "./state";
+export { MemoryProviderSettings } from "./pages/Memory";
+export { disconnect as disconnectMemoryProvider, readConfig as readMemoryProvider } from "./state";

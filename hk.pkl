@@ -128,7 +128,7 @@ local linters = new Mapping<String, Step> {
   }
   ["api-recordings"] = new Step {
     glob = List("crates/**", ".mise/lib/**", "app/**/*.test.ts", "app/**/*.test.tsx", "app/testing/recordings/**")
-    check = "python .mise/lib/recordings.py check"
+    check = "mise run recordings:check"
   }
   ["pkl"] {
     glob = "*.pkl"

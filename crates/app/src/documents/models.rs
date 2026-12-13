@@ -79,17 +79,16 @@ pub enum ModelAuth {
   Both,
 }
 
-/// How a provider's subscription sign-in works.
+/// The provider a subscription sign-in signs in to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
-pub enum ModelSignInKind {
-  /// A code the user types at the provider.
-  #[prop(rename = "device-code")]
-  #[serde(rename = "device-code")]
-  DeviceCode,
-  /// A page that shows a code to paste back.
-  #[prop(rename = "auth-url")]
-  #[serde(rename = "auth-url")]
-  AuthUrl,
+#[serde(rename_all = "camelCase")]
+pub enum ModelSignInProvider {
+  /// ChatGPT.
+  Chatgpt,
+  /// Claude Pro or Max.
+  Claude,
+  /// GitHub Copilot.
+  Copilot,
 }
 
 /// How a saved connection authenticates.
@@ -147,10 +146,10 @@ pub struct ModelProvider {
   #[prop(skip_none)]
   #[serde(skip_serializing_if = "Option::is_none")]
   pub oauth_label: Option<String>,
-  /// How its sign-in works.
+  /// The provider its sign-in signs in to, when people may sign in.
   #[prop(skip_none)]
   #[serde(skip_serializing_if = "Option::is_none")]
-  pub sign_in: Option<ModelSignInKind>,
+  pub sign_in: Option<ModelSignInProvider>,
   /// A setting its sign-in needs.
   #[prop(skip_none)]
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -355,18 +354,6 @@ pub struct ModelRoleView {
   pub primary: Option<ModelChoice>,
   /// The models that run when it fails.
   pub backups: Vec<ModelChoice>,
-  /// The deployment's model for the role.
-  #[prop(skip_none)]
-  #[serde(skip_serializing_if = "Option::is_none")]
-  pub deployment_primary: Option<ModelChoice>,
-  /// Whether the deployment's model is included.
-  #[prop(skip_none)]
-  #[serde(skip_serializing_if = "Option::is_none")]
-  pub deployment_included: Option<bool>,
-  /// Whether the model is known to read images.
-  #[prop(skip_none)]
-  #[serde(skip_serializing_if = "Option::is_none")]
-  pub sees_images: Option<bool>,
 }
 
 /// The models of every role.
@@ -379,20 +366,6 @@ pub struct ModelRoles {
   pub approval: ModelRoleView,
   /// The role that runs computer use.
   pub computer: ModelRoleView,
-}
-
-/// What the account's own settings say about the user.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelMe {
-  /// Whether no model is connected yet.
-  pub needs_model: bool,
-  /// Whether the user administers the deployment.
-  pub is_admin: bool,
-  /// The provider of the host's credential.
-  pub host_credential_provider: String,
-  /// Where the host's credential comes from.
-  pub host_credential_source: String,
 }
 
 /// A model that makes media.
@@ -461,52 +434,6 @@ pub struct ModelOrganization {
   pub selected_id: Option<String>,
   /// Whether the user manages them.
   pub can_manage: bool,
-}
-
-/// A model the deployment offers.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelDeploymentModel {
-  /// The model id.
-  pub id: String,
-  /// Its label.
-  pub label: String,
-}
-
-/// A provider the deployment offers.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelDeploymentProvider {
-  /// The provider id.
-  pub id: String,
-  /// Its name.
-  pub name: String,
-  /// Its models.
-  pub models: Vec<ModelDeploymentModel>,
-}
-
-/// The deployment's own model.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelDeployment {
-  /// The provider chosen.
-  pub provider: Option<String>,
-  /// The model chosen.
-  pub model_id: Option<String>,
-  /// Whether its key is saved.
-  pub key_saved: bool,
-  /// The providers to pick from.
-  pub providers: Vec<ModelDeploymentProvider>,
-}
-
-/// A bot that runs its own model.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelBotRef {
-  /// The bot id.
-  pub id: String,
-  /// Its name.
-  pub name: String,
 }
 
 /// The only mode of a device-code sign-in.
@@ -601,71 +528,250 @@ impl JsValue for ModelOAuthBegin {
   }
 }
 
-/// The state of the account Models page.
+/// The providers the server calls models of, and the hosted OpenAI-compatible endpoints it knows.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelsState {
-  /// The provider groups of the catalog.
+pub struct ModelCatalog {
+  /// The provider groups.
   pub providers: Vec<ModelProvider>,
-  /// The further models of the providers.
-  pub models: Vec<ModelCatalogModel>,
-  /// The hosted OpenAI-compatible endpoints.
+  /// The hosted endpoints.
   pub presets: Vec<ModelPreset>,
-  /// The saved connections.
+}
+
+/// The caller's connections and the models each role runs across their account.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountModels {
+  /// The saved connections, oldest first.
   pub connections: Vec<ModelConnection>,
   /// The models of each role.
   pub roles: ModelRoles,
-  /// What the account says about the user.
-  pub me: ModelMe,
-  /// What the server answers a sign-in with, by provider.
-  pub sign_in_answers: StringRecord<ModelOAuthBegin>,
-  /// The media models.
-  pub media: ModelMedia,
-  /// The organization's shared connections.
-  pub organization: ModelOrganization,
-  /// The deployment's own model.
-  pub deployment: ModelDeployment,
-  /// The bots that run their own model.
-  pub bots_with_own_model: Vec<ModelBotRef>,
-  /// The models an endpoint listed.
-  pub probe_models: Vec<String>,
-  /// What the server answers a model probe with.
-  pub probe_answer: Vec<String>,
+  /// What the main role runs while the caller chose no model: the deployment's default, when an admin set one.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub deployment_primary: Option<ModelChoice>,
 }
 
-/// The `models` document: its revision and state.
+/// A model the deployment's default can run.
 #[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelsDocument {
-  /// The revision of the document.
-  pub revision: u64,
-  /// Its state.
-  pub state: ModelsState,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeploymentModelOption {
+  /// The model id.
+  pub id: String,
+  /// Its name.
+  pub label: String,
 }
 
-/// Decodes the `models` document the server sends.
+/// A provider an admin connects the deployment's default to with a key.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeploymentModelProvider {
+  /// The provider id.
+  pub id: String,
+  /// Its name.
+  pub name: String,
+  /// Its models.
+  pub models: Vec<DeploymentModelOption>,
+}
+
+/// The deployment's default model as an admin sees it; the key never comes back.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeploymentModelSettings {
+  /// The provider, when a default is set.
+  pub provider: Option<String>,
+  /// The model, when a default is set.
+  pub model_id: Option<String>,
+  /// Whether a key is saved.
+  pub key_saved: bool,
+  /// The providers an admin can choose.
+  pub providers: Vec<DeploymentModelProvider>,
+}
+
+/// What the catalog knows of a model a provider lists.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedFacts {
+  images: bool,
+  #[serde(default)]
+  thinking_levels: Option<Vec<ModelThinkingLevel>>,
+}
+
+/// A model a connection's provider or an endpoint lists.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct Listed {
+  id: String,
+  name: String,
+  #[serde(default)]
+  facts: Option<ListedFacts>,
+}
+
+/// A sign-in as the server answers its start.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum Started {
+  #[serde(rename_all = "camelCase")]
+  DeviceCode {
+    id: String,
+    provider: String,
+    verification_uri: String,
+    user_code: String,
+    expires_in_seconds: u64,
+  },
+  #[serde(rename_all = "camelCase")]
+  RedirectUrl {
+    id: String,
+    provider: String,
+    authorize_url: String,
+    expires_in_seconds: u64,
+  },
+}
+
+/// Where a sign-in is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelSignInStatus {
+  /// Waiting for the person.
+  Pending,
+  /// Signed in: the connection is saved.
+  Ready,
+  /// It did not finish.
+  Error,
+}
+
+/// Where a sign-in is, with what went wrong when it did not finish.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSignInState {
+  /// Where it is.
+  pub status: ModelSignInStatus,
+  /// What the person reads when it did not finish.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<String>,
+}
+
+/// Decodes the answers of the Models page's routes.
 #[module]
 pub struct ModelsDecoder;
 
+fn decoded<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, String> {
+  serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
 #[module]
 impl ModelsDecoder {
-  /// The document in `text`.
-  pub fn decode(text: String) -> Result<ModelsDocument, String> {
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+  /// `GET /models/catalog`.
+  pub fn catalog(text: String) -> Result<ModelCatalog, String> {
+    decoded(&text)
+  }
+
+  /// `GET /me/models`.
+  pub fn account(text: String) -> Result<AccountModels, String> {
+    decoded(&text)
+  }
+
+  /// `GET` and `PUT /admin/deployment-model`.
+  pub fn deployment(text: String) -> Result<DeploymentModelSettings, String> {
+    decoded(&text)
+  }
+
+  /// `GET /me/models/{id}/models`: the models the connection's `provider` lists, as catalog models whose settings can be changed.
+  pub fn listed(text: String, provider: String) -> Result<Vec<ModelCatalogModel>, String> {
+    let listed: Vec<Listed> = decoded(&text)?;
+    Ok(
+      listed
+        .into_iter()
+        .map(|model| ModelCatalogModel {
+          provider: provider.clone(),
+          id: model.id,
+          label: model.name,
+          images: model.facts.as_ref().map(|facts| facts.images),
+          live: Some(true),
+          thinking_levels: model.facts.and_then(|facts| facts.thinking_levels),
+        })
+        .collect(),
+    )
+  }
+
+  /// `POST /models/probe`: the ids of the models the endpoint lists.
+  pub fn probe(text: String) -> Result<Vec<String>, String> {
+    let listed: Vec<Listed> = decoded(&text)?;
+    Ok(listed.into_iter().map(|model| model.id).collect())
+  }
+
+  /// `POST /me/model-sign-ins`: the started sign-in as the sign-in steps show it.
+  pub fn sign_in(text: String) -> Result<ModelOAuthBegin, String> {
+    Ok(match decoded::<Started>(&text)? {
+      Started::DeviceCode {
+        id,
+        provider,
+        verification_uri,
+        user_code,
+        expires_in_seconds,
+      } => ModelOAuthBegin::DeviceCode(ModelDeviceCodeBegin {
+        mode: ModelDeviceCodeMode::DeviceCode,
+        login_id: id,
+        provider,
+        verification_uri,
+        user_code,
+        expires_in_seconds,
+      }),
+      Started::RedirectUrl {
+        id,
+        provider,
+        authorize_url,
+        expires_in_seconds,
+      } => ModelOAuthBegin::AuthUrl(ModelAuthUrlBegin {
+        mode: ModelAuthUrlMode::AuthUrl,
+        login_id: id,
+        provider,
+        verification_uri: authorize_url,
+        expires_in_seconds,
+      }),
+    })
+  }
+
+  /// `GET /me/model-sign-ins/{id}`.
+  pub fn sign_in_state(text: String) -> Result<ModelSignInState, String> {
+    decoded(&text)
+  }
+
+  /// `GET /me/models/media` and `PUT /me/models/media/{kind}`.
+  pub fn media(text: String) -> Result<ModelMedia, String> {
+    decoded(&text)
+  }
+
+  /// `GET /organizations/{id}/models`.
+  pub fn organization(text: String) -> Result<ModelOrganization, String> {
+    decoded(&text)
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use serde_json::{Value, json};
-
   use super::*;
 
   #[test]
-  fn fixture_round_trips() {
-    let state: Value = serde_json::from_str(include_str!("../../../pairidaezad/fixtures/models.json")).unwrap();
-    let text = json!({ "revision": 1, "state": state }).to_string();
-    let document = ModelsDecoder::decode(text).unwrap();
-    assert_eq!(serde_json::to_value(&document.state).unwrap(), state);
+  fn a_redirect_sign_in_shows_its_page_as_the_place_to_go() {
+    let text = r#"{"mode":"redirect_url","id":"s1","provider":"claude","authorizeUrl":"https://claude.ai/oauth/authorize?x=1","expiresInSeconds":900}"#;
+    let ModelOAuthBegin::AuthUrl(begin) = ModelsDecoder::sign_in(text.into()).unwrap() else {
+      panic!("not a page");
+    };
+    assert_eq!(
+      (begin.login_id.as_str(), begin.verification_uri.as_str()),
+      ("s1", "https://claude.ai/oauth/authorize?x=1")
+    );
+  }
+
+  #[test]
+  fn a_listed_model_carries_what_the_catalog_knows() {
+    let text = r#"[{"id":"m1","name":"Model One","facts":{"images":true,"reasoning":true,"thinkingLevels":["low","high"]}},{"id":"m2","name":"m2"}]"#;
+    let listed = ModelsDecoder::listed(text.into(), "openai".into()).unwrap();
+    assert_eq!((listed[0].images, listed[1].images), (Some(true), None));
+    assert_eq!(
+      listed[0].thinking_levels,
+      Some(vec![ModelThinkingLevel::Low, ModelThinkingLevel::High])
+    );
   }
 }

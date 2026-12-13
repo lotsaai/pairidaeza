@@ -8,9 +8,14 @@ use pairidaezad_storage::{
   InsertSpaceMember, ListOrganizations, ListSpaceMembers, ListSpaces, RenameOrganization, RenameSpace, UpsertUser,
 };
 use protocol::{Create, Member, Organization, OrganizationRole, Rename, Space, SpaceRole, User};
+use serde_json::json;
 use uuid::Uuid;
 
-use crate::{Error, Result, ids::Named};
+use crate::{
+  Error, Result,
+  ids::Named,
+  organizations::{AuditEntry, record},
+};
 
 /// Name of the space every organization starts with.
 const DEFAULT_SPACE_NAME: &str = "Personal";
@@ -114,7 +119,7 @@ impl Tenancy {
   }
 
   /// Adds a space to an organization in `transaction`, owned by `user_id`.
-  async fn insert_space(
+  pub(crate) async fn insert_space(
     &self,
     transaction: &Transaction<'_>,
     organization_id: Uuid,
@@ -164,10 +169,23 @@ impl Tenancy {
       .query_opt(&client)
       .await?;
     let current = self.organization(&client, user_id, organization_id).await?;
-    match renamed {
-      Some(_) => Ok(current),
-      None => Err(Error::OrganizationConflict(Box::new(current))),
+    if renamed.is_none() {
+      return Err(Error::OrganizationConflict(Box::new(current)));
     }
+    record(
+      &client,
+      AuditEntry {
+        organization_id,
+        actor_id: user_id,
+        action: "organization.renamed",
+        target_type: "organization",
+        target_id: organization_id.to_string(),
+        target_label: Some(&current.name),
+        metadata: json!({}),
+      },
+    )
+    .await?;
+    Ok(current)
   }
 
   /// Delete an organization the caller owns, with its spaces and their bots; a personal organization stays.
@@ -181,12 +199,27 @@ impl Tenancy {
     if self.organization_role(&client, organization_id, user_id).await? != OrganizationRole::Owner {
       return Err(Error::Forbidden);
     }
+    let name = self.organization(&client, user_id, organization_id).await?.name;
     DeleteOrganization::builder()
       .id(organization_id)
       .build()
       .query_opt(&client)
       .await?
       .ok_or(Error::PersonalOrganization)?;
+    // The log outlives the organization: its events keep no foreign key to it.
+    record(
+      &client,
+      AuditEntry {
+        organization_id,
+        actor_id: user_id,
+        action: "organization.deleted",
+        target_type: "organization",
+        target_id: organization_id.to_string(),
+        target_label: Some(&name),
+        metadata: json!({}),
+      },
+    )
+    .await?;
     Ok(())
   }
 

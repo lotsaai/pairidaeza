@@ -3,7 +3,7 @@
 
 use std::{env, num::NonZeroU32, process::Command, sync::Arc, time::Duration};
 
-use bot_runtime::{BotId, ModelConnection, RoutineId, ThreadId};
+use bot_runtime::{BotId, Credential, ModelConnection, RoutineId, ThreadId};
 use bot_runtime_rig::RigRuntime;
 use bot_runtime_testsupport::{Member, Recorded, Workbench};
 use deadpool_postgres::Pool;
@@ -227,8 +227,11 @@ impl Database {
 
   /// Sets `model` up as the only model `identity` chats with.
   async fn set_model(&self, identity: &Identity, model: &ModelConnection) {
+    let Credential::ApiKey(key) = &model.credential else {
+      panic!("a test model holds a key");
+    };
     let connection: SaveModelCredential = serde_json::from_value(serde_json::json!({
-      "provider": model.provider, "baseUrl": model.base_url, "apiKey": model.api_key.expose_secret()
+      "provider": model.provider, "baseUrl": model.base_url, "apiKey": key.expose_secret()
     }))
     .expect("connection");
     self

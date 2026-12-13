@@ -18,21 +18,28 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{Error, Result};
 
-/// The keyring that seals a value: a space's, for content inside the space, or a user's, for values that follow the user.
+/// The keyring that seals a value: a space's, for content inside the space; a user's, for values that follow the user; an
+/// organization's, for values the organization shares with its members; or the deployment's, for values its admins set for everyone.
 #[derive(Clone, Copy, Debug)]
 pub enum Keyring<'a> {
   /// The keyring of the space with this identifier.
   Space(&'a str),
   /// The keyring of the user with this identifier.
   User(&'a str),
+  /// The keyring of the organization with this identifier.
+  Organization(&'a str),
+  /// The deployment's own keyring.
+  Deployment,
 }
 
 impl Keyring<'_> {
-  /// The keyring's identifier in the store: `space.<id>` or `user.<id>`.
+  /// The keyring's identifier in the store: `space.<id>`, `user.<id>`, `organization.<id>` or `deployment`.
   fn id(self) -> Result<KeyringId> {
     let id = match self {
       Self::Space(id) => format!("space.{id}"),
       Self::User(id) => format!("user.{id}"),
+      Self::Organization(id) => format!("organization.{id}"),
+      Self::Deployment => "deployment".to_owned(),
     };
     Ok(KeyringId::try_from(id)?)
   }

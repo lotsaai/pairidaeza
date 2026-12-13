@@ -100,8 +100,8 @@ pub struct Space {
   pub revision: u64,
   /// Everyone who belongs to it.
   pub members: Vec<Member>,
-  /// Invite links not used yet.
-  pub open_invites: u32,
+  /// What the user is in it.
+  pub role: MemberRole,
 }
 
 /// What a person is in an organization.
@@ -314,56 +314,6 @@ pub struct RunActivity {
   pub updated_at: String,
 }
 
-/// How the app is coloured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Appearance {
-  /// Follows the system.
-  System,
-  /// Light.
-  Light,
-  /// Dark.
-  Dark,
-}
-
-/// How a new bot looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PreferredBotStyle {
-  /// The original bots.
-  Original,
-  /// The Pairidaeza bots.
-  Pairidaeza,
-}
-
-/// The account's preferences beyond appearance: one record so Settings reads and writes them alike.
-#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Preferences {
-  /// How bots look.
-  pub bot_style: PreferredBotStyle,
-  /// The interface language.
-  pub language: String,
-  /// The time zone dates show in.
-  pub timezone: String,
-  /// Enter sends a message; Shift+Enter breaks the line.
-  pub send_with_enter: bool,
-  /// The composer offers a model picker.
-  pub composer_model_picker: bool,
-  /// Desktop only: a sound for alerts that need attention.
-  pub notification_sounds: bool,
-  /// Replies appear as they are written.
-  pub stream_replies: bool,
-  /// Chats show what tools the bots use.
-  pub show_tool_activity: bool,
-  /// Chats load images from the web.
-  pub load_web_images: bool,
-  /// Bots may use the computer.
-  pub let_bots_use_computer: bool,
-  /// The app updates itself.
-  pub auto_update: bool,
-}
-
 /// The computer a bot works on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -515,10 +465,6 @@ pub struct WorkspaceState {
   pub skills: Vec<Skill>,
   /// Every artifact.
   pub artifacts: Vec<Artifact>,
-  /// The account's preferences.
-  pub preferences: Preferences,
-  /// How the app is coloured.
-  pub appearance: Appearance,
 }
 
 /// The workspace namespace's state at a revision.
@@ -635,8 +581,7 @@ struct SpaceAnswer {
   name: String,
   is_default: bool,
   revision: u64,
-  #[serde(rename = "role")]
-  _role: MemberRole,
+  role: MemberRole,
   members: Vec<MemberAnswer>,
 }
 
@@ -671,8 +616,7 @@ impl From<SpaceAnswer> for Space {
           role: member.role,
         })
         .collect(),
-      // Invites are not stored yet: the bootstrap's workspace document answers 0 too.
-      open_invites: 0,
+      role: space.role,
     }
   }
 }
@@ -766,7 +710,6 @@ mod tests {
   fn served() -> Value {
     let mut state: Value = serde_json::from_str(FIXTURE).unwrap();
     let object = state.as_object_mut().unwrap();
-    object.remove("approvalMode");
     object.remove("defaultModel");
     object.remove("account");
     object.insert("bots".into(), json!([bot_json("chief"), bot_json("inbox")]));

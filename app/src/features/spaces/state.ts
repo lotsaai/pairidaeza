@@ -1,9 +1,19 @@
-import { cleanup, type InitializedResource, resource, signal } from "nsh";
-import { type Bootstrap, type Space, TenancyDecoder } from "pairidaeza/native";
-import { RequestError, send, sessionUser } from "../../lib/auth";
-import { workspace } from "../../lib/fixtures";
-import { newId } from "../../lib/id";
-import { changeChats, refreshChats, refreshSections } from "../../lib/sidebar";
+import { cleanup, type InitializedResource, openUrl, resource, signal } from "nsh";
+import {
+  type Bootstrap,
+  type ExportToken,
+  type LeftSpace,
+  type Space,
+  SpaceDecoder,
+  type SpaceInviteLink,
+  type SpaceMembers,
+  type SpacePolicyView,
+  TenancyDecoder,
+  AccountDecoder,
+} from "pairidaeza/native";
+import { apiUrl, RequestError, send, sessionUser } from "../../lib/auth";
+import { answer } from "../../lib/requests";
+import { refreshChats, refreshSections } from "../../lib/sidebar";
 import { refreshBots } from "../bots";
 import { activeOrganization } from "../account";
 
@@ -11,7 +21,6 @@ export type { Member, Space } from "pairidaeza/native";
 
 export const SPACE_NAME_MAX_LENGTH = 60;
 
-// Invites and members remain fixture-backed until their endpoints exist.
 /** The space read while someone is signed in (`useSpaces`); none while signed out. */
 const spacesRead = signal<InitializedResource<Space[]> | null>(null);
 const spaces = (): Space[] => spacesRead()?.() ?? [];
@@ -23,12 +32,7 @@ export function useSpaces(bootstrap: Bootstrap): void {
       async ({ signal: abort }) => {
         const response = await send("/api/v1/orgs", "GET", undefined, abort);
         if (!response.ok) throw new RequestError("http", response.status);
-        const loaded = TenancyDecoder.spaces(await response.text());
-        const current = spaces();
-        return loaded.map((space) => {
-          const fixture = current.find((item) => item.id === space.id);
-          return fixture ? { ...space, members: fixture.members, openInvites: fixture.openInvites } : space;
-        });
+        return TenancyDecoder.spaces(await response.text());
       },
       { initialValue: bootstrap.documents.workspace.state.spaces },
     ),
@@ -52,6 +56,7 @@ export const setCurrentSpace = (id: string) => currentSpace.set(id);
 
 const spacePath = (space: Space) => `/api/v1/orgs/${encodeURIComponent(space.organizationId)}/spaces/${encodeURIComponent(space.id)}`;
 const replace = (id: string, next: Space) => spacesRead()?.mutate(spaces().map((s) => (s.id === id ? next : s)));
+const spaceApi = (id: string) => `/api/v1/spaces/${encodeURIComponent(id)}`;
 
 /** Creates a private space with only the user in it, in the organization in use; resolves with it once saved. */
 export async function createSpace(name: string): Promise<Space> {
@@ -84,38 +89,94 @@ export async function renameSpace(id: string, name: string): Promise<void> {
   if (spaceById(id) === shown) replace(id, saved);
 }
 
-/** Deletes a space and everything in it; the default space can't be deleted. The server removes its bots, so the workspace reloads. */
-export async function deleteSpace(id: string): Promise<void> {
-  const space = spaceById(id);
-  if (!space || space.isDefault) return;
-  const response = await send(spacePath(space), "DELETE");
-  if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
+/** Reads the workspace again after a space changed hands or went away. */
+function refreshWorkspace() {
   spacesRead()?.refetch();
   refreshBots();
   refreshChats();
   refreshSections();
 }
 
-/** Writes `next` as the fixture's spaces, then shows it. */
-async function saveSpaces(next: Space[]): Promise<void> {
-  await workspace.patch({ spaces: next });
-  spacesRead()?.mutate(next);
+/** Deletes a space and everything in it; the default space can't be deleted. The server removes its bots, so the workspace reloads. */
+export async function deleteSpace(id: string): Promise<void> {
+  const space = spaceById(id);
+  if (!space || space.isDefault) return;
+  const response = await send(spacePath(space), "DELETE");
+  if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
+  refreshWorkspace();
 }
 
-/** A new invite link to a space (a placeholder URL: no backend yet); resolves with the link once saved. */
-export async function createInvite(spaceId: string): Promise<string> {
-  await saveSpaces(spaces().map((x) => (x.id === spaceId ? { ...x, openInvites: x.openInvites + 1 } : x)));
-  return `https://pairidaeza.example/invite/${spaceId}-${newId()}`;
+/** The space's people as the reader sees them (rakazo `spaces.members.list`). */
+export const readMembers = async (id: string, abort?: AbortSignal): Promise<SpaceMembers> =>
+  SpaceDecoder.members(await answer(`${spaceApi(id)}/members`, "GET", undefined, abort));
+
+/** Adds someone already in the space's organization (rakazo `spaces.members.add`). */
+export async function addMember(id: string, userId: string): Promise<void> {
+  await answer(`${spaceApi(id)}/members`, "POST", { userId });
+  spacesRead()?.refetch();
 }
 
-export const cancelInvites = (spaceId: string): Promise<void> =>
-  saveSpaces(spaces().map((x) => (x.id === spaceId ? { ...x, openInvites: 0 } : x)));
+/** Removes someone from the space (rakazo `spaces.members.remove`). */
+export async function removeMember(id: string, userId: string): Promise<void> {
+  await answer(`${spaceApi(id)}/members/${encodeURIComponent(userId)}`, "DELETE");
+  spacesRead()?.refetch();
+}
 
-export const removeMember = (spaceId: string, memberId: string): Promise<void> =>
-  saveSpaces(spaces().map((x) => (x.id === spaceId ? { ...x, members: x.members.filter((m) => m.id !== memberId) } : x)));
+/** The user leaves a space and lands in the one the server names (rakazo `spaces.members.leave`). */
+export async function leaveSpace(id: string): Promise<LeftSpace> {
+  const left = SpaceDecoder.left(await answer(`${spaceApi(id)}/leave`, "POST"));
+  setCurrentSpace(left.activeSpaceId);
+  refreshWorkspace();
+  return left;
+}
 
-/** The user leaves a space: it leaves their sidebar. */
-export async function leaveSpace(spaceId: string): Promise<void> {
-  await saveSpaces(spaces().filter((x) => x.id !== spaceId));
-  changeChats((all) => all.filter((c) => c.spaceId !== spaceId));
+/** A new single-use link into the space (rakazo `spaces.invites.create`). */
+export const createInvite = async (id: string, email?: string): Promise<SpaceInviteLink> =>
+  SpaceDecoder.inviteLink(await answer(`${spaceApi(id)}/invites`, "POST", email === undefined ? {} : { email }));
+
+/** Every unused link stops working (rakazo `spaces.invites.cancel`). */
+export async function cancelInvites(id: string): Promise<void> {
+  await answer(`${spaceApi(id)}/invites`, "DELETE");
+}
+
+/** The space's policy (rakazo `spacePolicy.get`). */
+export const readPolicy = async (id: string, abort?: AbortSignal): Promise<SpacePolicyView> =>
+  SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "GET", undefined, abort));
+
+/** Replaces the space's whole policy (rakazo `spacePolicy.save`). */
+export const savePolicy = async (
+  id: string,
+  policy: { model: { provider: string; modelId: string } | null; membersCreateBots: boolean; allowedTools: string[] | null },
+): Promise<SpacePolicyView> => SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "PUT", policy));
+
+/** The account settings a space can replace with its own for the reader (rakazo `SpaceSetting`). */
+export type SpaceSetting = "models" | "voice" | "confirmations" | "credentials";
+const overridePath: Record<SpaceSetting, string> = {
+  models: "models",
+  voice: "voice",
+  confirmations: "approvals",
+  credentials: "vault",
+};
+
+/** Which settings the space has its own copy of for the reader (rakazo `spaceSettings.overrides`). */
+export async function readOverrides(id: string, abort?: AbortSignal): Promise<SpaceSetting[]> {
+  const settings = Object.keys(overridePath) as SpaceSetting[];
+  const states = await Promise.all(
+    settings.map(
+      async (setting) =>
+        SpaceDecoder.overrideState(await answer(`${spaceApi(id)}/${overridePath[setting]}`, "GET", undefined, abort)).overridden,
+    ),
+  );
+  return settings.filter((_, index) => states[index]);
+}
+
+/** Starts or ends the space's own copy of one setting (rakazo `spaceSettings.setOverride`). */
+export async function setOverride(id: string, setting: SpaceSetting, enabled: boolean): Promise<void> {
+  await answer(`${spaceApi(id)}/${overridePath[setting]}`, "PUT", { overridden: enabled });
+}
+
+/** Downloads a zip of the space's bots named: the browser fetches it with a one-time token in place of the sign-in. */
+export async function exportBots(id: string, botIds: string[]): Promise<void> {
+  const { token }: ExportToken = AccountDecoder.exportToken(await answer(`${spaceApi(id)}/bots/export-token`, "POST", { botIds }));
+  await openUrl(apiUrl(`/api/v1/bots/export?token=${encodeURIComponent(token)}`));
 }

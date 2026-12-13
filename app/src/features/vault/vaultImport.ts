@@ -1,5 +1,6 @@
 // The review of a CSV export read on this device (rakazo packages/contracts/src/integrations/vault-import.ts and
 // packages/i18n/src/vault.ts): the file is parsed and planned here, never uploaded.
+import type { VaultImportReason, VaultImportResult, VaultImportSkipped } from "pairidaeza/native";
 import { loginSecret, originProblem, VAULT_ITEM_LIMIT, type VaultItem } from "./vaultModel";
 
 export const VAULT_IMPORT_FILE_LIMIT = 5_000_000;
@@ -8,14 +9,7 @@ export const VAULT_IMPORT_BATCH_LIMIT = 100;
 
 /** One login read from an export file on the person's device. */
 export type VaultImportRow = { title: string; origin: string; username: string; password: string };
-export type VaultImportReason = "notHttps" | "noPassword" | "duplicate" | "invalid" | "limit";
-export type VaultImportSkipped = Record<VaultImportReason, number>;
-export type VaultImportResult = {
-  added: number;
-  skipped: VaultImportSkipped;
-  /** Each sent row that wasn't saved, by its place in the rows sent. */
-  notSaved: { index: number; reason: VaultImportReason }[];
-};
+export type { VaultImportReason, VaultImportResult, VaultImportSkipped };
 /** A row the import leaves out, as the review names it: never a username, password or key. */
 export type VaultImportProblem = { line: number; label: string; reason: VaultImportReason | "repeat" };
 export type VaultCsv =

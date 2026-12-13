@@ -1,5 +1,5 @@
-import { type JSX, signal, Text, View } from "nsh";
-import { Button, MenuItem, MenuSeparator, Submenu } from "nsh/base";
+import { type JSX, PanResponder, platform, signal, Text, View } from "nsh";
+import { Button, MenuItem, MenuSeparator } from "nsh/base";
 import { AppMenu } from "../../../components/AppMenu";
 import { FailureNote } from "../../../components/FailureNote";
 import { failureText } from "../../../components/FailureNote";
@@ -17,19 +17,26 @@ import {
   listPatch,
   MAX_MODEL_BACKUPS,
   type ModelRole,
+  currentOrganizationId,
+  deploymentPrimary,
+  organization,
   providerLabel,
   reopen,
+  roleDefaultThinking,
+  type RoleModelOption,
   roleOptions,
   roles,
   roleThinkingLevels,
   sameChoice,
+  saveOrganization,
   saveRole,
   settingsEditable,
   thinkingLabel,
 } from "../state";
 import { RoleModelPicker, rolePickerTrigger } from "./RoleModelPicker";
 
-const optionClass = menuRowClass;
+/** Marks a picker option as one of the organization's shared models (rakazo core `organizationChoiceKey`). */
+const ORGANIZATION = "organization:";
 
 /** One ordered list per model purpose: the first row runs, the rest take over in order (rakazo ModelRoleSettings.tsx). */
 export function ModelRoleSettings(props: {
@@ -43,7 +50,7 @@ export function ModelRoleSettings(props: {
   onManage: (credentialId: string) => void;
   /** Opens one model's settings on the connection that runs it. */
   onManageModel: (choice: { modelId: string; credentialId: string }) => void;
-  /** Offer effort for the first row when its model can think. */
+  /** Offer effort on each row whose model can think. */
   thinking?: boolean;
   /** The connection form, when it was opened from this list. */
   panel?: JSX.Element;
@@ -55,16 +62,17 @@ export function ModelRoleSettings(props: {
   const role = () => props.modelRole;
   const error = signal<string | null>(null);
   let retry: (() => void) | null = null;
-  const save = (update: Parameters<typeof saveRole>[1]) => {
-    retry = () => save(update);
+  const run = (task: () => Promise<void>) => {
+    retry = () => run(task);
     error.set(null);
-    void saveRole(role(), update).then(
+    void task().then(
       () => {
         retry = null;
       },
       (cause) => error.set(failureText(cause)),
     );
   };
+  const save = (update: Parameters<typeof saveRole>[1]) => run(() => saveRole(role(), update));
   const view = () => roles()[role()];
   const primary = () => view().primary;
   const backups = () => view().backups;
@@ -73,27 +81,43 @@ export function ModelRoleSettings(props: {
     return first ? [first, ...backups()] : backups();
   };
   const options = () => roleOptions(role());
-  const deploymentChoice = () => view().deploymentPrimary ?? null;
+  // The organization's shared models can only run as the main model (ModelRoleSettings.tsx:264-296).
+  const organizationId = () => (role() === "main" ? (organization().selectedId ?? null) : null);
+  const organizationChoice = () => organization().connections.find((entry) => entry.id === organizationId());
+  const primaryOptions = (): RoleModelOption[] =>
+    role() === "main"
+      ? [
+          ...options(),
+          ...organization().connections.map((entry) => ({
+            provider: "",
+            id: entry.id,
+            label: entry.label,
+            providerName: "Organization",
+            credentialId: `${ORGANIZATION}${entry.id}`,
+          })),
+        ]
+      : options();
   const modelLabel = (choice: Choice) => entryFor(choice.provider, choice.modelId)?.label ?? choice.modelId;
   const providerName = (choice: Choice) => {
     const named = choice.credentialId && options().find((option) => option.credentialId === choice.credentialId)?.providerName;
     return named || providerLabel(choice.provider);
   };
-  const deploymentLabel = () => {
-    const chosen = deploymentChoice();
-    return chosen ? modelLabel(chosen) : undefined;
-  };
+  // What runs when the member chose no first model; named in the empty row (ModelRoleSettings.tsx:332-340). Only the main role
+  // has a deployment default here.
+  const deployment = () => (role() === "main" ? deploymentPrimary() : null);
   const deploymentSource = () => {
-    const chosen = deploymentChoice();
-    return chosen ? (view().deploymentIncluded ? "Included" : providerName(chosen)) : undefined;
+    const choice = deployment();
+    return choice ? providerName(choice) : undefined;
   };
-  const thinkingLevels = () => {
-    const first = primary();
-    return props.thinking && first ? roleThinkingLevels(first) : [];
+  const defaultName = () => {
+    const choice = deployment();
+    return choice ? modelLabel(choice) : props.defaultLabel;
   };
-  const canAdd = () => Boolean(primary() || deploymentChoice()) && backups().length < MAX_MODEL_BACKUPS;
+  const canAdd = () => Boolean(primary() || deployment() || organizationId()) && backups().length < MAX_MODEL_BACKUPS;
   // Order only means something once there is more than one row.
   const ordered = () => rows().length + (primary() ? 0 : 1) > 1;
+  // Behind an organization model the saved main model stays, unseen, until the organization model goes.
+  const hiddenPrimaryCount = () => (organizationId() && primary() ? 1 : 0);
   const rowClass = () => `min-h-[52px] flex-row items-center gap-2.5 py-2 pe-2 ${ordered() ? "ps-2" : "ps-3"}`;
   const choiceOf = (option: { provider: string; id: string; credentialId?: string }): Choice => ({
     provider: option.provider,
@@ -101,13 +125,16 @@ export function ModelRoleSettings(props: {
     ...(option.credentialId ? { credentialId: option.credentialId } : {}),
   });
   const commit = (next: Choice[]) => save((current) => listPatch(current, next));
-  const canMove = (index: number, target: number) => target >= 0 && target < rows().length && target !== index;
-  const move = (index: number, target: number) => {
-    if (!canMove(index, target)) return;
-    const next = [...rows()];
+  const canMove = (index: number, target: number) =>
+    target >= hiddenPrimaryCount() && target < rows().length && target !== index && index >= hiddenPrimaryCount();
+  const moved = (list: Choice[], index: number, target: number) => {
+    const next = [...list];
     const [item] = next.splice(index, 1);
     if (item) next.splice(target, 0, item);
-    commit(next);
+    return next;
+  };
+  const move = (index: number, target: number) => {
+    if (canMove(index, target)) commit(moved(rows(), index, target));
   };
   const place = (slot: Choice | "add", choice: Choice) =>
     save((current) => {
@@ -122,20 +149,67 @@ export function ModelRoleSettings(props: {
       primary: choice,
       backups: choice ? current.backups.filter((item) => !sameChoice(item, choice)) : current.backups,
     }));
-  const setThinking = (level: ThinkingLevel | null) =>
-    save((current) => ({ primary: current.primary && { ...current.primary, thinkingLevel: level } }));
+  const selectOrganization = (id: string | null) => run(() => saveOrganization(currentOrganizationId(), { kind: "select", id }));
+  const pickPrimary = (option: RoleModelOption | null) => {
+    const shared = option?.credentialId?.startsWith(ORGANIZATION) ? option.credentialId.slice(ORGANIZATION.length) : null;
+    if (shared) return selectOrganization(shared);
+    // Saving a main model replaces the organization model (ModelRoleSettings.tsx:308).
+    const replaced = organizationId();
+    run(async () => {
+      await saveRole(role(), (current) => ({
+        primary: option ? choiceOf(option) : null,
+        backups: option ? current.backups.filter((item) => !sameChoice(item, choiceOf(option))) : current.backups,
+      }));
+      if (replaced) await saveOrganization(currentOrganizationId(), { kind: "select", id: null });
+    });
+  };
+  // modelRoleThinkingPatch: the level moves on the row it was picked for, wherever it is in the list.
+  const setThinking = (target: Choice, level: ThinkingLevel | null) =>
+    save((current) => {
+      const withLevel = (item: Choice) => (sameChoice(item, target) ? { ...item, thinkingLevel: level } : item);
+      return { primary: current.primary && withLevel(current.primary), backups: current.backups.map(withLevel) };
+    });
   const connect = (slot: "primary" | number | "add") =>
-    connectFor(role(), slot, role() === "main" && slot === "primary" && !primary(), providerName);
+    connectFor(role(), slot, role() === "main" && slot === "primary" && !primary() && !organizationId(), providerName);
   const reopenFor = (slot: "primary" | number | "add") => {
     const request = reopen();
     return request && request.role === role() && request.slot === slot ? { query: request.query, key: request.key } : undefined;
   };
+  // The list as it reads mid-drag: the dragged row moves through it, and the order saves on release (ModelRoleSettings.tsx:208).
+  const drag = signal<{ key: string; from: number; to: number } | null>(null);
+  let rowHeight = 52;
+  const shownRows = () => {
+    const dragging = drag();
+    return dragging ? moved(rows(), dragging.from, dragging.to) : rows();
+  };
+  const draggable = () => rows().length > 1 && !organizationId();
+  const panFor = (choice: () => Choice) =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        platform.desktop && draggable() && Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderGrant: () => {
+        const from = rows().findIndex((item) => sameChoice(item, choice()));
+        if (from >= 0) drag.set({ key: choiceKey(choice()), from, to: from });
+      },
+      onPanResponderMove: (_event, gesture) =>
+        drag.update(
+          (current) =>
+            current && { ...current, to: Math.max(0, Math.min(rows().length - 1, current.from + Math.round(gesture.dy / rowHeight))) },
+        ),
+      onPanResponderRelease: () => {
+        const dragging = drag();
+        drag.set(null);
+        if (dragging) move(dragging.from, dragging.to);
+      },
+      onPanResponderTerminate: () => drag.set(null),
+    });
   const number = (index: number) => (
     <View class="size-5 shrink-0 items-center justify-center rounded-md bg-accent">
       <Text class="text-xs text-muted-foreground">{String(index + 1)}</Text>
     </View>
   );
   const border = (first: boolean) => (first ? "" : "border-t border-border");
+  const organizationName = () => organizationChoice()?.label ?? "Unavailable organization model";
 
   return (
     <View class="gap-2.5" testID={`model-role-${role()}`}>
@@ -146,145 +220,159 @@ export function ModelRoleSettings(props: {
         </View>
       </If>
       <View class="overflow-hidden rounded-xl border border-border">
-        <If when={!primary()}>
-          <View class={`${rowClass()} ${ordered() ? "ps-8" : ""}`} testID="model-role-default">
+        <If when={organizationId() || !primary()}>
+          <View
+            class={`${rowClass()} ${ordered() ? "ps-8" : ""}`}
+            testID={organizationId() ? "model-role-organization" : "model-role-default"}
+          >
             <If when={ordered()}>{number(0)}</If>
             <RoleModelPicker
               trigger={rolePickerTrigger({
-                label: deploymentLabel() ?? props.defaultLabel,
-                sub: deploymentSource(),
-                accessibilityLabel: props.hideHeading ? props.defaultLabel : `Change ${props.title}`,
+                label: organizationId() ? organizationName() : defaultName(),
+                sub: organizationId() ? (organizationChoice() ? "Organization" : undefined) : deploymentSource(),
+                accessibilityLabel: props.hideHeading && !organizationId() ? props.defaultLabel : `Change ${props.title}`,
               })}
-              options={options()}
-              current={deploymentChoice() ?? undefined}
+              options={primaryOptions()}
+              current={
+                organizationId()
+                  ? { provider: "", modelId: organizationId() ?? "", credentialId: `${ORGANIZATION}${organizationId()}` }
+                  : (deployment() ?? undefined)
+              }
               providers={props.providers}
-              onPick={(option) => (option ? setPrimary(choiceOf(option)) : undefined)}
+              onPick={(option) => (option ? pickPrimary(option) : undefined)}
               onConnect={connect("primary")}
               reopen={reopenFor("primary")}
               onReopened={() => reopen.set(null)}
             />
-            <If when={deploymentChoice() && props.primaryMenuItems}>
-              <AppMenu align="end" trigger={<IconButton icon="more-horizontal" label={`${deploymentLabel()} options`} />}>
-                {props.primaryMenuItems}
+            <If when={organizationId() || (deployment() && props.primaryMenuItems)}>
+              <AppMenu
+                align="end"
+                trigger={
+                  <IconButton
+                    icon="more-horizontal"
+                    label={`${organizationId() ? (organizationChoice()?.label ?? props.title) : defaultName()} options`}
+                  />
+                }
+              >
+                {organizationId() ? (
+                  <MenuRow label="Remove" destructive onSelect={() => selectOrganization(null)} />
+                ) : (
+                  props.primaryMenuItems
+                )}
               </AppMenu>
             </If>
           </View>
         </If>
-        <Each of={rows()} key={choiceKey}>
+        <Each of={shownRows()} key={choiceKey}>
           {(choice, index) => {
             const isPrimary = () => Boolean(primary()) && index() === 0;
             const name = () => modelLabel(choice());
             const connection = () => connectionFor(choice());
             const offset = () => (primary() ? 0 : 1);
+            const levels = () => (props.thinking ? roleThinkingLevels(choice()) : []);
+            const defaultThinking = () => roleDefaultThinking(choice(), levels());
+            const thinkingLevels = (): ThinkingLevel[] =>
+              levels().length > 0 && defaultThinking() === "off" ? ["off", ...levels()] : levels();
+            const effectiveThinking = () => choice().thinkingLevel ?? defaultThinking();
+            const dragged = () => drag()?.key === choiceKey(choice());
+            const pan = panFor(choice);
             return (
-              <View
-                class={`${rowClass()} ${border(index() === 0 && Boolean(primary()))}`}
-                testID={`model-role-row-${index() + offset() + 1}`}
-              >
-                <If when={ordered()}>{number(index() + offset())}</If>
-                <RoleModelPicker
-                  trigger={rolePickerTrigger({ label: name(), sub: providerName(choice()), accessibilityLabel: `Change ${name()}` })}
-                  options={options()}
-                  current={choice()}
-                  defaultOption={
-                    isPrimary() && role() !== "main" && deploymentLabel() !== undefined
-                      ? { label: deploymentLabel() ?? "", included: view().deploymentIncluded ?? undefined }
-                      : undefined
-                  }
-                  providers={props.providers}
-                  onPick={(option) =>
-                    option ? (isPrimary() ? setPrimary(choiceOf(option)) : place(choice(), choiceOf(option))) : setPrimary(null)
-                  }
-                  onConnect={connect(isPrimary() ? "primary" : index())}
-                  reopen={reopenFor(isPrimary() ? "primary" : index())}
-                  onReopened={() => reopen.set(null)}
-                />
-                <If when={isPrimary() && thinkingLevels().length > 0 ? choice().thinkingLevel : null}>
-                  {(level) => (
-                    <View class="shrink-0 rounded-full bg-accent px-2 py-0.5">
-                      <Text class="text-[13px] text-muted-foreground">{`Thinking: ${thinkingLabel(level())}`}</Text>
-                    </View>
-                  )}
-                </If>
-                <AppMenu align="end" trigger={<IconButton icon="more-horizontal" label={`${name()} options`} />}>
-                  <>
-                    <If when={isPrimary() && thinkingLevels().length > 0}>
-                      <>
-                        <Submenu
-                          offset={4}
-                          trigger={
-                            <View class={menuRowClass}>
-                              <Text class="flex-1 text-sm text-popover-foreground">Thinking</Text>
-                              <Icon name="chevron-right" size={14} tone="muted-foreground" />
-                            </View>
-                          }
-                          back={
-                            <View class={menuRowClass}>
-                              <Icon name="chevron-left" size={16} tone="muted-foreground" />
-                              <Text class="text-sm font-medium text-popover-foreground">Thinking</Text>
-                            </View>
-                          }
+              <If when={index() >= hiddenPrimaryCount()}>
+                <View
+                  onLayout={({ bounds }) => {
+                    rowHeight = bounds.size.height || rowHeight;
+                  }}
+                  {...pan.panHandlers}
+                  class={`${rowClass()} ${border(index() === hiddenPrimaryCount() && !organizationId() && Boolean(primary()))}`}
+                  classList={{ "rounded-lg bg-card shadow-lg": dragged() }}
+                  testID={`model-role-row-${index() + offset() + 1}`}
+                >
+                  <If when={ordered()}>
+                    <>
+                      <View class={`shrink-0 opacity-60 ${rows().length > 1 ? "" : "opacity-0"}`} accessibilityElementsHidden>
+                        <Icon name="grip-vertical" size={14} tone="muted-foreground" />
+                      </View>
+                      {number(index() + offset())}
+                    </>
+                  </If>
+                  <RoleModelPicker
+                    trigger={rolePickerTrigger({ label: name(), sub: providerName(choice()), accessibilityLabel: `Change ${name()}` })}
+                    options={isPrimary() ? primaryOptions() : options()}
+                    current={choice()}
+                    providers={props.providers}
+                    onPick={(option) => (isPrimary() ? pickPrimary(option) : option ? place(choice(), choiceOf(option)) : setPrimary(null))}
+                    onConnect={connect(isPrimary() ? "primary" : index())}
+                    reopen={reopenFor(isPrimary() ? "primary" : index())}
+                    onReopened={() => reopen.set(null)}
+                  />
+                  <If when={thinkingLevels().length > 0}>
+                    <AppMenu
+                      align="end"
+                      trigger={
+                        <Button
+                          accessibilityLabel={`Thinking: ${thinkingLabel(effectiveThinking())} (${name()})`}
+                          class="h-6 shrink-0 flex-row items-center rounded-full bg-secondary px-2 hover:bg-accent"
                         >
-                          <>
+                          <Text class="text-xs text-muted-foreground">{`Thinking: ${thinkingLabel(effectiveThinking())}`}</Text>
+                        </Button>
+                      }
+                    >
+                      <>
+                        <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Thinking</Text>
+                        <Each of={thinkingLevels()} key={(level) => level}>
+                          {(level) => (
                             <MenuItem
                               role="menuitemradio"
-                              checked={!choice().thinkingLevel}
-                              onSelect={() => setThinking(null)}
-                              class={optionClass}
+                              checked={effectiveThinking() === level()}
+                              onSelect={() => setThinking(choice(), level() === defaultThinking() ? null : level())}
+                              class={menuRowClass}
                               indicator={<Icon name="check" size={16} tone="popover-foreground" />}
-                              indicatorClass="size-4"
+                              indicatorClass="size-4 opacity-0 checked:opacity-100"
                             >
-                              <Text class="flex-1 text-sm text-popover-foreground">Default</Text>
+                              <Text class="flex-1 text-sm text-popover-foreground">{thinkingLabel(level())}</Text>
                             </MenuItem>
-                            <Each of={thinkingLevels()} key={(level) => level}>
-                              {(level) => (
-                                <MenuItem
-                                  role="menuitemradio"
-                                  checked={choice().thinkingLevel === level()}
-                                  onSelect={() => setThinking(level())}
-                                  class={optionClass}
-                                  indicator={<Icon name="check" size={16} tone="popover-foreground" />}
-                                  indicatorClass="size-4"
-                                >
-                                  <Text class="flex-1 text-sm text-popover-foreground">{thinkingLabel(level())}</Text>
-                                </MenuItem>
-                              )}
-                            </Each>
-                          </>
-                        </Submenu>
-                        <MenuSeparator class="my-1 h-px bg-border" />
+                          )}
+                        </Each>
                       </>
-                    </If>
-                    <If when={rows().length > 1}>
-                      <>
-                        <MenuRow label="Move up" disabled={!canMove(index(), index() - 1)} onSelect={() => move(index(), index() - 1)} />
-                        <MenuRow label="Move down" disabled={!canMove(index(), index() + 1)} onSelect={() => move(index(), index() + 1)} />
-                        <MenuSeparator class="my-1 h-px bg-border" />
-                      </>
-                    </If>
-                    <If when={isPrimary() && props.primaryMenuItems}>
-                      <>
-                        {props.primaryMenuItems}
-                        <MenuSeparator class="my-1 h-px bg-border" />
-                      </>
-                    </If>
-                    <If when={connection()}>
-                      {(owner) => (
+                    </AppMenu>
+                  </If>
+                  <AppMenu align="end" trigger={<IconButton icon="more-horizontal" label={`${name()} options`} />}>
+                    <>
+                      <If when={rows().length > 1}>
                         <>
-                          <If when={settingsEditable(owner(), entryFor(choice().provider, choice().modelId), choice().modelId)}>
-                            <MenuRow
-                              label="Manage model"
-                              onSelect={() => props.onManageModel({ modelId: choice().modelId, credentialId: owner().id })}
-                            />
-                          </If>
-                          <MenuRow label="Manage provider" onSelect={() => props.onManage(owner().id)} />
+                          <MenuRow label="Move up" disabled={!canMove(index(), index() - 1)} onSelect={() => move(index(), index() - 1)} />
+                          <MenuRow
+                            label="Move down"
+                            disabled={!canMove(index(), index() + 1)}
+                            onSelect={() => move(index(), index() + 1)}
+                          />
+                          <MenuSeparator class="my-1 h-px bg-border" />
                         </>
-                      )}
-                    </If>
-                    <MenuRow label="Remove" destructive onSelect={() => commit(rows().filter((_, item) => item !== index()))} />
-                  </>
-                </AppMenu>
-              </View>
+                      </If>
+                      <If when={isPrimary() && props.primaryMenuItems}>
+                        <>
+                          {props.primaryMenuItems}
+                          <MenuSeparator class="my-1 h-px bg-border" />
+                        </>
+                      </If>
+                      <If when={connection()}>
+                        {(owner) => (
+                          <>
+                            <If when={settingsEditable(owner(), entryFor(choice().provider, choice().modelId), choice().modelId)}>
+                              <MenuRow
+                                label="Manage model"
+                                onSelect={() => props.onManageModel({ modelId: choice().modelId, credentialId: owner().id })}
+                              />
+                            </If>
+                            <MenuRow label="Manage provider" onSelect={() => props.onManage(owner().id)} />
+                          </>
+                        )}
+                      </If>
+                      <MenuRow label="Remove" destructive onSelect={() => commit(rows().filter((_, item) => item !== index()))} />
+                    </>
+                  </AppMenu>
+                </View>
+              </If>
             );
           }}
         </Each>
@@ -292,9 +380,9 @@ export function ModelRoleSettings(props: {
           <View class="border-t border-border">
             <RoleModelPicker
               trigger={
-                <Button accessibilityLabel="Add fallback" class="w-full flex-row items-center gap-2 px-3 py-3 hover:bg-accent/50">
+                <Button accessibilityLabel="Add fallback" class="group w-full flex-row items-center gap-2 px-3 py-3">
                   <Icon name="plus" size={16} tone="muted-foreground" />
-                  <Text class="text-sm text-muted-foreground">Add fallback</Text>
+                  <Text class="text-sm text-muted-foreground group-hover:text-foreground">Add fallback</Text>
                 </Button>
               }
               options={options().filter((option) => rows().every((row) => !sameChoice(row, choiceOf(option))))}

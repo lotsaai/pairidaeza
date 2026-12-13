@@ -7,24 +7,76 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a26baa-c937-72ed-ba4a-2a2bfedb7ea6 with the schedule_cancel tool.","role":"user"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a27820-5dd4-7618-9d06-6440743c4ff3 with the schedule_cancel tool.","role":"user"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: 706b8c3d-37a4-475e-ab11-8cfcfa3a6e02
+    value: 16c99fbe-cf80-430b-b928-131639448b5a
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The user wants me to cancel"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" a routine"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" with a"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" specific ID. I"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" use the schedule_cancel tool."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_nu9t05e1","function":{"index":0,"name":"schedule_cancel","arguments":{"routine_id":"01a26baa-c937-72ed-ba4a-2a2bfedb7ea6"}}}]},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1066367003,"prompt_eval_count":662,"prompt_eval_cached_count":576,"eval_count":71}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" wants"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" a"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" routine"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" I"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" just"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" do"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" it"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\nBut"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" note"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":":"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" this"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" is"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" a"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" destructive"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"/"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"ir"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"re"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"versible"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" action"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" user"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" explicitly"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" asked"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" so"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" proceed"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\nLet"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" it"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" then"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" maybe"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" confirm"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" I"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" could"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" also"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" list"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" routines"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" verify"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"\n\nLet"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" just"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_ojqqm2la","function":{"index":0,"name":"schedule_cancel","arguments":{"routine_id":"01a27820-5dd4-7618-9d06-6440743c4ff3"}}}]},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":552753663,"prompt_eval_count":1274,"prompt_eval_cached_count":1116,"eval_count":122}
 ---
 when:
   path: /api/chat
@@ -35,36 +87,145 @@ when:
     value: application/json
   - name: accept
     value: '*/*'
-  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a26baa-c937-72ed-ba4a-2a2bfedb7ea6 with the schedule_cancel tool.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to cancel a routine with a specific ID. I should use the schedule_cancel tool.","tool_calls":[{"function":{"arguments":{"routine_id":"01a26baa-c937-72ed-ba4a-2a2bfedb7ea6"},"index":0,"name":"schedule_cancel"},"id":"call_nu9t05e1"}]},{"content":"not found","role":"tool","tool_call_id":"call_nu9t05e1","tool_name":"schedule_cancel"}],"model":"beam","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a27820-5dd4-7618-9d06-6440743c4ff3 with the schedule_cancel tool.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to cancel a routine. I should just do it.\n\nBut note: this is a destructive/irreversible action. The user explicitly asked, so proceed.\n\nLet me cancel it, then maybe confirm. I could also list routines to verify.\n\nLet me just cancel.","tool_calls":[{"function":{"arguments":{"routine_id":"01a27820-5dd4-7618-9d06-6440743c4ff3"},"index":0,"name":"schedule_cancel"},"id":"call_ojqqm2la"}]},{"content":"not found","role":"tool","tool_call_id":"call_ojqqm2la","tool_name":"schedule_cancel"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
 then:
   status: 200
   header:
   - name: content-type
     value: application/x-ndjson
   - name: x-request-id
-    value: d65fa511-6c7a-41b9-8517-38815a7176cb
+    value: a209241b-557c-4fe2-ab43-116c4b62c4b5
   body: |
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The routine with"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" that ID was"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" not found. I"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" should let"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Ada"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" know."},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"The routine"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" `01a26baa"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"-c937-72ed"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"-ba4a-2a2"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"bfedb7ea6` wasn"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"'t found —"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" it may"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" have"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" already been cancelled or the"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ID might"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" be slightly off"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":". Want"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" me to check your"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" existing routines with"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" `schedule_list` to see what"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"'s there?"},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
-    {"model":"beam","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":1191598738,"prompt_eval_count":747,"prompt_eval_cached_count":0,"eval_count":93}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" routine"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" wasn"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"'t"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" found"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" Let"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" list"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" routines"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":" check"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","thinking":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"id":"call_azhsewlu","function":{"index":0,"name":"schedule_list","arguments":{}}}]},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":345105529,"prompt_eval_count":1409,"prompt_eval_cached_count":1116,"eval_count":37}
+---
+when:
+  path: /api/chat
+  method: POST
+  query_param: []
+  header:
+  - name: content-type
+    value: application/json
+  - name: accept
+    value: '*/*'
+  body: '{"messages":[{"content":"Scout\n\nEach person''s message starts with their name. Use ask_user when you need a decision from the person before you can go on.","role":"system"},{"content":"ada: Cancel the routine 01a27820-5dd4-7618-9d06-6440743c4ff3 with the schedule_cancel tool.","role":"user"},{"content":"","role":"assistant","thinking":"The user wants me to cancel a routine. I should just do it.\n\nBut note: this is a destructive/irreversible action. The user explicitly asked, so proceed.\n\nLet me cancel it, then maybe confirm. I could also list routines to verify.\n\nLet me just cancel.","tool_calls":[{"function":{"arguments":{"routine_id":"01a27820-5dd4-7618-9d06-6440743c4ff3"},"index":0,"name":"schedule_cancel"},"id":"call_ojqqm2la"}]},{"content":"not found","role":"tool","tool_call_id":"call_ojqqm2la","tool_name":"schedule_cancel"},{"content":"","role":"assistant","thinking":"The routine wasn''t found. Let me list routines to check.","tool_calls":[{"function":{"arguments":{},"index":0,"name":"schedule_list"},"id":"call_azhsewlu"}]},{"content":"You have no routines.","role":"tool","tool_call_id":"call_azhsewlu","tool_name":"schedule_list"}],"model":"deepseek-v4.1-flash","stream":true,"tools":[{"function":{"description":"Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can also type their own answer.","name":"ask_user","parameters":{"additionalProperties":false,"properties":{"detail":{"maxLength":2000,"type":"string"},"options":{"items":{"maxLength":80,"minLength":1,"type":"string"},"maxItems":4,"minItems":2,"type":"array","uniqueItems":true},"question":{"maxLength":240,"type":"string"}},"required":["question","options"],"type":"object"}},"type":"function"},{"function":{"description":"Schedule work you will do on your own, replying in this chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_create","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What to do on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["name","instruction","timezone"],"type":"object"}},"type":"function"},{"function":{"description":"List your routines, with their identifiers, schedules and whether they are active.","name":"schedule_list","parameters":{"additionalProperties":false,"properties":{},"type":"object"}},"type":"function"},{"function":{"description":"Change one of your routines: its name, instruction or schedule, or pause (active false) or resume it. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"schedule_update","parameters":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"type":"string"},"name":{"type":"string"},"routine_id":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["routine_id"],"type":"object"}},"type":"function"},{"function":{"description":"Cancel one of your routines for good, by its identifier or its exact name.","name":"schedule_cancel","parameters":{"additionalProperties":false,"properties":{"name":{"type":"string"},"routine_id":{"type":"string"}},"type":"object"}},"type":"function"},{"function":{"description":"Schedule work for another bot of this space, which replies in its own chat, as the person asking. Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.","name":"create_child_routine","parameters":{"additionalProperties":false,"properties":{"at":{"description":"A local date and time, YYYY-MM-DDTHH:MM.","type":"string"},"bot_id":{"type":"string"},"crons":{"items":{"type":"string"},"minItems":1,"type":"array"},"instruction":{"description":"What that bot does on each run.","type":"string"},"name":{"type":"string"},"timezone":{"description":"An IANA time zone, such as Europe/Berlin.","type":"string"}},"required":["bot_id","name","instruction","timezone"],"type":"object"}},"type":"function"}]}'
+then:
+  status: 200
+  header:
+  - name: content-type
+    value: application/x-ndjson
+  - name: x-request-id
+    value: d1b4843a-7768-4c9c-a883-e785a716f5f8
+  body: |
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"I"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" tried"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" it"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" but"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" the"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" tool"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" returned"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" **"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"not"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" found"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"**"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" —"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" and"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" `"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"sche"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"dule"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"_list"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"`"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" confirms"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" you"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" currently"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" have"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" no"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" routines"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" at"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" all"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" so"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" there"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"'s"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" nothing"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" matching"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" that"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ID"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\n\nA"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" couple"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" of"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" possibilities"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":":"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\n\n-"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" The"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ID"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" may"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" have"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" a"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" typ"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"o"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" or"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" belong"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" a"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" different"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" bot"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"/"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"space"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ("},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"each"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" bot"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" only"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" sees"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" its"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" own"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" routines"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":")."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\n-"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" It"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" may"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" already"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" have"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" been"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" cancelled"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" earlier"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"."},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"\n\nWant"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" me"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" to"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" try"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" the"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" ID"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" again"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":","},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" or"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" cancel"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" by"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" name"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":" instead"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":"?"},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":false}
+    {"model":"deepseek-v4.1-flash","created_at":"1970-01-01T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":912281300,"prompt_eval_count":1461,"prompt_eval_cached_count":1116,"eval_count":98}

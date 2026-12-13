@@ -1,7 +1,6 @@
 // The vault's data and the rules the editor, the detail and the list share. Each rule is a port of the rakazo source named above it.
 import { locale } from "nsh";
 import type {
-  BotEmail,
   CardSecret,
   CardSummary,
   ContactFields,
@@ -10,27 +9,13 @@ import type {
   VaultItem,
   VaultPolicy,
   VaultRevealed,
-  VaultState,
-  VaultUse,
 } from "pairidaeza/native";
 
 export type VaultKind = "login" | "card" | "contact" | "api_key" | "variable";
 // rakazo packages/contracts/src/integrations/vault-items.ts:14
 export const VAULT_KINDS: readonly VaultKind[] = ["login", "card", "contact", "api_key", "variable"];
 
-export type {
-  BotEmail,
-  CardSecret,
-  CardSummary,
-  ContactFields,
-  LoginFieldInput,
-  VaultAuth,
-  VaultItem,
-  VaultPolicy,
-  VaultRevealed,
-  VaultState,
-  VaultUse,
-};
+export type { CardSecret, CardSummary, ContactFields, LoginFieldInput, VaultAuth, VaultItem, VaultPolicy, VaultRevealed };
 export type VaultAuthType = VaultAuth["type"];
 export type ContactField = "name" | "line1" | "line2" | "city" | "region" | "postalCode" | "country" | "phone" | "email";
 export type AgentAccess = { allBots: boolean; botIds: string[] };
@@ -177,7 +162,7 @@ const RESERVED_COMMAND_VARIABLE_NAMES = new Set([
   "SSH_ASKPASS",
   "SSH_ASKPASS_REQUIRE",
 ]);
-const RESERVED_COMMAND_VARIABLE_PREFIXES = ["LD_", "DYLD_", "RAKAZO_", "GIT_CONFIG_", "NPM_CONFIG_"];
+const RESERVED_COMMAND_VARIABLE_PREFIXES = ["LD_", "DYLD_", "PAIRIDAEZA_", "GIT_CONFIG_", "NPM_CONFIG_"];
 /** Why a variable name cannot be exported, or undefined when it can (bot-secrets.ts:144). */
 export function commandVariableProblem(variable: string): "invalid" | "reserved" | undefined {
   if (!/^[A-Z_][A-Z0-9_]{0,63}$/u.test(variable)) return "invalid";
@@ -376,31 +361,8 @@ export function originProblem(origin: string): string | undefined {
   return undefined;
 }
 
-// --- Titles, names and the list's line (vault-items.ts server side, contracts vault-items.ts:74-111) ---
+// --- The list's line (contracts vault-items.ts:74-111) ---
 
-/** The title an item shows: the one its owner gave, or one read from the item itself (adapters vault-items.ts:180). */
-export function vaultItemTitle(row: { name: string; origin: string; title: string }, preview: VaultItem["preview"]): string {
-  if (row.title) return row.title;
-  if (preview?.card) return cardTitle(preview.card);
-  if (preview?.contact?.name) return preview.contact.name;
-  if (URL.canParse(row.origin)) return new URL(row.origin).host.replace(/^www\./u, "");
-  return row.name;
-}
-/** A free handle for a new item, from its title: "Home" becomes home, a second "Home" home-2 (adapters vault-items.ts:268). */
-export function newVaultItemName(taken: readonly string[], base: string, kind: string): string {
-  const slug = base
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^[^a-z]+|-$/gu, "")
-    .slice(0, 56);
-  const stem = slug || kind;
-  if (!taken.includes(stem)) return stem;
-  for (let suffix = 2; ; suffix++) {
-    const candidate = `${stem}-${suffix}`;
-    if (!taken.includes(candidate)) return candidate;
-  }
-}
 /** The line under an item's title in a vault list (contracts vault-items.ts:74). */
 export function vaultItemSubtitle(item: VaultItem): string {
   if (!item.auth) return "";
@@ -437,15 +399,7 @@ export const initial = (text: string): string | undefined =>
 // --- Bots (i18n vault.ts, core vault.ts:44-114) ---
 
 export const vaultPolicyLabels: Record<VaultPolicy, string> = { allow: "Allow", ask: "Ask first", off: "Block" };
-export const vaultOwnSpaceNote = () =>
-  "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault.";
 const ownVaultText = () => "This Space keeps its own vault, so its bots can't use account items.";
-/** Said under an account item's bots: that this Space can't use it, or, where there are other Spaces, that a choice covers only this one's bots. */
-export function vaultBotsNote(space: { ownVault: boolean; otherSpaces: boolean }): string | undefined {
-  if (space.ownVault) return ownVaultText();
-  if (space.otherSpaces) return "This limits only this Space's bots. Your other Spaces choose for their own.";
-  return undefined;
-}
 /** What an item's details say of which bots may use it, or "" when every bot may. */
 export function vaultBotsLine(item: {
   blockable: boolean;
@@ -495,63 +449,6 @@ export function vaultAccessControls(input: {
 /** Whether items can be limited to chosen bots: yes unless the saved ones show the server can't (core vault.ts:100). */
 export const vaultBotsChoosable = (items: readonly { allBots?: boolean | null }[] | null | undefined) =>
   !items?.length || items.some((item) => typeof item.allBots === "boolean");
-
-// --- Saving: what the server does with a put (adapters vault-items.ts) ---
-
-/** The item after a save, as the server lists it: a new item takes a free name and a title read from its value. */
-export function savedVaultItem(
-  items: readonly VaultItem[],
-  result: VaultEditorResult,
-  secrets: Record<string, VaultRevealed>,
-): { item: VaultItem; secret?: VaultRevealed } {
-  const { destination } = result;
-  const existing = destination.name ? items.find((item) => item.name === destination.name) : undefined;
-  const secret = result.secret ?? (existing ? secrets[existing.name] : undefined);
-  const preview: VaultItem["preview"] = (() => {
-    if (destination.auth.type === "card" && secret && "card" in secret) {
-      const { card } = secret;
-      return {
-        card: {
-          brand: cardBrand(card.number),
-          last4: card.number.slice(-4),
-          expMonth: card.expMonth,
-          expYear: card.expYear,
-          ...(card.name ? { name: card.name } : {}),
-          ...(card.billing ? { billing: card.billing } : {}),
-        },
-      };
-    }
-    if (destination.auth.type === "contact") return { contact: result.contact ?? existing?.preview?.contact ?? {} };
-    if (destination.auth.type === "login" && secret && "fields" in secret) {
-      const username = secret.fields.find((field) => !field.hidden)?.value;
-      return { ...(username ? { username } : {}), ...(secret.otp ? { otp: true as const } : {}) };
-    }
-    return undefined;
-  })();
-  const origin = destination.origin && URL.canParse(destination.origin) ? new URL(destination.origin).origin : destination.origin;
-  const title = result.title !== undefined ? result.title : (existing?.title ?? "");
-  const name =
-    destination.name ??
-    newVaultItemName(
-      items.map((item) => item.name),
-      title || vaultItemTitle({ name: "", title: "", origin }, preview),
-      vaultKind(destination.auth.type),
-    );
-  const limited = result.allBots === false;
-  const item: VaultItem = {
-    name,
-    origin,
-    auth: destination.auth,
-    title: vaultItemTitle({ name, title, origin }, preview),
-    note: result.note !== undefined ? result.note : (existing?.note ?? ""),
-    ...(preview ? { preview } : {}),
-    ...((result.policy ?? existing?.policy) ? { policy: result.policy ?? existing?.policy } : {}),
-    allBots: result.allBots !== undefined ? result.allBots : (existing?.allBots ?? true),
-    botIds: limited ? (result.botIds ?? []) : result.allBots === true ? [] : (existing?.botIds ?? []),
-    ...((result.alsoOn ?? existing?.alsoOn) ? { alsoOn: result.alsoOn ?? existing?.alsoOn } : {}),
-  };
-  return { item, ...(secret ? { secret } : {}) };
-}
 
 /** Relative money: "$12.50" (core spending.ts:formatMinorAmount). */
 export function formatMinorAmount(amount: number, currency: string): string {

@@ -1,6 +1,13 @@
+use std::io::Error as IoError;
+
 use bot_runtime::Error as RuntimeError;
+use getrandom::Error as RandomError;
+use jiff::Error as TimeError;
 use protocol::{Organization, Routine, Space, StoredBot};
+use reqwest::Error as HttpError;
+use serde_json::Error as JsonError;
 use uuid::{Error as UuidError, Uuid};
+use zip::result::ZipError;
 
 /// Application operation failure.
 #[derive(Debug, thiserror::Error)]
@@ -53,9 +60,66 @@ pub enum Error {
     /// The most active routines a bot may have.
     max: usize,
   },
+  /// The person already paired as many devices of this kind as a person may.
+  #[error("the device limit is reached")]
+  DeviceLimit {
+    /// The device is a phone, not a computer.
+    phone: bool,
+  },
   /// The routine's creator is no longer a member of its space, so it cannot be turned on.
   #[error("the routine's creator is no longer a member of its space")]
   CreatorNotMember,
+  /// The address already belongs to a member of the organization.
+  #[error("They are already a member")]
+  AlreadyMember,
+  /// The organization holds as many open invitations as it may.
+  #[error("Too many pending invitations; cancel some or wait for them to expire")]
+  InvitationLimit,
+  /// The invitation is unknown, expired, cancelled or used: one answer for all, so none can be told apart.
+  #[error("This invitation is invalid or has expired")]
+  InvitationNotFound,
+  /// The invitation was sent to another address than the caller's; the answer never names it.
+  #[error("Sign in with the email address this invitation was sent to")]
+  InvitationEmail,
+  /// An address outside the organization's allowed domains; the invitee never learns which those are.
+  #[error("{}", if *.invitee { "Your email domain is not allowed to join this organization" } else { "Only email addresses on this organization's allowed domains can be invited" })]
+  DomainNotAllowed {
+    /// The invitee is refused, not a manager inviting.
+    invitee: bool,
+  },
+  /// Not a plain domain, or one more than an organization may allow.
+  #[error("{}", if *.too_many { "Add at most 20 allowed domains" } else { "Enter a domain such as example.com" })]
+  InvalidDomain {
+    /// The organization already allows as many domains as it may.
+    too_many: bool,
+  },
+  /// The owner's role never changes, and the owner is never removed.
+  #[error("The organization's owner cannot be removed or given another role")]
+  OwnerUnchangeable,
+  /// A space's owner deletes it instead of leaving, and is never removed from it.
+  #[error("The space owner cannot leave or be removed; delete the space instead")]
+  SpaceOwner,
+  /// A space holds as many open invite links as it may.
+  #[error("Too many open invite links; wait for some to be used or expire")]
+  SpaceInviteLimit,
+  /// A space's policy keeps members who don't own it from creating bots.
+  #[error("Only this Space's owner can create bots here")]
+  BotCreationLocked,
+  /// A space's policy runs every bot on one model.
+  #[error("This Space's owner chose the model for every bot")]
+  ModelLocked,
+  /// The model chosen for every bot is not one the deployment runs for any member (rakazo `ModelNotLockableError`).
+  #[error("Choose a model everyone in this Space can use")]
+  ModelNotLockable,
+  /// A shared login names a bot that is not in its organization.
+  #[error("Choose active agents in this organization")]
+  SharedLoginAgents,
+  /// The bots allowed to use a shared login changed since the editor read them.
+  #[error("Agent access changed. Reopen Manage access and try again.")]
+  SharedLoginAccessChanged,
+  /// A shared login's site is not an HTTPS site on port 443 without credentials.
+  #[error("Enter an HTTPS site without credentials")]
+  SharedLoginOrigin,
   /// A run identifier is not a UUID.
   #[error("run identifier {id:?} is not a UUID")]
   InvalidRunId {
@@ -110,15 +174,131 @@ pub enum Error {
     /// The provider named.
     provider: String,
   },
+  /// A connection's provider did not list its models.
+  #[error("the provider did not list its models")]
+  ModelListing(#[source] RuntimeError),
   /// A new connection was saved without its key.
   #[error("a new connection needs its key")]
   MissingKey,
+  /// The connection is signed in to its provider and holds no key for what needs one.
+  #[error("the connection holds no key")]
+  NoKey,
+  /// The space uses the caller's account vault, so its own vault takes no items.
+  #[error("the space uses the account's vault")]
+  VaultNotInUse,
+  /// The vault holds as many items as a vault may.
+  #[error("credential limit reached")]
+  VaultFull,
+  /// The item can't be saved for its site with how it authenticates, or under its name.
+  #[error("invalid credential destination")]
+  InvalidVaultDestination,
+  /// A save would change where a saved item goes or how it authenticates.
+  #[error("remove the existing credential before changing its destination")]
+  VaultDestinationChanged,
+  /// Another command credential is exported as the same variable.
+  #[error("command variable already exported by {name}")]
+  VaultVariableTaken {
+    /// The other item's name.
+    name: String,
+  },
+  /// The item can't be used as asked: a contact takes no policy, only a login asks first or fills on other sites.
+  #[error("this item can't be used that way")]
+  VaultUnsupportedAccess,
+  /// A memory provider's settings or secrets are not what it takes.
+  #[error("invalid memory provider settings")]
+  InvalidMemorySettings,
+  /// A memory document was saved since the revision the save was made from.
+  #[error("the memory document changed")]
+  MemoryConflict,
+  /// The memory index can be edited, never deleted.
+  #[error("the memory index cannot be deleted")]
+  MemoryIndex,
+  /// A provider did not start or finish a sign-in.
+  #[error("the provider did not sign the person in")]
+  SignIn(#[source] RuntimeError),
+  /// The value pasted back from a sign-in page holds no code.
+  #[error("the pasted value holds no sign-in code")]
+  NoSignInCode,
+  /// The value pasted back from a sign-in page names another sign-in's state.
+  #[error("the pasted value belongs to another sign-in")]
+  SignInState,
   /// The question waits on another person's answer.
   #[error("the question waits on another person")]
   NotYours,
   /// The run cannot be run again: it did not fail, it is not a reply to people, it was already retried, or the chat moved on.
   #[error("the run cannot be retried")]
   NotRetryable,
+  /// No voice provider of that id is offered here.
+  #[error("unknown voice provider")]
+  UnknownVoiceProvider,
+  /// The connection form is not one the provider takes: a missing key, a malformed address or model id.
+  #[error("{message}")]
+  VoiceSetup {
+    /// What to fix, as the person reads it.
+    message: String,
+  },
+  /// The person has no connection to the provider the operation needs.
+  #[error("connect a voice provider first")]
+  VoiceNotConnected,
+  /// The provider takes no speech model.
+  #[error("this voice provider has no speech model")]
+  NoSpeechModel,
+  /// Nothing to speak with: no provider connected, or no voice chosen.
+  #[error("{}", if *.voice { "Pick a voice in Voice settings." } else { "Add a voice provider key in Voice settings to turn on speaking." })]
+  VoiceNotConfigured {
+    /// A provider is connected, but no voice is chosen.
+    voice: bool,
+  },
+  /// The provider refused the key, or the account behind it cannot pay for speech; the person fixes it with the provider.
+  #[error("{message}")]
+  VoiceAccount {
+    /// The provider's reason, as the person reads it.
+    message: String,
+    /// The provider rejected the key itself, rather than the account being out of credit.
+    rejected_key: bool,
+  },
+  /// The provider refused a request it could not serve, such as a voice the model lacks.
+  #[error("{message}")]
+  VoiceRefused {
+    /// The provider's reason, as the person reads it.
+    message: String,
+  },
+  /// The provider failed on its side or did not answer in time.
+  #[error("the voice service is not responding")]
+  VoiceUnavailable(#[source] Option<HttpError>),
+  /// The provider answered with audio or data that cannot be used.
+  #[error("{message}")]
+  VoiceAnswer {
+    /// What was wrong with it.
+    message: &'static str,
+  },
+  /// The server's own speech program failed.
+  #[error("macOS speech failed")]
+  VoiceSay(#[source] IoError),
+  /// A preference names a time zone this server cannot convert dates into.
+  #[error("unknown time zone {zone:?}")]
+  UnknownTimeZone {
+    /// The zone named.
+    zone: String,
+    /// Why it is unknown.
+    #[source]
+    source: TimeError,
+  },
+  /// The system's random number generator failed.
+  #[error("no random bytes could be drawn")]
+  Random(#[from] RandomError),
+  /// An account archive is not a zip, or lacks a file its manifest names.
+  #[error("the account archive cannot be read")]
+  Archive(#[source] Box<ZipError>),
+  /// An account archive's file could not be read or written.
+  #[error("the account archive's file cannot be read or written")]
+  ArchiveIo(#[source] IoError),
+  /// An account archive holds a manifest or record this server cannot read.
+  #[error("the account archive holds a malformed record")]
+  ArchiveRecord(#[source] JsonError),
+  /// An account archive is of another format or version.
+  #[error("the account archive is of another format or version")]
+  ArchiveFormat,
   /// A stored run failure this version does not know.
   #[error("unknown stored run value")]
   UnknownRunValue(#[source] bot_runtime::Error),
@@ -166,6 +346,13 @@ pub enum Error {
 /// Application operation result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+impl From<ZipError> for Error {
+  /// Boxed: a zip error is larger than every other failure, and each result carries the largest.
+  fn from(error: ZipError) -> Self {
+    Self::Archive(Box::new(error))
+  }
+}
+
 impl From<RuntimeError> for Error {
   /// The runtime's refusal as the engine's of the same name, and the engine's own failure back out of the runtime that carried it.
   fn from(error: RuntimeError) -> Self {
@@ -184,6 +371,11 @@ impl From<RuntimeError> for Error {
       RuntimeError::LeaseLost => Self::LeaseLost,
       RuntimeError::RoutineLimit { max } => Self::RoutineLimit { max },
       RuntimeError::CreatorNotMember => Self::CreatorNotMember,
+      RuntimeError::UnsupportedProvider { provider } => Self::UnsupportedProvider { provider },
+      RuntimeError::ModelListing { .. } => Self::ModelListing(error),
+      RuntimeError::SignIn { .. } => Self::SignIn(error),
+      RuntimeError::NoSignInCode => Self::NoSignInCode,
+      RuntimeError::SignInState => Self::SignInState,
       RuntimeError::ScheduleEmpty
       | RuntimeError::ScheduleZone { .. }
       | RuntimeError::ScheduleSeconds { .. }

@@ -12,6 +12,12 @@ const buttonVariants = {
   ghost: { box: "hover:bg-accent active:bg-accent", label: "text-foreground", tone: "foreground" },
   /** A destructive action that does not lead the screen: ghost, in the destructive color. */
   danger: { box: "hover:bg-accent active:bg-accent", label: "text-destructive", tone: "destructive" },
+  /** Neutral until hovered or pressed, so a page of rows isn't lined with red (rakazo button.tsx:21). */
+  "destructive-secondary": {
+    box: "bg-secondary hover:bg-destructive/10 active:bg-destructive/20",
+    label: "text-secondary-foreground group-hover:text-destructive",
+    tone: "secondary-foreground",
+  },
 } as const;
 
 /** A labeled button in one of the app's variants. */
@@ -27,15 +33,17 @@ export function TextButton(props: {
   loading?: boolean;
   /** The label while `loading`. */
   busyLabel?: string;
+  testID?: string;
 }) {
   const variant = () => buttonVariants[props.variant ?? "default"];
   return (
     <Button
+      testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled || props.loading}
       busy={props.loading}
       onPress={props.onPress}
-      class={`min-h-8 flex-row items-center justify-center gap-1.5 rounded-full px-4 py-1.5 disabled:opacity-40 ${variant().box}`}
+      class={`group min-h-8 flex-row items-center justify-center gap-1.5 rounded-full px-4 py-1.5 disabled:opacity-40 ${variant().box}`}
     >
       <If when={props.loading} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone={variant().tone} />}</If>}>
         <Spinner size={14} tone={variant().tone} />

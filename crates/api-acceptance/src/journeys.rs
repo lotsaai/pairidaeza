@@ -7,8 +7,9 @@ use std::{
 };
 
 use protocol::{
-  BotDefinition, Chat, ChatEventKind, CreateBot, CreateGroup, CreateRoutine, CreateSection, MessageBlock, MessagePage, MessageRole,
-  Organization, Routine, RoutineRun, RunActivity, RunRoutine, RunState, SaveBot, SaveRoutine, Section, SendMessage, StoredBot, TextBlock,
+  AccountModels, AskStatus, BotDefinition, Chat, ChatEventKind, ComputerSetup, CreateBot, CreateGroup, CreateRoutine, CreateSection,
+  MessageBlock, MessagePage, MessageRole, Organization, Routine, RoutineRun, RunActivity, RunRoutine, RunState, SaveBot, SaveRoutine,
+  Section, SendMessage, StoredBot, TextBlock, UserDeviceList,
 };
 use reqwest::Method;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -73,6 +74,8 @@ pub(crate) struct Session {
   pub(crate) space: String,
   /// The personal organization.
   pub(crate) org: String,
+  /// The account's model connections and roles as the Models store read them.
+  pub(crate) account: AccountModels,
   /// Each fixture document's revision and state, by name.
   documents: BTreeMap<String, (u64, Value)>,
 }
@@ -99,6 +102,12 @@ impl Session {
       .ok_or_else(|| no_such("default space", &personal.name))?;
     session.space = space.id.clone();
     session.org = personal.id.clone();
+    session.account = session.models(api).await?;
+    // The Approvals store reads the account's approval mode as the app opens (`loadApprovals`); the Models page shows it.
+    api.get::<Value>("/api/v1/me/approvals/mode").await?;
+    // The Computers settings section is offered by what these say (`loadComputer`), so the app reads them as it opens.
+    api.get::<ComputerSetup>("/api/v1/me/computers").await?;
+    api.get::<UserDeviceList>("/api/v1/me/devices").await?;
     session.runs(api).await?;
     api.follow(&format!("/api/v1/spaces/{}/activity/events", session.space)).await?;
     let now = now_ms();
@@ -122,6 +131,23 @@ impl Session {
     let recent: Vec<RunActivity> = api.get(&format!("/api/v1/spaces/{}/runs?filter=recent", self.space)).await?;
     runs.extend(recent);
     Ok(runs)
+  }
+
+  /// What the Models store reads as the app opens (`loadModels`): the catalog, the account's connections and roles, the models each
+  /// keyed provider lists from one of its connections, the media models, and the current space's organization's models.
+  pub(crate) async fn models(&self, api: &mut Api) -> Result<AccountModels> {
+    api.get::<Value>("/api/v1/models/catalog").await?;
+    let account: AccountModels = api.get("/api/v1/me/models").await?;
+    let mut listed = Vec::new();
+    for connection in &account.connections {
+      if connection.has_key && connection.provider != "openai-compatible" && !listed.contains(&connection.provider) {
+        listed.push(connection.provider.clone());
+        api.get::<Value>(&format!("/api/v1/me/models/{}/models", connection.id)).await?;
+      }
+    }
+    api.get::<Value>("/api/v1/me/models/media").await?;
+    api.get::<Value>(&format!("/api/v1/organizations/{}/models", self.org)).await?;
+    Ok(account)
   }
 
   /// Only the workspace load's first read, as the test entry of the document stores does (app/testing/api-test-app.tsx).
@@ -198,15 +224,6 @@ impl Session {
 
   /// Saves `changes` to a fixture document under the revision the session holds, as the store does (app/src/lib/fixtures.ts).
   pub(crate) async fn save_document(&mut self, api: &mut Api, name: &str, changes: Value) -> Result<()> {
-    self.save(api, name, changes, false).await
-  }
-
-  /// Saves `changes` under a revision another device's save made stale: the API refuses it, and the store takes its revision.
-  pub(crate) async fn save_stale_document(&mut self, api: &mut Api, name: &str, changes: Value) -> Result<()> {
-    self.save(api, name, changes, true).await
-  }
-
-  async fn save(&mut self, api: &mut Api, name: &str, changes: Value, stale: bool) -> Result<()> {
     let revision = self
       .documents
       .get(name)
@@ -214,11 +231,7 @@ impl Session {
       .ok_or_else(|| no_such("document", name))?;
     let path = format!("/api/v1/data/documents/{name}");
     let request = json!({ "revision": revision, "changes": changes });
-    let body = if stale {
-      api.refused_write(Method::PATCH, &path, Some(&request), 409).await?
-    } else {
-      api.write(Method::PATCH, &path, Some(&request)).await?
-    };
+    let body = api.write(Method::PATCH, &path, Some(&request)).await?;
     let saved: Document = decode(&path, &body)?;
     self.documents.insert(name.to_owned(), (saved.revision, saved.state));
     Ok(())
@@ -425,15 +438,13 @@ pub(crate) async fn send_message(api: &mut Api, chat: &str, text: &str, reply_to
   Ok(message.id)
 }
 
-/// Waits on a chat's events for a bot's reply.
+/// Waits on a chat's events for a bot's reply: a bot's message, not the update of a question of its that was just answered.
 pub(crate) async fn bot_reply(api: &mut Api, events: &mut Stream) -> Result<()> {
   api
-    .until(
-      events,
-      "a bot's reply",
-      REPLY_WITHIN,
-      |event| matches!(&event.kind, ChatEventKind::Message { message } if message.role == MessageRole::Bot),
-    )
+    .until(events, "a bot's reply", REPLY_WITHIN, |event| {
+      matches!(&event.kind, ChatEventKind::Message { message } if message.role == MessageRole::Bot
+        && !message.blocks.iter().any(|block| matches!(block, MessageBlock::Ask(ask) if ask.status == Some(AskStatus::Answered))))
+    })
     .await
 }
 
@@ -531,7 +542,8 @@ pub(crate) fn keystrokes(text: &str) -> impl Iterator<Item = &str> {
     .filter_map(|(at, c)| at.checked_add(c.len_utf8()).and_then(|end| text.get(..end)))
 }
 
-fn decode<T: DeserializeOwned>(path: &str, body: &str) -> Result<T> {
+/// The answer `body` of the request to `path`, decoded.
+pub(crate) fn decode<T: DeserializeOwned>(path: &str, body: &str) -> Result<T> {
   serde_json::from_str(body).map_err(|source| Error::Decode {
     path: path.to_owned(),
     source,
