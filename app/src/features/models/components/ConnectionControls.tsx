@@ -34,7 +34,7 @@ import {
   zeroDataRetention,
 } from "../state";
 
-/** A connection's sign-in or key controls (rakazo connection-controls.tsx `ConnectionControls`). */
+/** A connection's sign-in or key controls. */
 export function ConnectionControls() {
   const { copied, copy } = useCopyText();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.

@@ -11,8 +11,9 @@ use std::{
 };
 
 use bot_runtime::{
-  Access, BotId, BotMessage, Claimed, Error, EventKind, Host, LockedThread, MessageId, MessageStore, ModelUsage, NewRun, Page, Result, Run,
-  RunFailure, RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId, TranscriptEntry, Work, WorkerId,
+  Access, BotId, BotMessage, Claimed, ConnectionId, Error, EventKind, HeldModel, Host, LockedThread, MessageId, MessageStore, ModelStart,
+  ModelUsage, NewRun, Page, Result, Run, RunFailure, RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId,
+  TranscriptEntry, Work, WorkerId,
 };
 use futures_util::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
@@ -21,7 +22,7 @@ use uuid::Uuid;
 
 use crate::{
   conversations::StoreOf,
-  provider::Connections,
+  provider::{Connections, OPENAI_COMPATIBLE, Providers},
   rules,
   run::Run as ModelRun,
   runtime::RigRuntime,
@@ -30,6 +31,15 @@ use crate::{
   turn::{Reply, RunEnd, RunEvent, RunInput, RunRequest, RunStream},
   wire::{Hosted, Said},
 };
+
+/// A model a turn is about to call, as its run announced it.
+struct Calling {
+  provider: String,
+  model: String,
+  thinking: Option<ThinkingLevel>,
+  connection: Option<ConnectionId>,
+  backup: bool,
+}
 
 /// How long a claim holds a run before another worker may take it over; the turn's heartbeat and every write renew it.
 const LEASE: Duration = Duration::from_secs(300);
@@ -179,10 +189,23 @@ impl<H: Host> RigRuntime<H> {
     Self::renew(&session, run).await
   }
 
-  /// Records, under the run's fence, the model its turn calls and how hard it thinks.
-  async fn record_model(&self, run: &Claimed, provider: &str, model: &str, thinking: Option<ThinkingLevel>) -> Result<()> {
+  /// Records, under the run's fence, the model its turn calls, how hard it thinks, the person's connection it calls it on and whether
+  /// the turn moved to it from the model it started on; a resumed turn runs on the backup it had moved to.
+  async fn record_model(&self, run: &Claimed, calling: Calling) -> Result<()> {
+    let backup = calling.backup || matches!(run.model, Some(HeldModel::Resumed { .. }));
     let session = self.host.session().await.hosted()?;
-    if session.record_model(&run.run, provider, model, thinking).await.hosted()? {
+    if session
+      .record_model(
+        &run.run,
+        &calling.provider,
+        &calling.model,
+        calling.thinking,
+        calling.connection,
+        backup,
+      )
+      .await
+      .hosted()?
+    {
       Ok(())
     } else {
       Err(Error::LeaseLost)
@@ -318,6 +341,7 @@ impl<H: Host> RigRuntime<H> {
       may_stay_silent: false,
       retry_of: None,
       fired: None,
+      pin: None,
     };
     if Self::queue(store, &next).await? {
       store.assign_held(next.run.id(), thread, bot, &held.person).await.hosted()?;
@@ -389,8 +413,9 @@ impl<H: Host> RigRuntime<H> {
     Ok(true)
   }
 
-  /// Runs a claimed run's turn: rechecks that its person still reaches the thread, gathers what the bot reads and the models it may
-  /// call, runs the bot, and passes what happens on to its chat, keeping the lease alive meanwhile.
+  /// Runs a claimed run's turn: rechecks that its person still reaches the thread, gathers what the bot reads and the model its
+  /// person's settings select for it, with the models that take over when it fails, runs the bot, and passes what happens on to its
+  /// chat, keeping the lease alive meanwhile. A run nothing it may call can start on fails before its turn.
   async fn turn(&self, run: &Claimed) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     let caller = session.caller(&run.person).await.hosted()?.ok_or(Error::NotFound)?;
@@ -400,13 +425,21 @@ impl<H: Host> RigRuntime<H> {
       return self.cancel_claimed(run).await;
     }
     let bot = session.bot(&caller, run.run.bot()).await.hosted()?.ok_or(Error::NotFound)?;
-    let mut models = session
-      .models(&run.person, &run.space, bot.definition.model.as_ref())
-      .await
-      .hosted()?;
-    for model in &mut models {
-      model.thinking = bot.definition.thinking_level.or(model.thinking);
-    }
+    let models = match session.models(&run.person, &run.space, &bot, run.model.as_ref()).await.hosted()? {
+      ModelStart::Ready { model, backups, held } => {
+        // A pinned or locked model must be one the catalog knows or its connection saved;
+        // an OpenAI-compatible connection's own list decides for it.
+        if held && model.provider != OPENAI_COMPATIBLE && !model.own_model && Providers::facts(&model.provider, &model.model).is_none() {
+          drop(session);
+          return self.fail(run, RunFailure::UnknownModel).await;
+        }
+        [model].into_iter().chain(backups).collect()
+      }
+      ModelStart::Refused(failure) => {
+        drop(session);
+        return self.fail(run, failure).await;
+      }
+    };
     // A routine's turn takes no message held for its bot; those wait for a run of their own.
     if run.trigger != RunTrigger::Routine {
       session.take_held(&run.run).await.hosted()?;
@@ -447,7 +480,7 @@ impl<H: Host> RigRuntime<H> {
     };
     let model_run = ModelRun::new(request, connections);
     // A conversational turn may schedule work; a routine's run does not schedule itself again, and an introduction first learns
-    // what the bot is for, as in the reference product.
+    // what the bot is for.
     let model_run = if rules::is_conversational(run.trigger) {
       model_run.with_tools(ScheduleTools::new(self.clone(), caller, *run.run.bot(), *thread))
     } else {
@@ -478,7 +511,22 @@ impl<H: Host> RigRuntime<H> {
         event = events.next() => event,
       };
       match event {
-        Some(RunEvent::Calling { provider, model, thinking }) => self.record_model(run, &provider, &model, thinking).await?,
+        Some(RunEvent::Calling {
+          provider,
+          model,
+          thinking,
+          connection,
+          backup,
+        }) => {
+          let calling = Calling {
+            provider,
+            model,
+            thinking,
+            connection,
+            backup,
+          };
+          self.record_model(run, calling).await?;
+        }
         Some(RunEvent::Used(usage)) => self.record_usage(run, &usage).await?,
         Some(RunEvent::Thinking) => self.thinking(run).await?,
         Some(RunEvent::Text(text)) => progress.grow(&text).await?,

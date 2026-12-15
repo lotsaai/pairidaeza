@@ -1,4 +1,4 @@
-import { cleanup, type InitializedResource, openUrl, resource, signal } from "nsh";
+import { cleanup, effect, type InitializedResource, openUrl, resource, signal, untracked } from "nsh";
 import {
   type Bootstrap,
   type ExportToken,
@@ -106,23 +106,23 @@ export async function deleteSpace(id: string): Promise<void> {
   refreshWorkspace();
 }
 
-/** The space's people as the reader sees them (rakazo `spaces.members.list`). */
+/** The space's people as the reader sees them. */
 export const readMembers = async (id: string, abort?: AbortSignal): Promise<SpaceMembers> =>
   SpaceDecoder.members(await answer(`${spaceApi(id)}/members`, "GET", undefined, abort));
 
-/** Adds someone already in the space's organization (rakazo `spaces.members.add`). */
+/** Adds someone already in the space's organization. */
 export async function addMember(id: string, userId: string): Promise<void> {
   await answer(`${spaceApi(id)}/members`, "POST", { userId });
   spacesRead()?.refetch();
 }
 
-/** Removes someone from the space (rakazo `spaces.members.remove`). */
+/** Removes someone from the space. */
 export async function removeMember(id: string, userId: string): Promise<void> {
   await answer(`${spaceApi(id)}/members/${encodeURIComponent(userId)}`, "DELETE");
   spacesRead()?.refetch();
 }
 
-/** The user leaves a space and lands in the one the server names (rakazo `spaces.members.leave`). */
+/** The user leaves a space and lands in the one the server names. */
 export async function leaveSpace(id: string): Promise<LeftSpace> {
   const left = SpaceDecoder.left(await answer(`${spaceApi(id)}/leave`, "POST"));
   setCurrentSpace(left.activeSpaceId);
@@ -130,26 +130,43 @@ export async function leaveSpace(id: string): Promise<LeftSpace> {
   return left;
 }
 
-/** A new single-use link into the space (rakazo `spaces.invites.create`). */
+/** A new single-use link into the space. */
 export const createInvite = async (id: string, email?: string): Promise<SpaceInviteLink> =>
   SpaceDecoder.inviteLink(await answer(`${spaceApi(id)}/invites`, "POST", email === undefined ? {} : { email }));
 
-/** Every unused link stops working (rakazo `spaces.invites.cancel`). */
+/** Every unused link stops working. */
 export async function cancelInvites(id: string): Promise<void> {
   await answer(`${spaceApi(id)}/invites`, "DELETE");
 }
 
-/** The space's policy (rakazo `spacePolicy.get`). */
-export const readPolicy = async (id: string, abort?: AbortSignal): Promise<SpacePolicyView> =>
-  SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "GET", undefined, abort));
+/** Each space's policy as last read or saved, by space id: what the owner saves shows at once where members' limits are read. */
+const policies = signal<ReadonlyMap<string, SpacePolicyView>>(new Map());
+const keepPolicy = (id: string, view: SpacePolicyView) => {
+  policies.update((all) => new Map([...all, [id, view]]));
+  return view;
+};
 
-/** Replaces the space's whole policy (rakazo `spacePolicy.save`). */
+/** The space's policy. */
+export const readPolicy = async (id: string, abort?: AbortSignal): Promise<SpacePolicyView> =>
+  keepPolicy(id, SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "GET", undefined, abort)));
+
+/** Replaces the space's whole policy. */
 export const savePolicy = async (
   id: string,
   policy: { model: { provider: string; modelId: string } | null; membersCreateBots: boolean; allowedTools: string[] | null },
-): Promise<SpacePolicyView> => SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "PUT", policy));
+): Promise<SpacePolicyView> => keepPolicy(id, SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "PUT", policy)));
 
-/** The account settings a space can replace with its own for the reader (rakazo `SpaceSetting`). */
+/** The model a space's policy runs every bot on, for everyone in it, its owners too: the policy of the space `spaceId` names is read while the calling component lives; null while none
+ * is set, the policy is unread or its read failed. */
+export function useSpaceModelLock(spaceId: () => string | undefined): () => { provider: string; modelId: string } | null {
+  effect(() => {
+    const id = spaceId();
+    if (id) void untracked(() => readPolicy(id)).catch(() => {});
+  });
+  return () => policies().get(spaceId() ?? "")?.model ?? null;
+}
+
+/** The account settings a space can replace with its own for the reader. */
 export type SpaceSetting = "models" | "voice" | "confirmations" | "credentials";
 const overridePath: Record<SpaceSetting, string> = {
   models: "models",
@@ -158,19 +175,20 @@ const overridePath: Record<SpaceSetting, string> = {
   credentials: "vault",
 };
 
-/** Which settings the space has its own copy of for the reader (rakazo `spaceSettings.overrides`). */
+/** Which settings the space has its own copy of for the reader. The models route answers the space's
+ * own roles with the flag; the others answer only the flag. */
 export async function readOverrides(id: string, abort?: AbortSignal): Promise<SpaceSetting[]> {
   const settings = Object.keys(overridePath) as SpaceSetting[];
   const states = await Promise.all(
-    settings.map(
-      async (setting) =>
-        SpaceDecoder.overrideState(await answer(`${spaceApi(id)}/${overridePath[setting]}`, "GET", undefined, abort)).overridden,
-    ),
+    settings.map(async (setting) => {
+      const text = await answer(`${spaceApi(id)}/${overridePath[setting]}`, "GET", undefined, abort);
+      return setting === "models" ? SpaceDecoder.models(text).overridden : SpaceDecoder.overrideState(text).overridden;
+    }),
   );
   return settings.filter((_, index) => states[index]);
 }
 
-/** Starts or ends the space's own copy of one setting (rakazo `spaceSettings.setOverride`). */
+/** Starts or ends the space's own copy of one setting. */
 export async function setOverride(id: string, setting: SpaceSetting, enabled: boolean): Promise<void> {
   await answer(`${spaceApi(id)}/${overridePath[setting]}`, "PUT", { overridden: enabled });
 }

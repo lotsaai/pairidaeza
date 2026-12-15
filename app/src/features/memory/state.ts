@@ -3,7 +3,7 @@ import { AccountDecoder, type MemoryConfig, MemoryDecoder, type MemoryDoc, type 
 import { apiUrl, RequestError } from "../../lib/auth";
 import { answer } from "../../lib/requests";
 
-/** The memory provider of the account, or of space `space` when given (rakazo `memory.*Provider` with scope "account" or "space"). */
+/** The memory provider of the account, or of space `space` when given. */
 const provider = (space?: string) => (space ? `/api/v1/spaces/${encodeURIComponent(space)}/memory/provider` : "/api/v1/me/memory/provider");
 const spaceMemory = (space: string) => `/api/v1/spaces/${encodeURIComponent(space)}/memory`;
 const document = (space: string, id: string) => `${spaceMemory(space)}/${encodeURIComponent(id)}`;
@@ -46,7 +46,7 @@ export async function disconnect(space?: string): Promise<void> {
   await answer(provider(space), "DELETE");
 }
 
-/** A space's shared memory documents (rakazo `memory.list` with scope "user"). */
+/** A space's shared memory documents. */
 export async function readDocs(space: string, abort?: AbortSignal): Promise<MemoryDoc[]> {
   return MemoryDecoder.docs(await answer(spaceMemory(space), "GET", undefined, abort));
 }

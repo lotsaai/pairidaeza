@@ -7,16 +7,16 @@ use validator::Validate;
 
 use crate::AvatarSet;
 
-/// The most characters a person's name has (rakazo `GeneralSettingsPanels`, `maxLength={80}`).
+/// The most characters a person's name has.
 pub const PROFILE_NAME_MAX: u64 = 80;
 
-/// The most characters an API key's name has (rakazo `API_KEY_NAME_LIMIT`).
+/// The most characters an API key's name has.
 pub const API_KEY_NAME_MAX: u64 = 64;
 
 /// A site as trusted: a lowercase host name, with its port when it has one.
 static SITE: Lazy<Regex> = lazy_regex!(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$");
 
-/// A time zone's IANA name, such as `Pacific/Auckland`: never a fixed offset (rakazo `isValidTimeZone`).
+/// A time zone's IANA name, such as `Pacific/Auckland`: never a fixed offset.
 static TIME_ZONE: Lazy<Regex> = lazy_regex!(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+)*$");
 
 /// The person's name and email, as the app shows them.
@@ -67,7 +67,7 @@ pub enum SidebarDensity {
   Compact,
 }
 
-/// An app language (rakazo `AppLocaleSchema`).
+/// An app language.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 pub enum AppLocale {
   /// English.
@@ -167,7 +167,7 @@ pub struct Preferences {
   pub labs: Vec<LabFeature>,
 }
 
-/// A finished feature each person opts into from Settings > Labs (rakazo `LAB_FEATURES`).
+/// A finished feature each person opts into from Settings > Labs.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LabFeature {
@@ -335,7 +335,7 @@ pub struct ImportedSpace {
   pub name: String,
 }
 
-/// What an import made (rakazo `AccountImportResult`).
+/// What an import made.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportResult {

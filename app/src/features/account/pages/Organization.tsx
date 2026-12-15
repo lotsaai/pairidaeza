@@ -1,5 +1,4 @@
-// Settings > Organization: rakazo's `OrganizationSettingsPanel` and `OrganizationOptionsMenu`
-// (apps/web/src/pages/settings/OrganizationSettingsPanel.tsx).
+// Settings > Organization and its options menu.
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { AppMenu } from "../../../components/AppMenu";
 import { AuditLog } from "../components/AuditLog";
@@ -36,10 +35,10 @@ const deleteError = signal<string | null>(null);
 
 const activeOrg = () => allOrganizations().find((o) => o.id === activeOrganization());
 
-/** The owner and admins invite people, change their roles and remove them (rakazo's `canManageOrganizationMembers`, packages/core/src/account/organizations.ts:51). */
+/** The owner and admins invite people, change their roles and remove them. */
 const canManageMembers = (organization: OrganizationRecord) => organization.role === "owner" || organization.role === "admin";
 
-/** Its owner can delete it while nobody else belongs to it; their personal organization stays, so they always land in one (organizations.ts:39). */
+/** Its owner can delete it while nobody else belongs to it; their personal organization stays, so they always land in one. */
 const canDelete = (organization: OrganizationRecord) =>
   organization.role === "owner" && !organization.isPersonal && organization.memberCount === 1;
 
@@ -164,7 +163,7 @@ function Main(props: { organization: OrganizationRecord }) {
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettings() {
-  // Leaving the section shows its main page when it opens again (SettingsOverlay.tsx:195-197).
+  // Leaving the section shows its main page when it opens again.
   cleanup(() => {
     page.set("main");
     draft.set(null);

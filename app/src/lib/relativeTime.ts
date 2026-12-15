@@ -1,6 +1,6 @@
 import { locale } from "nsh";
 
-/** "5m ago" for the last week, then a short date in the app's locale (rakazo's `formatRelativeTime`). */
+/** "5m ago" for the last week, then a short date in the app's locale. */
 export function formatRelativeTime(iso: string, now = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";

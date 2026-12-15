@@ -131,6 +131,13 @@ RETURNING o.space_id;
 DELETE FROM space_model_role_choices c WHERE c.space_id = sqlc.arg(space_id) AND c.user_id = sqlc.arg(user_id)
 RETURNING c.position;
 
+-- Copies a member's account-wide choices into one space, so the space starts its own models where the account is.
+-- name: CopyAccountChoicesToSpace :many
+INSERT INTO space_model_role_choices (space_id, user_id, role, position, provider, model_id, thinking_level, credential_id)
+SELECT sqlc.arg(space_id), a.user_id, a.role, a.position, a.provider, a.model_id, a.thinking_level, a.credential_id
+FROM model_role_choices a WHERE a.user_id = sqlc.arg(user_id)
+RETURNING position;
+
 -- Forgets a member's choices for a role in one space, before the new list is written.
 -- name: DeleteSpaceRoleChoices :many
 DELETE FROM space_model_role_choices WHERE space_id = sqlc.arg(space_id) AND user_id = sqlc.arg(user_id) AND role = sqlc.arg(role)
@@ -142,3 +149,43 @@ INSERT INTO space_model_role_choices (space_id, user_id, role, position, provide
 VALUES (sqlc.arg(space_id), sqlc.arg(user_id), sqlc.arg(role), sqlc.arg(position)::int, sqlc.arg(provider), sqlc.arg(model_id),
   sqlc.narg(thinking_level), sqlc.narg(credential_id))
 RETURNING position;
+
+-- The role and position of each of a user's choices, in their account and in every space, that a connection of `provider` runs: those
+-- naming it, and, when it is the provider's last connection, those naming no connection.
+-- name: ListConnectionChoices :many
+SELECT a.role, a.position FROM model_role_choices a
+WHERE a.user_id = sqlc.arg(user_id) AND a.provider = sqlc.arg(provider)
+  AND (a.credential_id = sqlc.arg(credential_id)::uuid OR (sqlc.arg(last)::boolean AND a.credential_id IS NULL))
+UNION ALL
+SELECT s.role, s.position FROM space_model_role_choices s
+WHERE s.user_id = sqlc.arg(user_id) AND s.provider = sqlc.arg(provider)
+  AND (s.credential_id = sqlc.arg(credential_id)::uuid OR (sqlc.arg(last)::boolean AND s.credential_id IS NULL));
+
+-- Forgets a user's account-wide choices of `provider` that name no connection: they ran on the provider's last connection, which is
+-- being disconnected. Choices naming a connection go with it.
+-- name: DeleteUnnamedAccountChoices :many
+DELETE FROM model_role_choices a WHERE a.user_id = sqlc.arg(user_id) AND a.provider = sqlc.arg(provider) AND a.credential_id IS NULL
+RETURNING a.position;
+
+-- Forgets a user's choices of `provider` that name no connection in every space, as `DeleteUnnamedAccountChoices` does for the account.
+-- name: DeleteUnnamedSpaceChoices :many
+DELETE FROM space_model_role_choices s WHERE s.user_id = sqlc.arg(user_id) AND s.provider = sqlc.arg(provider) AND s.credential_id IS NULL
+RETURNING s.position;
+
+-- The names of the first three bots a user created that run their own model of `provider`, in spaces they still belong to, and how many
+-- there are.
+-- name: ListProviderBots :many
+SELECT (b.definition->>'name')::text AS name, count(*) OVER () AS total FROM bots b
+JOIN space_members m ON m.space_id = b.space_id AND m.user_id = b.created_by
+WHERE b.created_by = sqlc.arg(user_id) AND b.definition->'model'->>'provider' = sqlc.arg(provider)::text
+ORDER BY name
+LIMIT 3;
+
+-- The names of the first three active routines a user created that run on a model of `provider`, in spaces they still belong to, and
+-- how many there are.
+-- name: ListProviderRoutines :many
+SELECT r.name, count(*) OVER () AS total FROM routines r
+JOIN space_members m ON m.space_id = r.space_id AND m.user_id = r.created_by
+WHERE r.created_by = sqlc.arg(user_id) AND r.active AND r.model_provider = sqlc.arg(provider)::text
+ORDER BY r.name
+LIMIT 3;

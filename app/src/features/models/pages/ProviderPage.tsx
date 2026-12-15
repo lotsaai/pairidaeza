@@ -5,7 +5,7 @@ import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { SettingsListRow } from "../components/SettingsListRow";
 import { SEARCH_THRESHOLD } from "../state";
 
-/** One connection: its own settings, then the models that have settings of their own (rakazo provider-page.tsx). */
+/** One connection: its own settings, then the models that have settings of their own. */
 export function ProviderPage(props: {
   title: string;
   /** The connection's sign-in or key controls. */

@@ -7,8 +7,7 @@ import { apiUrl } from "../../../lib/auth";
 import { refreshWorkspace } from "../organizations";
 import { answer, errorText } from "../../../lib/requests";
 
-/** Export and import of the account's data as a zip (rakazo's `AccountDataSettings`,
- * apps/web/src/components/settings/AccountDataSettings.tsx:12-155). */
+/** Export and import of the account's data as a zip. */
 export function AccountDataSettings() {
   const pending = signal<"export" | "import" | null>(null);
 

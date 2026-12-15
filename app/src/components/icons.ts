@@ -34,6 +34,7 @@ import file from "../../assets/icons/file.svg";
 import folderInput from "../../assets/icons/folder-input.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
 import image from "../../assets/icons/image.svg";
+import imageOff from "../../assets/icons/image-off.svg";
 import info from "../../assets/icons/info.svg";
 import layers from "../../assets/icons/layers.svg";
 import layoutGrid from "../../assets/icons/layout-grid.svg";
@@ -136,6 +137,7 @@ export const icons = {
   "folder-input": folderInput,
   "folder-open": folderOpen,
   image,
+  "image-off": imageOff,
   info,
   layers,
   "layout-grid": layoutGrid,

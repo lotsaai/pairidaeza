@@ -19,7 +19,7 @@ pub use self::{
   messages::{BotMessage, MessageStore, PersonMessage, Quoted, TranscriptEntry, Writer},
   routines::RoutineStore,
   runs::{ActivityRun, BotRun, Claimed, FiredRoutine, MessageRun, ModelUsage, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
-  settings::{Credential, Member, ModelConnection, ProviderAccess, Settings},
+  settings::{Credential, HeldModel, Member, ModelConnection, ModelPin, ModelStart, ProviderAccess, Settings},
   steering::{Held, SteeringStore},
   threads::{LockedThread, ThreadStore},
 };

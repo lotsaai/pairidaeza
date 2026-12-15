@@ -12,7 +12,6 @@ test("computers say they are off on this server, check again, and say how to add
   await app.press("label:Settings >> role:button[Computers]");
   await app.waitFor("text:Computers are off on this server.");
   await app.waitFor("text:Sign in to the desktop app on a computer to let your bots use it.");
-  expect(app.shows("role:button[Setup help]")).toBe(true);
 
   await app.press("role:button[Check again]");
   await app.waitUntil(

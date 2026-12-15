@@ -6,8 +6,7 @@ import { TextButton } from "../../../components/TextButton";
 import { toast } from "../../../components/Toast";
 import { answer, errorText } from "../../../lib/requests";
 
-/** Sites the user chose to always open from chat links; shown only once there is one (rakazo's `TrustedLinkSitesSettings`,
- * apps/web/src/components/settings/TrustedLinkSitesSettings.tsx:9-50). */
+/** Sites the user chose to always open from chat links; shown only once there is one. */
 export function TrustedLinkSitesSettings() {
   const sites = resource(async ({ signal: abort }) =>
     AccountDecoder.trustedSites(await answer("/api/v1/me/trusted-sites", "GET", undefined, abort)),

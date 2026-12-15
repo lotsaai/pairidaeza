@@ -1,7 +1,7 @@
 import { type JSX, Text, View } from "nsh";
 import { Spinner } from "../../../components/Spinner";
 
-/** A paired device in Settings > Computer: its name with its status beside it on one line, then its control (rakazo's ComputerDeviceSettings row). */
+/** A paired device in Settings > Computer: its name with its status beside it on one line, then its control. */
 export function ComputerDeviceRow(props: { name: string; status: string; control: JSX.Element; first?: boolean; loading?: boolean }) {
   return (
     <View class={`gap-2 px-4 py-3 ${props.first ? "" : "border-t border-border"} ${props.loading ? "opacity-60" : ""}`}>

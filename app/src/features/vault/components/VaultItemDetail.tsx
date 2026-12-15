@@ -27,7 +27,7 @@ export const REVEAL_MS = 30_000;
 
 const MASK = "••••••••";
 
-/** One line of an item: its label, its value, and what can be done with the value (rakazo `DetailRow`). */
+/** One line of an item: its label, its value, and what can be done with the value. */
 type Row = {
   key: string;
   label: string;
@@ -67,7 +67,7 @@ function DetailRow(props: { row: Row; first: boolean; action?: JSX.Element }) {
 
 /**
  * One vault item, opened from the list in Settings' own panel: what it holds, with protected values masked until the owner
- * confirms it's them, and Edit and Remove (rakazo `VaultItemDetail`).
+ * confirms it's them, and Edit and Remove.
  */
 export function VaultItemDetail(props: {
   item: VaultItem;

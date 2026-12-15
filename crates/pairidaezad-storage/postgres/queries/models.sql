@@ -41,6 +41,13 @@ RETURNING connection_id;
 DELETE FROM organization_model_choices WHERE organization_id = sqlc.arg(organization_id) AND user_id = sqlc.arg(user_id)
 RETURNING connection_id;
 
+-- Makes a member run their own main model again in the organization of a space.
+-- name: DeleteSpaceOrganizationModelChoice :many
+DELETE FROM organization_model_choices ch
+USING spaces s
+WHERE s.id = sqlc.arg(space_id) AND ch.organization_id = s.organization_id AND ch.user_id = sqlc.arg(user_id)
+RETURNING ch.connection_id;
+
 -- The organization connection a member chose as their main model in the organization a space belongs to, with its sealed secret:
 -- what a run in that space calls in place of the member's own main model.
 -- name: GetSpaceOrganizationModel :one

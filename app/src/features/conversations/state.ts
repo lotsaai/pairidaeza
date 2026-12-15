@@ -11,7 +11,7 @@ import {
 } from "pairidaeza/native";
 import { allBots, botById, deleteBot, GROUP_MEMBER_MAX, isDeleting, updateBot } from "../bots";
 import { type Bot } from "../bots";
-import { RequestError, send } from "../../lib/auth";
+import { RequestError, refusedWith, send } from "../../lib/auth";
 import { newId } from "../../lib/id";
 import { changeChats, changeSections, chats as storedChats, sections } from "../../lib/sidebar";
 import { addMessage, forgetTranscripts, messagesOf, messagesPath, openTranscript, removeMessage } from "../../lib/transcripts";
@@ -358,7 +358,7 @@ async function post(chatId: string, message: ThreadMessage): Promise<ThreadMessa
   } catch {
     throw new RequestError("network");
   }
-  if (!response.ok) throw new RequestError("http", response.status);
+  if (!response.ok) throw await refusedWith(response);
   const saved = TranscriptDecoder.message(await response.text());
   addMessage(chatId, saved);
   return saved;
@@ -367,6 +367,11 @@ async function post(chatId: string, message: ThreadMessage): Promise<ThreadMessa
 // Per message, as data keyed by id (the transcript's rows are recycled): where a sent message is, and why a reaction or an unread
 // mark from it failed.
 const delivery = signal<Readonly<Record<string, "sending" | "failed">>>({});
+/** Per chat, the server's words for the last message it refused, shown over the message box. */
+const sendErrors = signal<Readonly<Record<string, string>>>({});
+/** Why the chat's last message was refused, when the server said (tracked where read). */
+export const sendErrorOf = (chatId: string): string | undefined => sendErrors()[chatId];
+export const dismissSendError = (chatId: string) => sendErrors.update((all) => without(all, chatId));
 const messageFailures = signal<Readonly<Record<string, { error: RequestError; action: { react: string } | { unread: true } }>>>({});
 
 /** Where a message is: on its way, saved, or not sent (tracked where read). */
@@ -383,10 +388,18 @@ async function deliver(chatId: string, message: ThreadMessage): Promise<ThreadMe
   try {
     saved = await post(chatId, message);
   } catch (error) {
-    delivery.update((all) => ({ ...all, [message.id]: "failed" }));
+    batch(() => {
+      delivery.update((all) => ({ ...all, [message.id]: "failed" }));
+      sendErrors.update((all) =>
+        error instanceof RequestError && error.reason ? { ...all, [chatId]: error.reason } : without(all, chatId),
+      );
+    });
     throw error;
   }
-  delivery.update((all) => without(all, message.id));
+  batch(() => {
+    delivery.update((all) => without(all, message.id));
+    dismissSendError(chatId);
+  });
   return saved;
 }
 

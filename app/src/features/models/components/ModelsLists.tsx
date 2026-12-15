@@ -1,8 +1,8 @@
 import { MenuRow } from "../../../components/MenuRow";
 import { approvalMode } from "../../approvals";
+import { currentSpaceId } from "../../spaces";
 import { MediaModelSettings } from "./MediaModelSettings";
 import { ModelError } from "./ModelError";
-import { ModelNotice } from "./ModelNotice";
 import { ModelRoleSettings } from "./ModelRoleSettings";
 import { PanelFrame } from "./PanelFrame";
 import { ProvidersSection } from "./ProvidersSection";
@@ -16,40 +16,42 @@ import {
   isFirstConnection,
   mainChoice,
   mainSeesImages,
-  notice,
+  modelSetup,
+  needsModel,
   openModel,
   openProvider,
   showComputer,
 } from "../state";
 
 const panelAt = (at: string) => (connectionAt() === at ? <PanelFrame /> : null);
+// The model members' bots follow in this space: the main choice, else what runs for them.
 const mainKey = () => {
   const choice = mainChoice();
-  return choice ? choiceKey(choice) : "";
+  return `${currentSpaceId()}:${choice ? choiceKey(choice) : `${modelSetup()?.defaultProvider ?? ""}:${modelSetup()?.defaultModel ?? ""}`}`;
 };
 
-/** The lists (ModelSettingsOverlay.tsx:365-465), with the reference's conditions; `space` edits that space's own roles. */
+/** The lists; `space` edits that space's own roles. */
 export function ModelsLists(props: { space?: boolean } = {}) {
+  const first = () => isFirstConnection(props.space);
   return (
     <>
       <ModelError message={error() && !connectionAt() ? error() : null} />
-      <ModelNotice message={!connectionAt() ? notice() : null} />
       <ModelRoleSettings
         modelRole="main"
         title="Main model"
-        hideHeading={isFirstConnection()}
-        defaultLabel={isFirstConnection() ? "Connect a model" : "Choose a model"}
+        hideHeading={first()}
+        defaultLabel={first() ? "Connect a model" : "Choose a model"}
         providers={addableProviders()}
         onManage={(id) => openProvider(id)}
         onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
         panel={panelAt("main")}
         thinking
-        // Waits for the main role so its first key is what was already saved.
-        headerAction={!isFirstConnection() ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
+        // Waits for what runs for the person, so its first key is what was already saved.
+        headerAction={modelSetup() && !needsModel() ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
         primaryMenuItems={showComputer() ? undefined : <MenuRow label="Computer-use model…" onSelect={() => computerOpened.set(true)} />}
       />
-      {/* The approval model only judges actions in Auto (ModelSettingsOverlay.tsx:410). */}
-      <If when={!isFirstConnection() && approvalMode() === "auto"}>
+      {/* The approval model only judges actions in Auto. */}
+      <If when={!first() && approvalMode() === "auto"}>
         <ModelRoleSettings
           modelRole="approval"
           title="Approval model"
@@ -60,7 +62,7 @@ export function ModelsLists(props: { space?: boolean } = {}) {
           panel={panelAt("approval")}
         />
       </If>
-      <If when={!isFirstConnection() && showComputer()}>
+      <If when={!first() && showComputer()}>
         <ModelRoleSettings
           modelRole="computer"
           title="Computer-use model"
@@ -71,11 +73,11 @@ export function ModelsLists(props: { space?: boolean } = {}) {
           panel={panelAt("computer")}
         />
       </If>
-      {/* No space has media models of its own here; Providers are the account's (ModelSettingsOverlay.tsx:454). */}
-      <If when={!isFirstConnection() && !props.space}>
+      {/* No space has media models of its own here; Providers are the account's. */}
+      <If when={!first() && !props.space}>
         <MediaModelSettings />
       </If>
-      <If when={!isFirstConnection() && !props.space}>
+      <If when={!first() && !props.space}>
         <ProvidersSection panel={panelAt("providers:add")} />
       </If>
     </>

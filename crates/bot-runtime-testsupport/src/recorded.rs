@@ -101,6 +101,8 @@ impl Recorded {
       base_url: Some(base_url),
       model: Self::setting("PAIRIDAEZA_TEST_MODEL"),
       credential: Credential::ApiKey(SecretString::from(key)),
+      connection: None,
+      own_model: false,
       thinking: None,
       max_tokens: None,
     }

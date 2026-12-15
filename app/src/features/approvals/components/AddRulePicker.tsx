@@ -4,12 +4,12 @@ import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { TextButton } from "../../../components/TextButton";
 
-/** A built-in tool a person can add a rule for (rakazo `ApprovalRuleChoice`). */
+/** A built-in tool a person can add a rule for. */
 export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
 
 const key = (choice: ApprovalRuleChoice) => `${choice.matchKind}:${choice.matchValue}`;
 
-/** A searchable list of the tools a rule can name, so nobody types a tool's name (rakazo `AddRulePicker`). */
+/** A searchable list of the tools a rule can name, so nobody types a tool's name. */
 export function AddRulePicker(props: { choices: ApprovalRuleChoice[]; disabled: boolean; onPick: (choice: ApprovalRuleChoice) => void }) {
   const open = signal(false);
   const query = signal("");

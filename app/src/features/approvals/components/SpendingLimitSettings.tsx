@@ -10,7 +10,6 @@ import { formatRelativeTime } from "../../../lib/relativeTime";
 import { answer, errorText } from "../../../lib/requests";
 import { formatMinorAmount } from "../../vault";
 
-// rakazo packages/contracts/src/billing/payments.ts:124, :132
 const SPENDING_CURRENCIES: SpendingCurrency[] = ["usd", "eur", "gbp", "ils"];
 const MAX_SPENDING_LIMIT = 100_000_000;
 const MAX_AMOUNT = 2_147_483_647;
@@ -24,7 +23,6 @@ const periods: { value: SpendingPeriod; title: string }[] = [
 ];
 const currencies = SPENDING_CURRENCIES.map((currency) => ({ value: currency, title: currency.toUpperCase() }));
 
-// rakazo packages/core/src/billing/spending.ts:68-100 (minorUnits, parseLimitInput)
 const GROUPED = /^(\d{1,3}(?:([.,\s])\d{3})(?:\2\d{3})*)(?:([.,])(\d{1,2}))?$/u;
 const PLAIN = /^(?=[.,]?\d)(\d*)(?:[.,](\d{1,2}))?$/u;
 function minorUnits(number: string): number | null {
@@ -89,7 +87,7 @@ function RecentPayments(props: { payments: SpendingPayment[] }) {
   );
 }
 
-/** The account's spending limit, once the user has a way to pay (rakazo `SpendingLimitSettings`). */
+/** The account's spending limit, once the user has a way to pay. */
 export function SpendingLimitSettings() {
   const status = resource(async ({ signal: abort }) =>
     ApprovalsDecoder.spending(await answer("/api/v1/me/spending-limit", "GET", undefined, abort)),

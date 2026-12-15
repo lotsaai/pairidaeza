@@ -1,7 +1,7 @@
 import { type JSX, Text, View } from "nsh";
 import { Icon } from "./Icon";
 
-/** A tinted message box whose icon carries the colour, so the text stays readable (rakazo `Notice`, tones `error` and `success`); `action`
+/** A tinted message box whose icon carries the colour, so the text stays readable; `action`
  * sits after the text. */
 export function Notice(props: { children: string; class?: string; tone?: "error" | "success"; action?: JSX.Element }) {
   const success = () => props.tone === "success";

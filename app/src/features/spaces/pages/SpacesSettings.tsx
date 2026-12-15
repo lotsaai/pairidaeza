@@ -1,6 +1,4 @@
-// Settings > Spaces and one space's page: rakazo's `SpacesSettingsPanel`, `SpaceSettingsPanel`, `SpaceMembersSettings`,
-// `SpacePolicySettings`, `SpaceSettingOverrides` and `ExportBotsDialog` (apps/web/src/pages/settings/, components/spaces/). Line
-// numbers below are those files'.
+// Settings > Spaces and one space's page: its members, policy, overrides and bot export.
 import { Clipboard, cleanup, effect, keymap, resource, Scroll, signal, Text, View } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import type { SpaceMember, SpaceMembers, SpacePolicyView } from "pairidaeza/native";
@@ -13,7 +11,6 @@ import { MenuDivider } from "../../../components/MenuDivider";
 import { MenuRow } from "../../../components/MenuRow";
 import { Notice } from "../../../components/Notice";
 import { SectionHeading } from "../../../components/SectionHeading";
-import { SelectField } from "../../../components/SelectField";
 import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsRow } from "../../../components/SettingsRow";
 import { SwitchRow } from "../../../components/SwitchRow";
@@ -25,7 +22,7 @@ import { accountDisplay, Badge, CopyTextFallback, PersonRow } from "../../accoun
 import { ApprovalsSettings } from "../../approvals";
 import { allBots } from "../../bots";
 import { disconnectMemoryProvider, MemoryProviderSettings, readMemoryProvider } from "../../memory";
-import { deploymentPrimary, SpaceModelsSettings } from "../../models";
+import { ChatModelPicker, chatModelChoices, modelOptionKey, parseModelOptionKey, SpaceModelsSettings } from "../../models";
 import { setSettingsBusy } from "../../settings";
 import { VaultSettings } from "../../vault";
 import { VoiceSettings } from "../../voice";
@@ -51,10 +48,10 @@ import {
   spaceById,
 } from "../state";
 
-/** The most bots one export holds (rakazo `RAKAZO_BOTS_EXPORT_MAX`). */
+/** The most bots one export holds. */
 const BOTS_EXPORT_MAX = 1000;
 
-/** Every space this person can open, each by name, even when there is only one (SpacesSettingsPanel.tsx:6-47). */
+/** Every space this person can open, each by name, even when there is only one. */
 function SpacesList() {
   return (
     <View testID="settings-spaces">
@@ -79,7 +76,7 @@ function SpacesList() {
   );
 }
 
-/** Who an address typed into the invite belongs to (rakazo core `spaceInvitee`, account/organizations.ts:72-90). */
+/** Who an address typed into the invite belongs to. */
 function spaceInvitee(
   list: SpaceMembers,
   email: string,
@@ -96,7 +93,7 @@ function spaceInvitee(
 
 type Confirm = { kind: "remove"; member: SpaceMember } | { kind: "leave" };
 
-/** The space's people; its owner invites, adds and removes, anyone else leaves (SpaceMembersSettings.tsx:33-344). */
+/** The space's people; its owner invites, adds and removes, anyone else leaves. */
 function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
   const members = resource(({ signal: abort }) => readMembers(props.space.id, abort));
   const email = signal<string | null>(null);
@@ -148,7 +145,7 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
         async () => {
           const sent = await createInvite(props.space.id, typed.trim());
           email.set(null);
-          // Nothing sends email here, so the link is shared by hand (SpaceMembersSettings.tsx:98-104).
+          // Nothing sends email here, so the link is shared by hand.
           await copyLink(sent.url);
         },
         "Could not invite",
@@ -387,8 +384,7 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
   );
 }
 
-/** The limits the owner sets for everyone: shown to owners once someone else belongs, or while a limit is set
- * (SpacePolicySettings.tsx:11-102, core model-providers.ts:518-562). */
+/** The limits the owner sets for everyone: shown to owners once someone else belongs, or while a limit is set. */
 function SpacePolicySettings(props: { spaceId: string; memberCount: number }) {
   const view = resource(({ signal: abort }) => readPolicy(props.spaceId, abort));
   const saving = signal(false);
@@ -408,11 +404,11 @@ function SpacePolicySettings(props: { spaceId: string; memberCount: number }) {
   }
   const shown = (current: SpacePolicyView) =>
     current.canEdit && (current.model !== null || !current.membersCreateBots || current.allowedTools !== null || props.memberCount >= 2);
-  // The models every member can run without a connection of their own: the deployment's default here (core `spaceModelChoices`).
-  const firstModel = () => {
-    const deployment = deploymentPrimary();
-    return deployment ? { provider: deployment.provider, modelId: deployment.modelId } : null;
-  };
+  // The models every member's bots can run without a connection of their own:
+  // the catalog's managed entries, then the locked model. An entry is managed only for a provider the deployment's hosted credits fund:
+  // the deployment's provider is passed as hosted only with model credits on, not for the admin or env default alone. This server has no credits, so only the locked model is
+  // offered and a space with no lock cannot set one.
+  const modelKey = (current: SpacePolicyView) => (current.model ? modelOptionKey(current.model.provider, current.model.modelId) : "");
   const policyOf = (current: SpacePolicyView) => ({
     model: current.model ?? null,
     membersCreateBots: current.membersCreateBots,
@@ -423,34 +419,27 @@ function SpacePolicySettings(props: { spaceId: string; memberCount: number }) {
       {(current) => (
         <View testID="space-policy">
           <SettingsGroup title="Policies">
-            <View class="px-4 py-3">
+            <View class="px-4 py-3" testID="space-policy-model">
               <SwitchRow
                 label="Same model for every bot"
                 checked={current().model !== null}
-                disabled={saving() || (current().model === null && !firstModel())}
-                onChange={(on) => void save({ ...policyOf(current()), model: on ? firstModel() : null })}
+                disabled={saving() || current().model === null}
+                onChange={(on) => {
+                  if (!on) void save({ ...policyOf(current()), model: null });
+                }}
               />
               <If when={current().model}>
-                {(model) => (
-                  <View class="pt-3">
-                    <SelectField
-                      label="Model"
-                      value={`${model().provider}:${model().modelId}`}
-                      disabled={saving()}
-                      items={[
-                        { value: `${model().provider}:${model().modelId}`, title: model().modelId },
-                        ...(firstModel() &&
-                        `${firstModel()?.provider}:${firstModel()?.modelId}` !== `${model().provider}:${model().modelId}`
-                          ? [{ value: `${firstModel()?.provider}:${firstModel()?.modelId}`, title: firstModel()?.modelId ?? "" }]
-                          : []),
-                      ]}
-                      onChange={(key) => {
-                        const picked = firstModel();
-                        if (picked && key === `${picked.provider}:${picked.modelId}`) void save({ ...policyOf(current()), model: picked });
-                      }}
-                    />
-                  </View>
-                )}
+                <View class="pt-3">
+                  <ChatModelPicker
+                    choices={chatModelChoices([], modelKey(current()))}
+                    value={modelKey(current())}
+                    disabled={saving()}
+                    onChange={(key) => {
+                      const picked = parseModelOptionKey(key);
+                      if (picked) void save({ ...policyOf(current()), model: { provider: picked.provider, modelId: picked.modelId } });
+                    }}
+                  />
+                </View>
               </If>
             </View>
             <View class="border-t border-border px-4 py-3">
@@ -507,7 +496,7 @@ const OVERRIDES: { id: SpaceSetting; label: string; resetConfirmation?: string }
   { id: "credentials", label: "Vault", resetConfirmation: "Delete this Space's credentials?" },
 ];
 
-/** Account settings the space follows until the member customizes them here (SpaceSettingOverrides.tsx:25-226). */
+/** Account settings the space follows until the member customizes them here. */
 function SpaceSettingOverrides(props: {
   spaceId: string;
   hideUntilCustomized: boolean;
@@ -615,7 +604,7 @@ function SpaceSettingOverrides(props: {
                   </View>
                 )}
               </Each>
-              {/* The memory provider is the whole Space's, so only its owner customizes it (SpaceSettingOverrides.tsx:232-305). */}
+              {/* The memory provider is the whole Space's, so only its owner customizes it. */}
               <If when={memory && memory() !== undefined}>
                 <View testID="space-setting-memory">
                   <SettingsRow
@@ -680,8 +669,7 @@ function SpaceSettingOverrides(props: {
   );
 }
 
-/** The space's bots, all ticked, saved by the server as one zip; a group ticks or unticks its bots in one step
- * (ExportBotsDialog.tsx:16-139). */
+/** The space's bots, all ticked, saved by the server as one zip; a group ticks or unticks its bots in one step. */
 function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
   const bots = () => allBots().filter((bot) => bot.spaceId === props.spaceId);
   const groups = () =>
@@ -755,7 +743,7 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
       onCancel={props.onClose}
       onConfirm={() => void run()}
     >
-      {/* The list scrolls in a box of its own, so Cancel and Export stay in view (ExportBotsDialog.tsx:119, max-h-80). */}
+      {/* The list scrolls in a box of its own, so Cancel and Export stay in view (max-h-80). */}
       <Scroll class="max-h-80" contentClass="gap-3" testID="export-bots">
         <If when={tooMany()}>
           <Text class="text-[13px] text-muted-foreground">{`Choose at most ${BOTS_EXPORT_MAX} bots at a time.`}</Text>
@@ -782,7 +770,7 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
 }
 
 /** One space's page: its name, members, policies, the account settings it customizes, its bots' export, and deletion for its
- * owner (SpaceSettingsPanel.tsx:20-160). */
+ * owner. */
 function SpacePage(props: { space: Space }) {
   const canRename = () => props.space.role === "owner";
   const canDelete = () => props.space.role === "owner" && !props.space.isDefault;
@@ -928,7 +916,7 @@ export function SpacesSettings() {
   );
 }
 
-/** The space page's header: its name, with Back to Spaces (SettingsOverlay.tsx:245-252, 361-371). */
+/** The space page's header: its name, with Back to Spaces. */
 export function spacesSubpage() {
   const space = settingsSpaceId() ? spaceById(settingsSpaceId() ?? "") : undefined;
   return space ? { title: space.name, back: () => settingsSpaceId.set(null) } : null;

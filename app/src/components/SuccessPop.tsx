@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Icon } from "./Icon";
 
-/** A green check with its label: the success beat after an action (rakazo's `SuccessPop`). */
+/** A green check with its label: the success beat after an action. */
 export function SuccessPop(props: { label: string }) {
   return (
     <View class="flex-row items-center gap-2">

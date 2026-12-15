@@ -25,7 +25,8 @@ test("voice lists its providers, refuses a server it cannot reach, and turns aut
   await app.waitFor("label:Transcription model");
   await app.type("label:Server URL", unreachable);
   await app.press("role:button[Connect]");
-  await app.waitFor("text:Could not connect this voice provider");
+  // The server's own words for the refusal (`errorText`): it names the server's origin.
+  await app.waitFor("text:Couldn't reach the speech server at http://127.0.0.1:9.");
   expect(sent(app, "PUT", "/api/v1/me/voice/providers/openai-compatible")).toEqual([
     { apiKey: "", baseUrl: unreachable, sttBaseUrl: "", sttApiKey: "" },
   ]);

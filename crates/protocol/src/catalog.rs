@@ -120,14 +120,20 @@ pub struct ModelCatalog {
   pub presets: Vec<CompatiblePreset>,
 }
 
-/// An OpenAI-compatible endpoint to list the models of: with the key given, else the key of the caller's connection named.
+/// A provider's models to list before a connection to it is saved: an OpenAI-compatible endpoint's, or with `provider` another
+/// provider's, with the key given, else the key of the caller's connection named.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[validate(schema(function = "probe_key_length", skip_on_field_errors = false))]
+#[validate(schema(function = "probe_checks", skip_on_field_errors = false))]
 pub struct ProbeModels {
-  /// The absolute `http` or `https` URL of the endpoint, at most 2048 characters.
+  /// The provider whose models to list, as the catalog names it; an OpenAI-compatible endpoint when absent. At most 64 characters.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(length(min = 1, max = 64))]
+  pub provider: Option<String>,
+  /// The absolute `http` or `https` URL of the endpoint, at most 2048 characters; required for an OpenAI-compatible endpoint.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
   #[validate(length(max = 2048), url, regex(path = *HTTP_URL))]
-  pub base_url: String,
+  pub base_url: Option<String>,
   /// The key to list with, at most 8192 characters. Never answered back.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub api_key: Option<String>,
@@ -137,17 +143,24 @@ pub struct ProbeModels {
   pub credential_id: Option<String>,
 }
 
-/// Checks the key's length without the derived validators, which copy the checked value into their error.
-fn probe_key_length(request: &ProbeModels) -> Result<(), ValidationError> {
-  match &request.api_key {
-    Some(key) if key.chars().count() > API_KEY_MAX => Err(ValidationError::new("api_key_length")),
-    _ => Ok(()),
+/// Checks the key's length without the derived validators, which copy the checked value into their error, and that a probe without a
+/// provider names the OpenAI-compatible endpoint's address it is listed at.
+fn probe_checks(request: &ProbeModels) -> Result<(), ValidationError> {
+  if let Some(key) = &request.api_key
+    && key.chars().count() > API_KEY_MAX
+  {
+    return Err(ValidationError::new("api_key_length"));
   }
+  if request.provider.is_none() && request.base_url.is_none() {
+    return Err(ValidationError::new("base_url_required"));
+  }
+  Ok(())
 }
 
 impl Debug for ProbeModels {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     f.debug_struct("ProbeModels")
+      .field("provider", &self.provider)
       .field("base_url", &self.base_url)
       .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
       .field("credential_id", &self.credential_id)
@@ -162,12 +175,23 @@ mod tests {
   #[test]
   fn a_probe_names_an_http_endpoint_and_hides_its_key() {
     let probe = |base_url: &str| ProbeModels {
-      base_url: base_url.into(),
+      provider: None,
+      base_url: Some(base_url.into()),
       api_key: Some("sk-secret".into()),
       credential_id: None,
     };
     probe("https://api.example.com/v1").validate().unwrap();
     assert!(probe("ftp://api.example.com").validate().is_err());
     assert!(!format!("{:?}", probe("https://api.example.com/v1")).contains("sk-secret"));
+    let unnamed = ProbeModels {
+      base_url: None,
+      ..probe("https://api.example.com/v1")
+    };
+    assert!(unnamed.validate().is_err());
+    let vendor = ProbeModels {
+      provider: Some("openrouter".into()),
+      ..unnamed
+    };
+    vendor.validate().unwrap();
   }
 }

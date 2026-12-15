@@ -367,7 +367,7 @@ impl Accounts {
   }
 
   /// Pairs the device `request` describes with the caller's account; the answer is the only place its token appears, as only its
-  /// hash is kept (rakazo `POST /api/devices/pair`).
+  /// hash is kept.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, a device limit error when they already paired as many devices of its kind

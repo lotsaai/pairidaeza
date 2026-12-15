@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use bot_runtime::{Bot, Message, ModelConnection, ModelUsage, RunFailure, ToolExchange};
+use bot_runtime::{Bot, ConnectionId, Message, ModelConnection, ModelUsage, RunFailure, ToolExchange};
 use futures_util::Stream;
 use protocol::{MessageBlock, RunTrigger, ThinkingLevel};
 
@@ -20,7 +20,7 @@ pub(crate) struct RunRequest {
   pub(crate) group: bool,
   /// What the bot reads.
   pub(crate) input: RunInput,
-  /// The models to call, in the order to try them.
+  /// The models to call, in the order to try them: the one the run starts on, then the ones that take over when it fails.
   pub(crate) models: Vec<ModelConnection>,
   /// Whether a reply that says nothing is not a failure.
   pub(crate) may_stay_silent: bool,
@@ -57,6 +57,10 @@ pub(crate) enum RunEvent {
     model: String,
     /// How hard the model thinks, when chosen.
     thinking: Option<ThinkingLevel>,
+    /// The person's connection it is called on, when it is one of theirs.
+    connection: Option<ConnectionId>,
+    /// Whether the run moved to it after the model before it failed.
+    backup: bool,
   },
   /// The model is thinking; sent once for each model called.
   Thinking,

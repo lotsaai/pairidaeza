@@ -1,4 +1,4 @@
-// Settings > Organization > Members: rakazo's `OrganizationMembersSettings` (apps/web/src/components/spaces/OrganizationMembersSettings.tsx).
+// Settings > Organization > Members.
 import { Clipboard, type JSX, signal, Text, View } from "nsh";
 import { type OrganizationInvitation, OrganizationDecoder, type OrganizationMember, type OrganizationMembers } from "pairidaeza/native";
 import { accountDisplay } from "../accountDisplay";
@@ -19,13 +19,13 @@ import { toast } from "../../../components/Toast";
 import { answer, errorText } from "../../../lib/requests";
 import { refreshOrganizations } from "../organizations";
 
-/** A change a manager asks for (OrganizationMembersSettings.tsx:34-37). */
+/** A change a manager asks for. */
 type Change =
   | { kind: "role"; member: OrganizationMember; role: "admin" | "member" }
   | { kind: "remove"; member: OrganizationMember }
   | { kind: "cancel"; invitation: OrganizationInvitation };
 
-/** The organization's people; null while the first read is under way (rakazo `organizationMembersQuery`). */
+/** The organization's people; null while the first read is under way. */
 const members = signal<OrganizationMembers | null>(null);
 /** Why the list could not load (shown in place of "Loading…"). */
 const membersError = signal<string | null>(null);

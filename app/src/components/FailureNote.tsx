@@ -23,6 +23,8 @@ export function FailureNote(props: {
   onDismiss: () => void;
   /** Runs the action again; without it there is no Try again. */
   onRetry?: () => void;
+  /** The one action that fixes the failure elsewhere, offered before Try again. */
+  action?: { label: string; onPress: () => void };
   class?: string;
 }) {
   return (
@@ -32,6 +34,9 @@ export function FailureNote(props: {
           <Text role="alert" class="shrink text-sm text-destructive">
             {message()}
           </Text>
+          <If when={props.action}>
+            {(action) => <TextButton label={action().label} variant="ghost" onPress={() => action().onPress()} />}
+          </If>
           <If when={props.onRetry}>{(retry) => <TextButton label="Try again" variant="ghost" onPress={() => retry()()} />}</If>
           <TextButton label="Dismiss" variant="ghost" onPress={props.onDismiss} />
         </View>

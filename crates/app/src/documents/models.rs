@@ -550,6 +550,10 @@ pub struct AccountModels {
   #[prop(skip_none)]
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub deployment_primary: Option<ModelChoice>,
+  /// Whether the model the main role runs reads images; absent when it runs none or that cannot be told.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub sees_images: Option<bool>,
 }
 
 /// A model the deployment's default can run.
@@ -588,6 +592,58 @@ pub struct DeploymentModelSettings {
   pub providers: Vec<DeploymentModelProvider>,
 }
 
+/// A model a role may run, from the server's catalog and the caller's connections.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelRoleModel {
+  /// The provider id.
+  pub provider: String,
+  /// The model id.
+  pub id: String,
+  /// Its name.
+  pub label: String,
+  /// Whether it reads images; absent for a model only a connection names.
+  #[prop(skip_none)]
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub images: Option<bool>,
+  /// The efforts it takes, `off` first when its thinking can be turned off; absent when the catalog does not say.
+  #[prop(skip_none)]
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub thinking_levels: Option<Vec<ModelThinkingLevel>>,
+  /// The caller's connections that run it, when they have several of its provider and not all of them do.
+  #[prop(skip_none)]
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub credential_ids: Option<Vec<String>>,
+}
+
+/// What disconnecting one connection takes with it.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelDisconnectPreview {
+  /// It runs the main model, in the account's models or a space's own.
+  pub main_model: bool,
+  /// It serves another choice: a backup, or another purpose's model.
+  pub other_choice: bool,
+  /// The names of the caller's bots and active routines on the provider, at most three, only for its last connection.
+  pub used_by: Vec<String>,
+  /// How many of the caller's bots and active routines run on the provider, named or not.
+  pub used_by_total: u32,
+}
+
+/// What runs for the caller in a space while no bot runs its own model, and whether they need to connect one.
+#[derive(Debug, Clone, PartialEq, JsObject, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSetup {
+  /// Neither a main model of theirs nor the deployment's default can run.
+  pub needs_model: bool,
+  /// The provider of the model that runs.
+  pub default_provider: Option<String>,
+  /// The model that runs.
+  pub default_model: Option<String>,
+  /// The connection of theirs that runs their main model; none for an organization's or the deployment's.
+  pub default_credential_id: Option<String>,
+}
+
 /// What the catalog knows of a model a provider lists.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -595,6 +651,19 @@ struct ListedFacts {
   images: bool,
   #[serde(default)]
   thinking_levels: Option<Vec<ModelThinkingLevel>>,
+}
+
+/// A model a role may run, as the server answers it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RoleModelAnswer {
+  provider: String,
+  id: String,
+  label: String,
+  #[serde(default)]
+  facts: Option<ListedFacts>,
+  #[serde(default)]
+  credential_ids: Option<Vec<String>>,
 }
 
 /// A model a connection's provider or an endpoint lists.
@@ -744,6 +813,34 @@ impl ModelsDecoder {
 
   /// `GET /organizations/{id}/models`.
   pub fn organization(text: String) -> Result<ModelOrganization, String> {
+    decoded(&text)
+  }
+
+  /// `GET /me/model-roles/{role}/models`.
+  pub fn role_models(text: String) -> Result<Vec<ModelRoleModel>, String> {
+    let models: Vec<RoleModelAnswer> = decoded(&text)?;
+    Ok(
+      models
+        .into_iter()
+        .map(|model| ModelRoleModel {
+          provider: model.provider,
+          id: model.id,
+          label: model.label,
+          images: model.facts.as_ref().map(|facts| facts.images),
+          thinking_levels: model.facts.and_then(|facts| facts.thinking_levels),
+          credential_ids: model.credential_ids,
+        })
+        .collect(),
+    )
+  }
+
+  /// `GET /me/models/disconnect-preview`.
+  pub fn disconnect_preview(text: String) -> Result<ModelDisconnectPreview, String> {
+    decoded(&text)
+  }
+
+  /// `GET /spaces/{id}/model-setup`.
+  pub fn setup(text: String) -> Result<ModelSetup, String> {
     decoded(&text)
   }
 }

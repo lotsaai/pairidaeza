@@ -4,7 +4,7 @@ import { Kept, type KeptPanel } from "pairidaeza/native";
 import { glide, go, lastRoute, leave, liveRoutes, nav, openPanel, panel, topOf, type Route, wide } from "../shell";
 import { sessionUser } from "../../lib/auth";
 import { keep, readKept, userKey } from "../../lib/persisted";
-import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../bots";
+import { panelModelFocus, panelPageId, panelRoutineId, type PanelTab, panelTab } from "../bots";
 import { botsOfChat, chatById, listedChats, markOpened, setChatArchived, snoozeChat } from "./state";
 
 declare module "../shell/nav" {
@@ -137,6 +137,12 @@ export function openBotDetails(botId: string, tab: PanelTab = "settings", pageId
     go([{ name: "home" }, { name: "chat", id: chatId }, { name: "bot", id: botId }]);
   });
   if (chatId !== current) markOpened(chatId).catch(shownUnderRow);
+}
+
+/** Shows a bot's details on Settings with its Settings section open and the model row focused. */
+export function openBotModel(botId: string) {
+  panelModelFocus.set(true);
+  openBotDetails(botId, "settings");
 }
 
 /** The New group form: in the panel on wide windows, a page on phones. It replaces bot details. */

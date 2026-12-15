@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::{Validate, ValidationError};
 
-/// The built-in tools a rule can name (rakazo `BUILTIN_TOOL_NAMES`).
+/// The built-in tools a rule can name.
 pub const BUILTIN_TOOL_NAMES: [&str; 118] = [
   "computer_observe",
   "computer_act",
@@ -128,8 +128,7 @@ pub const BUILTIN_TOOL_NAMES: [&str; 118] = [
   "message_agent",
 ];
 
-/// Tools that change a security boundary: a person approves them every time, so no rule allows them (rakazo
-/// `EXPLICIT_APPROVAL_BUILTIN_TOOLS`).
+/// Tools that change a security boundary: a person approves them every time, so no rule allows them.
 const EXPLICIT_APPROVAL_TOOLS: [&str; 5] = [
   "claim_email_address",
   "place_call",
@@ -138,25 +137,24 @@ const EXPLICIT_APPROVAL_TOOLS: [&str; 5] = [
   "suggest_approval_rule",
 ];
 
-/// The names an MCP server's continuation goes by, which a standing rule never covers (rakazo `MCP_CONTINUATION_RULE_NAME`).
+/// The names an MCP server's continuation goes by, which a standing rule never covers.
 static MCP_CONTINUATION: Lazy<Regex> = lazy_regex!(
   r"^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$"
 );
 
-/// What a connection tool rule's value starts with (rakazo `CONNECTION_TOOL_PREFIX`).
+/// What a connection tool rule's value starts with.
 const CONNECTION_TOOL_PREFIX: &str = "connection-tool:";
 
 /// Control and format characters, which a connection tool's path never holds.
 static CONTROL_OR_FORMAT: Lazy<Regex> = lazy_regex!(r"[\p{Cc}\p{Cf}]");
 
-/// The most a spending limit can be set to, in minor units (rakazo `MAX_SPENDING_LIMIT`).
+/// The most a spending limit can be set to, in minor units.
 pub const MAX_SPENDING_LIMIT: u64 = 100_000_000;
 
 /// How many of the latest payments the payments list holds.
 pub const RECENT_PAYMENTS_MAX: i32 = 50;
 
-/// Whether a standing rule may allow the tool `name`: not one a person approves every time, nor an MCP server's continuation (rakazo
-/// `toolAllowsStandingApproval`).
+/// Whether a standing rule may allow the tool `name`: not one a person approves every time, nor an MCP server's continuation.
 #[must_use]
 pub fn tool_allows_standing_approval(name: &str) -> bool {
   let name = name.trim().to_lowercase();
@@ -206,7 +204,7 @@ pub enum ApprovalMatchKind {
   ConnectionTool,
 }
 
-/// The connection, path and name a connection tool rule names (rakazo `ScopedBatchAction`).
+/// The connection, path and name a connection tool rule names.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionToolTarget {
@@ -222,7 +220,7 @@ pub struct ConnectionToolTarget {
 }
 
 impl ConnectionToolTarget {
-  /// The target a connection tool rule's `value` names, when it names one (rakazo `parseConnectionToolRuleValue`).
+  /// The target a connection tool rule's `value` names, when it names one.
   #[must_use]
   pub fn parse(value: &str) -> Option<Self> {
     let target: Self = serde_json::from_str(value.strip_prefix(CONNECTION_TOOL_PREFIX)?).ok()?;
@@ -239,7 +237,7 @@ impl ConnectionToolTarget {
 }
 
 /// What a rule of `kind` with `value` matches within its kind, so a match has one rule: a connection tool's connection and path as they
-/// are, anything else ignoring case (rakazo `approvalRuleTargetKey`).
+/// are, anything else ignoring case.
 #[must_use]
 pub fn approval_rule_key(kind: ApprovalMatchKind, value: &str) -> String {
   if kind == ApprovalMatchKind::ConnectionTool
@@ -251,7 +249,7 @@ pub fn approval_rule_key(kind: ApprovalMatchKind, value: &str) -> String {
 }
 
 /// The effects a person can switch a rule to: a tool a person approves every time cannot be allowed, though it can still be blocked
-/// (rakazo `approvalRuleEffectChoices`).
+///.
 #[must_use]
 pub fn approval_rule_effects(kind: ApprovalMatchKind, value: &str) -> Vec<ApprovalEffect> {
   ApprovalEffect::ALL
@@ -338,7 +336,7 @@ pub struct SpaceApprovals {
   pub overridden: bool,
 }
 
-/// A currency a spending limit can be set in (rakazo `SPENDING_CURRENCIES`).
+/// A currency a spending limit can be set in.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SpendingCurrency {

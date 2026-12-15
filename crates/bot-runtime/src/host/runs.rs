@@ -3,10 +3,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 use protocol::{RunState, RunTrigger, ThinkingLevel};
 
-use super::HostTypes;
+use super::{HeldModel, HostTypes, ModelPin};
 use crate::{
-  BotId, Cancelled, Completed, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId, Running, SpaceId,
-  ThreadId, WaitingInput, WorkerId,
+  BotId, Cancelled, Completed, ConnectionId, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId,
+  Running, SpaceId, ThreadId, WaitingInput, WorkerId,
 };
 
 /// A run to queue, with the task it belongs to.
@@ -28,10 +28,13 @@ pub struct NewRun<'a> {
   pub retry_of: Option<RunId>,
   /// The routine it fires, with the slot; only [`NewRun::routine`] sets it, so a run with a routine is always a routine's run.
   pub fired: Option<FiredRoutine>,
+  /// The model it is pinned to instead of following its bot: a routine's model, or the model of the pinned run it tries again.
+  pub pin: Option<&'a ModelPin>,
 }
 
 impl<'a> NewRun<'a> {
-  /// The run `id` of `routine`, as its creator, told the routine's instruction, for the slot `slot`; `None` for a run started by hand.
+  /// The run `id` of `routine`, as its creator, told the routine's instruction, on the routine's model when it has one, for the slot
+  /// `slot`; `None` for a run started by hand.
   #[must_use]
   pub fn routine(id: RunId, routine: &'a Routine, slot: Option<Timestamp>) -> Self {
     Self {
@@ -43,6 +46,7 @@ impl<'a> NewRun<'a> {
       may_stay_silent: false,
       retry_of: None,
       fired: Some(FiredRoutine { routine: routine.id, slot }),
+      pin: routine.model.as_ref(),
     }
   }
 }
@@ -100,6 +104,8 @@ pub struct Claimed {
   pub may_stay_silent: bool,
   /// The routine it fires, for a routine's run.
   pub routine: Option<RoutineId>,
+  /// The model it is held to; `None` follows its bot.
+  pub model: Option<HeldModel>,
 }
 
 /// A run as a chat shows it.
@@ -156,6 +162,8 @@ pub struct RetryableRun {
   pub person: PersonId,
   /// Whether a person wrote in the thread after the run was queued.
   pub answered: bool,
+  /// The model it was pinned to, which a run trying it again keeps.
+  pub pin: Option<ModelPin>,
 }
 
 /// The run that wrote a message.
@@ -217,13 +225,16 @@ pub trait RunStore: HostTypes {
   /// Extends a running run's lease by `lease` from now. `false` when its lease is lost.
   fn renew(&self, run: &Run<Running>, lease: Duration) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
-  /// Records the model a running run calls and how hard it thinks. `false` when its lease is lost.
+  /// Records the model a running run calls, how hard it thinks, the person's connection it calls it on and whether the run moved to it
+  /// from the model its turn started on. `false` when its lease is lost.
   fn record_model(
     &self,
     run: &Run<Running>,
     provider: &str,
     model: &str,
     thinking: Option<ThinkingLevel>,
+    connection: Option<ConnectionId>,
+    backup: bool,
   ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// Records one model call of a running run, on the model [`RunStore::record_model`] recorded last. `false` when its lease is lost.

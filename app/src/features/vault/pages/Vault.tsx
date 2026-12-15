@@ -36,14 +36,13 @@ import {
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
 
-/** Lowercasing can create new composable sequences, so normalize again afterward (VaultSettings.tsx:57-60). */
+/** Lowercasing can create new composable sequences, so normalize again afterward. */
 const vaultSearchKey = (value: string) => value.normalize("NFC").toLowerCase().normalize("NFC");
 
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 type Importing = { read: number; csv: VaultCsv };
 
-/** The items in the account's vault, whose bots are chosen across every Space that uses it, or a space's own with `spaceId` (rakazo
- * `VaultSettings`, scope "account" or "space"). Embedded, its busy state goes to `onBusyChange` instead of settings. */
+/** The items in the account's vault, whose bots are chosen across every Space that uses it, or a space's own with `spaceId`. Embedded, its busy state goes to `onBusyChange` instead of settings. */
 export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
   const list = resource(({ signal: abort }) => readItems(props.spaceId, abort));
   const items = () => list() ?? [];
@@ -60,7 +59,7 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   // A reveal whose item closed while it waited is dropped.
   let revealAttempt = 0;
 
-  // Saving keeps settings open on this page until it ends (VaultSettings.tsx:105-108).
+  // Saving keeps settings open on this page until it ends.
   const reportBusy = props.onBusyChange ?? setSettingsBusy;
   effect(() => reportBusy(busy()));
   cleanup(() => reportBusy(false));

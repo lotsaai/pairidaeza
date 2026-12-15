@@ -67,6 +67,7 @@ impl<H: Host> Routines for RigRuntime<H> {
       failures: 0,
       paused_at: None,
       revision: 0,
+      model: draft.model,
     };
     work.insert(&routine).await.hosted()?;
     work.commit().await.hosted()?;
@@ -118,6 +119,7 @@ impl<H: Host> Routines for RigRuntime<H> {
       next_run_at,
       failures,
       paused_at,
+      model: draft.model,
       ..current
     };
     if !work.update(&updated).await.hosted()? {

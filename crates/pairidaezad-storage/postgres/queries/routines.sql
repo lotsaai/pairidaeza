@@ -1,14 +1,14 @@
 -- Routine queries take a routine, bot or space the runtime has already shown the caller reaches, except the scheduler's, which visit
 -- every active routine, and the resealing pair, which visit every row. Run statuses come from the run state machine as parameters.
 
--- Stores a new routine with its sealed instruction, in the organization of its space.
+-- Stores a new routine with its sealed instruction and the model its runs use, in the organization of its space.
 -- name: InsertRoutine :one
 INSERT INTO routines (id, organization_id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active,
-  next_run_at, last_run_at, failures, paused_at, revision)
+  next_run_at, last_run_at, failures, paused_at, revision, model_provider, model_id, thinking_level)
 SELECT sqlc.arg(id)::uuid, s.organization_id, s.id, sqlc.arg(bot_id)::uuid, sqlc.arg(thread_id)::uuid, sqlc.arg(created_by)::uuid,
   sqlc.arg(name), sqlc.arg(instruction)::bytea, sqlc.arg(crons)::text[], sqlc.arg(timezone), sqlc.arg(active)::boolean,
   sqlc.narg(next_run_at)::timestamptz, sqlc.narg(last_run_at)::timestamptz, sqlc.arg(failures)::int, sqlc.narg(paused_at)::timestamptz,
-  sqlc.arg(revision)::bigint
+  sqlc.arg(revision)::bigint, sqlc.narg(model_provider)::text, sqlc.narg(model_id)::text, sqlc.narg(thinking_level)::text
 FROM spaces s
 WHERE s.id = sqlc.arg(space_id)::uuid
 RETURNING id;
@@ -19,7 +19,8 @@ RETURNING id;
 UPDATE routines SET name = sqlc.arg(name), instruction = sqlc.arg(instruction)::bytea, crons = sqlc.arg(crons)::text[],
   timezone = sqlc.arg(timezone), active = sqlc.arg(active)::boolean, next_run_at = sqlc.narg(next_run_at)::timestamptz,
   failures = sqlc.arg(failures)::int, last_failure = CASE WHEN sqlc.arg(failures)::int = 0 THEN NULL ELSE last_failure END,
-  paused_at = sqlc.narg(paused_at)::timestamptz, revision = revision + 1, updated_at = now()
+  paused_at = sqlc.narg(paused_at)::timestamptz, model_provider = sqlc.narg(model_provider)::text, model_id = sqlc.narg(model_id)::text,
+  thinking_level = sqlc.narg(thinking_level)::text, revision = revision + 1, updated_at = now()
 WHERE id = sqlc.arg(id)::uuid AND revision = sqlc.arg(revision)::bigint
 RETURNING revision;
 
@@ -31,14 +32,14 @@ RETURNING id;
 -- A routine, with its sealed instruction.
 -- name: GetRoutine :one
 SELECT id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active, next_run_at, last_run_at, failures,
-  paused_at, revision
+  paused_at, revision, model_provider, model_id, thinking_level
 FROM routines
 WHERE id = sqlc.arg(id)::uuid;
 
 -- A bot's routines, oldest first, with their sealed instructions.
 -- name: ListBotRoutines :many
 SELECT id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active, next_run_at, last_run_at, failures,
-  paused_at, revision
+  paused_at, revision, model_provider, model_id, thinking_level
 FROM routines
 WHERE bot_id = sqlc.arg(bot_id)::uuid
 ORDER BY created_at, id;
@@ -48,7 +49,7 @@ ORDER BY created_at, id;
 -- for, as a claim of a run skips them.
 -- name: ClaimDueRoutine :one
 SELECT r.id, r.space_id, r.bot_id, r.thread_id, r.created_by, r.name, r.instruction, r.crons, r.timezone, r.active, r.next_run_at,
-  r.last_run_at, r.failures, r.paused_at, r.revision
+  r.last_run_at, r.failures, r.paused_at, r.revision, r.model_provider, r.model_id, r.thinking_level
 FROM routines r
 JOIN threads t ON t.id = r.thread_id
 WHERE r.active AND r.next_run_at <= sqlc.arg(now)::timestamptz

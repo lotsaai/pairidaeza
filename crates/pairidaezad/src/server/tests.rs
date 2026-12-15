@@ -11,7 +11,7 @@ use axum::{
 use deadpool_postgres::Pool;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, encode};
 use pairidaezad_engine::Identity;
-use protocol::{ModelChoice, ModelRole, ModelRoleChoices, User};
+use protocol::{ModelChoicePatch, ModelRole, ModelRolePatch, User};
 use serde_json::{Value, json};
 use std::{env, process::Command};
 use test_context::{AsyncTestContext, test_context};
@@ -165,16 +165,21 @@ async fn sign_in(api: &Api, subject: &str) -> String {
     )
     .await
     .unwrap();
-  let main = ModelRoleChoices {
-    primary: Some(ModelChoice {
+  let main = ModelRolePatch {
+    primary: Some(Some(ModelChoicePatch {
       provider: "openai-compatible".into(),
       model_id: "model-a".into(),
       credential_id: Some("019b0a00-0000-7000-8000-000000000301".into()),
       thinking_level: None,
-    }),
-    backups: Vec::new(),
+    })),
+    ..ModelRolePatch::default()
   };
-  api.engine.credentials.save_role(&identity, ModelRole::Main, &main).await.unwrap();
+  api
+    .engine
+    .credentials
+    .save_role(&identity, ModelRole::Main, &main, None)
+    .await
+    .unwrap();
   space
 }
 
@@ -827,7 +832,7 @@ async fn a_message_from_someone_with_no_model_is_refused(database: &mut Database
     .await
     .0;
 
-  assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+  assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 /// Ada, signed in with a model, and her first chat with a message sent to it, whose run is queued. Answers the router, her space and
@@ -1115,21 +1120,17 @@ async fn another_spaces_runs_are_not_found(database: &mut Database) {
 
 #[test_context(Database)]
 #[tokio::test]
-async fn a_space_uses_its_own_models_once_one_is_saved_and_forgets_them_when_told(database: &mut Database) {
+async fn a_space_starts_its_own_models_from_the_accounts_and_forgets_them_when_told(database: &mut Database) {
   let api = api(database).await;
   let space = sign_in(&api, "ada").await;
   let app = api.router();
   let models = format!("/api/v1/spaces/{space}/models");
   let choice = json!({ "provider": "openai-compatible", "modelId": "model-b", "credentialId": "019b0a00-0000-7000-8000-000000000301" });
-  let saved = call(
-    &app,
-    "PUT",
-    &format!("{models}/main"),
-    Some("ada"),
-    Some(json!({ "primary": choice, "backups": [] })),
-  )
-  .await
-  .0;
+  let save = || json!({ "primary": choice, "requireActiveOverride": true });
+  let refused = call(&app, "PUT", &format!("{models}/main"), Some("ada"), Some(save())).await.0;
+  let turned_on = call(&app, "PUT", &models, Some("ada"), Some(json!({ "overridden": true }))).await.0;
+  let (_, copied) = call(&app, "GET", &models, Some("ada"), None).await;
+  let saved = call(&app, "PUT", &format!("{models}/main"), Some("ada"), Some(save())).await.0;
   let (_, own) = call(&app, "GET", &models, Some("ada"), None).await;
 
   let reset = call(&app, "PUT", &models, Some("ada"), Some(json!({ "overridden": false })))
@@ -1137,7 +1138,20 @@ async fn a_space_uses_its_own_models_once_one_is_saved_and_forgets_them_when_tol
     .0;
 
   let (_, followed) = call(&app, "GET", &models, Some("ada"), None).await;
-  assert_eq!((saved, reset), (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
+  assert_eq!(
+    (refused, turned_on, saved, reset),
+    (
+      StatusCode::CONFLICT,
+      StatusCode::NO_CONTENT,
+      StatusCode::NO_CONTENT,
+      StatusCode::NO_CONTENT
+    )
+  );
+  assert_eq!(
+    copied["roles"]["main"]["primary"]["modelId"],
+    json!("model-a"),
+    "the space starts from the account's models"
+  );
   assert_eq!(
     (own["overridden"].clone(), own["roles"]["main"]["primary"]["modelId"].clone()),
     (json!(true), json!("model-b"))
@@ -1145,6 +1159,175 @@ async fn a_space_uses_its_own_models_once_one_is_saved_and_forgets_them_when_tol
   assert_eq!(
     (followed["overridden"].clone(), followed["roles"]["main"]["primary"].clone()),
     (json!(false), Value::Null)
+  );
+}
+
+/// A request through the router the API refuses: its status and the message it answers.
+async fn refusal(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode, String) {
+  let request = Request::builder()
+    .method(method)
+    .uri(path)
+    .header("authorization", format!("Bearer {}", token("ada")))
+    .header("content-type", "application/json")
+    .body(Body::from(body.to_string()))
+    .unwrap();
+  let response = app.clone().oneshot(request).await.unwrap();
+  let status = response.status();
+  let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+  (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_role_choice_must_run_as_chosen_on_one_of_the_callers_connections(database: &mut Database) {
+  let app = ada_app(database).await;
+  let connection = "019b0a00-0000-7000-8000-000000000301";
+  let save =
+    async |role: &str, choice: Value| refusal(&app, "PUT", &format!("/api/v1/me/models/{role}"), json!({ "primary": choice })).await;
+
+  let unconnected = save("main", json!({ "provider": "anthropic", "modelId": "claude-sonnet-5-5" })).await;
+  let thinking = save(
+    "main",
+    json!({ "provider": "openai-compatible", "modelId": "model-a", "credentialId": connection, "thinkingLevel": "high" }),
+  )
+  .await;
+  let blind = save(
+    "computer",
+    json!({ "provider": "openai-compatible", "modelId": "model-a", "credentialId": connection }),
+  )
+  .await;
+
+  assert_eq!(
+    unconnected,
+    (StatusCode::BAD_REQUEST, "Connect that model provider first".to_owned())
+  );
+  assert_eq!(thinking, (StatusCode::BAD_REQUEST, "Thinking level must be one of: off".to_owned()));
+  assert_eq!(blind, (StatusCode::BAD_REQUEST, "Choose a model that can see images".to_owned()));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_role_offers_the_catalog_models_of_connected_providers_and_computer_use_only_those_that_see(database: &mut Database) {
+  let app = ada_app(database).await;
+  let openai = json!({ "provider": "openai", "apiKey": "sk-openai" });
+  let saved = call(
+    &app,
+    "PUT",
+    "/api/v1/me/credentials/019b0a00-0000-7000-8000-000000000302",
+    Some("ada"),
+    Some(openai),
+  )
+  .await
+  .0;
+
+  let (_, main) = call(&app, "GET", "/api/v1/me/model-roles/main/models", Some("ada"), None).await;
+  let (_, computer) = call(&app, "GET", "/api/v1/me/model-roles/computer/models", Some("ada"), None).await;
+
+  assert_eq!(saved, StatusCode::NO_CONTENT);
+  let main = main.as_array().unwrap();
+  let computer = computer.as_array().unwrap();
+  assert!(
+    main.iter().any(|model| model["provider"] == "openai"),
+    "the catalog's models of a connected provider"
+  );
+  assert!(!computer.is_empty() && computer.len() < main.len());
+  assert!(
+    computer
+      .iter()
+      .all(|model| model["facts"]["images"] == true && main.contains(model))
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_bot_or_routine_model_needs_a_connection_that_runs_it(database: &mut Database) {
+  let app = ada_app(database).await;
+  let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
+  let bot = &bots[0];
+  let definition = json!({ "name": "Assistant", "color": "#F5A03C", "model": { "provider": "anthropic", "id": "claude-sonnet-5-5" } });
+  let unconnected_bot = refusal(
+    &app,
+    "PUT",
+    &format!("/api/v1/bots/{}", bot["id"].as_str().unwrap()),
+    json!({ "revision": bot["revision"], "definition": definition }),
+  )
+  .await;
+  let routines = format!("/api/v1/bots/{}/routines", bot["id"].as_str().unwrap());
+  let with = |model: Value| {
+    let mut body = routine_body("Morning news", &["0 8 * * *"], "Europe/Berlin", None);
+    body.as_object_mut().unwrap().extend(model.as_object().unwrap().clone());
+    body
+  };
+  let half = refusal(&app, "POST", &routines, with(json!({ "modelProvider": "anthropic" }))).await;
+  let unconnected_routine = refusal(
+    &app,
+    "POST",
+    &routines,
+    with(json!({ "modelProvider": "anthropic", "modelId": "claude-sonnet-5-5" })),
+  )
+  .await;
+  let (created, routine) = call(
+    &app,
+    "POST",
+    &routines,
+    Some("ada"),
+    Some(with(
+      json!({ "modelProvider": "openai-compatible", "modelId": "model-a", "thinkingLevel": "off" }),
+    )),
+  )
+  .await;
+
+  assert_eq!(
+    unconnected_bot,
+    (StatusCode::BAD_REQUEST, "Connect that model provider first".to_owned())
+  );
+  assert_eq!(
+    half,
+    (
+      StatusCode::BAD_REQUEST,
+      "Model provider and model id must both be set or both cleared".to_owned()
+    )
+  );
+  assert_eq!(unconnected_routine.0, StatusCode::BAD_REQUEST);
+  assert_eq!(created, StatusCode::CREATED);
+  assert_eq!(
+    (
+      routine["modelProvider"].clone(),
+      routine["modelId"].clone(),
+      routine["thinkingLevel"].clone()
+    ),
+    (json!("openai-compatible"), json!("model-a"), json!("off"))
+  );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn a_space_says_what_runs_and_a_disconnect_says_what_it_takes(database: &mut Database) {
+  let api = api(database).await;
+  let space = sign_in(&api, "ada").await;
+  let app = api.router();
+
+  let (_, setup) = call(&app, "GET", &format!("/api/v1/spaces/{space}/model-setup"), Some("ada"), None).await;
+  let (_, preview) = call(
+    &app,
+    "GET",
+    "/api/v1/me/models/disconnect-preview?credentialId=019b0a00-0000-7000-8000-000000000301",
+    Some("ada"),
+    None,
+  )
+  .await;
+
+  assert_eq!(
+    (
+      setup["needsModel"].clone(),
+      setup["defaultModel"].clone(),
+      setup["defaultCredentialId"].clone()
+    ),
+    (json!(false), json!("model-a"), json!("019b0a00-0000-7000-8000-000000000301"))
+  );
+  assert_eq!(
+    (preview["mainModel"].clone(), preview["otherChoice"].clone()),
+    (json!(true), json!(false))
   );
 }
 
@@ -2498,19 +2681,19 @@ async fn the_approval_mode_starts_at_auto_and_offers_auto_once_an_approval_model
     iss: "issuer".into(),
     sub: "ada".into(),
   });
-  let approval = ModelRoleChoices {
-    primary: Some(ModelChoice {
+  let approval = ModelRolePatch {
+    primary: Some(Some(ModelChoicePatch {
       provider: "openai-compatible".into(),
       model_id: "model-a".into(),
       credential_id: Some("019b0a00-0000-7000-8000-000000000301".into()),
       thinking_level: None,
-    }),
-    backups: Vec::new(),
+    })),
+    ..ModelRolePatch::default()
   };
   api
     .engine
     .credentials
-    .save_role(&identity, ModelRole::Approval, &approval)
+    .save_role(&identity, ModelRole::Approval, &approval, None)
     .await
     .unwrap();
   assert_eq!(

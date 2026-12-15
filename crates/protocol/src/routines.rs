@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::Validate;
 
-use crate::{RunError, RunState};
+use crate::{RunError, RunState, ThinkingLevel, threads::present};
 
 /// A page of a routine's history holds this many runs unless the request says otherwise.
 pub const ROUTINE_RUNS_PAGE_DEFAULT: u32 = 20;
@@ -53,6 +53,15 @@ pub struct Routine {
   pub paused_at: Option<String>,
   /// Optimistic concurrency revision.
   pub revision: u64,
+  /// The provider of the model its runs use instead of their bot's; absent when they follow the bot.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model_provider: Option<String>,
+  /// The model its runs use instead of their bot's.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model_id: Option<String>,
+  /// How hard that model thinks; absent leaves it to the model's connection.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_level: Option<ThinkingLevel>,
 }
 
 /// A new routine of a bot.
@@ -74,6 +83,17 @@ pub struct CreateRoutine {
   /// The group chat its runs reply in; the bot's own chat when absent.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub thread_id: Option<String>,
+  /// The provider of the model its runs use instead of their bot's; set with `model_id`, or neither.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(length(min = 1, max = 80))]
+  pub model_provider: Option<String>,
+  /// The model its runs use instead of their bot's.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(length(min = 1, max = 200))]
+  pub model_id: Option<String>,
+  /// How hard that model thinks; only with a model.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_level: Option<ThinkingLevel>,
 }
 
 /// Replace what a person set on a routine at its expected revision.
@@ -94,6 +114,20 @@ pub struct SaveRoutine {
   pub timezone: String,
   /// Whether it runs on its schedule.
   pub active: bool,
+  /// The provider of the model its runs use instead of their bot's; null clears it, and leaving it out keeps it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<String>, nullable)]
+  #[validate(length(min = 1, max = 80))]
+  pub model_provider: Option<Option<String>>,
+  /// The model its runs use instead of their bot's; null clears it, and leaving it out keeps it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<String>, nullable)]
+  #[validate(length(min = 1, max = 200))]
+  pub model_id: Option<Option<String>>,
+  /// How hard that model thinks; null clears it, and leaving it out keeps it unless the model changes, which resets it.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<ThinkingLevel>, nullable)]
+  pub thinking_level: Option<Option<ThinkingLevel>>,
 }
 
 /// Run a routine now. Its identifier is chosen by the client, so sending the same request again runs nothing more.

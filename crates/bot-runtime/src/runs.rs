@@ -314,13 +314,21 @@ pub enum RunFailure {
   Provider,
   /// No model is set up for the person, or the one chosen has no connection.
   ModelRequired,
+  /// The model the run is pinned or locked to has no connection of the person's.
+  ProviderRequired,
+  /// The person's connection does not offer the model the run is pinned or locked to.
+  UnknownModel,
+  /// The space now runs every bot on another model than the one the paused turn ran on.
+  ModelLocked,
+  /// The connection the paused turn ran on is gone, so it cannot resume.
+  PausedModelLost,
   /// Something failed in the server.
   Internal,
 }
 
 impl RunFailure {
   /// Every failure.
-  pub const ALL: [Self; 13] = [
+  pub const ALL: [Self; 17] = [
     Self::Credit,
     Self::Rate,
     Self::Auth,
@@ -333,6 +341,10 @@ impl RunFailure {
     Self::Timeout,
     Self::Provider,
     Self::ModelRequired,
+    Self::ProviderRequired,
+    Self::UnknownModel,
+    Self::ModelLocked,
+    Self::PausedModelLost,
     Self::Internal,
   ];
 }
@@ -353,6 +365,10 @@ impl AsRef<str> for RunFailure {
       Self::Timeout => "timeout",
       Self::Provider => "provider",
       Self::ModelRequired => "model_required",
+      Self::ProviderRequired => "provider_required",
+      Self::UnknownModel => "unknown_model",
+      Self::ModelLocked => "model_locked",
+      Self::PausedModelLost => "paused_model_lost",
       Self::Internal => "internal",
     }
   }
@@ -366,10 +382,18 @@ impl RunFailure {
       Self::Credit => Some(RunErrorKind::Credit),
       Self::Rate => Some(RunErrorKind::Rate),
       Self::Auth | Self::SignIn => Some(RunErrorKind::Auth),
-      Self::Model => Some(RunErrorKind::Model),
+      Self::Model | Self::UnknownModel => Some(RunErrorKind::Model),
       Self::Context => Some(RunErrorKind::Context),
       Self::Output => Some(RunErrorKind::Output),
-      Self::Overloaded | Self::Unreachable | Self::Timeout | Self::Provider | Self::ModelRequired | Self::Internal => None,
+      Self::Overloaded
+      | Self::Unreachable
+      | Self::Timeout
+      | Self::Provider
+      | Self::ModelRequired
+      | Self::ProviderRequired
+      | Self::ModelLocked
+      | Self::PausedModelLost
+      | Self::Internal => None,
     }
   }
 
@@ -388,7 +412,13 @@ impl RunFailure {
       Self::Unreachable => "Your model provider couldn't be reached. Check that it's running.",
       Self::Timeout => "Your model provider took too long to respond. Try again.",
       Self::Provider => "The model provider returned an error.",
-      Self::ModelRequired => "Connect a model in Settings to chat.",
+      Self::ModelRequired => "Connect a model in Settings before running bots.",
+      Self::ProviderRequired => "Connect that model provider first",
+      Self::UnknownModel => "Unknown model for that provider",
+      Self::ModelLocked => "This Space's owner chose the model for every bot",
+      Self::PausedModelLost => {
+        "A model this paused task was using is no longer connected, so it cannot continue. Reconnect the account or start the task again."
+      }
       Self::Internal => "Something went wrong. Try again.",
     }
   }
@@ -398,9 +428,11 @@ impl RunFailure {
   #[must_use]
   pub fn recovery(self) -> Option<RunErrorRecovery> {
     match self {
-      Self::Auth | Self::SignIn | Self::ModelRequired => Some(RunErrorRecovery::Connection),
-      Self::Credit | Self::Model | Self::Context | Self::Output => Some(RunErrorRecovery::Model),
-      Self::Rate | Self::Overloaded | Self::Unreachable | Self::Timeout | Self::Provider | Self::Internal => None,
+      Self::Auth | Self::SignIn | Self::ModelRequired | Self::ProviderRequired | Self::PausedModelLost => {
+        Some(RunErrorRecovery::Connection)
+      }
+      Self::Credit | Self::Model | Self::UnknownModel | Self::Context | Self::Output => Some(RunErrorRecovery::Model),
+      Self::Rate | Self::Overloaded | Self::Unreachable | Self::Timeout | Self::Provider | Self::ModelLocked | Self::Internal => None,
     }
   }
 
@@ -434,7 +466,16 @@ impl RunFailure {
   /// Whether a backup model may succeed where this one failed: anything but a problem every model of the conversation shares.
   #[must_use]
   pub fn falls_back(self) -> bool {
-    !matches!(self, Self::Context | Self::ModelRequired | Self::Internal)
+    !matches!(
+      self,
+      Self::Context
+        | Self::ModelRequired
+        | Self::ProviderRequired
+        | Self::UnknownModel
+        | Self::ModelLocked
+        | Self::PausedModelLost
+        | Self::Internal
+    )
   }
 }
 

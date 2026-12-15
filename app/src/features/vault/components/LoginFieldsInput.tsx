@@ -6,7 +6,7 @@ import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
 import { LOGIN_FIELD_LIMIT, type LoginFieldInput } from "../vaultModel";
 
-/** Whether a login value is hidden: a hidden one stays masked. An icon toggle, named for what it turns on, beside the field it belongs to (rakazo `HiddenToggle`). */
+/** Whether a login value is hidden: a hidden one stays masked. An icon toggle, named for what it turns on, beside the field it belongs to. */
 function HiddenToggle(props: { hidden: boolean; disabled?: boolean; onChange: (hidden: boolean) => void }) {
   return (
     <Toggle
@@ -22,7 +22,7 @@ function HiddenToggle(props: { hidden: boolean; disabled?: boolean; onChange: (h
 }
 
 /**
- * A login's fields: fields can be renamed, added and removed (rakazo `LoginFieldsInput`, without the fixed-label form a chat card asks with).
+ * A login's fields: fields can be renamed, added and removed.
  */
 export function LoginFieldsInput(props: { fields: LoginFieldInput[]; disabled?: boolean; onChange: (fields: LoginFieldInput[]) => void }) {
   const update = (index: number, change: Partial<LoginFieldInput>) =>

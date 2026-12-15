@@ -84,9 +84,13 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
   };
   return (
     <View
+      // Beside the bubble the rail sits outside its box, where the bubble's hover ends: the rail holds the hover itself, and touches the
+      // bubble (padding, not margin), so the pointer moves from one onto the other.
+      onMouseEnter={() => setFlag(hovered, props.message.id, true)}
+      onMouseLeave={() => setFlag(hovered, props.message.id, false)}
       class={
         beside()
-          ? `absolute inset-y-0 justify-center ${props.mine ? "right-full mr-1" : "left-full ml-1"}`
+          ? `absolute inset-y-0 justify-center ${props.mine ? "right-full pr-1" : "left-full pl-1"}`
           : `mt-1 w-full ${props.mine ? "items-end" : "items-start"}`
       }
     >

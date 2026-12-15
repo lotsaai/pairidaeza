@@ -1,4 +1,4 @@
-//! The speech providers voice connects to (rakazo `voice-providers.ts` and each `providers/voice/*`): what Settings lists for each, and
+//! The speech providers voice connects to: what Settings lists for each, and
 //! the requests that check a key, list voices and speech models, and speak.
 
 use std::{env::temp_dir, path::Path, process::Stdio, time::Duration};
@@ -13,10 +13,10 @@ use uuid::Uuid;
 use super::server::{Server, fallback_voices, kokoro_lang_code, parse_voice_list, rejects_key, suggested_voices};
 use crate::{Error, Result};
 
-/// The most bytes of audio a provider may answer (rakazo `MAX_VOICE_AUDIO_BYTES`).
+/// The most bytes of audio a provider may answer.
 const AUDIO_MAX: usize = 16 * 1024 * 1024;
 
-/// The most bytes of JSON a provider may answer (rakazo `MAX_VOICE_JSON_BYTES`).
+/// The most bytes of JSON a provider may answer.
 const JSON_MAX: usize = 1024 * 1024;
 
 /// How long a key check or a listing may take.
@@ -28,7 +28,7 @@ const SPEAK_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a self-hosted server may take to list its voices.
 const SERVER_LIST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A header-safe speech model id (rakazo `isSpeechModelId`).
+/// A header-safe speech model id.
 static SPEECH_MODEL_ID: Lazy<Regex> = lazy_regex!(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$");
 
 /// OpenAI's own words for an account that cannot pay, which it also answers with 429.
@@ -46,7 +46,7 @@ static XAI_BILLING: Lazy<Regex> = lazy_regex!(r"(?i)\bcredits?\b|billing|paid su
 /// Where `say` is on a Mac.
 const SAY: &str = "/usr/bin/say";
 
-/// OpenAI's voices, which it does not list (rakazo `OPENAI_VOICES`).
+/// OpenAI's voices, which it does not list.
 const OPENAI_VOICES: [(&str, &str, Option<&str>); 13] = [
   ("alloy", "Alloy", Some("Neutral")),
   ("ash", "Ash", Some("Clear")),
@@ -220,7 +220,7 @@ impl Provider {
     }
   }
 
-  /// Checks the key reaches the provider (rakazo `verify`).
+  /// Checks the key reaches the provider.
   ///
   /// # Errors
   /// Returns the provider's refusal, or that it could not be reached, as the person reads it.
@@ -269,7 +269,7 @@ impl Provider {
     }
   }
 
-  /// The voices it speaks with, those of `model` when it lists voices per speech model (rakazo `listVoices`).
+  /// The voices it speaks with, those of `model` when it lists voices per speech model.
   ///
   /// # Errors
   /// Returns the provider's refusal, or that it failed or could not be reached.
@@ -360,7 +360,7 @@ impl Provider {
     }
   }
 
-  /// The speech models it lists, by name (rakazo `listModels`); none for a provider that lists none.
+  /// The speech models it lists, by name; none for a provider that lists none.
   ///
   /// # Errors
   /// Returns the provider's refusal, or that it failed or could not be reached.
@@ -377,7 +377,7 @@ impl Provider {
     Ok(models)
   }
 
-  /// Speaks `text` with `voice` and the speech model `model` over the provider's default (rakazo `synthesize`).
+  /// Speaks `text` with `voice` and the speech model `model` over the provider's default.
   ///
   /// # Errors
   /// Returns the provider's refusal, that it failed or could not be reached, or audio that cannot be played.
@@ -539,7 +539,7 @@ async fn json_required(response: Response) -> Result<Value> {
   })
 }
 
-/// The provider's own reason in an error answer (rakazo `voiceErrorDetail`).
+/// The provider's own reason in an error answer.
 fn detail(body: &Value) -> String {
   let text = |value: Option<&Value>| {
     value
@@ -573,7 +573,7 @@ fn reason_code(body: &Value) -> Option<&str> {
   body.get("detail").and_then(|value| value.get("status")).and_then(Value::as_str)
 }
 
-/// The message of a failed request (rakazo `voiceHttpError`).
+/// The message of a failed request.
 fn http_message(status: StatusCode, provider: &str, what: &str, body: &Value) -> String {
   let theirs = detail(body);
   let or = |fallback: String| if theirs.is_empty() { fallback } else { theirs.clone() };
@@ -591,7 +591,7 @@ fn http_message(status: StatusCode, provider: &str, what: &str, body: &Value) ->
   }
 }
 
-/// The account issue a failure is (rakazo `voiceAccountIssue`): `Some(true)` a rejected key, `Some(false)` an account out of credit.
+/// The account issue a failure is: `Some(true)` a rejected key, `Some(false)` an account out of credit.
 fn account_issue(status: StatusCode, body: &Value) -> Option<bool> {
   match status.as_u16() {
     402 => Some(false),
@@ -614,7 +614,7 @@ fn account_issue(status: StatusCode, body: &Value) -> Option<bool> {
   }
 }
 
-/// The error a failed request is (rakazo `voiceRequestError`): the account's to fix, an outage to wait out, or a refusal.
+/// The error a failed request is: the account's to fix, an outage to wait out, or a refusal.
 fn request_error(status: StatusCode, provider: &str, what: &str, body: &Value) -> Error {
   let message = http_message(status, provider, what, body);
   match account_issue(status, body) {
@@ -648,7 +648,7 @@ fn unreachable(provider: &str) -> Error {
   }
 }
 
-/// Checks a key with one read (rakazo `verifyVoiceHttpGet`).
+/// Checks a key with one read.
 async fn verify_get(request: RequestBuilder, provider: Provider) -> Result<()> {
   let response = request
     .timeout(LIST_TIMEOUT)
@@ -739,7 +739,7 @@ async fn cartesia_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   Ok(voices)
 }
 
-/// The person's own Fish Audio voices, then the best-scored public ones (rakazo `FishAudioVoiceProvider.listVoices`).
+/// The person's own Fish Audio voices, then the best-scored public ones.
 async fn fish_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   let own = fish_models(http, key, true).await?;
   let public = fish_models(http, key, false).await?;
@@ -877,7 +877,7 @@ fn media_type(response: &Response) -> String {
     .unwrap_or_default()
 }
 
-/// The sample rate and channel count of an `audio/pcm;rate=…;channels=…` type (rakazo `parsePcmContentType`).
+/// The sample rate and channel count of an `audio/pcm;rate=…;channels=…` type.
 fn pcm_format(content_type: &str) -> Option<(u32, u16)> {
   let mut parts = content_type.split(';').map(str::trim);
   if !parts.next()?.eq_ignore_ascii_case("audio/pcm") {
@@ -897,7 +897,7 @@ fn pcm_format(content_type: &str) -> Option<(u32, u16)> {
   Some((rate, channels))
 }
 
-/// Raw 16-bit little-endian samples as a WAV file; a trailing partial frame is dropped (rakazo `pcmToWav`).
+/// Raw 16-bit little-endian samples as a WAV file; a trailing partial frame is dropped.
 fn pcm_to_wav(pcm: &[u8], rate: u32, channels: u16) -> Option<Vec<u8>> {
   let block = channels.checked_mul(2)?;
   let data_len = pcm.len().checked_sub(pcm.len().checked_rem(usize::from(block))?)?;
@@ -995,8 +995,7 @@ fn voices_url(server: &Server) -> String {
   format!("{}?model={}", on_server(server, "audio/voices"), urlencoded(&server.tts_model))
 }
 
-/// Reaches the server and checks its key: its model list, or its voice list when it has none (rakazo
-/// `OpenAiCompatibleVoiceProvider.verify`).
+/// Reaches the server and checks its key: its model list, or its voice list when it has none.
 async fn verify_server(http: &Client, server: &Server) -> Result<()> {
   let origin = server.base_url.split('/').take(3).collect::<Vec<_>>().join("/");
   let unreachable = || Error::VoiceRefused {
@@ -1024,8 +1023,7 @@ async fn verify_server(http: &Client, server: &Server) -> Result<()> {
   })
 }
 
-/// The server's voices, or the ones its speech model takes when it lists none or cannot be reached (rakazo
-/// `OpenAiCompatibleVoiceProvider.listVoices`).
+/// The server's voices, or the ones its speech model takes when it lists none or cannot be reached.
 async fn server_voices(http: &Client, server: &Server) -> Result<Vec<VoiceInfo>> {
   let fallback = || fallback_voices(&server.tts_model, &openai_voices());
   let Ok(response) = server_request(http.get(voices_url(server)), server.api_key.as_deref())
@@ -1110,7 +1108,7 @@ fn refusing(status: StatusCode) -> bool {
 }
 
 /// Speaks on a self-hosted server; a strict server that refuses the voice is tried once with the first voice it names, and the clip
-/// reports the voice it used (rakazo `OpenAiCompatibleVoiceProvider.synthesize`).
+/// reports the voice it used.
 async fn server_speak(http: &Client, server: &Server, text: &str, voice: &str) -> Result<Clip> {
   let mut lang_refused = false;
   let key = server.api_key.as_deref();
@@ -1145,7 +1143,7 @@ async fn server_clip(response: Response, voice_id: Option<String>) -> Result<Cli
   })
 }
 
-/// The voices of `say -v ?`, the full name kept and the locale as the description, Premium and Enhanced first (rakazo `parseSayVoices`).
+/// The voices of `say -v ?`, the full name kept and the locale as the description, Premium and Enhanced first.
 fn parse_say_voices(output: &str) -> Vec<VoiceInfo> {
   static LINE: Lazy<Regex> = lazy_regex!(r"^(.+?)\s+([a-z]{2,3}[_-][A-Za-z0-9_-]+)\s+#");
   let mut voices: Vec<VoiceInfo> = output
@@ -1180,7 +1178,7 @@ async fn installed_voices() -> Result<Vec<VoiceInfo>> {
   Ok(parse_say_voices(&String::from_utf8_lossy(&output.stdout)))
 }
 
-/// Speaks `text` with an installed voice into a WAV file and reads it back (rakazo `MacOsVoiceProvider.synthesize`).
+/// Speaks `text` with an installed voice into a WAV file and reads it back.
 async fn say(text: &str, voice: &str) -> Result<Clip> {
   if !installed_voices().await?.iter().any(|installed| installed.id == voice) {
     return Err(Error::VoiceRefused {

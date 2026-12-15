@@ -1,6 +1,14 @@
 import { batch, cleanup, type InitializedResource, type Resource, resource, signal } from "nsh";
-import { type Bootstrap, BotDecoder, type Chat, type Page, type Routine, type RoutineRun } from "pairidaeza/native";
-import { RequestError, send, sessionUser, type User } from "../../lib/auth";
+import {
+  type Bootstrap,
+  BotDecoder,
+  type Chat,
+  type ModelThinkingLevel,
+  type Page,
+  type Routine,
+  type RoutineRun,
+} from "pairidaeza/native";
+import { RequestError, refusedWith, send, sessionUser, type User } from "../../lib/auth";
 import { workspace } from "../../lib/fixtures";
 import { changeChats, chats, takeCurrentChats } from "../../lib/sidebar";
 import { forgetTranscripts } from "../../lib/transcripts";
@@ -18,7 +26,8 @@ export const GROUP_MEMBER_MAX = 10;
 /** Body colors a new bot can take. */
 export const botColors = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
 
-/** Where one bot's writes stand: the revision its next PUT carries, whether edits wait to be sent, the loop sending them, a lost race. */
+/** Where one bot's writes stand: the revision its next PUT carries, whether edits wait to be sent, the loop sending them, a lost race, and
+ * the bot as the server last saved it. */
 interface BotWrite {
   revision: number;
   pending: boolean;
@@ -27,6 +36,7 @@ interface BotWrite {
   /** The running loop, or the last one. */
   flush: Promise<void>;
   conflict: boolean;
+  saved: Bot;
 }
 const botWrites = new Map<string, BotWrite>();
 
@@ -158,11 +168,12 @@ async function writeBot(id: string, write: BotWrite, owner: User | null): Promis
     }
     if (!response.ok) {
       write.pending = true;
-      throw new RequestError("http", response.status);
+      throw await refusedWith(response);
     }
     const saved = BotDecoder.bot(await response.text());
     if (sessionUser() !== owner || botWrites.get(id) !== write) return;
     write.revision = saved.revision;
+    write.saved = saved;
     saveFailures.update((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
     updateBots((all) =>
       all.map((b) => (b.id === id ? (write.pending ? { ...b, revision: saved.revision, updatedAt: saved.updatedAt } : saved) : b)),
@@ -176,7 +187,7 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
   if (!current) return Promise.resolve();
   let write = botWrites.get(id);
   if (!write) {
-    write = { revision: current.revision, pending: false, busy: false, flush: Promise.resolve(), conflict: false };
+    write = { revision: current.revision, pending: false, busy: false, flush: Promise.resolve(), conflict: false, saved: current };
     botWrites.set(id, write);
   }
   write.pending = true;
@@ -185,6 +196,19 @@ export function updateBot(id: string, patch: Partial<BotDefinition>): Promise<vo
   // Typing calls this on every key: the panel shows a failure from `botSaveFailure`, so a caller need not await each call.
   done.catch(() => {});
   return done;
+}
+
+/** Puts a bot's model and thinking level back to what the server last saved, after it refused a change of them; with nothing else unsaved, the bot has no edits left to send. */
+export function revertBotModel(id: string): void {
+  const write = botWrites.get(id);
+  if (!write) return;
+  const { model, thinkingLevel } = write.saved;
+  updateBots((all) => all.map((b) => (b.id === id ? { ...b, model, thinkingLevel } : b)));
+  const current = botById(id);
+  if (current && JSON.stringify(definition(current)) === JSON.stringify(definition(write.saved))) {
+    write.pending = false;
+    dismissBotSaveFailure(id);
+  }
 }
 
 /** Sends a bot's unsaved edits again. */
@@ -231,6 +255,10 @@ export interface RoutineDraft {
   crons: readonly string[];
   timezone: string;
   active: boolean;
+  /** The model its runs use instead of their bot's, with its thinking level; null clears them, and leaving them out keeps them. */
+  modelProvider?: string | null;
+  modelId?: string | null;
+  thinkingLevel?: ModelThinkingLevel | null;
 }
 
 /** A routine write the server refused, in its own words: a schedule it cannot read (400), or a routine it will not turn on, the

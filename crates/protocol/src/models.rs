@@ -16,7 +16,7 @@ static CONNECTION_ID: Lazy<Regex> = lazy_regex!(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}
 /// An absolute `http` or `https` URL.
 static HTTP_URL: Lazy<Regex> = lazy_regex!(r"^[hH][tT][tT][pP][sS]?://");
 
-/// An organization model's key holds at least this many characters once trimmed (rakazo `ORGANIZATION_MODEL_API_KEY_MIN_LENGTH`).
+/// An organization model's key holds at least this many characters once trimmed.
 pub const ORGANIZATION_KEY_MIN: usize = 8;
 
 /// A kind of media a model makes.
@@ -202,7 +202,7 @@ pub struct DeploymentModelProvider {
   pub models: Vec<DeploymentModelOption>,
 }
 
-/// The model members without their own run on, as an admin sees it (rakazo `DeploymentModelSettingsSchema`). The key never comes
+/// The model members without their own run on, as an admin sees it. The key never comes
 /// back: only whether one is saved. A null `provider` means no default is set.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -217,8 +217,7 @@ pub struct DeploymentModelSettings {
   pub providers: Vec<DeploymentModelProvider>,
 }
 
-/// Sets the deployment's default model, with the key that pays for it, or removes it and its key with a null `provider` (rakazo
-/// `DeploymentModelUpdateSchema`).
+/// Sets the deployment's default model, with the key that pays for it, or removes it and its key with a null `provider`.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[validate(schema(function = "deployment_key_length", skip_on_field_errors = false))]

@@ -95,7 +95,7 @@ test("MCP clients show only once one acts for the person", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: exportData });
   await openGeneral(app);
   await app.waitFor("text:API keys");
-  // The test user connected no MCP client, so the group is hidden (McpClientsSettings.tsx:28).
+  // The test user connected no MCP client, so the group is hidden.
   expect(app.shows("text:MCP clients")).toBe(false);
 });
 

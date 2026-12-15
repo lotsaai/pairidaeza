@@ -1,8 +1,8 @@
-use protocol::{ModelSelection, ThinkingLevel};
+use protocol::ThinkingLevel;
 use secrecy::SecretString;
 
 use super::HostTypes;
-use crate::{Bot, BotId, ConnectionId, PersonId, SpaceId, ThreadId};
+use crate::{Bot, BotId, ConnectionId, PersonId, RunFailure, SpaceId, ThreadId};
 
 /// How a run reaches a connection's provider.
 #[derive(Clone, Debug)]
@@ -27,10 +27,57 @@ pub struct ModelConnection {
   pub model: String,
   /// How the caller reaches the provider.
   pub credential: Credential,
+  /// The person's connection it is called on; `None` for a connection that is not the person's own (the deployment's default
+  /// model, an organization's shared one).
+  pub connection: Option<ConnectionId>,
+  /// Whether the connection saved this model as its own.
+  pub own_model: bool,
   /// How hard the model thinks, when the bot or its person chose.
   pub thinking: Option<ThinkingLevel>,
   /// The most tokens the reply may hold, when the connection limits it.
   pub max_tokens: Option<u64>,
+}
+
+/// A model a run is held to: its provider, the model, and how hard it thinks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelPin {
+  /// The provider, as a connection names it.
+  pub provider: String,
+  /// The provider's model identifier.
+  pub model: String,
+  /// How hard it thinks; `None` leaves it to the model's connection.
+  pub thinking: Option<ThinkingLevel>,
+}
+
+/// The model a claimed run is held to instead of following its bot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeldModel {
+  /// The run was queued on this model: a routine's model, or the run a pinned run tries again.
+  Pinned(ModelPin),
+  /// The run resumes a turn that paused on a question, on the model it ran on and the person's connection it ran on, `None` when it
+  /// was not one of theirs.
+  Resumed {
+    /// The model the turn ran on.
+    pin: ModelPin,
+    /// The person's connection it ran on.
+    connection: Option<ConnectionId>,
+  },
+}
+
+/// What a run starts on, as the host's settings decide.
+#[derive(Clone, Debug)]
+pub enum ModelStart {
+  /// The run calls `model`; when a model fails before its reply says anything, `backups` take over in order.
+  Ready {
+    /// The model it starts on.
+    model: ModelConnection,
+    /// The models that take over, in order; none for a model the run must not leave.
+    backups: Vec<ModelConnection>,
+    /// The run is pinned or its space locked to `model`: the runtime refuses a model it does not know there.
+    held: bool,
+  },
+  /// Nothing the run may call can start: it fails with this before its turn.
+  Refused(RunFailure),
 }
 
 /// A person's credential for a provider, without a model: what lists the models the provider serves them.
@@ -61,24 +108,23 @@ pub trait Settings: HostTypes {
   /// The bots of a group thread with their names, in the group's order. Empty for a bot's own thread.
   fn members(&self, thread: &ThreadId) -> impl Future<Output = Result<Vec<Member>, Self::Error>> + Send;
 
-  /// The models a person's run of a bot calls in a space, first to last, each with its credential: the bot's own model `bot_model`
-  /// when one of the person's connections runs it, else the primary model of the person's chat role in the space, then that role's
-  /// backups. Each carries how hard it thinks as the person chose or the connection sets for the model. Empty when no model is set
-  /// up for the person.
+  /// What a person's run of `bot` in a space starts on: the one model the person's settings select for it, with its credential and
+  /// how hard it thinks, and the models that take over when it fails; or the failure that keeps it from starting. `held` is the
+  /// model the run is held to instead of the bot's own.
   fn models(
     &self,
     person: &PersonId,
     space: &SpaceId,
-    bot_model: Option<&ModelSelection>,
-  ) -> impl Future<Output = Result<Vec<ModelConnection>, Self::Error>> + Send;
+    bot: &Bot,
+    held: Option<&HeldModel>,
+  ) -> impl Future<Output = Result<ModelStart, Self::Error>> + Send;
 
-  /// Whether [`Self::models`] names any model for the same arguments.
-  fn has_model(
-    &self,
-    person: &PersonId,
-    space: &SpaceId,
-    bot_model: Option<&ModelSelection>,
-  ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+  /// Whether a person needs a model before a bot without one of its own can run for them in a space: no main model of theirs can run
+  /// and the deployment has no default model.
+  fn needs_model(&self, person: &PersonId, space: &SpaceId) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+
+  /// Whether `bot` runs its own model on one of the person's connections, as a run selects it.
+  fn runs_own_model(&self, person: &PersonId, space: &SpaceId, bot: &Bot) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
   /// The sign-in of a person's connection, as the runtime keeps it, held against every other unit of work until this one ends, so
   /// one refresh of it runs at a time. `None` when the connection no longer exists or must be signed in again.

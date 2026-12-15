@@ -73,7 +73,7 @@ export async function renameOrganization(id: string, name: string): Promise<void
   if (organizations().find((o) => o.id === id) === shown) replace(id, saved);
 }
 
-/** Reads the organizations again, after their members changed (rakazo's `organizationsQuery` made stale). */
+/** Reads the organizations again, after their members changed. */
 export const refreshOrganizations = () => organizationsRead()?.refetch();
 
 /** Reads the organizations, spaces, bots, chats and sections again, after something changed many of them at once. */

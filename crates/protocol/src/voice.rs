@@ -5,13 +5,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;
 
-/// The longest transcription vocabulary (rakazo `MAX_TRANSCRIPTION_VOCABULARY_LENGTH`).
+/// The longest transcription vocabulary.
 pub const VOICE_VOCABULARY_MAX: u64 = 500;
 
-/// The shortest key a provider is connected with (rakazo `MIN_VOICE_API_KEY_LENGTH`).
+/// The shortest key a provider is connected with.
 pub const VOICE_KEY_MIN: usize = 8;
 
-/// The longest text spoken at once (rakazo `MAX_SPEAK_CHARS`).
+/// The longest text spoken at once.
 pub const VOICE_SPEAK_MAX: u64 = 2000;
 
 /// The provider of a speech server the person runs at their own address.
@@ -27,7 +27,7 @@ pub struct VoiceModelConnection {
   pub label: String,
 }
 
-/// A speech provider and what its connection form needs (rakazo `VoiceCatalogEntry`).
+/// A speech provider and what its connection form needs.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VoiceCatalogEntry {
@@ -94,7 +94,7 @@ pub struct VoiceModelInfo {
   pub label: String,
 }
 
-/// A voice connection, never its key, with what the copy asked for chose for it (rakazo `VoiceCredential`).
+/// A voice connection, never its key, with what the copy asked for chose for it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VoiceCredential {
@@ -131,7 +131,7 @@ pub struct VoiceCredential {
   pub transcription_vocabulary: Option<String>,
 }
 
-/// What a copy of the person's voice speaks with (rakazo `VoiceStatus`).
+/// What a copy of the person's voice speaks with.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VoiceStatus {
@@ -147,7 +147,7 @@ pub struct VoiceStatus {
   pub voice_id: String,
 }
 
-/// A provider to connect, or its connection to replace (rakazo `voice.connect`); the provider is the path's.
+/// A provider to connect, or its connection to replace; the provider is the path's.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectVoice {
@@ -193,7 +193,7 @@ pub struct ConnectVoice {
   pub stt_api_key: Option<String>,
 }
 
-/// The voice a copy speaks with, and the provider it is one of (rakazo `voice.setVoice`).
+/// The voice a copy speaks with, and the provider it is one of.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetVoice {
@@ -206,7 +206,7 @@ pub struct SetVoice {
   pub provider: Option<String>,
 }
 
-/// A connection's speech model in a copy (rakazo `voice.setSpeechModel`).
+/// A connection's speech model in a copy.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetSpeechModel {
@@ -215,7 +215,7 @@ pub struct SetSpeechModel {
   pub speech_model: String,
 }
 
-/// Text to speak with the copy's voice (rakazo `/api/voice/speak`).
+/// Text to speak with the copy's voice.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SpeakVoice {

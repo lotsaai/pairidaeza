@@ -1,6 +1,6 @@
 import { type JSX, View } from "nsh";
 
-/** A settings row whose label is content, not a line of text (rakazo's `SettingsRow` with a node label): label then control, detail below. */
+/** A settings row whose label is content, not a line of text: label then control, detail below. */
 export function SettingsNodeRow(props: { label: JSX.Element; control?: JSX.Element; children?: JSX.Element; first?: boolean }) {
   return (
     <View class={`px-4 py-3 ${props.first ? "" : "border-t border-border"}`}>

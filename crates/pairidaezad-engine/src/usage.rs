@@ -1,5 +1,5 @@
 //! Usage: what each person's own runs used, as their providers counted each model call, broken down by space, bot, model, routine and
-//! day in the person's time zone (rakazo `packages/db/src/billing/usage-breakdown.ts`).
+//! day in the person's time zone.
 
 use std::{
   cmp::Ordering,

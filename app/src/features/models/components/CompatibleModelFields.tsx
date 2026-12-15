@@ -19,7 +19,6 @@ import {
   error,
   headerRows,
   modelId,
-  notice,
   probeError,
   probeModels,
   probing,
@@ -40,10 +39,9 @@ const protocols: { value: ApiProtocol; title: string }[] = [
 const edited = () => {
   cancelOAuthAttempt();
   error.set(null);
-  notice.set(null);
 };
 
-/** An OpenAI-compatible connection's server, key, model, enabled models and advanced settings (rakazo compatible-model-fields.tsx). */
+/** An OpenAI-compatible connection's server, key, model, enabled models and advanced settings. */
 export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
   const query = signal("");
   const enabledOpen = signal(false);
@@ -131,10 +129,7 @@ export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
                     <Checkbox
                       checked={id() === modelId() || enabledModelIds().includes(id())}
                       disabled={busy() || id() === modelId()}
-                      onChange={({ checked }) => {
-                        toggle(id(), checked);
-                        notice.set(null);
-                      }}
+                      onChange={({ checked }) => toggle(id(), checked)}
                       accessibilityLabel={id()}
                       class="min-h-8 flex-row items-center gap-2 disabled:opacity-40"
                       indicatorClass="size-4 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
@@ -196,7 +191,6 @@ export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
                   onChange={(value) => {
                     updateApiProtocol(value as ApiProtocol);
                     error.set(null);
-                    notice.set(null);
                   }}
                 />
               </View>
@@ -205,10 +199,7 @@ export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
               rows={headerRows()}
               savedNames={savedHeaderEndpointMatches() ? (credential()?.headerNames ?? []) : []}
               disabled={busy()}
-              onChange={(rows) => {
-                headerRows.set(rows);
-                notice.set(null);
-              }}
+              onChange={(rows) => headerRows.set(rows)}
             />
           </Disclosure>
         </View>

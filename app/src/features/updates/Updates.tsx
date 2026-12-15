@@ -1,11 +1,10 @@
-// Settings > Updates: rakazo's `UpdatesSettingsPanel`, which renders `DesktopUpdateSection`
-// (apps/web/src/pages/settings/AccountSettingsOverlay.tsx:637-643, apps/web/src/components/DesktopUpdates.tsx:9-77, 162-205).
+// Settings > Updates.
 import { platform, signal, Text, View } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart } from "nsh/updater";
 import { TextButton } from "../../components/TextButton";
 import { appVersion } from "./version";
 
-/** Where an update stands (rakazo's `DesktopUpdatePhase`, packages/contracts/src/clients/desktop.ts:8-15; `unsupported` is a check that finds nothing). */
+/** Where an update stands. */
 type Phase = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 
 const phase = signal<Phase>("idle");
@@ -20,7 +19,7 @@ const checkedAt = signal<string | null>(null);
 const ready = () => phase() === "ready";
 const downloading = () => phase() === "available" || phase() === "downloading";
 
-/** Checks for an update and downloads the one it finds, or installs the downloaded one (rakazo's `act`, DesktopUpdates.tsx:47-75). */
+/** Checks for an update and downloads the one it finds, or installs the downloaded one. */
 async function act(action: "check" | "install") {
   if (busy()) return;
   busy.set(true);
@@ -56,7 +55,7 @@ async function act(action: "check" | "install") {
   }
 }
 
-/** The desktop app's version and the button that updates it (rakazo's `DesktopUpdateSection`). */
+/** The desktop app's version and the button that updates it. */
 export function UpdatesSettings() {
   return (
     <If when={platform.desktop}>

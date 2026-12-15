@@ -22,9 +22,10 @@ pub use conversations::{Thread, ThreadKind};
 pub use error::{Error, Result};
 pub use events::{EventKind, Logged, ThreadEvent};
 pub use host::{
-  Access, ActivityRun, BotMessage, BotRun, Claimed, Credential, EventStore, FiredRoutine, Held, Host, HostTypes, LockedThread, Member,
-  MessageRun, MessageStore, ModelConnection, ModelUsage, NewRun, PersonMessage, ProviderAccess, Quoted, Reach, RetryableRun, RoutineStore,
-  RunStore, RunSummary, Session, Settings, SteeringStore, Store, ThreadStore, TranscriptEntry, WaitingAsk, Work, Writer,
+  Access, ActivityRun, BotMessage, BotRun, Claimed, Credential, EventStore, FiredRoutine, Held, HeldModel, Host, HostTypes, LockedThread,
+  Member, MessageRun, MessageStore, ModelConnection, ModelPin, ModelStart, ModelUsage, NewRun, PersonMessage, ProviderAccess, Quoted,
+  Reach, RetryableRun, RoutineStore, RunStore, RunSummary, Session, Settings, SteeringStore, Store, ThreadStore, TranscriptEntry,
+  WaitingAsk, Work, Writer,
 };
 pub use ids::{BotId, ConnectionId, PersonId, RoutineId, SpaceId, ThreadId};
 pub use messages::{Message, MessageId, Page};

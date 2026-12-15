@@ -3,7 +3,7 @@ import { answer } from "../../lib/requests";
 import type { VaultImportRow } from "./vaultImport";
 import type { VaultEditorResult } from "./vaultModel";
 
-/** The account's vault, or a space's own for the caller when `space` is given (rakazo `vault.*` with scope "account" or "space"). */
+/** The account's vault, or a space's own for the caller when `space` is given. */
 const base = (space?: string) => (space ? `/api/v1/spaces/${encodeURIComponent(space)}/vault` : "/api/v1/me/vault");
 const item = (space: string | undefined, name: string) => `${base(space)}/items/${encodeURIComponent(name)}`;
 

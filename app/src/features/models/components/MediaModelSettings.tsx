@@ -1,16 +1,15 @@
-import { signal, View } from "nsh";
-import { failureText } from "../../../components/FailureNote";
+import { View } from "nsh";
 import { SectionHeading } from "../../../components/SectionHeading";
-import { ModelError } from "./ModelError";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
 import { RoleModelPicker, rolePickerTrigger } from "./RoleModelPicker";
 import type { ModelMediaOption as MediaOption } from "pairidaeza/native";
 import { media, saveMedia } from "../state";
 
 const titles = { image: "Image model", video: "Video model" } as const;
 
-/** The image and video models bots use, shown once one of the member's connections makes them (rakazo media-model-settings.tsx). */
+/** The image and video models bots use, shown once one of the member's connections makes them; a failed pick is a toast. */
 export function MediaModelSettings() {
-  const errors = signal<Partial<Record<"image" | "video", string>>>({});
   return (
     <Each of={["image", "video"] as const} key={(role) => role}>
       {(role) => {
@@ -50,19 +49,13 @@ export function MediaModelSettings() {
                       const option = view().options.find(
                         (entry) => entry.credentialId === picked?.credentialId && entry.modelId === picked.id,
                       );
-                      if (option) {
-                        const key = role();
-                        errors.update((current) => ({ ...current, [key]: undefined }));
-                        void saveMedia(key, option).catch((cause) =>
-                          errors.update((current) => ({ ...current, [key]: failureText(cause) })),
-                        );
-                      }
+                      if (option)
+                        void saveMedia(role(), option).catch((cause) => toast(errorText(cause, "Something went wrong. Try again.")));
                     }}
                     onConnect={() => undefined}
                   />
                 </View>
               </View>
-              <ModelError message={errors()[role()]} />
             </View>
           </If>
         );

@@ -17,7 +17,6 @@ export type SettingsDraft = { settings: Record<string, string>; credentials: Rec
 type Values = Record<string, string>;
 type Problem = { rule: "required" | "choice" | "length" | "check"; message?: string };
 
-// The logic below is rakazo's packages/core/src/models/provider-settings-form.ts.
 const listItems = (value: string) =>
   value
     .split(",")
@@ -110,7 +109,7 @@ function submission(fields: readonly SettingsField[], values: Values): SettingsD
 }
 
 /**
- * A provider's settings form, drawn from the fields the server describes (rakazo's ProviderSettingsForm). `saved` holds the connected
+ * A provider's settings form, drawn from the fields the server describes. `saved` holds the connected
  * provider's settings when editing it. Secrets are never sent back, so a secret left empty while editing keeps the stored one.
  * Mount it fresh for each provider: its drafts start from `props.fields` and `props.saved`.
  */

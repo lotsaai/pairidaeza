@@ -1,5 +1,4 @@
-//! HTTP representations of one space's members, invite links, policy, voice override and bots export (rakazo
-//! `packages/contracts/src/spaces/space.ts`, `space-policy.ts` and `apps/api/src/bots/bot-export.ts`).
+//! HTTP representations of one space's members, invite links, policy, voice override and bots export.
 
 use std::collections::HashSet;
 
@@ -9,13 +8,13 @@ use validator::{Validate, ValidationError};
 
 use crate::{INVITE_EMAIL_MAX, SpaceRole};
 
-/// Open invite links one space holds at once (rakazo `MAX_OPEN_SPACE_INVITES`).
+/// Open invite links one space holds at once.
 pub const SPACE_INVITES_OPEN_MAX: i64 = 20;
 
-/// The most tools a space allows by name (rakazo `SPACE_ALLOWED_TOOLS_MAX`).
+/// The most tools a space allows by name.
 pub const SPACE_ALLOWED_TOOLS_MAX: u64 = 5000;
 
-/// The most bots one export holds (rakazo `RAKAZO_BOTS_EXPORT_MAX`).
+/// The most bots one export holds.
 pub const BOTS_EXPORT_MAX: u64 = 1000;
 
 /// Whether a space uses its own voice for the caller instead of their account's.
@@ -212,7 +211,7 @@ pub struct ExportBots {
   pub bot_ids: Vec<String>,
 }
 
-/// Each key is `app:`, `mcp:` or `capability:` then an id without spaces, at most 240 characters (rakazo `SpaceToolKeySchema`).
+/// Each key is `app:`, `mcp:` or `capability:` then an id without spaces, at most 240 characters.
 fn tool_keys(keys: &[String]) -> Result<(), ValidationError> {
   let valid = |key: &String| {
     key.len() <= 240
@@ -230,7 +229,7 @@ fn tool_keys(keys: &[String]) -> Result<(), ValidationError> {
 }
 
 /// The file name each bot's export gets in a zip of them, in order: one any system can save, never a folder, hidden file or device,
-/// and none repeated however it is cased (rakazo `rakazoBotExportPaths`).
+/// and none repeated however it is cased.
 #[must_use]
 pub fn bot_export_paths(names: &[String]) -> Vec<String> {
   const SUFFIX: &str = "-export.json";

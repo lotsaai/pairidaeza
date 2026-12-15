@@ -1,4 +1,4 @@
-// An organization's shared logins: rakazo's `OrganizationVaultSettings` (apps/web/src/pages/settings/OrganizationVaultSettings.tsx).
+// An organization's shared logins.
 import { signal, Text, View } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import { OrganizationDecoder, type SharedLogin, type SharedLoginAgent, type SharedLoginSettings } from "pairidaeza/native";

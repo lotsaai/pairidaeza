@@ -5,7 +5,15 @@ import "./assets/fonts/IBMPlexMono-Regular.ttf";
 import { batch, mount } from "nsh";
 import type { Bootstrap } from "pairidaeza/native";
 import { clearTranscripts } from "./src/lib/transcripts";
-import { accountLayers, accountSettings, joinRoutes, loadChosenOrganization, openJoinFromAddress, SignedOut } from "./src/features/account";
+import {
+  AccountMenu,
+  accountLayers,
+  accountSettings,
+  joinRoutes,
+  loadChosenOrganization,
+  openJoinFromAddress,
+  SignedOut,
+} from "./src/features/account";
 import { adminRoutes, openAdminFromAddress } from "./src/features/admin";
 import { approvalsSettings, loadApprovals } from "./src/features/approvals";
 import { artifactsRoutes, loadArtifacts, loadArtifactsViewMode } from "./src/features/artifacts";
@@ -22,7 +30,7 @@ import {
 } from "./src/features/conversations";
 import { integrationsLayers, loadIntegrations } from "./src/features/integrations";
 import { memorySettings } from "./src/features/memory";
-import { loadModels, modelsSettings } from "./src/features/models";
+import { loadModels, modelsSettings, Onboarding, openOnboardingFromAddress } from "./src/features/models";
 import { labsSettings, loadPreferences, preferencesSettings, useAppearance } from "./src/features/preferences";
 import { SearchPalette } from "./src/features/search";
 import { SettingsModal, settingsSearch } from "./src/features/settings";
@@ -57,6 +65,7 @@ const layers = [
   ...skillsLayers,
   ...integrationsLayers,
   ...accountLayers,
+  () => <Onboarding account={<AccountMenu mini />} onDone={openChat} />,
   () => <SettingsModal sections={settingsSections} />,
   () => <SearchPalette sources={searchSources} />,
 ];
@@ -86,6 +95,7 @@ async function load(bootstrap: Bootstrap) {
   openJoinFromAddress();
   openInviteFromAddress();
   openSettingsFromAddress();
+  openOnboardingFromAddress();
 }
 
 mount(() => {

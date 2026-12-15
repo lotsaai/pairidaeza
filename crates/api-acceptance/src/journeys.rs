@@ -31,7 +31,7 @@ const NEW_BOT_COLOR: &str = "#3EC5A8";
 
 /// The time zone the routine tests give the app (`localeSettings` in `app/App.test.tsx` and `app/mobile.test.tsx`): the zone a new
 /// routine's schedule is read in. The seeded routines have it too (`seed_routine`, .mise/lib/test-api.sh).
-const ROUTINE_TIME_ZONE: &str = "Europe/Berlin";
+pub(crate) const ROUTINE_TIME_ZONE: &str = "Europe/Berlin";
 
 /// How many runs the first page of a routine's history holds as the app reads it (`ROUTINE_RUNS_FIRST_PAGE`,
 /// app/src/features/bots/state.ts).
@@ -103,6 +103,9 @@ impl Session {
     session.space = space.id.clone();
     session.org = personal.id.clone();
     session.account = session.models(api).await?;
+    // A bot's model row and the message box's model read the space's policy for the model it locks (`useSpaceModelLock`); recorded
+    // here so any later view of them has its answer.
+    api.get::<Value>(&format!("/api/v1/spaces/{}/policy", session.space)).await?;
     // The Approvals store reads the account's approval mode as the app opens (`loadApprovals`); the Models page shows it.
     api.get::<Value>("/api/v1/me/approvals/mode").await?;
     // The Computers settings section is offered by what these say (`loadComputer`), so the app reads them as it opens.
@@ -134,9 +137,20 @@ impl Session {
   }
 
   /// What the Models store reads as the app opens (`loadModels`): the catalog, the account's connections and roles, the models each
-  /// keyed provider lists from one of its connections, the media models, and the current space's organization's models.
+  /// keyed provider lists from one of its connections, the models each role may choose, what runs for the caller in the current space,
+  /// the media models, and the current space's organization's models.
   pub(crate) async fn models(&self, api: &mut Api) -> Result<AccountModels> {
     api.get::<Value>("/api/v1/models/catalog").await?;
+    let account = self.refresh_account(api).await?;
+    api.get::<Value>("/api/v1/me/models/media").await?;
+    api.get::<Value>(&format!("/api/v1/organizations/{}/models", self.org)).await?;
+    Ok(account)
+  }
+
+  /// What the Models store reads again after a connection is saved (`refreshAccount`): the account's connections and roles, the models
+  /// each keyed provider lists from one of its connections, the models each role may choose, and what runs for the caller in the
+  /// current space.
+  pub(crate) async fn refresh_account(&self, api: &mut Api) -> Result<AccountModels> {
     let account: AccountModels = api.get("/api/v1/me/models").await?;
     let mut listed = Vec::new();
     for connection in &account.connections {
@@ -145,8 +159,9 @@ impl Session {
         api.get::<Value>(&format!("/api/v1/me/models/{}/models", connection.id)).await?;
       }
     }
-    api.get::<Value>("/api/v1/me/models/media").await?;
-    api.get::<Value>(&format!("/api/v1/organizations/{}/models", self.org)).await?;
+    api.get::<Value>("/api/v1/me/model-roles/main/models").await?;
+    api.get::<Value>("/api/v1/me/model-roles/approval/models").await?;
+    api.get::<Value>(&format!("/api/v1/spaces/{}/model-setup", self.space)).await?;
     Ok(account)
   }
 
@@ -483,6 +498,9 @@ pub(crate) async fn create_routine(api: &mut Api, bot: &str, name: &str, instruc
     timezone: ROUTINE_TIME_ZONE.to_owned(),
     active: true,
     thread_id: None,
+    model_provider: None,
+    model_id: None,
+    thinking_level: None,
   };
   let path = format!("/api/v1/bots/{bot}/routines");
   decode(&path, &api.write(Method::POST, &path, Some(&request)).await?)
@@ -497,6 +515,9 @@ fn save_request(routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> SaveR
     crons: routine.crons.clone(),
     timezone: routine.timezone.clone(),
     active: routine.active,
+    model_provider: None,
+    model_id: None,
+    thinking_level: None,
   };
   edit(&mut request);
   request

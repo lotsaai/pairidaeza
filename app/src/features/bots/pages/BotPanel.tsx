@@ -1,6 +1,7 @@
 // A bot's details: settings, routines, pages and computer, in tabs.
-import { computed, locale, localeSettings, resource, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, locale, localeSettings, resource, Scroll, signal, Text, untracked, type ViewRef, View } from "nsh";
 import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
+import { Disclosure } from "../../../components/Disclosure";
 import { Input } from "../../../components/Input";
 import { BotFace } from "../components/BotFace";
 import { Choices } from "../components/Choices";
@@ -10,7 +11,9 @@ import { FilterChip } from "../../../components/FilterChip";
 import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { SectionTitle } from "../../../components/SectionTitle";
+import { Popover } from "../../../components/Popover";
 import { SelectField } from "../../../components/SelectField";
+import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 import { NavRow } from "../../../components/NavRow";
 import { SwitchRow } from "../../../components/SwitchRow";
@@ -21,7 +24,7 @@ import { RequestError } from "../../../lib/auth";
 import { newId } from "../../../lib/id";
 import { lastRunOf, messagesOf } from "../../../lib/transcripts";
 import { closePanel, wide } from "../../shell";
-import { panelPageId, panelRoutineId, type PanelTab, panelTab } from "../panel";
+import { panelModelFocus, panelPageId, panelRoutineId, type PanelTab, panelTab } from "../panel";
 import {
   HOUR_STEPS,
   isHourStep,
@@ -57,11 +60,32 @@ import {
   runRoutine,
   saveBotAgain,
   saveRoutine,
+  revertBotModel,
   setRoutineActive,
   updateBot,
   useRoutines,
 } from "../state";
-import type { Bot, ComputerMode } from "../definition";
+import type { Bot, BotDefinition, ComputerMode } from "../definition";
+import { errorText } from "../../../lib/requests";
+import { useSpaceModelLock } from "../../spaces";
+import type { ModelThinkingLevel as ThinkingLevel } from "pairidaeza/native";
+import {
+  botModelKey,
+  botModelOf,
+  botModelState,
+  catalog,
+  ChatModelPicker,
+  connectedModelChoices,
+  connections,
+  credentialForModel,
+  modelDefaultThinking,
+  modelOptionKey,
+  modelSetup,
+  modelThinkingLevels,
+  parseModelOptionKey,
+  roleCatalog,
+  thinkingLabel,
+} from "../../models";
 
 /** Opens the chat `chatId` at its message `messageId`. */
 type OpenMessage = (chatId: string, messageId: string) => void;
@@ -101,21 +125,84 @@ function BackTo(props: { label: string; onPress: () => void }) {
   );
 }
 
+/** The model row and, when the model offers levels, a Thinking row under it: each change saves at once; a refusal puts back what the server holds and says why. Under a space's model lock the
+ * row names the locked model, cannot change, and the bot's model is left as it is. */
+function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
+  const locked = useSpaceModelLock(() => props.bot.spaceId);
+  const lockedLabel = () => {
+    const lock = locked();
+    return lock
+      ? (catalog().find((entry) => entry.provider === lock.provider && entry.id === lock.modelId)?.label ?? lock.modelId)
+      : undefined;
+  };
+  const state = () =>
+    botModelState({ credentials: connections(), catalog: roleCatalog("main"), me: modelSetup(), modelKey: botModelKey(props.bot.model) });
+  const error = signal<string | null>(null);
+  const save = (patch: Pick<BotDefinition, "model" | "thinkingLevel">) => {
+    error.set(null);
+    void updateBot(props.bot.id, patch).catch((cause) => {
+      // A refusal puts back what the server holds; an unreached server keeps the change for the save note's Try again.
+      if (!(cause instanceof RequestError && cause.code === "http" && (cause.status ?? 500) < 500)) return;
+      revertBotModel(props.bot.id);
+      error.set(errorText(cause, "Could not save"));
+    });
+  };
+  return (
+    <View>
+      <ChatModelPicker
+        testID="bot-model"
+        buttonRef={props.buttonRef}
+        choices={state().choices}
+        value={state().shownKey}
+        disabled={lockedLabel() !== undefined}
+        selectedLabel={lockedLabel()}
+        onChange={(key) => {
+          const picked = state().pickedModelKey(key);
+          // A new model starts on its own default thinking level.
+          if (picked !== undefined) save({ model: botModelOf(picked), thinkingLevel: null });
+        }}
+      />
+      <If when={state().thinkingLevels.length > 0 && lockedLabel() === undefined}>
+        <View class="min-h-12 flex-row items-center justify-between gap-3">
+          <Text class="text-base text-foreground">Thinking</Text>
+          <SelectField
+            label="Thinking"
+            class="w-fit"
+            items={state().thinkingLevels.map((level) => ({ value: level, title: thinkingLabel(level) }))}
+            value={props.bot.thinkingLevel ?? state().defaultThinkingLevel}
+            onChange={(level) => {
+              const next = state().thinkingLevels.find((entry) => entry === level);
+              if (next) save({ model: props.bot.model, thinkingLevel: state().savedThinkingLevel(next) });
+            }}
+          />
+        </View>
+      </If>
+      <If when={error()}>{(message) => <Text class="mt-2 text-sm text-destructive">{message()}</Text>}</If>
+    </View>
+  );
+}
+
+/** The bot's name, then its Settings, folded away until opened: the model row first, then the rest. A
+ * model deep link (`panelModelFocus`) opens them and focuses the model row. */
 function SettingsTab(props: { bot: Bot }) {
   const name = signal(props.bot.name);
-  const provider = signal(props.bot.model?.provider ?? "");
-  const modelId = signal(props.bot.model?.id ?? "");
-  const modelError = signal("");
-  const saveModel = () => {
-    const p = provider().trim();
-    const id = modelId().trim();
-    if (Boolean(p) !== Boolean(id)) {
-      modelError.set("Enter both the provider and model ID, or clear both fields.");
-      return;
-    }
-    modelError.set("");
-    void updateBot(props.bot.id, { model: p && id ? { provider: p, id } : null });
-  };
+  const settingsOpen = signal(false);
+  const focusRequests = signal(0);
+  let modelButton: ViewRef | undefined;
+  effect(() => {
+    if (!panelModelFocus()) return;
+    untracked(() => {
+      panelModelFocus.set(false);
+      settingsOpen.set(true);
+      focusRequests.update((n) => n + 1);
+    });
+  });
+  // A control inside a folded section cannot take the focus, so it moves once the section shows.
+  effect(() => {
+    if (focusRequests() === 0 || !settingsOpen()) return;
+    modelButton?.reveal({ vertical: "nearest" });
+    modelButton?.focus();
+  });
   return (
     <View class="gap-5">
       <Field label="Name">
@@ -132,47 +219,36 @@ function SettingsTab(props: { bot: Bot }) {
           <Text class="text-sm text-destructive">Enter a name to save this change.</Text>
         </If>
       </Field>
-      <Field label="Instructions">
-        <Input
-          accessibilityLabel="Bot instructions"
-          maxLength={20000}
-          value={props.bot.instructions}
-          onChange={({ value }) => void updateBot(props.bot.id, { instructions: value })}
-          multiline
-          placeholder="What this bot does and how"
-          class="min-h-28"
-        />
-      </Field>
-      <Field label="Model provider">
-        <Input
-          maxLength={80}
-          value={provider()}
-          onChange={({ value }) => provider.set(value)}
-          onSubmit={saveModel}
-          accessibilityLabel="Model provider"
-          placeholder="Account default"
-        />
-      </Field>
-      <Field label="Model ID">
-        <Input
-          maxLength={200}
-          value={modelId()}
-          onChange={({ value }) => modelId.set(value)}
-          onSubmit={saveModel}
-          accessibilityLabel="Model ID"
-          placeholder="Account default"
-        />
-      </Field>
-      <TextButton label="Set model" onPress={saveModel} />
-      <Text class="text-sm text-muted-foreground">Enter both fields, or leave both empty for the account default.</Text>
-      <If when={modelError()}>
-        <Text class="text-sm text-destructive">{modelError()}</Text>
-      </If>
-      <SwitchRow
-        label="Notify me when a task finishes"
-        checked={props.bot.notifyOnFinish}
-        onChange={(on) => void updateBot(props.bot.id, { notifyOnFinish: on })}
-      />
+      <View testID="bot-settings-advanced">
+        <Disclosure
+          variant="summary"
+          label="Settings"
+          labelClass="text-sm font-medium text-muted-foreground"
+          open={settingsOpen()}
+          onToggle={() => settingsOpen.update((open) => !open)}
+        >
+          {/* Stays in the tree while folded, so an instructions draft survives folding it away. */}
+          <View class="gap-5 pt-2">
+            <ModelRow bot={props.bot} buttonRef={(node) => (modelButton = node)} />
+            <SwitchRow
+              label="Notify me when a task finishes"
+              checked={props.bot.notifyOnFinish}
+              onChange={(on) => void updateBot(props.bot.id, { notifyOnFinish: on })}
+            />
+            <Field label="Instructions">
+              <Input
+                accessibilityLabel="Bot instructions"
+                maxLength={20000}
+                value={props.bot.instructions}
+                onChange={({ value }) => void updateBot(props.bot.id, { instructions: value })}
+                multiline
+                placeholder="What this bot does and how"
+                class="min-h-28"
+              />
+            </Field>
+          </View>
+        </Disclosure>
+      </View>
       <BotSaveNote botId={props.bot.id} />
     </View>
   );
@@ -433,6 +509,81 @@ function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: O
   );
 }
 
+/** A routine's own model and thinking level as the editor holds them: "" runs it on the bot's model, and "" thinks at the model's
+ * default. */
+type RoutineModelDraft = { modelKey: string; thinkingLevel: ThinkingLevel | "" };
+
+/** The Advanced popover that picks a model and thinking level for the routine. Its other rows
+ * (Run in the chat, Remember reported and skipped items, Use my computer) are settings these routines do not have. */
+function RoutineModelSettings(props: { draft: RoutineModelDraft; onChange: (next: RoutineModelDraft) => void }) {
+  const open = signal(false);
+  const modelOptions = () => connectedModelChoices(connections(), roleCatalog("main"));
+  const selectedModel = () => (props.draft.modelKey ? parseModelOptionKey(props.draft.modelKey) : null);
+  const thinking = () => {
+    const model = selectedModel();
+    if (!model) return { options: [], defaultLevel: "medium" as ThinkingLevel };
+    const entry = roleCatalog("main").find((item) => item.provider === model.provider && item.id === model.modelId);
+    const credential = credentialForModel(connections(), model.provider, model.modelId);
+    const options = modelThinkingLevels(credential, entry?.thinkingLevels, model.modelId);
+    return { options, defaultLevel: modelDefaultThinking(credential, model.modelId, options) };
+  };
+  const modelItems = () => [
+    { value: "", title: "Bot's model" },
+    ...(props.draft.modelKey && !modelOptions().some((option) => option.key === props.draft.modelKey)
+      ? [{ value: props.draft.modelKey, title: selectedModel()?.modelId ?? props.draft.modelKey }]
+      : []),
+    ...modelOptions().map((option) => ({ value: option.key, title: option.label })),
+  ];
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={({ open: next }) => open.set(next)}
+      placement="bottom"
+      align="end"
+      trigger={
+        <Button
+          accessibilityLabel="Advanced"
+          tooltip={<Tooltip label="Advanced" />}
+          class="ms-auto size-7 items-center justify-center rounded-full hover:bg-accent active:bg-accent"
+        >
+          <Icon name="sliders-horizontal" size={16} tone="muted-foreground" />
+          <If when={props.draft.modelKey}>
+            <View class="absolute end-1 top-1 size-1.5 rounded-full bg-muted-foreground" />
+          </If>
+        </Button>
+      }
+    >
+      <View class="w-96 max-w-full gap-5 p-4">
+        <Field label="Model">
+          <SelectField
+            label="Model"
+            class="w-full"
+            items={modelItems()}
+            value={props.draft.modelKey}
+            onChange={(modelKey) => props.onChange({ modelKey, thinkingLevel: "" })}
+          />
+        </Field>
+        <If when={thinking().options.length > 0}>
+          <Field label="Thinking">
+            <SelectField
+              label="Thinking"
+              class="w-full"
+              items={[
+                { value: "", title: `Default (${thinkingLabel(thinking().defaultLevel)})` },
+                ...thinking().options.map((level) => ({ value: level, title: thinkingLabel(level) })),
+              ]}
+              value={props.draft.thinkingLevel}
+              onChange={(level) =>
+                props.onChange({ ...props.draft, thinkingLevel: thinking().options.find((option) => option === level) ?? "" })
+              }
+            />
+          </Field>
+        </If>
+      </View>
+    </Popover>
+  );
+}
+
 /** What the editor is doing: one write at a time, so a save and a switch never race for the routine's revision. */
 type RoutinePending = "save" | "active" | "run" | "delete";
 
@@ -450,6 +601,10 @@ function RoutineEditor(props: {
   const instruction = signal(start?.instruction ?? "");
   const schedule = signal<Schedule | null>(start ? fromCrons(start.crons) : { kind: "daily", time: "09:00" });
   const timezone = start?.timezone ?? localeSettings().timeZone;
+  const modelDraft = signal<RoutineModelDraft>({
+    modelKey: start?.modelProvider && start.modelId ? modelOptionKey(start.modelProvider, start.modelId) : "",
+    thinkingLevel: start?.thinkingLevel ?? "",
+  });
   const activeDraft = signal(true);
   const tried = signal(false);
   const pending = signal<RoutinePending | null>(null);
@@ -477,14 +632,27 @@ function RoutineEditor(props: {
     tried.set(true);
     if (nameError() || instructionError()) return;
     const current = schedule();
+    const routine = props.routine;
+    // The routine's model as the server takes it; an update sends it only when it changed.
+    const model = modelDraft().modelKey ? parseModelOptionKey(modelDraft().modelKey) : null;
+    const routineModel = {
+      modelProvider: model?.provider ?? null,
+      modelId: model?.modelId ?? null,
+      thinkingLevel: model ? modelDraft().thinkingLevel || null : null,
+    };
+    const modelChanged = routine
+      ? routineModel.modelProvider !== (routine.modelProvider ?? null) ||
+        routineModel.modelId !== (routine.modelId ?? null) ||
+        routineModel.thinkingLevel !== (routine.thinkingLevel ?? null)
+      : model !== null;
     const draft: RoutineDraft = {
       name: name().trim(),
       instruction: instruction().trim(),
       crons: current ? [toCron(current)] : (props.routine?.crons ?? []),
       timezone,
       active: active(),
+      ...(modelChanged ? routineModel : {}),
     };
-    const routine = props.routine;
     await write(
       "save",
       async () => {
@@ -549,7 +717,11 @@ function RoutineEditor(props: {
         />
         <If when={instructionError()}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
       </Field>
-      <Field label="Schedule">
+      <View class="gap-2">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm leading-none font-medium text-muted-foreground">Schedule</Text>
+          <RoutineModelSettings draft={modelDraft()} onChange={(next) => modelDraft.set(next)} />
+        </View>
         <If
           when={schedule()}
           else={
@@ -559,7 +731,7 @@ function RoutineEditor(props: {
           {(current) => <ScheduleFields schedule={current()} onChange={(next) => schedule.set(next)} />}
         </If>
         <Text class="text-sm text-muted-foreground">{`Times are in ${timezone}.`}</Text>
-      </Field>
+      </View>
       <SwitchRow label="Active" checked={active()} disabled={pending() !== null} onChange={(on) => void toggle(on)} />
       <If when={props.routine?.pausedAt}>
         <Text class="text-sm text-muted-foreground">

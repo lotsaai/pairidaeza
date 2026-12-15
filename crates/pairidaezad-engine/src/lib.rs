@@ -15,6 +15,7 @@ mod host;
 mod ids;
 mod keys;
 mod memory;
+mod models;
 mod organizations;
 mod routines;
 mod runs;

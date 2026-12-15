@@ -79,7 +79,7 @@ export function Stepper(props: { steps: readonly StepperStep[]; completeLabel: s
                 >
                   {step().title}
                 </Text>
-                <If when={step().description}>{(description) => description()}</If>
+                {step().description}
               </View>
             </View>
           </View>

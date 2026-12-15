@@ -1,4 +1,4 @@
-// Settings: one dialog on every width (rakazo apps/web/src/pages/settings/SettingsOverlay.tsx:278-528). Wide windows: the sections
+// Settings: one dialog on every width. Wide windows: the sections
 // down a sidebar beside the one shown. Narrow ones: the sections in a strip that scrolls sideways between Previous and Next buttons.
 import { effect, type JSX, Scroll, type ScrollRef, signal, Text, View, type ViewRef, windowSize } from "nsh";
 import { Button } from "nsh/base";
@@ -27,19 +27,18 @@ export interface SettingsSection {
   closeLabel?: string;
   /** Takes the full width instead of the settings column. */
   fullWidth?: boolean;
-  /** Beside the close button in the dialog's header while the section shows (SettingsOverlay.tsx:384-387). */
+  /** Beside the close button in the dialog's header while the section shows. */
   headerAction?: () => JSX.Element;
-  /** A page under the section: its title in place of the section's, with Back to the section, which stays marked in the nav
-   * (SettingsOverlay.tsx:245-252, 321-322, 361-371). */
+  /** A page under the section: its title in place of the section's, with Back to the section, which stays marked in the nav. */
   subpage?: () => { title: string; back: () => void } | null;
   page: () => JSX.Element;
 }
 
 export const settingsOverlay = createOverlay();
 
-/** The section asked for; General shows while it is not offered (SettingsOverlay.tsx:168-177). */
+/** The section asked for; General shows while it is not offered. */
 const requested = signal("general");
-/** A section's work that settings must not be left or switched during (SettingsOverlay.tsx:178). */
+/** A section's work that settings must not be left or switched during. */
 const busy = signal(false);
 
 /** Opens settings at section `id`, General by default. */
@@ -51,7 +50,7 @@ export function openSettings(id = "general") {
 /** A section's page says whether its work is running: while it is, settings can't be closed or switched. */
 export const setSettingsBusy = (value: boolean) => busy.set(value);
 
-/** The sections offered now, in nav order (settings-nav.ts:43-115). */
+/** The sections offered now, in nav order. */
 export const offeredSections = (sections: readonly SettingsSection[]) =>
   sections.filter((section) => section.available?.() ?? true).sort((a, b) => a.order - b.order);
 
@@ -66,7 +65,7 @@ const close = () => {
   if (!busy()) settingsOverlay.close();
 };
 
-/** The dialog's size: at most 936 × 760, a margin of 1rem around it, 2.5rem above and below from `sm` (SettingsOverlay.tsx:298). */
+/** The dialog's size: at most 936 × 760, a margin of 1rem around it, 2.5rem above and below from `sm`. */
 const dialogSize = () => {
   const { width, height } = windowSize();
   return { width: Math.min(936, width - 32), height: Math.min(760, height - (width >= 640 ? 80 : 32)) };
@@ -87,7 +86,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
   const shown = () => sectionFor(offered(), requested());
   const closeLabel = () => shown()?.closeLabel ?? "Close user settings";
 
-  // The strip's scroll position, for its Previous and Next buttons (SettingsOverlay.tsx:203-210).
+  // The strip's scroll position, for its Previous and Next buttons.
   let strip: ScrollRef | undefined;
   const offset = signal(0);
   const viewport = signal(0);
@@ -97,7 +96,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
   const scrollSections = (direction: number) =>
     strip?.scrollTo({ x: Math.max(0, Math.min(content() - viewport(), offset() + viewport() * 0.75 * direction)), animated: true });
 
-  // The shown section's button scrolls into view when it changes or the window does (SettingsOverlay.tsx:212-237).
+  // The shown section's button scrolls into view when it changes or the window does.
   const buttons = new Map<string, ViewRef>();
   effect(() => {
     windowSize();

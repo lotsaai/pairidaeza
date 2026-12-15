@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../../../components/Icon";
 
-/** A settings row that opens a sub-page: its label, then an optional muted value and a chevron (rakazo's `settingsLinkClassName` row). */
+/** A settings row that opens a sub-page: its label, then an optional muted value and a chevron. */
 export function SettingsLinkRow(props: { label: string; value?: string; onPress: () => void; first?: boolean }) {
   return (
     <Button

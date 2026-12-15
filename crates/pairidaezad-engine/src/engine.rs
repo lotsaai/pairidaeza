@@ -15,26 +15,25 @@ use pairidaezad_storage::Listener;
 use protocol::{
   AddOrganizationModel, BotDefinition, Create, CreateBot, DeploymentModelOption, DeploymentModelProvider, DeploymentModelSettings,
   DeploymentModelUpdate, JoinedOrganization, ListedModel, MediaKind, MediaModels, MediaOption, MediaSelection, MediaView, ModelCatalog,
-  Organization, ProbeModels, ProviderAuth, SaveModelCredential, StartModelSignIn, StoredBot, User,
+  ModelConnectionView, Organization, ProbeModels, ProviderAuth, SaveModelCredential, StartModelSignIn, StoredBot, User,
 };
 use reqwest::Client;
 use secrecy::SecretString;
 use serde_json::json;
 use uuid::Uuid;
 
-/// The provider of an endpoint the person runs at their own address.
-const OPENAI_COMPATIBLE: &str = "openai-compatible";
-
 use crate::{
   Accounts, Admins, Approvals, Bots, Credentials, Error, Identity, KeyManagement, Memory, Organizations, Result, Runs, Spaces, Tenancy,
   Transcripts, Usage, Vault, Voice,
+  credentials::OPENAI_COMPATIBLE,
   host::{Postgres, PostgresHost, PostgresStore},
   ids::Named,
+  models::ModelListings,
   organizations::{AuditEntry, record},
   tenancy::DefaultSpace,
 };
 
-/// The name of the space someone gets when they join an organization (rakazo `OWN_SPACE_NAME`).
+/// The name of the space someone gets when they join an organization.
 const OWN_SPACE_NAME: &str = "Personal";
 
 /// The application's services over one database, cipher and search index, and the bot runtime `R` they host.
@@ -70,6 +69,8 @@ pub struct Engine<R> {
   pub usage: Usage,
   pub(crate) runtime: R,
   pub(crate) host: PostgresHost,
+  /// Each connection's listing of its provider's models, kept a while.
+  pub(crate) listings: ModelListings,
 }
 
 impl<R: Runtime<Host = PostgresHost>> Engine<R> {
@@ -94,6 +95,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       runs: Runs::new(pool, cipher),
       runtime: runtime(host.clone()),
       host,
+      listings: ModelListings::default(),
     }
   }
 
@@ -146,8 +148,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.tenancy.organization(session.client(), user_id, space.organization_id).await
   }
 
-  /// Joins the organization an invitation's `token` is for, as a member with a space of their own to land in (rakazo
-  /// `acceptOrganizationInvitation`): claiming the invitation, the membership and the space commit together.
+  /// Joins the organization an invitation's `token` is for, as a member with a space of their own to land in: claiming the invitation, the membership and the space commit together.
   ///
   /// # Errors
   /// Returns an invitation, address, domain or already-member error, or a database error.
@@ -216,12 +217,12 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     catalog
   }
 
-  /// The models the OpenAI-compatible endpoint `probe` names lists, with the key given, else the key of the caller's connection
-  /// named, else none.
+  /// The models the provider `probe` names lists, an OpenAI-compatible endpoint when it names none, with the key given, else the key
+  /// of the caller's connection named, else none.
   ///
   /// # Errors
-  /// Returns not found for a named connection that is not the caller's, a no-key error for a signed-in one, or a listing error
-  /// when the endpoint does not list them.
+  /// Returns not found for a named connection that is not the caller's, a no-key error for a signed-in one, an unsupported provider
+  /// for one the runtime does not serve, or a listing error when the provider does not list them.
   pub async fn probe_models(&self, caller: &Identity, probe: ProbeModels) -> Result<Vec<ListedModel>> {
     let api_key = match (probe.api_key.filter(|key| !key.trim().is_empty()), &probe.credential_id) {
       (Some(key), _) => SecretString::from(key),
@@ -229,8 +230,8 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       (None, None) => SecretString::from(String::new()),
     };
     let access = ProviderAccess {
-      provider: OPENAI_COMPATIBLE.to_owned(),
-      base_url: Some(probe.base_url),
+      provider: probe.provider.unwrap_or_else(|| OPENAI_COMPATIBLE.to_owned()),
+      base_url: probe.base_url,
       api_key,
     };
     Ok(self.runtime.models(&access).await?)
@@ -240,43 +241,46 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// chosen of each while its connection still makes it.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, a cipher error when a secret does not open, or a database error.
+  /// Returns not found when the caller has no user record, a cipher error when a secret does not open, a database error, or a
+  /// listing error when a provider that publishes its media models does not answer.
   pub async fn media_models(&self, caller: &Identity) -> Result<MediaModels> {
     let connections = self.credentials.connections(caller).await?;
     let chosen = self.credentials.media_choices(caller).await?;
-    let view = |kind: MediaKind| {
-      let options: Vec<MediaOption> = connections
-        .iter()
-        .filter(|connection| connection.has_key)
-        .flat_map(|connection| {
-          self
-            .runtime
-            .media_models(&connection.provider, kind)
-            .into_iter()
-            .map(|model_id| MediaOption {
-              provider: connection.provider.clone(),
-              label: model_id.clone(),
-              model_id,
-              credential_id: connection.id.clone(),
-              connection_label: connection.label.clone(),
-            })
-        })
-        .collect();
-      let selected = chosen
-        .iter()
-        .find(|(stored, selection)| {
-          stored == kind.as_ref()
-            && options
-              .iter()
-              .any(|option| option.credential_id == selection.credential_id && option.model_id == selection.model_id)
-        })
-        .map(|(_, selection)| selection.clone());
-      MediaView { options, selected }
-    };
     Ok(MediaModels {
-      image: view(MediaKind::Image),
-      video: view(MediaKind::Video),
+      image: self.media_view(&connections, &chosen, MediaKind::Image).await?,
+      video: self.media_view(&connections, &chosen, MediaKind::Video).await?,
     })
+  }
+
+  /// The models the key connections of `connections` make `kind` of media with, and the one of `chosen` while one of them makes it.
+  async fn media_view(
+    &self,
+    connections: &[ModelConnectionView],
+    chosen: &[(String, MediaSelection)],
+    kind: MediaKind,
+  ) -> Result<MediaView> {
+    let mut options = Vec::new();
+    for connection in connections.iter().filter(|connection| connection.has_key) {
+      for model in self.runtime.media_models(&connection.provider, kind).await? {
+        options.push(MediaOption {
+          provider: connection.provider.clone(),
+          label: model.name,
+          model_id: model.id,
+          credential_id: connection.id.clone(),
+          connection_label: connection.label.clone(),
+        });
+      }
+    }
+    let selected = chosen
+      .iter()
+      .find(|(stored, selection)| {
+        stored == kind.as_ref()
+          && options
+            .iter()
+            .any(|option| option.credential_id == selection.credential_id && option.model_id == selection.model_id)
+      })
+      .map(|(_, selection)| selection.clone());
+    Ok(MediaView { options, selected })
   }
 
   /// Choose the model the caller makes `kind` of media with, one of the options [`Self::media_models`] offers; answers the media
@@ -315,7 +319,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   }
 
   /// The providers an admin connects the deployment's default model to with a key, each with the model the catalog recommends
-  /// (rakazo `deploymentModelProviders`): those the runtime serves with a key alone.
+  ///: those the runtime serves with a key alone.
   fn deployment_providers(&self) -> Vec<DeploymentModelProvider> {
     self
       .model_catalog()
@@ -359,8 +363,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     })
   }
 
-  /// Sets the model members without their own run on, with the key that pays for it, or removes it with a null provider (rakazo
-  /// `updateDeploymentModelSettings`). Runs read it when they start. Answers the settings after.
+  /// Sets the model members without their own run on, with the key that pays for it, or removes it with a null provider. Runs read it when they start. Answers the settings after.
   ///
   /// # Errors
   /// Returns forbidden for a caller who is not an admin, an unsupported-provider error for a provider not offered, an invalid
@@ -410,12 +413,12 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.credentials.save_sign_in(caller, start, credential).await
   }
 
-  /// Create a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space. When a model is
+  /// Inserts a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space. When a model is
   /// set up for the caller, the bot introduces itself in its conversation.
   ///
   /// # Errors
   /// Returns an invalid relationship, database, or serialization error.
-  pub async fn create_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
+  pub(crate) async fn insert_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
     let mut session = self.host.session().await?;
     let mut work = session.begin().await?;
     let stored = self.bots.insert(work.client(), caller, request).await?;

@@ -1,6 +1,6 @@
 //! Voice: each person's connections to speech providers, account-wide and sealed under their keyring, and what each copy of their
 //! voice chose for them (the account's, or a space's own for them): the connection it speaks with, its voice and speech model. The
-//! engine's operations here reach the providers (rakazo `calls/voice.ts`), with the key of the account's model connection when a
+//! engine's operations here reach the providers, with the key of the account's model connection when a
 //! connection uses one.
 
 mod providers;
@@ -47,7 +47,7 @@ enum Secret {
     key: String,
   },
   /// One of the account's model connections to the provider, read at each use so a reconnect there carries over; none names the
-  /// newest (rakazo `modelConnectionVoiceSecret`).
+  /// newest.
   #[serde(rename_all = "camelCase")]
   ModelConnection {
     /// The model connection's id.
@@ -97,7 +97,7 @@ fn location<'a>(user: &'a str, id: &'a str) -> Location<'a> {
   }
 }
 
-/// A speech model override: empty clears it, anything else must be a header-safe id (rakazo `speechModelValue`).
+/// A speech model override: empty clears it, anything else must be a header-safe id.
 fn speech_model_value(value: &str) -> Result<Option<String>> {
   let trimmed = value.trim();
   if trimmed.is_empty() {
@@ -111,7 +111,7 @@ fn speech_model_value(value: &str) -> Result<Option<String>> {
   Ok(Some(trimmed.to_owned()))
 }
 
-/// A connection as Settings shows it, never its key (rakazo `toVoiceCredential`).
+/// A connection as Settings shows it, never its key.
 fn credential(
   id: Uuid,
   provider: Provider,
@@ -146,7 +146,7 @@ fn credential(
   }
 }
 
-/// What a copy speaks with (rakazo `toVoiceStatus`).
+/// What a copy speaks with.
 fn status(speaking: Option<(Provider, &str)>) -> VoiceStatus {
   VoiceStatus {
     configured: speaking.is_some(),
@@ -240,7 +240,7 @@ impl Voice {
   }
 
   /// Makes the space use its own voice for the caller, starting from their account's choices, or their account's again, forgetting
-  /// the space's own (rakazo `setSpaceSettingOverride` for `voice`). Asking for what already holds changes nothing.
+  /// the space's own. Asking for what already holds changes nothing.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database error.
@@ -287,7 +287,7 @@ impl Voice {
   }
 
   /// The caller's connections, newest first, with what the copy chose for each; a secret that cannot be opened still lists its
-  /// connection (rakazo `voice.credentials`).
+  /// connection.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database error.
@@ -324,7 +324,7 @@ impl Voice {
     Ok(listed)
   }
 
-  /// What the copy speaks with (rakazo `effectiveVoiceStatus`).
+  /// What the copy speaks with.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database error.
@@ -485,7 +485,7 @@ impl Voice {
     Ok(credential(id, provider, Some(&secret), true, selected, speech_model))
   }
 
-  /// Disconnects the caller's provider, with what every copy chose for it (rakazo `disconnectVoiceCredential`); nothing connected is
+  /// Disconnects the caller's provider, with what every copy chose for it; nothing connected is
   /// nothing to do.
   ///
   /// # Errors
@@ -508,7 +508,7 @@ impl Voice {
     Ok(())
   }
 
-  /// Makes `voice`'s provider the one the copy speaks with, with that voice (rakazo `voice.setVoice`).
+  /// Makes `voice`'s provider the one the copy speaks with, with that voice.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, a not-connected error when there is no connection
@@ -558,7 +558,7 @@ impl Voice {
   }
 
   /// Saves the copy's speech model for its connection to `provider`; a voice the new model lacks is replaced with its first in the same
-  /// save, and a copy that never chose for the connection only takes a model, not the default (rakazo `updateVoiceSpeechModel`).
+  /// save, and a copy that never chose for the connection only takes a model, not the default.
   async fn save_speech_model(
     &self,
     caller: &Identity,
@@ -659,7 +659,7 @@ impl Voice {
   }
 }
 
-/// A failure while voice used a model connection, kept safe to show (rakazo `withVoiceConnection`): an outage stays one, a rejected
+/// A failure while voice used a model connection, kept safe to show: an outage stays one, a rejected
 /// connection says to paste a key, anything else to try again.
 fn through_link(provider: Provider, linked: bool, error: Error) -> Error {
   match error {
@@ -682,7 +682,7 @@ fn through_link(provider: Provider, linked: bool, error: Error) -> Error {
 
 impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// The providers voice connects to as the caller sees them: one that can use a model connection lists the caller's connections to
-  /// it, or offers its Models sign-in when there are none (rakazo `accountVoiceCatalog`).
+  /// it, or offers its Models sign-in when there are none.
   ///
   /// # Errors
   /// Returns a cipher error when a model connection's secret does not open, or a database error.
@@ -731,7 +731,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     )
   }
 
-  /// What reaches `provider` for `secret`, and whether it is a model connection's key (rakazo `resolveVoiceKey`).
+  /// What reaches `provider` for `secret`, and whether it is a model connection's key.
   async fn access(&self, caller: &Identity, provider: Provider, secret: Secret) -> Result<(Access, bool)> {
     let credential_id = match secret {
       Secret::Key { key } => return Ok((Access::Key(key), false)),
@@ -764,7 +764,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok((Access::Key(access.api_key.expose_secret().to_owned()), true))
   }
 
-  /// Connects the caller's `provider`, or replaces its connection, and makes it the copy's voice (rakazo `persistVoiceCredential`): the
+  /// Connects the caller's `provider`, or replaces its connection, and makes it the copy's voice: the
   /// key is checked with the provider first, and a voice is picked from its list when none is kept.
   ///
   /// # Errors
@@ -863,8 +863,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .await
   }
 
-  /// The voices of the caller's connection to `provider`, of the speech model the copy chose; none when it is not connected (rakazo
-  /// `voice.voices`).
+  /// The voices of the caller's connection to `provider`, of the speech model the copy chose; none when it is not connected.
   ///
   /// # Errors
   /// Returns an unknown-provider error, not found when the caller is not in the space, the provider's failure, or a database or cipher
@@ -881,8 +880,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .map_err(|error| through_link(loaded.provider, linked, error))
   }
 
-  /// The speech models the caller's connection to `provider` lists; none when it is not connected or lists none (rakazo
-  /// `voice.models`).
+  /// The speech models the caller's connection to `provider` lists; none when it is not connected or lists none.
   ///
   /// # Errors
   /// Returns an unknown-provider error, not found when the caller is not in the space, the provider's failure, or a database or cipher
@@ -899,7 +897,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .map_err(|error| through_link(loaded.provider, linked, error))
   }
 
-  /// Saves the copy's speech model for the caller's connection to `provider` (rakazo `updateVoiceSpeechModel`); the new model's voices
+  /// Saves the copy's speech model for the caller's connection to `provider`; the new model's voices
   /// only pick a replacement voice, so a listing that fails does not block the save.
   ///
   /// # Errors
@@ -934,7 +932,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .await
   }
 
-  /// Speaks `text` with the voice the copy speaks with (rakazo `synthesizeVoice`).
+  /// Speaks `text` with the voice the copy speaks with.
   ///
   /// # Errors
   /// Returns a setup error for nothing to speak, a not-configured error when no provider or voice is chosen, the provider's failure, not

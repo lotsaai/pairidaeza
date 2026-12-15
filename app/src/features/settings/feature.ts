@@ -1,7 +1,7 @@
 import type { SearchSource } from "../search";
 import { offeredSections, openSettings, type SettingsSection } from "./Settings";
 
-/** The palette's way into each settings section offered now (rakazo apps/web/src/pages/shell/use-palette-actions.ts:118-124). */
+/** The palette's way into each settings section offered now. */
 export function settingsSearch(sections: readonly SettingsSection[]): SearchSource {
   return {
     order: 1000,

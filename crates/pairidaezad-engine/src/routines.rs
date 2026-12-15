@@ -2,11 +2,12 @@
 //! engine hosts does the work.
 
 use bot_runtime::{
-  BotId, Error as RuntimeError, Routine, RoutineDraft, RoutineId, RoutineRun, Routines, RunFailure, RunId, Schedule, ThreadId,
+  BotId, Error as RuntimeError, ModelPin, Routine, RoutineDraft, RoutineId, RoutineRun, Routines, RunFailure, RunId, Schedule, ThreadId,
 };
 use jiff::Timestamp;
 use protocol::{
   CreateRoutine, ROUTINE_RUNS_PAGE_DEFAULT, Routine as WireRoutine, RoutineRun as WireRun, RoutineRunsQuery, RunState, SaveRoutine,
+  ThinkingLevel,
 };
 use uuid::Uuid;
 
@@ -33,7 +34,27 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
       Some(thread) => thread.parse().map_err(Error::UnknownId)?,
       None => ThreadId::from(bot),
     };
-    let draft = draft(request.name, request.instruction, &request.crons, &request.timezone, request.active)?;
+    let model = match (request.model_provider, request.model_id) {
+      (Some(provider), Some(model)) => Some(ModelPin {
+        provider,
+        model,
+        thinking: request.thinking_level,
+      }),
+      (None, None) if request.thinking_level.is_some() => return Err(Error::RoutineThinkingWithoutModel),
+      (None, None) => None,
+      _ => return Err(Error::RoutineModelHalf),
+    };
+    if let Some(model) = &model {
+      self.check_routine_model(caller, model).await?;
+    }
+    let draft = draft(
+      request.name,
+      request.instruction,
+      &request.crons,
+      &request.timezone,
+      request.active,
+      model,
+    )?;
     // A person's routines repeat: a single date is set from chat, by a bot; the person may still edit or pause it here.
     if draft.schedule.is_once() {
       return Err(RuntimeError::ScheduleOnce.into());
@@ -57,7 +78,23 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
   /// the routine limit or a creator who left its space when turning it on; or a database or encryption error.
   pub async fn save_routine(&self, caller: &Identity, routine_id: &str, request: SaveRoutine) -> Result<WireRoutine> {
     let routine: RoutineId = routine_id.parse().map_err(Error::UnknownId)?;
-    let draft = draft(request.name, request.instruction, &request.crons, &request.timezone, request.active)?;
+    let current = self.runtime.routine(caller, &routine).await?.model;
+    let model = routine_model(current.as_ref(), request.model_provider, request.model_id, request.thinking_level)?;
+    let changed = match (&model, &current) {
+      (Some(next), Some(current)) => next.provider != current.provider || next.model != current.model,
+      (next, current) => next.is_some() != current.is_some(),
+    };
+    if changed && let Some(model) = &model {
+      self.check_routine_model(caller, model).await?;
+    }
+    let draft = draft(
+      request.name,
+      request.instruction,
+      &request.crons,
+      &request.timezone,
+      request.active,
+      model,
+    )?;
     match self.runtime.update_routine(caller, &routine, request.revision, draft).await {
       Ok(saved) => Ok(wire(saved)),
       Err(RuntimeError::StaleRevision) => {
@@ -101,13 +138,42 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
 }
 
 /// What a person set, with its schedule read once.
-fn draft(name: String, instruction: String, crons: &[String], timezone: &str, active: bool) -> Result<RoutineDraft> {
+fn draft(
+  name: String,
+  instruction: String,
+  crons: &[String],
+  timezone: &str,
+  active: bool,
+  model: Option<ModelPin>,
+) -> Result<RoutineDraft> {
   Ok(RoutineDraft {
     name,
     instruction,
     schedule: Schedule::new(crons, timezone)?,
     active,
+    model,
   })
+}
+
+/// The model a routine runs after a change that sets, clears or keeps each of its provider, model and thinking level: provider and model both set or both cleared; a thinking level only with a model, reset when the model changes
+/// unless the change sets one.
+fn routine_model(
+  current: Option<&ModelPin>,
+  provider: Option<Option<String>>,
+  model: Option<Option<String>>,
+  thinking: Option<Option<ThinkingLevel>>,
+) -> Result<Option<ModelPin>> {
+  let provider = provider.unwrap_or_else(|| current.map(|pin| pin.provider.clone()));
+  let model = model.unwrap_or_else(|| current.map(|pin| pin.model.clone()));
+  let (provider, model) = match (provider, model) {
+    (Some(provider), Some(model)) => (provider, model),
+    (None, None) if matches!(thinking, Some(Some(_))) => return Err(Error::RoutineThinkingWithoutModel),
+    (None, None) => return Ok(None),
+    _ => return Err(Error::RoutineModelHalf),
+  };
+  let kept = current.filter(|pin| pin.provider == provider && pin.model == model);
+  let thinking = thinking.unwrap_or_else(|| kept.and_then(|pin| pin.thinking));
+  Ok(Some(ModelPin { provider, model, thinking }))
 }
 
 /// A run identifier the client made: a UUIDv7.
@@ -142,6 +208,9 @@ fn wire(routine: Routine) -> WireRoutine {
     failures: routine.failures,
     paused_at: routine.paused_at.map(instant),
     revision: routine.revision,
+    model_provider: routine.model.as_ref().map(|pin| pin.provider.clone()),
+    model_id: routine.model.as_ref().map(|pin| pin.model.clone()),
+    thinking_level: routine.model.and_then(|pin| pin.thinking),
   }
 }
 
@@ -154,5 +223,43 @@ fn entry(run: RoutineRun) -> WireRun {
     slot_at: run.slot.map(instant),
     late: run.late,
     first_message_id: run.first_message.map(|message| message.to_string()),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn pin(provider: &str, model: &str, thinking: Option<ThinkingLevel>) -> ModelPin {
+    ModelPin {
+      provider: provider.into(),
+      model: model.into(),
+      thinking,
+    }
+  }
+
+  #[test]
+  fn a_routine_model_change_merges_with_the_saved_model_and_resets_thinking_when_the_model_changes() {
+    let saved = pin("openai-compatible", "old-model", Some(ThinkingLevel::High));
+    let kept = routine_model(Some(&saved), None, None, None).unwrap();
+    let new_model = routine_model(Some(&saved), None, Some(Some("new-model".into())), None).unwrap();
+    let new_with_thinking = routine_model(Some(&saved), None, Some(Some("new-model".into())), Some(Some(ThinkingLevel::Low))).unwrap();
+    let cleared = routine_model(Some(&saved), Some(None), Some(None), None).unwrap();
+
+    assert_eq!(kept, Some(saved.clone()));
+    assert_eq!(new_model, Some(pin("openai-compatible", "new-model", None)));
+    assert_eq!(
+      new_with_thinking,
+      Some(pin("openai-compatible", "new-model", Some(ThinkingLevel::Low)))
+    );
+    assert_eq!(cleared, None);
+    assert!(matches!(
+      routine_model(Some(&saved), None, Some(None), None),
+      Err(Error::RoutineModelHalf)
+    ));
+    assert!(matches!(
+      routine_model(None, None, None, Some(Some(ThinkingLevel::High))),
+      Err(Error::RoutineThinkingWithoutModel)
+    ));
   }
 }

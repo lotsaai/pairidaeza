@@ -6,8 +6,7 @@ import { SettingsNodeRow } from "../../../components/SettingsNodeRow";
 import { TextButton } from "../../../components/TextButton";
 import { answer } from "../../../lib/requests";
 
-/** The MCP clients that act for the person, each with Disconnect; hidden while there are none (rakazo's `McpClientsSettings`,
- * apps/web/src/components/settings/McpClientsSettings.tsx:10-66). */
+/** The MCP clients that act for the person, each with Disconnect; hidden while there are none. */
 export function McpClientsSettings() {
   const clients = resource(async ({ signal: abort }) =>
     AccountDecoder.mcpClients(await answer("/api/v1/me/mcp-clients", "GET", undefined, abort)),

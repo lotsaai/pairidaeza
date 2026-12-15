@@ -61,7 +61,12 @@ CROSS JOIN (VALUES
   (128, '019b0a00-0000-7000-8000-000000000128', 'Pocket routines', '#6A6BF5', ''),    -- mobile routine is created, changed, paused, run and deleted
   (129, '019b0a00-0000-7000-8000-000000000129', 'Pocket crowd', '#6A6BF5', ''),       -- mobile routine past the bot's limit (50 active routines and "Overflow digest")
   -- app/src/features/conversations/sidebar.test.tsx (seed-test-runs.sql gives it a running run)
-  (130, '019b0a00-0000-7000-8000-000000000130', 'Stopper', '#6A6BF5', '')             -- Stop puts the run in Recent as Cancelled
+  (130, '019b0a00-0000-7000-8000-000000000130', 'Stopper', '#6A6BF5', ''),            -- Stop puts the run in Recent as Cancelled
+  -- app/src/features/models/models.test.tsx
+  (131, '019b0a00-0000-7000-8000-000000000131', 'Model picker', '#6A6BF5', ''),       -- a bot's model and thinking are picked in its panel
+  (132, '019b0a00-0000-7000-8000-000000000132', 'Composer pick', '#6A6BF5', ''),      -- the model beside Send shows with its preference on and saves the bot
+  (133, '019b0a00-0000-7000-8000-000000000133', 'Model chooser', '#6A6BF5', ''),      -- Choose a model opens the folded Settings at the model row (seed-test-runs.sql: a failed run)
+  (134, '019b0a00-0000-7000-8000-000000000134', 'Routine model', '#6A6BF5', '')       -- a routine's model and thinking level are saved and shown
 ) AS bot (position, id, name, color, instructions);
 
 -- Every seeded bot's own chat; the default bot got its chat at sign-in.
@@ -155,3 +160,17 @@ SELECT '019b0a00-0000-7000-8000-000000000501', u.id, '019b0a00-0000-7000-8000-00
   '2026-11-28T06:00:00Z'
 FROM users u
 JOIN organizations o ON o.personal_user_id = u.id;
+
+-- app/src/features/models/models.test.tsx (the onboarding step): a space of the test user's with its own models and none chosen,
+-- so nothing runs a bot there and the step shows in it. No other test opens it.
+INSERT INTO spaces (id, organization_id, name, created_at, updated_at)
+SELECT '019b0a00-0000-7000-8000-000000000302', o.id, 'Unmodelled', now() + interval '1 day', now() + interval '1 day'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO space_members (space_id, organization_id, user_id, role)
+SELECT '019b0a00-0000-7000-8000-000000000302', o.id, o.personal_user_id, 'owner'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO space_setting_overrides (space_id, user_id, setting)
+SELECT '019b0a00-0000-7000-8000-000000000302', o.personal_user_id, 'models'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;

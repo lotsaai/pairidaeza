@@ -7,6 +7,7 @@ import { Toaster } from "../../components/Toast";
 import { useSidebar } from "../../lib/sidebar";
 import { useOrganizations } from "../account";
 import { useBots } from "../bots";
+import { useModelSetup } from "../models";
 import { useSpaces } from "../spaces";
 import {
   defOf,
@@ -41,6 +42,7 @@ function Slot(props: { route: Route | null }) {
 export function Shell(props: { bootstrap: Bootstrap; layers: readonly (() => JSX.Element)[] }) {
   useOrganizations(props.bootstrap);
   useSpaces(props.bootstrap);
+  useModelSetup();
   useSidebar(props.bootstrap);
   useBots(props.bootstrap);
   useLiveRoutes();

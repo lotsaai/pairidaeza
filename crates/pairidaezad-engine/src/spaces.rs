@@ -1,5 +1,4 @@
-//! One space's people, the single-use links that bring people into it, and the limits its owner sets for everyone in it (rakazo
-//! `space-members.ts`, `space-invites.ts` and `space-policy.ts`). Invite tokens are kept only as their SHA-256.
+//! One space's people, the single-use links that bring people into it, and the limits its owner sets for everyone in it. Invite tokens are kept only as their SHA-256.
 
 use deadpool_postgres::{GenericClient, Pool, Transaction};
 use jiff::{SignedDuration, Timestamp};
@@ -21,7 +20,7 @@ use crate::{
   ids::Named,
 };
 
-/// How long an invite link works (rakazo `SPACE_INVITE_TTL_MS`).
+/// How long an invite link works.
 const INVITE_LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// The link that joins a space, on the web app at `join_base`.
@@ -29,7 +28,7 @@ fn invite_url(join_base: &str, token: &str) -> String {
   format!("{}/invite/{token}", join_base.trim_end_matches('/'))
 }
 
-/// A space without a policy row: none of its limits (rakazo `NO_SPACE_POLICY`).
+/// A space without a policy row: none of its limits.
 const NO_POLICY: SpacePolicy = SpacePolicy {
   model: None,
   members_create_bots: true,
@@ -69,7 +68,7 @@ impl Spaces {
     }
   }
 
-  /// Everyone in the space; for its owner also its open links and who in its organization could be added (rakazo `listSpaceMembers`).
+  /// Everyone in the space; for its owner also its open links and who in its organization could be added.
   ///
   /// # Errors
   /// Returns not found for someone who does not belong to it, or a database error.
@@ -148,8 +147,7 @@ impl Spaces {
     })
   }
 
-  /// Adds someone already a full member of the space's organization; one who already belongs changes nothing (rakazo
-  /// `addSpaceMember`).
+  /// Adds someone already a full member of the space's organization; one who already belongs changes nothing.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not own the space, not found for someone outside its organization, or a
@@ -207,7 +205,7 @@ impl Spaces {
     Ok(())
   }
 
-  /// Removes someone from the space; never its owner (rakazo `removeSpaceMember`).
+  /// Removes someone from the space; never its owner.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not own the space, not found for someone not in it, an owner error, or a
@@ -229,7 +227,7 @@ impl Spaces {
     Ok(())
   }
 
-  /// The caller leaves the space; its owner deletes it instead. Answers the space they land in (rakazo `leaveSpace`).
+  /// The caller leaves the space; its owner deletes it instead. Answers the space they land in.
   ///
   /// # Errors
   /// Returns not found for someone who does not belong to it, an owner error, or a database error.
@@ -251,8 +249,7 @@ impl Spaces {
     })
   }
 
-  /// A new single-use link into the space on the web app at `join_base`; no email is sent, so it is shared by hand (rakazo
-  /// `createSpaceInvite`).
+  /// A new single-use link into the space on the web app at `join_base`; no email is sent, so it is shared by hand.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not own the space, a limit error, or a randomness, time or database error.
@@ -293,7 +290,7 @@ impl Spaces {
     })
   }
 
-  /// Every unused link into the space stops working (rakazo `cancelSpaceInvites`).
+  /// Every unused link into the space stops working.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not own the space, or a database error.
@@ -311,7 +308,7 @@ impl Spaces {
     Ok(())
   }
 
-  /// The link `token` finds: an open one, or one the caller used while they still belong (rakazo `findInvite`).
+  /// The link `token` finds: an open one, or one the caller used while they still belong.
   async fn invitation(client: &impl GenericClient, caller: &Identity, token: &str) -> Result<GetSpaceInvitationRow> {
     let row = GetSpaceInvitation::builder()
       .issuer(&caller.issuer)
@@ -344,8 +341,7 @@ impl Spaces {
   }
 
   /// Joins the space a link points at: claiming it and the membership commit together, so it is used at most once; someone from
-  /// outside the organization becomes its guest. Opening a link to a space the caller already belongs to leaves it unused (rakazo
-  /// `acceptSpaceInvite`).
+  /// outside the organization becomes its guest. Opening a link to a space the caller already belongs to leaves it unused.
   ///
   /// # Errors
   /// Returns an invitation error, or a database error.
@@ -422,7 +418,7 @@ impl Spaces {
     Ok(Self::view(Self::stored_policy(&client, space_id).await?, can_edit))
   }
 
-  /// Replaces the space's whole policy; saving no limits removes it, as if the space never had one (rakazo `saveSpacePolicy`).
+  /// Replaces the space's whole policy; saving no limits removes it, as if the space never had one.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not own the space, or a database error.
@@ -437,7 +433,7 @@ impl Spaces {
     let transaction = client.transaction().await?;
     Self::owner(&transaction, caller, space_id).await?;
     // A newly chosen model must be one the deployment runs for any member, so no member's run needs a connection of their own; one
-    // already chosen stays (rakazo `lockableSpacePolicy`, apps/api/src/spaces/space-policy.ts:40-63).
+    // already chosen stays.
     if let Some(model) = &next.model {
       let current = Self::stored_policy(&transaction, space_id).await?.model;
       if current.as_ref() != Some(model) {

@@ -6,14 +6,21 @@ import { Popover } from "../../../components/Popover";
 import type { ModelChoice as Choice } from "pairidaeza/native";
 import { type ConnectableProvider, newestModelsFirst, type RoleModelOption, SEARCH_THRESHOLD } from "../state";
 
-/** The row that opens a role's picker: the model's name, and what runs it beside (rakazo `rolePickerTrigger`). */
-export function rolePickerTrigger(args: { label: string; sub?: string; accessibilityLabel: string; disabled?: boolean }) {
+/** The row that opens a role's picker: the model's maker, its name, and what runs it beside. */
+export function rolePickerTrigger(args: {
+  label: string;
+  sub?: string;
+  accessibilityLabel: string;
+  disabled?: boolean;
+  leading?: JSX.Element;
+}) {
   return (
     <Button
       accessibilityLabel={args.accessibilityLabel}
       disabled={args.disabled}
-      class="min-w-0 flex-1 flex-row items-baseline gap-2 rounded-md py-1 disabled:opacity-40"
+      class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md py-1 disabled:opacity-40"
     >
+      {args.leading}
       <Text class="shrink truncate text-base text-foreground">{args.label}</Text>
       <If when={args.sub}>{(sub) => <Text class="shrink truncate text-[13px] text-muted-foreground">{sub()}</Text>}</If>
     </Button>
@@ -25,7 +32,7 @@ const connectValue = (provider: ConnectableProvider) => `connect:${provider.id}:
 
 /**
  * One picker for every model a role can use: connected models pick directly, and providers that still need a connection
- * hand off to the connection form (rakazo role-model-picker.tsx).
+ * hand off to the connection form.
  */
 export function RoleModelPicker(props: {
   trigger: JSX.Element;

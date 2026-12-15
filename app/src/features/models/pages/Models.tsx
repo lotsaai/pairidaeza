@@ -1,4 +1,4 @@
-// Account Models settings: rakazo apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx rendered `embedded` with scope="account".
+// Account Models settings.
 import { Text } from "nsh";
 import { ModelsLists } from "../components/ModelsLists";
 import { ModelsPage } from "./ModelsPage";
@@ -24,7 +24,7 @@ export function ModelsSettings() {
   );
 }
 
-/** A space's own models, embedded in its settings (ModelSettingsOverlay.tsx with `embedded` and scope="space"). */
+/** A space's own models, embedded in its settings. */
 export function SpaceModelsSettings(props: { spaceId: string }) {
   useSpaceModels(props.spaceId);
   return (

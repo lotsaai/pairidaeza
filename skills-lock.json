@@ -119,6 +119,13 @@
       "source": "longbridge/nsh",
       "sourceType": "github"
     },
+    "rust-best-practices": {
+      "commit": "355776404b0a115df476401f86e3cbe2bc9cd15d",
+      "computedHash": "98f6198b1bc00ccd4d81bfee80c496b43d4dbea4b4ce0635aa539b4351d103bb",
+      "skillPath": "skills/rust-best-practices/SKILL.md",
+      "source": "morganlinton/BeautifulRust",
+      "sourceType": "github"
+    },
     "rust-expert": {
       "commit": "a92aa541def80109095b12c69de7d08b00142183",
       "computedHash": "ab3492215f1b60a486ee8e0b0b1289cb0046806ff8b3f412e4c8e117120c8a7b",
@@ -126,6 +133,20 @@
       "source": "https://code.lotsa.ai/casualjim/agent-skills.git",
       "sourceType": "git",
       "sourceUrl": "https://code.lotsa.ai/casualjim/agent-skills.git"
+    },
+    "rust-port": {
+      "commit": "355776404b0a115df476401f86e3cbe2bc9cd15d",
+      "computedHash": "b125be23ffeac1c4b67d018282f60acee159a228a83d6aebfc4848dd3d3c2efa",
+      "skillPath": "skills/rust-port/SKILL.md",
+      "source": "morganlinton/BeautifulRust",
+      "sourceType": "github"
+    },
+    "rust-review": {
+      "commit": "355776404b0a115df476401f86e3cbe2bc9cd15d",
+      "computedHash": "cfdcb4748dcfa700a8007cc52469cc8bf879dadbc020799fe05d13262dd62ec3",
+      "skillPath": "skills/rust-review/SKILL.md",
+      "source": "morganlinton/BeautifulRust",
+      "sourceType": "github"
     },
     "sandbox-migrate-to-next": {
       "commit": "ff191de7d903788eceaf516a514ae7d3b56b924a",
@@ -191,13 +212,6 @@
       "source": "cloudflare/skills",
       "sourceType": "github"
     },
-    "worktrunk": {
-      "commit": "bd9f1a57a1e01356b64ec4b496d54ade3607ba37",
-      "computedHash": "6ab8dce76774888a6d3576054e2a9e26722de913ab7acd70533b3423ad305032",
-      "skillPath": "skills/worktrunk/SKILL.md",
-      "source": "max-sixty/worktrunk",
-      "sourceType": "github"
-    },
     "wrangler": {
       "commit": "ff191de7d903788eceaf516a514ae7d3b56b924a",
       "computedHash": "182e370d8c26e6bcb896a57a63e6cab006b253b9278cc3515f7b9db2c4d07661",
@@ -220,13 +234,6 @@
       "source": "https://code.lotsa.ai/casualjim/agent-skills.git",
       "sourceType": "git",
       "sourceUrl": "https://code.lotsa.ai/casualjim/agent-skills.git"
-    },
-    "wt-switch-create": {
-      "commit": "405d294a2792bfe4bd60edc3bcabde1a18699bdc",
-      "computedHash": "d8d53f65d74e51bf2ddb08df714fdc87c0ed75f895160937644f45b034372cd0",
-      "skillPath": "skills/wt-switch-create/SKILL.md",
-      "source": "max-sixty/worktrunk",
-      "sourceType": "github"
     }
   },
   "version": 2

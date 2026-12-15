@@ -1,4 +1,4 @@
-// The form for one vault item in Settings' own panel, in place of the list (rakazo `VaultItemEditorPage` and its `EditorForm`).
+// The form for one vault item in Settings' own panel, in place of the list.
 // The chat card's `ask` mode and the dialog form belong to chat, not to Settings → Vault.
 import { batch, effect, type JSX, signal, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
@@ -50,7 +50,7 @@ const groupedCardNumber = (digits: string) => digits.replace(/(\d{4})(?=\d)/gu, 
 const expiryText = (card: Pick<CardSecret, "expMonth" | "expYear">) =>
   `${String(card.expMonth).padStart(2, "0")}/${String(card.expYear % 100).padStart(2, "0")}`;
 
-/** A label over its field (rakazo `FormField`). */
+/** A label over its field. */
 function FormField(props: { label: string; class?: string; children: JSX.Element }) {
   return (
     <View class={`min-w-0 gap-1.5 ${props.class ?? ""}`}>

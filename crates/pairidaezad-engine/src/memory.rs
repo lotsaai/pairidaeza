@@ -113,7 +113,7 @@ pub fn memory_providers() -> Vec<MemoryProvider> {
 }
 
 /// A field's value as the form reads it: a select's or toggle's only when it is one of its choices, else its default; a list's items
-/// trimmed; anything else trimmed (rakazo `fieldValue`).
+/// trimmed; anything else trimmed.
 fn field_value(field: &MemorySettingsField, values: &BTreeMap<String, String>) -> String {
   let raw = values.get(&field.key).map_or("", String::as_str);
   match field.kind {
@@ -141,7 +141,7 @@ fn list_items(value: &str) -> impl Iterator<Item = &str> {
   value.split(',').map(str::trim).filter(|item| !item.is_empty())
 }
 
-/// Whether the form shows `field` for `values` (rakazo `shown`).
+/// Whether the form shows `field` for `values`.
 fn shown(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &BTreeMap<String, String>) -> bool {
   let Some(when) = &field.visible_when else {
     return true;
@@ -153,7 +153,7 @@ fn shown(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &B
   when.equals.as_ref().map_or(!value.is_empty(), |equals| value == *equals)
 }
 
-/// What a field that decides where the secrets go names, as the server compares it (rakazo `scopeValue`).
+/// What a field that decides where the secrets go names, as the server compares it.
 fn scope_value(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &BTreeMap<String, String>) -> String {
   if !shown(field, fields, values) {
     return String::new();
@@ -170,7 +170,7 @@ fn scope_value(field: &MemorySettingsField, fields: &[MemorySettingsField], valu
   }
 }
 
-/// Whether secrets saved with `saved` still reach what `values` names (rakazo `keepsSavedSecrets`).
+/// Whether secrets saved with `saved` still reach what `values` names.
 fn keeps_secrets(fields: &[MemorySettingsField], values: &BTreeMap<String, String>, saved: &BTreeMap<String, String>) -> bool {
   fields
     .iter()
@@ -188,7 +188,7 @@ fn provider(id: &str) -> Result<MemoryProvider> {
 
 /// The settings and secrets of a connection to `provider`, each field the form shows with its value as the form sends it: refused when a
 /// key is no field of the provider's, a secret is given as a setting or a setting as a secret, a choice is none of the field's, or a
-/// shown field is missing or the wrong length (rakazo `fieldProblem`). `keeps` lets a secret left empty keep the stored one.
+/// shown field is missing or the wrong length. `keeps` lets a secret left empty keep the stored one.
 fn checked(
   provider: &MemoryProvider,
   settings: &BTreeMap<String, String>,
@@ -248,7 +248,7 @@ fn checked(
   Ok((kept_settings, kept_credentials))
 }
 
-/// One line naming a connection: where it goes and, for Serenity, whether bots may write (rakazo `connectionLabel` of each provider).
+/// One line naming a connection: where it goes and, for Serenity, whether bots may write.
 fn connection_label(provider: &str, settings: &BTreeMap<String, String>) -> String {
   let setting = |key: &str| settings.get(key).map(String::as_str);
   let self_hosted = || format!("Self-hosted ({})", setting("baseUrl").unwrap_or_default());
@@ -341,7 +341,7 @@ impl Memory {
     })
   }
 
-  /// The space's shared memory documents, by path (rakazo `memory.list` with scope "user").
+  /// The space's shared memory documents, by path.
   ///
   /// # Errors
   /// Returns not found when the caller is not in the space, or a database or cipher error.
@@ -364,8 +364,7 @@ impl Memory {
     Ok(documents)
   }
 
-  /// Saves the text of one of the space's shared memory documents, unless it was saved since the revision the caller edited (rakazo
-  /// `memory.update`).
+  /// Saves the text of one of the space's shared memory documents, unless it was saved since the revision the caller edited.
   ///
   /// # Errors
   /// Returns not found when the caller is not in the space or the space has no such document, a conflict when it was saved since the
@@ -408,7 +407,7 @@ impl Memory {
     })
   }
 
-  /// Removes one of the space's shared memory documents; the index stays (rakazo `memory.remove`).
+  /// Removes one of the space's shared memory documents; the index stays.
   ///
   /// # Errors
   /// Returns not found when the caller is not in the space or the space has no such document, a refusal for the index, or a database
@@ -578,7 +577,7 @@ impl Memory {
     )
   }
 
-  /// The memory provider connection of the copy `copy` names, none when nothing is connected (rakazo `readMemoryProviderConfig`).
+  /// The memory provider connection of the copy `copy` names, none when nothing is connected.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database or stored-data error.
@@ -628,7 +627,7 @@ impl Memory {
     Ok(config(provider, settings, scope, saved.updated_at))
   }
 
-  /// Connects `request`'s provider in the copy `copy` names, replacing the connection it had (rakazo `persistMemoryProviderConfig`).
+  /// Connects `request`'s provider in the copy `copy` names, replacing the connection it had.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, a refusal for settings the provider does not take, or
@@ -654,7 +653,7 @@ impl Memory {
   }
 
   /// Changes the connected provider's settings; secrets left out or empty keep the stored ones while the settings that decide where
-  /// they go are unchanged (rakazo `updateMemoryProviderConfig`).
+  /// they go are unchanged.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, is not in the space or has nothing connected, a refusal for settings the
@@ -686,8 +685,7 @@ impl Memory {
     Ok(saved)
   }
 
-  /// Sets whether new bots keep their own memory or share it, for the connection of the copy `copy` names (rakazo
-  /// `updateMemoryProviderDefaultScope`).
+  /// Sets whether new bots keep their own memory or share it, for the connection of the copy `copy` names.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, is not in the space or has nothing connected, or a database or stored-data
@@ -707,8 +705,7 @@ impl Memory {
     Ok(config(stored.provider, from_value(stored.settings)?, scope, saved.updated_at))
   }
 
-  /// Disconnects the provider of the copy `copy` names, forgetting its secrets; nothing connected is nothing to do (rakazo
-  /// `disconnectMemoryProvider`).
+  /// Disconnects the provider of the copy `copy` names, forgetting its secrets; nothing connected is nothing to do.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database error.

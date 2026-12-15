@@ -97,6 +97,7 @@ impl<H: Host> RigRuntime<H> {
       may_stay_silent: false,
       retry_of: None,
       fired: None,
+      pin: None,
     }
   }
 
@@ -129,17 +130,22 @@ impl<H: Host> RigRuntime<H> {
     Ok(members.into_iter().map(|member| (member.bot, true)).collect())
   }
 
-  /// Whether a model is set up for the caller for any of the targeted bots.
-  pub(crate) async fn any_model<S: StoreOf<H>>(store: &S, caller: &H::Caller, reach: &Reach, targets: &[(BotId, bool)]) -> Result<bool> {
+  /// Whether a message to `targets` must be refused until the caller connects a model: they need one, and some targeted bot does not
+  /// run its own model on a connection of theirs.
+  pub(crate) async fn model_missing<S: StoreOf<H>>(
+    store: &S,
+    caller: &H::Caller,
+    reach: &Reach,
+    targets: &[(BotId, bool)],
+  ) -> Result<bool> {
+    if !store.needs_model(&reach.person, &reach.space).await.hosted()? {
+      return Ok(false);
+    }
     for (bot, _) in targets {
       let Some(bot) = store.bot(caller, bot).await.hosted()? else {
         continue;
       };
-      if store
-        .has_model(&reach.person, &reach.space, bot.definition.model.as_ref())
-        .await
-        .hosted()?
-      {
+      if !store.runs_own_model(&reach.person, &reach.space, &bot).await.hosted()? {
         return Ok(true);
       }
     }

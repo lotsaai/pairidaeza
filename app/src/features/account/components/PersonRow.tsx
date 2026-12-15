@@ -1,7 +1,7 @@
 import { Image, type JSX, signal, Text, View } from "nsh";
 import { accountDisplay } from "../accountDisplay";
 
-/** A person in a members list: their picture or initial, name and address, then `trailing` (rakazo's `PersonRow`, apps/web/src/components/spaces/PersonRow.tsx). */
+/** A person in a members list: their picture or initial, name and address, then `trailing`. */
 export function PersonRow(props: {
   person: { name: string; email: string; image: string | null };
   badge?: JSX.Element;

@@ -1,5 +1,4 @@
-// `/join/<token>`: rakazo's `JoinOrganizationPage` (apps/web/src/pages/auth/JoinOrganization.tsx). Reached by its address, as the
-// reference does, so only the browser opens it.
+// `/join/<token>`: the join page. Reached by its address, so only the browser opens it.
 import { platform, signal, Text, View } from "nsh";
 import { type InvitationPreview, OrganizationDecoder } from "pairidaeza/native";
 import { send } from "../../../lib/auth";
@@ -23,7 +22,7 @@ const problem = signal<{ refused: boolean; message: string | null } | null>(null
 const joining = signal(false);
 const joinError = signal<string | null>(null);
 
-/** The server refusing in its own words, or null words for a 404: used, expired or unknown (JoinOrganization.tsx:22-27). */
+/** The server refusing in its own words, or null words for a 404: used, expired or unknown. */
 async function refusal(response: Response): Promise<string | null | undefined> {
   if (response.status < 400 || response.status >= 500) return undefined;
   return response.status === 404 ? null : response.text();

@@ -37,10 +37,10 @@ pub use bots::{
 };
 pub use catalog::{CatalogProvider, CompatiblePreset, ModelCatalog, ProbeModels, ProviderAuth, RoutingField, SignInSetup};
 pub use credentials::{
-  API_KEY_MAX, AccountModels, CredentialPath, FinishModelSignIn, ListedModel, MODEL_BACKUPS_MAX, ModelApiProtocol, ModelAuthKind,
-  ModelChoice, ModelConnectionSettings, ModelConnectionView, ModelFacts, ModelRole, ModelRoleChoices, ModelRoles, ModelSettings,
-  ModelSignIn, ModelSignInState, RolePath, SaveModelCredential, SignInMode, SignInPath, SignInProvider, SpaceModelRoles, SpaceModels,
-  StartModelSignIn,
+  API_KEY_MAX, AccountModels, CredentialPath, DisconnectPreview, DisconnectQuery, FinishModelSignIn, ListedModel, MODEL_BACKUPS_MAX,
+  ModelApiProtocol, ModelAuthKind, ModelChoice, ModelChoicePatch, ModelConnectionSettings, ModelConnectionView, ModelFacts, ModelRole,
+  ModelRoleChoices, ModelRolePatch, ModelRoles, ModelSettings, ModelSetup, ModelSignIn, ModelSignInState, RoleModel, RolePath,
+  RoleSaveQuery, SaveModelCredential, SignInMode, SignInPath, SignInProvider, SpaceModelRoles, SpaceModels, StartModelSignIn,
 };
 pub use devices::{
   ComputerSetup, DEVICE_LIMIT, DEVICE_NAME_MAX, DevicePlatform, NO_SANDBOX_PROVIDER, PairDevice, PairedDevice, UserDevice, UserDeviceList,

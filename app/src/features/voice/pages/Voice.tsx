@@ -32,7 +32,6 @@ import {
 } from "../state";
 import { VoiceModelConnectionActions } from "./VoiceModelConnectionActions";
 
-// Ported from rakazo VoiceSettingsOverlay.tsx (account scope); line numbers below are that file's.
 const SELF_HOSTED = "openai-compatible";
 const URL_PLACEHOLDER = "http://192.168.1.10:8880/v1";
 const DEFAULT_TTS_MODEL = "mlx-community/Kokoro-82M-bf16";
@@ -44,7 +43,7 @@ const DEFAULT_MODEL = "default";
 
 type Pending = "connect" | "disconnect" | "voice" | "test" | null;
 
-/** The base URL as the server stores it (rakazo `normalizeOpenAiCompatibleBaseUrl`), or null while it is not one yet. */
+/** The base URL as the server stores it, or null while it is not one yet. */
 function normalized(raw: string): string | null {
   try {
     const url = new URL(raw.trim());
@@ -57,7 +56,7 @@ function normalized(raw: string): string | null {
   }
 }
 
-/** Settings > Voice, or a space's own voice with `spaceId`, embedded in that space's settings (VoiceSettingsOverlay.tsx `scope`);
+/** Settings > Voice, or a space's own voice with `spaceId`, embedded in that space's settings;
  * embedded, its busy state goes to `onBusyChange` instead of settings. */
 export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
   const inSpace = props.spaceId !== undefined;
@@ -75,7 +74,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   const baseUrl = signal("");
   const ttsModel = signal("");
   const sttModel = signal("");
-  // Undefined shows the saved vocabulary of the server that receives the recording (rakazo `savedVoiceTranscriptionVocabulary`).
+  // Undefined shows the saved vocabulary of the server that receives the recording.
   const vocabulary = signal<string | undefined>(undefined);
   const sttBaseUrl = signal("");
   const sttApiKey = signal("");
@@ -112,7 +111,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
         title: voice.description ? `${voice.label} (${voice.description})` : voice.label,
       }),
     );
-  // Offers a Models connection and omits the one already serving voice (rakazo `voiceConnectionForm`).
+  // Offers a Models connection and omits the one already serving voice.
   const choices = () => selected()?.modelConnections ?? [];
   const linked = () => {
     const bound = credential()?.modelCredentialId;
@@ -135,7 +134,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     return normalized(sttBaseUrl().trim() || baseUrl()) === (saved.sttEndpoint || saved.endpoint) ? saved.transcriptionVocabulary : "";
   };
 
-  /** Fills the form from the provider's saved connection; voices load without blocking the form (rakazo `showProvider`). */
+  /** Fills the form from the provider's saved connection; voices load without blocking the form. */
   async function showProvider(next: string, saved: VoiceCredential[]) {
     const request = ++voicesRequest;
     const cred = saved.find((entry) => entry.provider === next);
@@ -161,7 +160,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     if (!cred.voiceId && listed[0]) voiceId.set(listed[0].id);
   }
 
-  /** Reads the catalog, connections and status again, keeping the provider on screen (rakazo `refresh`). */
+  /** Reads the catalog, connections and status again, keeping the provider on screen. */
   async function refresh(next?: string) {
     const [nextCatalog, nextCredentials, nextStatus] = await Promise.all([readCatalog(), readCredentials(), readStatus()]);
     catalog.set(nextCatalog);
@@ -181,7 +180,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     sttApiKey.set("");
     error.set(null);
     const cred = credentials().find((entry) => entry.provider === next);
-    // A keyless option has nothing to connect; choosing it turns voice on (VoiceSettingsOverlay.tsx:296-317).
+    // A keyless option has nothing to connect; choosing it turns voice on.
     if (catalog().find((entry) => entry.id === next)?.keyless && cred?.voiceId && status()?.provider !== next) {
       markPending("voice");
       try {

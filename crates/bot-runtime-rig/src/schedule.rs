@@ -171,6 +171,7 @@ impl<H: Host> Tool for ScheduleCreate<H> {
       instruction: args.instruction,
       schedule: schedule(args.crons, args.at, &args.timezone)?,
       active: true,
+      model: None,
     };
     let routine = scope
       .runtime
@@ -279,6 +280,7 @@ impl<H: Host> Tool for ScheduleUpdate<H> {
       instruction: args.instruction.unwrap_or(current.instruction),
       schedule,
       active: args.active.unwrap_or(current.active),
+      model: current.model,
     };
     let routine = scope
       .runtime
@@ -401,6 +403,7 @@ impl<H: Host> Tool for CreateChildRoutine<H> {
       instruction: args.instruction,
       schedule: schedule(args.crons, args.at, &args.timezone)?,
       active: true,
+      model: None,
     };
     let routine = scope
       .runtime

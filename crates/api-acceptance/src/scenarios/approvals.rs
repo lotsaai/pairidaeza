@@ -38,8 +38,8 @@ const MODE: &str = "/api/v1/me/approvals/mode";
 /// The account's spending limit.
 const LIMIT: &str = "/api/v1/me/spending-limit";
 
-/// The approval model's saves (`saveRole`).
-const APPROVAL_MODEL: &str = "/api/v1/me/models/approval";
+/// The approval model's saves (`saveRole`), naming the space the app is in.
+const APPROVAL_MODEL: &str = "/api/v1/me/models/approval?spaceId=";
 
 /// Opening Settings at Approvals reads the mode again, the rules, the tools a rule can name and the spending limit, then the payments
 /// once the limit shows.
@@ -59,10 +59,11 @@ async fn open_approvals(api: &mut Api) -> Result<()> {
 async fn mode(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let (_, _, main) = listed_models(api, &session).await?;
+  let approval_model = format!("{APPROVAL_MODEL}{}", session.space);
   api
     .write(
       Method::PUT,
-      APPROVAL_MODEL,
+      &approval_model,
       Some(&json!({ "primary": picked(&main)?, "backups": [] })),
     )
     .await?;
@@ -71,7 +72,7 @@ async fn mode(api: &mut Api) -> Result<()> {
     api.write(Method::PUT, MODE, Some(&json!({ "mode": mode }))).await?;
   }
   api
-    .write(Method::PUT, APPROVAL_MODEL, Some(&json!({ "primary": null, "backups": [] })))
+    .write(Method::PUT, &approval_model, Some(&json!({ "primary": null, "backups": [] })))
     .await
     .map(drop)
 }

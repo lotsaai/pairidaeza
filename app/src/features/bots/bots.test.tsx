@@ -10,6 +10,12 @@ const wide = { width: 1280, height: 800 };
  * keys' timing. */
 const gated = "../../../testing/gated-app.tsx";
 
+/** Opens the bot `name`'s details and unfolds its Settings, which start folded. */
+async function openSettings(app: App, name: string) {
+  await app.press(`role:button[${name} details]`);
+  await app.press("id:bot-settings-advanced >> role:button[Settings]");
+}
+
 /** Types `text` into the open bot's instructions and waits until every save is answered. */
 async function typeInstructions(app: App, text: string) {
   await hold(app);
@@ -33,10 +39,10 @@ test("an edit made on another device shows the conflict and keeps the local draf
   const name = "Contested";
   await openChat(other, name);
   const stale = await open("../../../App.tsx", { ...wide, recording: conflict });
-  await other.press(`role:button[${name} details]`);
+  await openSettings(other, name);
   await typeInstructions(other, "Changed elsewhere");
   await openChat(stale, name);
-  await stale.press(`role:button[${name} details]`);
+  await openSettings(stale, name);
   await stale.type("label:Bot instructions", " Local draft");
   await stale.waitFor("Bot changed elsewhere. Reload to resolve the conflict; your edits remain here.");
   expect(stale.value("label:Bot instructions")).toContain("Local draft");
@@ -46,11 +52,11 @@ test("instruction edits persist on reload", async () => {
   const app = await open(gated, { ...wide, recording: instructions });
   const name = "Instructed";
   await openChat(app, name);
-  await app.press(`role:button[${name} details]`);
+  await openSettings(app, name);
   await typeInstructions(app, "Persist this instruction");
   const fresh = await open("../../../App.tsx", { ...wide, recording: instructions });
   await openChat(fresh, name);
-  await fresh.press(`role:button[${name} details]`);
+  await openSettings(fresh, name);
   await fresh.waitFor("text:Persist this instruction");
 });
 

@@ -6,14 +6,15 @@ use std::result::Result as StdResult;
 
 use axum::{
   Json,
-  extract::{Path, State, rejection::JsonRejection},
+  extract::{Path, Query, State, rejection::JsonRejection},
   http::StatusCode,
 };
 use pairidaezad_engine::{Error as EngineError, Identity};
 use protocol::{
-  AccountModels, AddOrganizationModel, CredentialPath, DeploymentModelSettings, DeploymentModelUpdate, FinishModelSignIn, ListedModel,
-  MediaModels, MediaPath, MediaSelection, ModelCatalog, ModelRole, ModelRoleChoices, ModelSignIn, ModelSignInState, OrganizationModels,
-  ProbeModels, RolePath, SaveModelCredential, SelectOrganizationModel, SignInPath, SpaceModelRoles, SpaceModels, StartModelSignIn,
+  AccountModels, AddOrganizationModel, CredentialPath, DeploymentModelSettings, DeploymentModelUpdate, DisconnectPreview, DisconnectQuery,
+  FinishModelSignIn, ListedModel, MediaModels, MediaPath, MediaSelection, ModelCatalog, ModelRole, ModelRolePatch, ModelSetup, ModelSignIn,
+  ModelSignInState, OrganizationModels, ProbeModels, RoleModel, RolePath, RoleSaveQuery, SaveModelCredential, SelectOrganizationModel,
+  SignInPath, SpaceModelRoles, SpaceModels, StartModelSignIn,
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 use validator::Validate;
@@ -30,8 +31,11 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(save_credential, delete_credential))
     .routes(routes!(models))
     .routes(routes!(save_model_role))
+    .routes(routes!(role_models))
+    .routes(routes!(disconnect_preview))
     .routes(routes!(space_models, set_space_models))
     .routes(routes!(save_space_model_role))
+    .routes(routes!(model_setup))
     .routes(routes!(connection_models))
     .routes(routes!(catalog))
     .routes(routes!(probe))
@@ -186,38 +190,65 @@ async fn delete_credential(
 
 #[utoipa::path(get, path = "/me/models", operation_id = "listModels", tag = "Account", security(("bearer" = [])),
   description = "The caller's model connections without their keys, the models they run for each purpose across their account, \
-    and the deployment's default model, which their main role runs while they chose none.",
+    the deployment's default model, which their main role runs while they chose none, and whether the main model reads images.",
   responses((status = 200, body = AccountModels), (status = 401, body = String), (status = 500, body = String)))]
 async fn models(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<AccountModels>> {
-  let caller = Identity::from(claims);
-  let credentials = &api.engine.credentials;
-  Ok(Json(AccountModels {
-    connections: credentials.connections(&caller).await?,
-    roles: credentials.roles(&caller).await?,
-    deployment_primary: credentials.deployment_choice().await?,
-  }))
+  Ok(Json(api.engine.account_models(&Identity::from(claims)).await?))
 }
 
 #[utoipa::path(put, path = "/me/models/{role}", operation_id = "saveModelRole", tag = "Account",
-  params(("role" = String, Path, description = "`main`, `approval` or `computer`")), security(("bearer" = [])),
-  request_body = ModelRoleChoices,
-  description = "Replaces the models the caller runs for one purpose across their account. Each choice that names a connection must \
-    name one of the caller's.",
-  responses((status = 204), (status = 400, body = String), (status = 401, body = String), (status = 500, body = String)))]
+  params(("role" = String, Path, description = "`main`, `approval` or `computer`"), RoleSaveQuery), security(("bearer" = [])),
+  request_body = ModelRolePatch,
+  description = "Changes the models the caller runs for one purpose across their account; what the change leaves out stays. Each \
+    choice must run on one of the caller's connections. A new main model replaces the organization model of the space named, while \
+    that space follows the account's models.",
+  responses((status = 204), (status = 400, body = String), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn save_model_role(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<RolePath>,
-  request: StdResult<Json<ModelRoleChoices>, JsonRejection>,
+  Query(query): Query<RoleSaveQuery>,
+  request: StdResult<Json<ModelRolePatch>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;
   api
     .engine
-    .credentials
-    .save_role(&Identity::from(claims), path.role, &request)
+    .save_model_role(&Identity::from(claims), path.role, &request, query.space_id.as_deref())
     .await?;
   Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(get, path = "/me/model-roles/{role}/models", operation_id = "roleModels", tag = "Account",
+  params(("role" = String, Path, description = "`main`, `approval` or `computer`")), security(("bearer" = [])),
+  description = "The models the caller may choose for one purpose, from the catalog and their connections.",
+  responses((status = 200, body = Vec<RoleModel>), (status = 400, body = String), (status = 401, body = String),
+    (status = 500, body = String)))]
+async fn role_models(
+  State(api): State<Api>,
+  Claims { claims, .. }: Claims<AccessClaims>,
+  Path(path): Path<RolePath>,
+) -> Result<Json<Vec<RoleModel>>> {
+  Ok(Json(api.engine.role_models(&Identity::from(claims), path.role).await?))
+}
+
+#[utoipa::path(get, path = "/me/models/disconnect-preview", operation_id = "modelDisconnectPreview", tag = "Account",
+  params(DisconnectQuery), security(("bearer" = [])),
+  description = "What disconnecting one of the caller's connections takes with it.",
+  responses((status = 200, body = DisconnectPreview), (status = 400, body = String), (status = 401, body = String),
+    (status = 500, body = String)))]
+async fn disconnect_preview(
+  State(api): State<Api>,
+  Claims { claims, .. }: Claims<AccessClaims>,
+  Query(query): Query<DisconnectQuery>,
+) -> Result<Json<DisconnectPreview>> {
+  Ok(Json(
+    api
+      .engine
+      .credentials
+      .disconnect_preview(&Identity::from(claims), &query.credential_id)
+      .await?,
+  ))
 }
 
 #[utoipa::path(get, path = "/me/models/{id}/models", operation_id = "listConnectionModels", tag = "Account",
@@ -245,9 +276,9 @@ async fn catalog(State(api): State<Api>, _: Claims<AccessClaims>) -> Json<ModelC
 
 #[utoipa::path(post, path = "/models/probe", operation_id = "probeModels", tag = "Account", security(("bearer" = [])),
   request_body = ProbeModels,
-  description = "The models an OpenAI-compatible endpoint lists, asked now: with the key given, else the key of the caller's \
-    connection named, else none. A named connection that is not the caller's is 404, a signed-in one 409; an endpoint that does not \
-    answer is 502.",
+  description = "The models a provider lists, asked now, before a connection to it is saved: the provider named, else the \
+    OpenAI-compatible endpoint at `baseUrl`; with the key given, else the key of the caller's connection named, else none. A named \
+    connection that is not the caller's is 404, a signed-in one 409; a provider that does not answer is 502.",
   responses((status = 200, body = Vec<ListedModel>), (status = 400, body = String), (status = 401, body = String), (status = 404),
     (status = 409, body = String), (status = 502, body = String)))]
 async fn probe(
@@ -261,9 +292,11 @@ async fn probe(
 }
 
 #[utoipa::path(get, path = "/me/models/media", operation_id = "mediaModels", tag = "Account", security(("bearer" = [])),
-  description = "The models the caller's key connections make images and videos with, by what each provider makes, and the one \
-    chosen of each while its connection still makes it.",
-  responses((status = 200, body = MediaModels), (status = 401, body = String), (status = 500, body = String)))]
+  description = "The models the caller's key connections make images and videos with, by what each provider makes (OpenRouter's \
+    read from its public catalog), and the one chosen of each while its connection still makes it. A provider catalog that does not \
+    answer is 502.",
+  responses((status = 200, body = MediaModels), (status = 401, body = String), (status = 500, body = String),
+    (status = 502, body = String)))]
 async fn media(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<MediaModels>> {
   Ok(Json(api.engine.media_models(&Identity::from(claims)).await?))
 }
@@ -361,15 +394,27 @@ async fn select_organization_model(
 
 #[utoipa::path(get, path = "/spaces/{id}/models", operation_id = "spaceModels", tag = "Spaces",
   params(("id" = String, Path, description = "Space identifier")), security(("bearer" = [])),
-  description = "Whether the space uses the caller's own choices for it instead of their account's, and those choices.",
+  description = "Whether the space uses the caller's own choices for it instead of their account's, those choices, and whether \
+    its own main model reads images.",
   responses((status = 200, body = SpaceModelRoles), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
 async fn space_models(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(id): Path<String>,
 ) -> Result<Json<SpaceModelRoles>> {
-  let (overridden, roles) = api.engine.credentials.space_roles(&Identity::from(claims), &id).await?;
-  Ok(Json(SpaceModelRoles { overridden, roles }))
+  Ok(Json(api.engine.space_models(&Identity::from(claims), &id).await?))
+}
+
+#[utoipa::path(get, path = "/spaces/{id}/model-setup", operation_id = "spaceModelSetup", tag = "Spaces",
+  params(("id" = String, Path, description = "Space identifier")), security(("bearer" = [])),
+  description = "What runs for the caller in the space while no bot runs its own model, and whether they need to connect one.",
+  responses((status = 200, body = ModelSetup), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
+async fn model_setup(
+  State(api): State<Api>,
+  Claims { claims, .. }: Claims<AccessClaims>,
+  Path(id): Path<String>,
+) -> Result<Json<ModelSetup>> {
+  Ok(Json(api.engine.credentials.model_setup(&Identity::from(claims), &id).await?))
 }
 
 #[utoipa::path(put, path = "/spaces/{id}/models", operation_id = "setSpaceModels", tag = "Spaces",
@@ -393,22 +438,22 @@ async fn set_space_models(
 
 #[utoipa::path(put, path = "/spaces/{id}/models/{role}", operation_id = "saveSpaceModelRole", tag = "Spaces",
   params(("id" = String, Path, description = "Space identifier"), ("role" = String, Path, description = "`main`, `approval` or `computer`")),
-  security(("bearer" = [])), request_body = ModelRoleChoices,
-  description = "Replaces the models the caller runs for one purpose in the space; the space then uses its own choices. Each choice \
-    that names a connection must name one of the caller's.",
-  responses((status = 204), (status = 400, body = String), (status = 401, body = String), (status = 404), (status = 500, body = String)))]
+  security(("bearer" = [])), request_body = ModelRolePatch,
+  description = "Changes the models the caller runs for one purpose in the space; what the change leaves out stays. Each choice must \
+    run on one of the caller's connections. With `requireActiveOverride`, a space that follows the account's models is refused.",
+  responses((status = 204), (status = 400, body = String), (status = 401, body = String), (status = 404), (status = 409, body = String),
+    (status = 500, body = String)))]
 async fn save_space_model_role(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path((id, role)): Path<(String, ModelRole)>,
-  request: StdResult<Json<ModelRoleChoices>, JsonRejection>,
+  request: StdResult<Json<ModelRolePatch>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;
   api
     .engine
-    .credentials
-    .save_space_role(&Identity::from(claims), &id, role, &request)
+    .save_space_model_role(&Identity::from(claims), &id, role, &request)
     .await?;
   Ok(StatusCode::NO_CONTENT)
 }

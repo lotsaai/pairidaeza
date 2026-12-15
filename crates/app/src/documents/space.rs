@@ -166,6 +166,10 @@ pub struct SpaceModels {
   pub overridden: bool,
   /// Its own choices.
   pub roles: ModelRoles,
+  /// Whether the model its own main role runs reads images; absent when it runs none or that cannot be told.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub sees_images: Option<bool>,
 }
 
 /// Decodes what a space's routes answer.

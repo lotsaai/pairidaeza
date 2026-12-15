@@ -15,7 +15,7 @@ async function openOrganization(app: App) {
 test("an invitation copies its link and is cancelled from its row, and an allowed domain is added and removed", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: members });
   await openOrganization(app);
-  // The row's name is its label and its count ("Members 1"), as the reference's link row reads.
+  // The row's name is its label and its count ("Members 1").
   await app.press("id:organization-settings >> role:button[/^Members/]");
   await app.type("id:organization-members >> label:Email", "teammate@example.com");
   await app.press("id:organization-members >> role:button[Invite]");

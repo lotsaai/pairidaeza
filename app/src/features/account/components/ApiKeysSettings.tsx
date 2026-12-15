@@ -12,12 +12,12 @@ import { useCopyText } from "../../../components/useCopyText";
 import { formatRelativeTime } from "../../../lib/relativeTime";
 import { answer, errorText } from "../../../lib/requests";
 
-/** The characters a key's name takes (rakazo's `API_KEY_NAME_LIMIT`, packages/contracts/src/bot-access/bot-access.ts:6). */
+/** The characters a key's name takes. */
 const API_KEY_NAME_LIMIT = 64;
 
 const usedText = (lastUsedAt?: string | null) => (lastUsedAt ? `Used ${formatRelativeTime(lastUsedAt)}` : "Never used");
 
-/** The new key, shown only now: the server keeps a hash (rakazo ApiKeysSettings.tsx:154-180). */
+/** The new key, shown only now: the server keeps a hash. */
 function NewKey(props: { created: CreatedApiKey }) {
   const { copied, copy } = useCopyText();
   return (
@@ -36,8 +36,7 @@ function NewKey(props: { created: CreatedApiKey }) {
   );
 }
 
-/** Keys that let scripts and other agents use this account's bots. They belong to the person (rakazo's `ApiKeysSettings`,
- * apps/web/src/components/settings/ApiKeysSettings.tsx:18-151). */
+/** Keys that let scripts and other agents use this account's bots. They belong to the person. */
 export function ApiKeysSettings() {
   const keys = resource(async ({ signal: abort }) => AccountDecoder.apiKeys(await answer("/api/v1/me/api-keys", "GET", undefined, abort)));
   /** The name being typed, or null while the form is closed. */

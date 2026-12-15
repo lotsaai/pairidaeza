@@ -23,11 +23,11 @@ type Change =
   | { kind: "rule"; rule: { effect: ApprovalEffect; matchKind: ApprovalMatchKind; matchValue: string }; replaces?: ApprovalRule }
   | { kind: "remove"; rule: ApprovalRule };
 
-/** The order rule lists group by: what goes through, what asks, what is refused (core `APPROVAL_RULE_EFFECTS`). */
+/** The order rule lists group by: what goes through, what asks, what is refused. */
 const EFFECTS: ApprovalEffect[] = ["always_allow", "require_approval", "deny"];
-/** contracts approvals.ts `ANY_SITE_RULE_VALUE`: a site rule with this value covers every site. */
+/** A site rule with this value covers every site. */
 const ANY_SITE_RULE_VALUE = "*";
-/** core approval-rule-settings.ts `APP_TOOL_RULE_PREFIX`. */
+/** The prefix of an app tool's rule. */
 const APP_TOOL_RULE_PREFIX = "app-tool/";
 
 const failures: Record<Change["kind"], string> = {
@@ -38,7 +38,7 @@ const failures: Record<Change["kind"], string> = {
 const groupTitles: Record<ApprovalEffect, string> = { always_allow: "Always allow", require_approval: "Always ask", deny: "Blocked" };
 const effectLabels: Record<ApprovalEffect, string> = { always_allow: "Allow", require_approval: "Ask", deny: "Block" };
 
-/** core messages/events.ts `humanizeToolName`. */
+/** A tool's name as words. */
 const humanizeToolName = (name: string) => {
   const spaced = name.replace(/_/gu, " ").trim();
   if (!spaced) return name;
@@ -46,7 +46,7 @@ const humanizeToolName = (name: string) => {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 
-/** core approval-rule-settings.ts `connectionToolActionLabel`. */
+/** A connection tool's path as words. */
 const connectionToolActionLabel = (path: string) =>
   humanizeToolName(
     path
@@ -55,8 +55,7 @@ const connectionToolActionLabel = (path: string) =>
       .replace(/[.[\]"'-]+/gu, " "),
   );
 
-/** A saved rule's name: every site, a connection's action with the connection, a site as itself, a tool or app by its name (i18n
- * `approvalRuleTitle`, core `approvalRuleLabel`). */
+/** A saved rule's name: every site, a connection's action with the connection, a site as itself, a tool or app by its name. */
 function ruleTitle(rule: ApprovalRule): string {
   if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return "Every site";
   if (rule.matchKind === "connection_tool") {
@@ -71,14 +70,14 @@ function ruleTitle(rule: ApprovalRule): string {
   return humanizeToolName(rule.matchValue);
 }
 
-/** A connection action's path, under its name (core `approvalRulePath`). */
+/** A connection action's path, under its name. */
 const rulePath = (rule: ApprovalRule) =>
   rule.matchKind === "connection_tool" ? ApprovalsDecoder.connectionTool(rule.matchValue)?.path : undefined;
 
-/** Never ask honours only blocks (core `approvalRuleApplies`). */
+/** Never ask honours only blocks. */
 const ruleApplies = (mode: ApprovalMode | undefined, effect: ApprovalEffect) => mode !== "never" || effect === "deny";
 
-/** Every built-in tool that has no rule yet, by name; apps are left out (core `approvalRuleChoices`). */
+/** Every built-in tool that has no rule yet, by name; apps are left out. */
 function ruleChoices(tools: readonly string[], rules: readonly ApprovalRule[]): ApprovalRuleChoice[] {
   const taken = new Set(rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()));
   return tools
@@ -87,7 +86,7 @@ function ruleChoices(tools: readonly string[], rules: readonly ApprovalRule[]): 
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** What the mode does (ApprovalRulesSettings.tsx:112-121); nothing until the mode is read. */
+/** What the mode does; nothing until the mode is read. */
 function modeDetail(mode: ApprovalMode | undefined, checkerAvailable: boolean): string | null {
   if (mode === "auto" && !checkerAvailable) return "Add a model in Settings to use this.";
   if (mode === "auto") return "A model approves routine actions and asks you about the rest.";
@@ -96,7 +95,7 @@ function modeDetail(mode: ApprovalMode | undefined, checkerAvailable: boolean): 
   return null;
 }
 
-/** The effects a rule can take, side by side, then remove (rakazo `RuleControls`). */
+/** The effects a rule can take, side by side, then remove. */
 function RuleControls(props: { rule: ApprovalRule; disabled: boolean; onEffect: (effect: ApprovalEffect) => void; onRemove: () => void }) {
   return (
     <>
@@ -116,7 +115,7 @@ function RuleControls(props: { rule: ApprovalRule; disabled: boolean; onEffect: 
   );
 }
 
-/** Approvals for the account, or a space's own for the caller with `spaceId` (rakazo `ApprovalRulesSettings`, `scope="account"` or `"space"`). */
+/** Approvals for the account, or a space's own for the caller with `spaceId`. */
 export function ApprovalsSettings(props: { spaceId?: string } = {}) {
   const base = props.spaceId ? `/api/v1/spaces/${encodeURIComponent(props.spaceId)}/approvals` : "/api/v1/me/approvals";
   // The account's mode is shared with the Models page; a space's own is read here.
@@ -153,7 +152,7 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
     }
     if (next.kind === "rule") {
       const saved = ApprovalsDecoder.rule(await answer(`${base}/rules`, "PUT", next.rule));
-      // The saved rule takes the place of the rule it changed (core `withSavedApprovalRule`).
+      // The saved rule takes the place of the rule it changed.
       rules.mutate([...(rules() ?? []).filter((other) => other.id !== saved.id && other.id !== next.replaces?.id), saved]);
       return;
     }

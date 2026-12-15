@@ -1,6 +1,5 @@
 // A bot's color as the background of the user's messages in its chat: the color, deepened in OKLCH
 // just enough for white text to read on it (WCAG AA), so it keeps its hue instead of turning muddy.
-// Ported from the reference app's chat bubble colors.
 
 const TEXT_CONTRAST = 4.5;
 const WHITE = "#FFFFFF";

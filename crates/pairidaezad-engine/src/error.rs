@@ -3,7 +3,7 @@ use std::io::Error as IoError;
 use bot_runtime::Error as RuntimeError;
 use getrandom::Error as RandomError;
 use jiff::Error as TimeError;
-use protocol::{Organization, Routine, Space, StoredBot};
+use protocol::{Organization, Routine, Space, StoredBot, ThinkingLevel};
 use reqwest::Error as HttpError;
 use serde_json::Error as JsonError;
 use uuid::{Error as UuidError, Uuid};
@@ -108,9 +108,36 @@ pub enum Error {
   /// A space's policy runs every bot on one model.
   #[error("This Space's owner chose the model for every bot")]
   ModelLocked,
-  /// The model chosen for every bot is not one the deployment runs for any member (rakazo `ModelNotLockableError`).
+  /// The model chosen for every bot is not one the deployment runs for any member.
   #[error("Choose a model everyone in this Space can use")]
   ModelNotLockable,
+  /// A model choice names a provider the person has no connection to that serves it.
+  #[error("Connect that model provider first")]
+  ProviderNotConnected,
+  /// A model choice names a connection that does not run its model.
+  #[error("That model is not available for this connection")]
+  ModelNotOnConnection,
+  /// A computer-use model must read images.
+  #[error("Choose a model that can see images")]
+  ModelWithoutImages,
+  /// A model choice names a thinking level its model does not take.
+  #[error("Thinking level must be one of: {}", thinking_levels(.allowed))]
+  ThinkingLevel {
+    /// The levels it takes.
+    allowed: Vec<ThinkingLevel>,
+  },
+  /// A model choice names a model its provider's connection does not offer.
+  #[error("Unknown model for that provider")]
+  UnknownModel,
+  /// A space's own models were saved while the space follows the account's.
+  #[error("Turn on model customization for this Space before saving.")]
+  ModelCustomizationOff,
+  /// A routine names a model provider without a model, or a model without a provider.
+  #[error("Model provider and model id must both be set or both cleared")]
+  RoutineModelHalf,
+  /// A routine names a thinking level without a model.
+  #[error("Pick a model for this routine first")]
+  RoutineThinkingWithoutModel,
   /// A shared login names a bot that is not in its organization.
   #[error("Choose active agents in this organization")]
   SharedLoginAgents,
@@ -166,7 +193,7 @@ pub enum Error {
   #[error("the run's lease was lost")]
   LeaseLost,
   /// No model is set up for the sender: no bot the message reaches resolves a model on one of their connections.
-  #[error("connect a model to chat")]
+  #[error("Connect a model to start a run.")]
   ModelRequired,
   /// No model adapter serves the provider a connection names.
   #[error("no model adapter serves provider {provider:?}")]
@@ -345,6 +372,23 @@ pub enum Error {
 
 /// Application operation result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// The levels as the wire spells them, comma separated.
+fn thinking_levels(levels: &[ThinkingLevel]) -> String {
+  levels
+    .iter()
+    .map(|level| match level {
+      ThinkingLevel::Off => "off",
+      ThinkingLevel::Minimal => "minimal",
+      ThinkingLevel::Low => "low",
+      ThinkingLevel::Medium => "medium",
+      ThinkingLevel::High => "high",
+      ThinkingLevel::Xhigh => "xhigh",
+      ThinkingLevel::Max => "max",
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
+}
 
 impl From<ZipError> for Error {
   /// Boxed: a zip error is larger than every other failure, and each result carries the largest.

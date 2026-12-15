@@ -30,7 +30,7 @@ use crate::{
   ids::Named,
 };
 
-/// How long an invitation's link works (rakazo `ORGANIZATION_INVITATION_TTL_MS`).
+/// How long an invitation's link works.
 const INVITATION_LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// The sealed token of an invitation, as the authenticated data names it.
@@ -98,7 +98,7 @@ pub(crate) async fn record(client: &impl GenericClient, entry: AuditEntry<'_>) -
   Ok(())
 }
 
-/// An address as invitations store it (rakazo `normalizeEmail`).
+/// An address as invitations store it.
 fn normalized_email(email: &str) -> String {
   email.trim().to_lowercase()
 }
@@ -156,7 +156,7 @@ impl Organizations {
     }
   }
 
-  /// The caller's user id when they own or administer `organization_id` (rakazo `requireManager`).
+  /// The caller's user id when they own or administer `organization_id`.
   async fn manager(client: &impl GenericClient, caller: &Identity, organization_id: Uuid) -> Result<Uuid> {
     match Self::member(client, caller, organization_id).await? {
       (_, OrganizationRole::Member) => Err(Error::Forbidden),
@@ -178,7 +178,7 @@ impl Organizations {
   }
 
   /// Everyone in the organization; for its owner and admins also its open invitations with their links on the web app at
-  /// `join_base` (rakazo `listOrganizationMembers`).
+  /// `join_base`.
   ///
   /// # Errors
   /// Returns not found for someone who does not belong to it, or a cipher or database error.
@@ -242,7 +242,7 @@ impl Organizations {
   }
 
   /// Invites `email` to the organization as a member; inviting an address again replaces its invitation, whose link stops working.
-  /// Answers the link on the web app at `join_base`: no email is sent (rakazo `createOrganizationInvitation`).
+  /// Answers the link on the web app at `join_base`: no email is sent.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not manage it, an already-member, domain or limit error, or a randomness,
@@ -365,8 +365,7 @@ impl Organizations {
     }
   }
 
-  /// Makes a member an admin or an admin a member; someone made a member leaves no invitation of theirs open (rakazo
-  /// `setOrganizationMemberRole`).
+  /// Makes a member an admin or an admin a member; someone made a member leaves no invitation of theirs open.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not manage it, not found for someone not in it, an owner error, or a
@@ -415,7 +414,7 @@ impl Organizations {
   }
 
   /// Removes someone from the organization: the spaces they own pass to the caller, their other space memberships end, and the
-  /// invitations they sent or that were sent to them are cancelled (rakazo `revokeOrganizationMember`).
+  /// invitations they sent or that were sent to them are cancelled.
   ///
   /// # Errors
   /// Returns not found or forbidden for a caller who does not manage it or removes themselves, not found for someone not in it, an
@@ -532,7 +531,7 @@ impl Organizations {
     self.change_domains(caller, organization_id, domain, false).await
   }
 
-  /// The open invitation `token` finds, for the signed-in invitee on an allowed domain only (rakazo `findInvitation`).
+  /// The open invitation `token` finds, for the signed-in invitee on an allowed domain only.
   async fn invitation(client: &impl GenericClient, caller: &Identity, token: &str) -> Result<GetInvitationByTokenRow> {
     let row = GetInvitationByToken::builder()
       .issuer(&caller.issuer)
@@ -593,8 +592,7 @@ impl Organizations {
     })
   }
 
-  /// One page of the activity log, newest first: owners and admins read everyone's events, members only their own (rakazo
-  /// `auditLogScope`).
+  /// One page of the activity log, newest first: owners and admins read everyone's events, members only their own.
   async fn page(
     client: &impl GenericClient,
     organization_id: Uuid,
@@ -683,8 +681,7 @@ impl Organizations {
     Ok(ExportToken { token })
   }
 
-  /// Uses an export token: records the export, then answers the log its person may read as JSON Lines, newest first (rakazo
-  /// `GET /api/audit-events/export`).
+  /// Uses an export token: records the export, then answers the log its person may read as JSON Lines, newest first.
   ///
   /// # Errors
   /// Returns not found for a token that expired, was used or was never made, or whose person left the organization, or a database
@@ -774,7 +771,7 @@ impl Organizations {
     }
   }
 
-  /// The organization's shared logins page, for its owner and admins (rakazo `organizations.vault.settings`). No protected browser
+  /// The organization's shared logins page, for its owner and admins. No protected browser
   /// signs in here, so sign-in is unavailable.
   ///
   /// # Errors

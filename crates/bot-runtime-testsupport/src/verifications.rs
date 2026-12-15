@@ -457,6 +457,7 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       instruction: HELLO.into(),
       schedule: Schedule::new([EVERY_MINUTE], "UTC").expect("schedule"),
       active,
+      model: None,
     }
   }
 

@@ -1,6 +1,10 @@
 //! The provider a model connection names, how Rig reaches it, and the models it lists.
 
-use std::{str::FromStr, sync::Arc};
+use std::{
+  str::FromStr,
+  sync::{Arc, Mutex, PoisonError},
+  time::{Duration, Instant},
+};
 
 use bot_runtime::{Credential, Host, ModelConnection, PersonId, ProviderAccess};
 use protocol::{ListedModel, MediaKind, ModelFacts, SignInProvider, ThinkingLevel};
@@ -8,6 +12,7 @@ use rig_agent::AgentBuilder;
 use rig_core::{
   catalog::{Catalog, ModelSpec},
   driver::DynModel,
+  http_client::{Bytes, Request},
   model::{ModelInfo, ModelList},
   operation::Completion,
   providers::{
@@ -22,19 +27,89 @@ use rig_core::{
   },
 };
 use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::{
   Error, Result,
   reasoning::Thinking,
   run::Connect,
-  sign_in::{Lapse, SignedIn},
+  sign_in::{self, Lapse, SignedIn},
 };
 
 /// The provider of an endpoint the person runs at their own address.
-const OPENAI_COMPATIBLE: &str = "openai-compatible";
+pub(crate) const OPENAI_COMPATIBLE: &str = "openai-compatible";
 
 /// The vendor Ollama daemons are filed under in Rig's catalog.
 const OLLAMA: &str = "ollama";
+
+/// Where OpenRouter publishes the models it makes images and videos with, without a key.
+const OPENROUTER_MEDIA: &str = "https://openrouter.ai/api/v1";
+
+/// How long a read of OpenRouter's media models is kept; a failed read is not kept.
+const MEDIA_FRESH: Duration = Duration::from_secs(60 * 60);
+
+/// The length a video is asked for, so a video model is offered only when it makes one that long.
+const VIDEO_SECONDS: u32 = 4;
+
+/// OpenRouter's media models as last read, with when.
+static MEDIA_READS: Mutex<MediaReads> = Mutex::new(MediaReads { image: None, video: None });
+
+/// A kept read of OpenRouter's image and video models.
+struct MediaReads {
+  image: Option<(Instant, Vec<ListedModel>)>,
+  video: Option<(Instant, Vec<ListedModel>)>,
+}
+
+impl MediaReads {
+  fn of(&mut self, kind: MediaKind) -> &mut Option<(Instant, Vec<ListedModel>)> {
+    match kind {
+      MediaKind::Image => &mut self.image,
+      MediaKind::Video => &mut self.video,
+    }
+  }
+}
+
+/// One model of OpenRouter's media catalog, as far as choosing it needs.
+#[derive(Deserialize)]
+struct MediaEntry {
+  id: String,
+  name: String,
+  #[serde(default)]
+  architecture: Option<Modalities>,
+  #[serde(default)]
+  supported_durations: Option<Vec<u32>>,
+}
+
+/// What an image model takes and makes.
+#[derive(Deserialize)]
+struct Modalities {
+  input_modalities: Vec<String>,
+  output_modalities: Vec<String>,
+}
+
+impl MediaEntry {
+  /// Whether the model makes `kind` from a prompt alone, as generation asks for it.
+  fn makes_from_prompt(&self, kind: MediaKind) -> bool {
+    let has = |list: &[String], wanted: &str| list.iter().any(|entry| entry == wanted);
+    match kind {
+      MediaKind::Image => self
+        .architecture
+        .as_ref()
+        .is_some_and(|modalities| has(&modalities.input_modalities, "text") && has(&modalities.output_modalities, "image")),
+      MediaKind::Video => self
+        .supported_durations
+        .as_ref()
+        .is_some_and(|durations| durations.contains(&VIDEO_SECONDS)),
+    }
+  }
+}
+
+/// OpenRouter's catalog of `kind` models: an object holding them in `data`.
+#[derive(Deserialize)]
+struct MediaCatalog {
+  data: Vec<Value>,
+}
 
 /// Providers a connection names otherwise than Rig's registry does: the connection's identifier, then Rig's vendor name.
 const ALIASES: [(&str, &str); 3] = [("google", "gcp.gemini"), ("moonshotai", "moonshot"), ("xiaomi", "xiaomimimo")];
@@ -167,6 +242,15 @@ impl Provider {
     }
   }
 
+  /// The vendor Rig's catalog files the provider's models under; none for an endpoint the person runs, which serves models of any.
+  fn filed(self) -> Option<ProviderId> {
+    match self {
+      Self::Vendor(vendor) => ProviderId::catalog(vendor),
+      Self::Ollama => ProviderId::catalog(OLLAMA),
+      Self::Compatible => None,
+    }
+  }
+
   /// `model` as listed, with what Rig's catalog knows of it under `filed`, the vendor the catalog files the provider's models under.
   fn listed(model: ModelInfo, filed: Option<ProviderId>) -> ListedModel {
     let spec = filed
@@ -240,10 +324,34 @@ impl Providers {
     access.provider.parse::<Provider>()?.models(access).await
   }
 
-  /// The models `provider` makes `kind` of media with, as Rig's provider modules name them: Rig 0.47.2 generates images through
-  /// OpenAI, Gemini, xAI, MiniMax and Venice, and no provider's videos.
-  pub(crate) fn media_models(provider: &str, kind: MediaKind) -> Vec<String> {
+  /// Every model Rig's catalog files under `provider`'s vendor that it does not mark deprecated, with what it knows of each; none for
+  /// a provider Rig does not reach or whose models it does not file.
+  pub(crate) fn catalog(provider: &str) -> Vec<ListedModel> {
+    let Some(vendor) = provider.parse::<Provider>().ok().and_then(Provider::filed) else {
+      return Vec::new();
+    };
+    Catalog::builtin()
+      .iter()
+      .filter(|spec| spec.provider.vendor() == vendor.vendor() && !spec.deprecated)
+      .map(|spec| ListedModel {
+        id: spec.id.clone(),
+        name: spec.display_name.clone(),
+        facts: Some(Provider::facts(spec)),
+      })
+      .collect()
+  }
+
+  /// What Rig's catalog knows of `model` of `provider`; `None` when it does not list it.
+  pub(crate) fn facts(provider: &str, model: &str) -> Option<ModelFacts> {
+    let vendor = provider.parse::<Provider>().ok()?.filed()?;
+    Catalog::builtin().get(vendor, model).map(|resolved| Provider::facts(resolved.spec))
+  }
+
+  /// The models `provider` makes `kind` of media with: OpenRouter's read from its public catalog, kept for an hour; the rest as Rig's
+  /// provider modules name them: Rig 0.47.2 generates images through OpenAI, Gemini, xAI, MiniMax and Venice, and no provider's videos.
+  pub(crate) async fn media_models(provider: &str, kind: MediaKind) -> Result<Vec<ListedModel>> {
     let models: &[&str] = match (kind, provider) {
+      (_, "openrouter") => return Self::openrouter_media(kind).await,
       (MediaKind::Image, "openai") => &[openai::GPT_IMAGE_2, openai::GPT_IMAGE_1_5, openai::DALL_E_3, openai::DALL_E_2],
       (MediaKind::Image, "google") => &[
         gemini::image_generation::GEMINI_NANO_BANANA_2_1,
@@ -266,7 +374,50 @@ impl Providers {
       ],
       _ => &[],
     };
-    models.iter().map(|&model| model.to_owned()).collect()
+    Ok(
+      models
+        .iter()
+        .map(|&model| ListedModel {
+          id: model.to_owned(),
+          name: model.to_owned(),
+          facts: None,
+        })
+        .collect(),
+    )
+  }
+
+  /// OpenRouter's `kind` models that make it from a prompt alone, from the last read within the hour or a new one.
+  async fn openrouter_media(kind: MediaKind) -> Result<Vec<ListedModel>> {
+    if let Some((at, models)) = MEDIA_READS.lock().unwrap_or_else(PoisonError::into_inner).of(kind)
+      && at.elapsed() < MEDIA_FRESH
+    {
+      return Ok(models.clone());
+    }
+    let path = match kind {
+      MediaKind::Image => "images",
+      MediaKind::Video => "videos",
+    };
+    let request = Request::get(format!("{OPENROUTER_MEDIA}/{path}/models"))
+      .body(Bytes::new())
+      .map_err(|error| Error::MediaCatalog(Box::new(error)))?;
+    let body = sign_in::post(&sign_in::http()?, request)
+      .await
+      .map_err(|error| Error::MediaCatalog(Box::new(error)))?;
+    let catalog: MediaCatalog = serde_json::from_slice(&body).map_err(|error| Error::MediaCatalog(Box::new(error)))?;
+    // An entry that does not read is one OpenRouter added a shape for; the rest still offer.
+    let models: Vec<ListedModel> = catalog
+      .data
+      .into_iter()
+      .filter_map(|entry| serde_json::from_value::<MediaEntry>(entry).ok())
+      .filter(|entry| entry.makes_from_prompt(kind) && !entry.name.trim().is_empty())
+      .map(|entry| ListedModel {
+        id: entry.id,
+        name: entry.name,
+        facts: None,
+      })
+      .collect();
+    *MEDIA_READS.lock().unwrap_or_else(PoisonError::into_inner).of(kind) = Some((Instant::now(), models.clone()));
+    Ok(models)
   }
 }
 
@@ -324,6 +475,8 @@ mod tests {
       base_url: None,
       model: "deepseek-v4-flash:1017".into(),
       credential: Credential::ApiKey(SecretString::from("key")),
+      connection: None,
+      own_model: false,
       thinking: None,
       max_tokens: None,
     }

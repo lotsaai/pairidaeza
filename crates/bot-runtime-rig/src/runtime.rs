@@ -13,8 +13,8 @@ use bot_runtime::{
 use futures_util::{Stream, future::join_all, stream};
 use jiff::Timestamp;
 use protocol::{
-  AnswerAsk, Chat, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, RunActivity,
-  RunState, RunTrigger, RunUpdate, RunsQuery, SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
+  AnswerAsk, Chat, ChatEvent, CreateGroup, GROUP_BOTS_MAX, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, ModelFacts,
+  RunActivity, RunState, RunTrigger, RunUpdate, RunsQuery, SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
 };
 use secrecy::SecretString;
 use tokio::sync::{Notify, broadcast::Sender};
@@ -97,8 +97,19 @@ impl<H: Host> Runtime for RigRuntime<H> {
     Providers::served()
   }
 
-  fn media_models(&self, provider: &str, kind: MediaKind) -> Vec<String> {
-    Providers::media_models(provider, kind)
+  async fn media_models(&self, provider: &str, kind: MediaKind) -> Result<Vec<ListedModel>> {
+    Providers::media_models(provider, kind).await.map_err(|error| Error::ModelListing {
+      provider: provider.to_owned(),
+      source: Box::new(error),
+    })
+  }
+
+  fn catalog_models(&self, provider: &str) -> Vec<ListedModel> {
+    Providers::catalog(provider)
+  }
+
+  fn model_facts(&self, provider: &str, model: &str) -> Option<ModelFacts> {
+    Providers::facts(provider, model)
   }
 
   async fn models(&self, access: &ProviderAccess) -> Result<Vec<ListedModel>> {
@@ -133,7 +144,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
       Some(bot) => vec![(*bot, false)],
       None => Self::group_targets(&work, &thread.id, &text, reply_to).await?,
     };
-    if !stop && !Self::any_model(&work, caller, &reach, &targets).await? {
+    if !stop && Self::model_missing(&work, caller, &reach, &targets).await? {
       return Err(Error::ModelRequired);
     }
     let sent = Self::post(&work, &reach, &thread.id, request).await?;
@@ -218,6 +229,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
     }
     let again = NewRun {
       retry_of: Some(run),
+      pin: failed.pin.as_ref(),
       ..Self::run_for(&thread, &failed.bot, &reach.person, failed.trigger)
     };
     if !Self::queue(&work, &again).await? {
@@ -366,7 +378,8 @@ impl<H: Host> Runtime for RigRuntime<H> {
       return Ok(());
     };
     let person = work.reach_space(caller, space).await.hosted()?.ok_or(Error::NotFound)?;
-    if !work.has_model(&person, space, bot.definition.model.as_ref()).await.hosted()? {
+    // No introduction runs while the person needs a model, even for a bot with a model of its own.
+    if work.needs_model(&person, space).await.hosted()? {
       return Ok(());
     }
     let thread = work.lock_thread(&ThreadId::from(bot.id)).await.hosted()?.ok_or(Error::NotFound)?;
@@ -379,6 +392,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
       may_stay_silent: false,
       retry_of: None,
       fired: None,
+      pin: None,
     };
     Self::queue(&*work, &intro).await?;
     Ok(())

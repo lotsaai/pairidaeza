@@ -153,7 +153,7 @@ impl Stored {
 }
 
 /// What a list shows of a value: a login's first visible field and whether it has a key, a card's summary, or a contact; nothing for
-/// a value that is the secret itself (rakazo `itemPreview`).
+/// a value that is the secret itself.
 fn preview(value: &VaultValue) -> Option<VaultPreview> {
   match value {
     VaultValue::Login(login) => Some(VaultPreview {
@@ -173,7 +173,7 @@ fn preview(value: &VaultValue) -> Option<VaultPreview> {
   }
 }
 
-/// The title an item shows: the one its owner gave, or one read from the item itself (rakazo `vaultItemTitle`).
+/// The title an item shows: the one its owner gave, or one read from the item itself.
 fn item_title(title: &str, origin: &str, name: &str, preview: Option<&VaultPreview>) -> String {
   if !title.is_empty() {
     return title.to_owned();
@@ -198,7 +198,7 @@ fn item_title(title: &str, origin: &str, name: &str, preview: Option<&VaultPrevi
 }
 
 /// A free handle for a new item, from its title: "Home" becomes home, a second "Home" home-2. A title with no letters to use falls back
-/// to the item's kind (rakazo `newVaultItemName`).
+/// to the item's kind.
 fn new_item_name(taken: &HashSet<String>, base: &str, kind: &str) -> String {
   let lowered = base.nfkd().collect::<String>().to_lowercase();
   let mut slug = String::with_capacity(lowered.len());
@@ -222,7 +222,7 @@ fn new_item_name(taken: &HashSet<String>, base: &str, kind: &str) -> String {
     .unwrap_or(stem)
 }
 
-/// Which bots a save leaves an item to: every bot, the bots given, or as they are (rakazo `saveItemBots`).
+/// Which bots a save leaves an item to: every bot, the bots given, or as they are.
 enum BotChoice {
   /// Every bot, the choice forgotten.
   All,
@@ -280,7 +280,7 @@ impl Vault {
   }
 
   /// The vault `scope` names, held until the transaction ends so two saves never take one name or the last place: a space's only while
-  /// the space uses its own vault (rakazo `assertVaultInUse`).
+  /// the space uses its own vault.
   async fn writable(client: &impl GenericClient, caller: &Identity, scope: VaultScope<'_>) -> Result<Owner> {
     let owner = Self::owner(client, caller, scope).await?;
     LockVaultUser::builder().user_id(owner.user_id).build().query_one(client).await?;
@@ -350,7 +350,7 @@ impl Vault {
     Ok(chosen)
   }
 
-  /// The items of the vault `scope` names, by name, with titles and previews, never a value (rakazo `listVaultItems`).
+  /// The items of the vault `scope` names, by name, with titles and previews, never a value.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, or a database or stored-data error.
@@ -433,7 +433,7 @@ impl Vault {
   }
 
   /// Saves `request` in the vault `scope` names and answers the item as saved. Without a value it changes only what it gives of a saved
-  /// item; with one it saves the value, a new item taking a free name from its title (rakazo `saveVaultCredential`).
+  /// item; with one it saves the value, a new item taking a free name from its title.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, is not in the space, names an item that is not saved or a bot the item can't
@@ -465,8 +465,7 @@ impl Vault {
     Ok(item)
   }
 
-  /// Changes only what people call a saved item, when to use it, when bots may use it and a login's other sites (rakazo
-  /// `relabelVaultItem`). Answers its name.
+  /// Changes only what people call a saved item, when to use it, when bots may use it and a login's other sites. Answers its name.
   async fn relabel(client: &impl GenericClient, stored: Stored, request: SaveVaultItem, bots: BotChoice) -> Result<String> {
     let auth = stored.auth();
     if let Some(policy) = request.policy
@@ -508,7 +507,7 @@ impl Vault {
     }
   }
 
-  /// Saves the value of `request`, replacing the value of `existing` or as a new item (rakazo `prepareBotSecret`). Answers its name.
+  /// Saves the value of `request`, replacing the value of `existing` or as a new item. Answers its name.
   async fn store(
     &self,
     client: &impl GenericClient,
@@ -634,7 +633,7 @@ impl Vault {
     Ok(name)
   }
 
-  /// The value of the item `name` in the vault `scope` names, for its owner to read (rakazo `revealBotSecret`).
+  /// The value of the item `name` in the vault `scope` names, for its owner to read.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, is not in the space or has no such item, or a database or cipher error.
@@ -673,7 +672,7 @@ impl Vault {
   }
 
   /// Saves each login read from an export as a new item, one at a time: a row whose site is not HTTPS, without a password, that can't
-  /// be a login, saved already for its site and username, or past a full vault is counted and left out (rakazo `importVaultLogins`).
+  /// be a login, saved already for its site and username, or past a full vault is counted and left out.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record or is not in the space, a refusal when the space uses the account's vault, or
@@ -690,7 +689,7 @@ impl Vault {
       .await?;
     let mut taken: HashSet<String> = saved.iter().map(|row| row.name.clone()).collect();
     let mut count = i64::try_from(saved.len()).unwrap_or(i64::MAX);
-    // What makes two logins one: the site, its own or one it is also on, and the username, trimmed (rakazo `vaultLoginKey`).
+    // What makes two logins one: the site, its own or one it is also on, and the username, trimmed.
     let mut logins: HashSet<(String, String)> = HashSet::new();
     for row in saved {
       let stored = Stored::from(row);

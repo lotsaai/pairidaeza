@@ -1,4 +1,4 @@
-//! A person's data as one zip, to move between Pairidaeza servers (rakazo `account-export.ts`): `manifest.json` first, with the
+//! A person's data as one zip, to move between Pairidaeza servers: `manifest.json` first, with the
 //! format, version, person and the spaces exported, then `spaces/<space id>/records.jsonl` for each space, one record per line. A
 //! record refers only to records before it in its file. Content is opened; an import gives every record a new identifier and rewrites
 //! the references. Model connections, runs and keys stay with the server they belong to.

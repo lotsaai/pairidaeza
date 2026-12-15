@@ -1,29 +1,27 @@
 import { cleanup, effect, keymap, signal, View } from "nsh";
 import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
-import { failureText } from "../../../components/FailureNote";
-import { ModelError } from "./ModelError";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
 import type { ModelConnection as Connection } from "pairidaeza/native";
 import { MAX_MODEL_CONNECTION_LABEL, renameConnection } from "../state";
 
-/** Renames a connection: a button that opens its name field, saved on its own (rakazo providers-section.tsx:84). */
+/** Renames a connection: a button that opens its name field, saved on its own; a failure is a toast. */
 export function ConnectionNameField(props: { credential: Connection; disabled?: boolean }) {
   const name = signal<string | null>(null);
   const saving = signal(false);
-  const error = signal<string | null>(null);
   const trimmed = () => (name() ?? "").trim();
   const submit = () => {
     if (!trimmed() || trimmed() === props.credential.label) return name.set(null);
     saving.set(true);
-    error.set(null);
     void renameConnection(props.credential.id, trimmed())
       .then(
         () => name.set(null),
-        (cause) => error.set(failureText(cause)),
+        (cause) => toast(errorText(cause, "Could not rename connection")),
       )
       .finally(() => saving.set(false));
   };
-  // Escape cancels the rename (rakazo :124-128), even from inside the field; the binding takes it before Settings would close on it.
+  // Escape cancels the rename, even from inside the field; the binding takes it before Settings would close on it.
   effect(() => {
     if (name() !== null) cleanup(keymap.bind("escape", () => name.set(null), { when: "always" }));
   });
@@ -52,7 +50,6 @@ export function ConnectionNameField(props: { credential: Connection; disabled?: 
             onPress={submit}
           />
         </View>
-        <ModelError class="mt-2" message={error()} />
       </View>
     </If>
   );

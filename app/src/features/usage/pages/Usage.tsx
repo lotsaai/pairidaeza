@@ -12,7 +12,7 @@ import { catalog, catalogStatus, media } from "../../models";
 import { allSpaces } from "../../spaces";
 import { useUsage } from "../state";
 
-// rakazo's usageFormatters (usage-model-labels.ts:45-60), in English.
+// Usage formatters, in English.
 const number = (value: number | null | undefined) => (value == null ? "—" : value.toLocaleString("en-US"));
 const usd = (value: number) => `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const cost = (value: number | null | undefined) => (value == null ? "—" : value > 0 && value < 0.01 ? `<${usd(0.01)}` : usd(value));
@@ -22,7 +22,6 @@ const dayLabel = (date: string, monthly: boolean) => {
   return monthly ? `${months[at.getUTCMonth()]} ${at.getUTCFullYear()}` : `${months[at.getUTCMonth()]} ${at.getUTCDate()}`;
 };
 
-// rakazo's usage-model-labels.ts:12-43,71-122
 type CatalogName = { provider: string; id: string; label: string; providerName?: string };
 const modelKey = ({ provider, model }: { provider: string; model: string }) => JSON.stringify([provider, model]);
 const canonicalProvider = (provider: string) => (provider === "azure-openai-responses" ? "azure" : provider);
@@ -77,7 +76,7 @@ function modelLabels(models: { provider: string; model: string }[], entries: Cat
 const botLabel = (bot: Pick<UsageBot, "name" | "deleted">) =>
   !bot.name ? "Deleted bot" : bot.deleted ? `${bot.name} (deleted)` : bot.name;
 
-/** The bars' heights in percent of the tallest; a day whose tokens are unknown fills the bar in a muted colour (usageHistoryBars). */
+/** The bars' heights in percent of the tallest; a day whose tokens are unknown fills the bar in a muted colour. */
 function bars<Point extends { totalTokens?: number | null }>(points: readonly Point[]) {
   const maximum = points.reduce((max, point) => Math.max(max, point.totalTokens ?? 0), 1);
   return points.map((point) => {
@@ -102,7 +101,7 @@ const numCell = "flex-1 items-end px-2 py-2";
 const numText = "text-right text-sm tabular-nums text-foreground";
 const headText = "text-sm font-medium text-muted-foreground";
 
-/** Settings > Usage: the filters, the totals, usage over time and the tables (rakazo's UsageSettingsPanel.tsx:39-377). */
+/** Settings > Usage: the filters, the totals, usage over time and the tables. */
 export function UsageSettings() {
   const range = signal<UsageRange>("30d");
   // Usage is the account's; a Space is picked only to break it down.
@@ -174,7 +173,7 @@ export function UsageSettings() {
     { label: "Cost", value: cost(totals()?.costUsd) },
   ];
 
-  // The panel takes the focus as the section opens (SettingsOverlay.tsx:199-201, 295-297).
+  // The panel takes the focus as the section opens.
   let panel: ViewRef | undefined;
   effect(() => panel?.focus());
 

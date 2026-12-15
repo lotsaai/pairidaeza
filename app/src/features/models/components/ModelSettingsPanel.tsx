@@ -1,7 +1,6 @@
 import { signal, View } from "nsh";
 import { ModelSettingsFields } from "./ModelSettingsFields";
 import { ModelError } from "./ModelError";
-import { ModelNotice } from "./ModelNotice";
 import type { ModelConnection as Connection, ModelSettings, ModelThinkingLevel as ThinkingLevel } from "pairidaeza/native";
 import {
   capabilitiesConfigurable,
@@ -16,11 +15,12 @@ import {
   thinkingLabel,
 } from "../state";
 import { TextButton } from "../../../components/TextButton";
-import { failureText } from "../../../components/FailureNote";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
 
 type Fields = { contextWindow: string; maxTokens: string; images: boolean; maxImagesPerPrompt: string; thinkingLevel: ThinkingLevel };
 
-/** core model-settings-form.ts:modelSettingsFields */
+/** The fields of a model's settings form. */
 function fieldsOf(settings: ModelSettings, entry: { images?: boolean } | undefined, levels: ThinkingLevel[]): Fields {
   const reasoning = settings.reasoning ?? false;
   const level = settings.thinkingLevel ?? "medium";
@@ -40,7 +40,7 @@ const wholeNumber = (text: string, max: number) => {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : undefined;
 };
 
-/** One model's own settings on the connection that runs it (rakazo model-settings-panel.tsx). */
+/** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel(props: { credentialId: string; modelId: string }) {
   return (
     <If when={connections().find((entry) => entry.id === props.credentialId)}>
@@ -59,7 +59,6 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
   const edited = signal<Fields | null>(null);
   const fields = () => edited() ?? saved();
   const error = signal<string | null>(null);
-  const notice = signal<string | null>(null);
   const pending = signal(false);
   const runs = () => credential().modelDefaults?.[props.modelId];
   const compatible = () => credential().provider === OPENAI_COMPATIBLE;
@@ -72,24 +71,22 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
   const update = (patch: Partial<Fields>) => {
     edited.set({ ...fields(), ...patch });
     error.set(null);
-    notice.set(null);
   };
   const run = (settings: ModelSettings) => {
     if (pending()) return;
     error.set(null);
-    notice.set(null);
     pending.set(true);
     void saveModelSettings(props.credential.id, props.modelId, settings)
       .then(
         () => {
           edited.set(null);
-          notice.set("Saved.");
+          toast("Saved");
         },
-        (cause) => error.set(failureText(cause)),
+        (cause) => toast(errorText(cause, "Could not save model settings")),
       )
       .finally(() => pending.set(false));
   };
-  /** core model-settings-form.ts:modelSettingsRequest */
+  /** Saves the form's settings, or says which field is out of range. */
   const save = () => {
     const next = fields();
     const settings: ModelSettings = {};
@@ -130,7 +127,6 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
   return (
     <View>
       <ModelError class="mb-4" message={error()} />
-      <ModelNotice class="mb-4" message={notice()} />
       <ModelSettingsFields
         disabled={pending()}
         contextWindow={fields().contextWindow}

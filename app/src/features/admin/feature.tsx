@@ -17,7 +17,7 @@ export const adminRoutes: RouteDefs = {
   adminDefaults: { title: () => "Server defaults", page: () => <AdminDefaultsPage /> },
 };
 
-/** Opens the admin page `path` names, as the reference reaches them only by their address (App.tsx:457-520); any other path
+/** Opens the admin page `path` names, reached only by their address; any other path
  * changes nothing. */
 export function openAdminAt(path: string) {
   if (path === "/admin") go([{ name: "home" }, { name: "admin" }]);

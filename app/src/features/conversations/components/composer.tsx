@@ -7,11 +7,17 @@ import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { MenuRow } from "../../../components/MenuRow";
 import { currentPreferences } from "../../preferences";
+import { botById } from "../../bots";
 import { chatRunning } from "../activity-state";
-import { chatById, stopChat } from "../state";
+import { chatById, dismissSendError, sendErrorOf, stopChat } from "../state";
+import { openSettings } from "../../settings";
+import { ComposerModelPicker } from "./ComposerModelPicker";
 import { wide } from "../../shell";
 import type { BubbleColors } from "./message";
 import { attachmentsOf, draftOf, replyOf, sendDraft, setAttachments, setDraft, setReply } from "../composer-state";
+
+/** What the server answers a message nothing could run. */
+const MODEL_REQUIRED = "Connect a model to start a run.";
 
 export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
   const attachments = () => attachmentsOf(props.chatId);
@@ -22,6 +28,11 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
   const draft = () => draftOf(props.chatId);
   const canSend = () => draft().trim().length > 0 || attachments().length > 0;
   const working = () => wide() && chatRunning(props.chatId);
+  // The chat's model beside Send, for people who turned it on; a group's members each keep their own.
+  const pickerBot = () => {
+    const bots = chatById(props.chatId)?.botIds ?? [];
+    return currentPreferences().composerModelPicker && bots.length === 1 ? botById(bots[0] ?? "") : undefined;
+  };
   const stopping = signal(false);
   const stopError = signal("");
   const stop = async () => {
@@ -61,6 +72,23 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
           <View class="mb-2 flex-row items-center gap-2 rounded-xl border border-border bg-muted px-3 py-1.5">
             <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`${reply().author}: ${reply().preview.text}`}</Text>
             <IconButton small icon="x" label="Cancel reply" onPress={() => setReply(props.chatId, undefined)} />
+          </View>
+        )}
+      </If>
+      {/* The server's words for a refused message; with no model to run it, they open the model connections. */}
+      <If when={sendErrorOf(props.chatId)}>
+        {(error) => (
+          <View
+            role="alert"
+            testID="composer-error"
+            class="mb-3 flex-row items-center gap-2 rounded-[14px] border border-destructive/40 bg-destructive/10 px-4 py-2"
+          >
+            <If when={error() === MODEL_REQUIRED} else={<Text class="min-w-0 flex-1 text-sm text-destructive">{error()}</Text>}>
+              <Button testID="composer-error-open-models" onPress={() => openSettings("models")} class="min-w-0 flex-1">
+                <Text class="text-sm text-destructive underline">{error()}</Text>
+              </Button>
+            </If>
+            <IconButton small icon="x" label="Dismiss error" onPress={() => dismissSendError(props.chatId)} />
           </View>
         )}
       </If>
@@ -131,6 +159,7 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
             class="flex-1"
           />
           <View class="flex-row items-center gap-2">
+            <If when={pickerBot()}>{(bot) => <ComposerModelPicker bot={bot()} />}</If>
             <Button
               accessibilityLabel="Send"
               disabled={!canSend()}

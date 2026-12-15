@@ -176,6 +176,14 @@ impl IntoResponse for Error {
         | EngineError::SpaceOwner
         | EngineError::SpaceInviteLimit
         | EngineError::ModelNotLockable
+        | EngineError::ProviderNotConnected
+        | EngineError::ModelNotOnConnection
+        | EngineError::ModelWithoutImages
+        | EngineError::ThinkingLevel { .. }
+        | EngineError::UnknownModel
+        | EngineError::RoutineModelHalf
+        | EngineError::RoutineThinkingWithoutModel
+        | EngineError::ModelRequired
         | EngineError::SharedLoginAgents
         | EngineError::SharedLoginOrigin),
       ) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
@@ -186,7 +194,7 @@ impl IntoResponse for Error {
         | EngineError::ModelLocked),
       ) => (StatusCode::FORBIDDEN, error.to_string()).into_response(),
       Error::Engine(error @ EngineError::InvitationNotFound) => (StatusCode::NOT_FOUND, error.to_string()).into_response(),
-      Error::Engine(error @ (EngineError::AlreadyMember | EngineError::SharedLoginAccessChanged)) => {
+      Error::Engine(error @ (EngineError::AlreadyMember | EngineError::SharedLoginAccessChanged | EngineError::ModelCustomizationOff)) => {
         (StatusCode::CONFLICT, error.to_string()).into_response()
       }
       Error::Engine(EngineError::MemoryConflict) => {
@@ -222,7 +230,6 @@ impl IntoResponse for Error {
         "The routine's creator is no longer a member of its space",
       )
         .into_response(),
-      Error::Engine(EngineError::ModelRequired) => (StatusCode::UNPROCESSABLE_ENTITY, "Connect a model to chat").into_response(),
       Error::Engine(EngineError::NotFound | EngineError::UnknownId(_)) => StatusCode::NOT_FOUND.into_response(),
       Error::Engine(EngineError::Forbidden | EngineError::NotYours) => StatusCode::FORBIDDEN.into_response(),
       Error::Engine(EngineError::Conflict(bot)) => (StatusCode::CONFLICT, Json(*bot)).into_response(),

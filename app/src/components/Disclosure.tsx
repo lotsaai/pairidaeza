@@ -15,7 +15,7 @@ const looks = {
     label: "flex-1 text-xs font-medium text-muted-foreground",
     detail: "text-xs text-muted-foreground tabular-nums",
   },
-  /** Rakazo's fold-out: the summary, then a chevron that turns when it opens. */
+  /** The fold-out: the summary, then a chevron that turns when it opens. */
   summary: {
     row: "flex-row items-center gap-1.5 self-start rounded-md",
     label: "text-sm text-foreground",

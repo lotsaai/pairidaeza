@@ -35,9 +35,9 @@ export function loadApprovals(): void {
 
 /** The account's approval mode; null until it is read. */
 export const approvalMode = () => settings()?.mode ?? null;
-/** The mode with whether an approval model is set (rakazo `autoReview.get`). */
+/** The mode with whether an approval model is set. */
 export const approvalSettings = () => settings();
-/** The mode is being read and none was read yet (react-query `isPending`). */
+/** The mode is being read and none was read yet. */
 export const approvalModeLoading = () => reading() && settings() === null;
 export const approvalModeFailure = () => readFailure();
 

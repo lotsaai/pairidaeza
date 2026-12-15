@@ -1,5 +1,4 @@
-//! HTTP representations of an organization's members, invitations, allowed domains, activity log and shared logins (rakazo
-//! `packages/contracts/src/spaces/organization.ts`, `account/audit-events.ts` and `integrations/organization-vault.ts`).
+//! HTTP representations of an organization's members, invitations, allowed domains, activity log and shared logins.
 
 use std::collections::BTreeMap;
 
@@ -10,25 +9,25 @@ use validator::Validate;
 
 use crate::{OrganizationRole, other_site_origin};
 
-/// Email domains one organization may limit its new members to (rakazo `MAX_ORGANIZATION_ALLOWED_DOMAINS`).
+/// Email domains one organization may limit its new members to.
 pub const ALLOWED_DOMAINS_MAX: usize = 20;
 
-/// The longest allowed domain (rakazo `MAX_DOMAIN_LENGTH`).
+/// The longest allowed domain.
 const DOMAIN_MAX: usize = 200;
 
-/// Invitations one organization holds open at once (rakazo `MAX_PENDING_INVITATIONS`).
+/// Invitations one organization holds open at once.
 pub const PENDING_INVITATIONS_MAX: i64 = 50;
 
 /// The longest address an invitation goes to.
 pub const INVITE_EMAIL_MAX: u64 = 254;
 
-/// The most events one page of the activity log holds (rakazo `AuditEventListInputSchema.limit`).
+/// The most events one page of the activity log holds.
 pub const AUDIT_PAGE_MAX: u32 = 500;
 
-/// The events a page holds when the reader does not say (rakazo `AuditEventListInputSchema.limit` default).
+/// The events a page holds when the reader does not say.
 pub const AUDIT_PAGE_DEFAULT: u32 = 100;
 
-/// The most bots a shared login is granted to (rakazo `botIds` max).
+/// The most bots a shared login is granted to.
 pub const SHARED_LOGIN_BOTS_MAX: u64 = 100;
 
 /// Someone in the organization, as the reader may act on them.
@@ -305,7 +304,7 @@ pub struct SetSharedLoginAgents {
 }
 
 /// A domain as an organization stores it: lowercase, one leading `@` dropped, or none for anything that is not a plain host name with
-/// a dot (rakazo `normalizeAllowedDomain`).
+/// a dot.
 #[must_use]
 pub fn allowed_domain(raw: &str) -> Option<String> {
   let trimmed = raw.trim().to_lowercase();
@@ -321,8 +320,7 @@ pub fn allowed_domain(raw: &str) -> Option<String> {
   (!domain.is_empty() && domain.len() <= DOMAIN_MAX && domain.contains('.') && domain.split('.').all(label)).then(|| domain.to_owned())
 }
 
-/// Whether `email` may join under `allowed`: any address when the list is empty, else one whose whole domain is listed (rakazo
-/// `emailMatchesAllowedDomains`).
+/// Whether `email` may join under `allowed`: any address when the list is empty, else one whose whole domain is listed.
 #[must_use]
 pub fn email_allowed(email: &str, allowed: &[String]) -> bool {
   if allowed.is_empty() {
@@ -337,7 +335,7 @@ pub fn email_allowed(email: &str, allowed: &[String]) -> bool {
   }
 }
 
-/// The origin a shared login is saved under: an HTTPS site on port 443 without credentials (rakazo `OrganizationLoginOrigin`).
+/// The origin a shared login is saved under: an HTTPS site on port 443 without credentials.
 #[must_use]
 pub fn shared_login_origin(site: &str) -> Option<String> {
   let site = site.trim();

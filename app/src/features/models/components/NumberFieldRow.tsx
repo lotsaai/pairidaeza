@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 
-/** A label with a number field beside it (one row of rakazo ui-web `ModelSettingsFields`). */
+/** A label with a number field beside it. */
 export function NumberFieldRow(props: {
   label: string;
   value: string;

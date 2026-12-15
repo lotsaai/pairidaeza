@@ -1,5 +1,4 @@
-// `/invite/<token>`: rakazo's `InvitePage` (apps/web/src/pages/auth/Invite.tsx) with `SharedSpaceRules`
-// (components/spaces/SharedSpaceRules.tsx). Reached by its address, as `/join` is, so only the browser opens it.
+// `/invite/<token>`: the invite page with the space's shared rules. Reached by its address, as `/join` is, so only the browser opens it.
 import { platform, signal, Text, View } from "nsh";
 import { type SpaceInvitePreview, SpaceDecoder } from "pairidaeza/native";
 import { Icon } from "../../../components/Icon";
@@ -26,7 +25,7 @@ const problem = signal<{ refused: boolean; message: string | null } | null>(null
 const joining = signal(false);
 const joinError = signal<string | null>(null);
 
-/** A refusal is not a failure to retry: only "not found" means the link is gone; any other says why (Invite.tsx:23-27). */
+/** A refusal is not a failure to retry: only "not found" means the link is gone; any other says why. */
 async function refusal(response: Response): Promise<string | null | undefined> {
   if (response.status < 400 || response.status >= 500) return undefined;
   return response.status === 404 ? null : response.text();
@@ -34,7 +33,7 @@ async function refusal(response: Response): Promise<string | null | undefined> {
 
 const invitePath = (token: string) => `/api/v1/space-invites/${encodeURIComponent(token)}`;
 
-/** Shows the space joined (Invite.tsx:61-64). */
+/** Shows the space joined. */
 function openSpace(spaceId: string, organizationId?: string) {
   if (organizationId) switchOrganization(organizationId);
   setCurrentSpace(spaceId);

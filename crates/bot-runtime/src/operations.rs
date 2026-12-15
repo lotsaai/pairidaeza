@@ -5,8 +5,8 @@ use std::{
 
 use futures_core::Stream;
 use protocol::{
-  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, RunActivity, RunsQuery,
-  SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
+  AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, ListedModel, MediaKind, MessagePage, MessagesQuery, ModelFacts, RunActivity,
+  RunsQuery, SendMessage, SignInMode, SignInProvider, SpaceChange, ThreadMessage,
 };
 use secrecy::SecretString;
 
@@ -92,8 +92,16 @@ pub trait Runtime: Send + Sync + 'static {
   /// listing error; no other list stands in for the provider's.
   fn models(&self, access: &ProviderAccess) -> impl Future<Output = Result<Vec<ListedModel>>> + Send;
 
-  /// The models `provider` makes `kind` of media with, by the identifier the provider names them with; none when it makes none.
-  fn media_models(&self, provider: &str, kind: MediaKind) -> Vec<String>;
+  /// The models `provider` makes `kind` of media with, each by the identifier the provider names it with and its name; none when it
+  /// makes none. A provider that publishes its media models is read live, and its failure to answer is a listing error.
+  fn media_models(&self, provider: &str, kind: MediaKind) -> impl Future<Output = Result<Vec<ListedModel>>> + Send;
+
+  /// Every model of `provider` the runtime's model catalog lists, with what it knows of each, without asking the provider; none for
+  /// a provider whose models the catalog does not file.
+  fn catalog_models(&self, provider: &str) -> Vec<ListedModel>;
+
+  /// What the runtime's model catalog knows of `model` of `provider`, without asking the provider; `None` when it does not list it.
+  fn model_facts(&self, provider: &str, model: &str) -> Option<ModelFacts>;
 
   /// Starts signing a person in to `provider` in `mode`: answers once the provider gave a device code, or with the provider's
   /// page for a browser sign-in. Fails with a sign-in error when the provider gives no code or does not offer `mode`.

@@ -12,30 +12,30 @@ use url::{Host, Url};
 use utoipa::ToSchema;
 use validator::{Validate, ValidationError};
 
-/// The most items one vault holds (rakazo `VAULT_ITEM_LIMIT`).
+/// The most items one vault holds.
 pub const VAULT_ITEM_LIMIT: i64 = 1_000;
-/// The most other sites a login fills on (rakazo `VAULT_ALSO_ON_LIMIT`).
+/// The most other sites a login fills on.
 pub const VAULT_ALSO_ON_LIMIT: usize = 10;
-/// The most logins one import request sends (rakazo `VAULT_IMPORT_BATCH_LIMIT`).
+/// The most logins one import request sends.
 pub const VAULT_IMPORT_BATCH_LIMIT: u64 = 100;
-/// The most fields a login has (rakazo `LOGIN_FIELD_LIMIT`).
+/// The most fields a login has.
 pub const LOGIN_FIELD_LIMIT: usize = 8;
-/// The longest a value is, in UTF-16 units as the apps count them (rakazo `BOT_SECRET_VALUE_MAX_LENGTH`).
+/// The longest a value is, in UTF-16 units as the apps count them.
 const VALUE_MAX: usize = 16_384;
-/// The longest an authenticator key is (rakazo `AUTHENTICATOR_KEY_MAX_LENGTH`).
+/// The longest an authenticator key is.
 const AUTHENTICATOR_KEY_MAX: usize = 1_024;
-/// The longest a title is (rakazo `VaultItemTitle`).
+/// The longest a title is.
 const TITLE_MAX: usize = 80;
-/// The longest a note is (rakazo `VaultItemNote`).
+/// The longest a note is.
 const NOTE_MAX: usize = 200;
 /// The longest a site is.
 const ORIGIN_MAX: usize = 2_048;
 /// The most bots an item is chosen for in one save.
 const BOTS_MAX: u64 = 1_000;
 
-/// An item's handle: what bots name it by (rakazo `BotSecretName`).
+/// An item's handle: what bots name it by.
 static ITEM_NAME: Lazy<Regex> = lazy_regex!(r"^[a-z][a-z0-9_-]{0,63}$");
-/// A header a credential can be sent in (rakazo `SecretHeaderName`).
+/// A header a credential can be sent in.
 static HEADER_NAME: Lazy<Regex> = lazy_regex!(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,120}$");
 /// Headers the request itself sets, which no credential replaces.
 static RESERVED_HEADER: Lazy<Regex> = lazy_regex!(
@@ -43,7 +43,7 @@ static RESERVED_HEADER: Lazy<Regex> = lazy_regex!(
 );
 /// A basic-authentication user name: no colon and no line break.
 static BASIC_USERNAME: Lazy<Regex> = lazy_regex!(r"^[^:\r\n]+$");
-/// An environment variable a command credential can be exported as (rakazo `AGENT_SECRET_NAME_PATTERN`).
+/// An environment variable a command credential can be exported as.
 static VARIABLE: Lazy<Regex> = lazy_regex!(r"^[A-Z_][A-Z0-9_]{0,63}$");
 /// A base32 authenticator secret.
 static BASE32_SECRET: Lazy<Regex> = lazy_regex!(r"^[A-Z2-7]{16,256}$");
@@ -53,7 +53,7 @@ static CVC: Lazy<Regex> = lazy_regex!(r"^(\d{3,4})?$");
 static DOTTED_NUMBER: Lazy<Regex> = lazy_regex!(r"^(\d+\.){3}\d+$");
 
 /// Names that change how shells and common runtimes start, load code or reach the network: a command variable never overrides them
-/// (rakazo `RESERVED_COMMAND_VARIABLE_NAMES`).
+///.
 const RESERVED_VARIABLES: [&str; 59] = [
   "PATH",
   "HOME",
@@ -116,10 +116,10 @@ const RESERVED_VARIABLES: [&str; 59] = [
   "SSH_ASKPASS_REQUIRE",
 ];
 
-/// Whole families of names a command variable never takes (rakazo `RESERVED_COMMAND_VARIABLE_PREFIXES`).
+/// Whole families of names a command variable never takes.
 const RESERVED_VARIABLE_PREFIXES: [&str; 5] = ["LD_", "DYLD_", "PAIRIDAEZA_", "GIT_CONFIG_", "NPM_CONFIG_"];
 
-/// Cloud metadata services, which no site is (rakazo `CLOUD_METADATA_NAMES` and `CLOUD_METADATA_IPV4`).
+/// Cloud metadata services, which no site is.
 const METADATA_NAMES: [&str; 2] = ["metadata.google.internal", "metadata.goog"];
 const METADATA_IPV4: [Ipv4Addr; 3] = [
   Ipv4Addr::new(169, 254, 169, 254),
@@ -134,7 +134,7 @@ fn utf16_len(text: &str) -> usize {
   text.encode_utf16().count()
 }
 
-/// How a saved item authenticates, told by its `type` (rakazo `BotSecretAuth`).
+/// How a saved item authenticates, told by its `type`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum VaultAuth {
@@ -161,13 +161,13 @@ pub enum VaultAuth {
 }
 
 impl VaultAuth {
-  /// Whether items of this kind are saved without a site (rakazo `isSitelessAuth`).
+  /// Whether items of this kind are saved without a site.
   #[must_use]
   pub fn siteless(&self) -> bool {
     matches!(self, Self::Command | Self::Card | Self::Contact)
   }
 
-  /// What a new item of this kind is named from when its title has no letters to use (rakazo `vaultKind`).
+  /// What a new item of this kind is named from when its title has no letters to use.
   #[must_use]
   pub fn kind(&self) -> &'static str {
     match self {
@@ -194,7 +194,7 @@ impl VaultAuth {
   }
 }
 
-/// What bots may do with an item: use it, ask first (a login only), or not use it (rakazo `VaultPolicy`).
+/// What bots may do with an item: use it, ask first (a login only), or not use it.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum VaultPolicy {
@@ -207,14 +207,13 @@ pub enum VaultPolicy {
   Off,
 }
 
-/// Whether an item of kind `auth` can take `policy`: a contact isn't secret, so it takes none, and only a login asks first (rakazo
-/// `policyField`).
+/// Whether an item of kind `auth` can take `policy`: a contact isn't secret, so it takes none, and only a login asks first.
 #[must_use]
 pub fn vault_policy_allowed(auth: &VaultAuth, policy: VaultPolicy) -> bool {
   !matches!(auth, VaultAuth::Contact) && (policy != VaultPolicy::Ask || matches!(auth, VaultAuth::Login))
 }
 
-/// One value of a website login (rakazo `LoginFieldInput`): a hidden one is typed only into a password field.
+/// One value of a website login: a hidden one is typed only into a password field.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LoginField {
@@ -226,7 +225,7 @@ pub struct LoginField {
   pub hidden: bool,
 }
 
-/// A website login's fields and authenticator key (rakazo `LoginSecretValue`).
+/// A website login's fields and authenticator key.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultLogin {
@@ -237,7 +236,7 @@ pub struct VaultLogin {
   pub otp: Option<String>,
 }
 
-/// A payment card (rakazo `CardSecretValue`).
+/// A payment card.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardValue {
@@ -258,7 +257,7 @@ pub struct CardValue {
   pub billing: Option<String>,
 }
 
-/// A contact's details; those left out are empty, and at least one is filled (rakazo `ContactFields`).
+/// A contact's details; those left out are empty, and at least one is filled.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContactFields {
@@ -315,7 +314,7 @@ pub struct VaultText {
   pub value: String,
 }
 
-/// An item's value: a login's fields, a card, a contact, or a single value (rakazo `VaultRevealed`).
+/// An item's value: a login's fields, a card, a contact, or a single value.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(untagged)]
 pub enum VaultValue {
@@ -372,7 +371,7 @@ impl ContactFields {
   }
 }
 
-/// Whether a card number passes the Luhn check every issuer's numbers do (rakazo `luhnValid`).
+/// Whether a card number passes the Luhn check every issuer's numbers do.
 fn luhn_valid(digits: &str) -> bool {
   let mut sum = 0_u32;
   for (index, digit) in digits.chars().rev().enumerate() {
@@ -411,7 +410,7 @@ impl CardValue {
       && self.billing.as_deref().is_none_or(|billing| ITEM_NAME.is_match(billing))
   }
 
-  /// The card network its number belongs to, by its first digits; "Card" when it is not known (rakazo `cardBrand`).
+  /// The card network its number belongs to, by its first digits; "Card" when it is not known.
   #[must_use]
   pub fn brand(&self) -> &'static str {
     let digits = self.number.as_str();
@@ -441,7 +440,7 @@ impl CardValue {
     }
   }
 
-  /// What anyone who may see the card sees: never its number or security code (rakazo `cardSummary`).
+  /// What anyone who may see the card sees: never its number or security code.
   #[must_use]
   pub fn summary(&self) -> CardSummary {
     let last4 = self.number.get(self.number.len().saturating_sub(4)..).unwrap_or_default();
@@ -457,7 +456,7 @@ impl CardValue {
 }
 
 /// An authenticator key as people paste it: a base32 secret, spaces, dashes and case ignored, or an otpauth://totp link with its
-/// algorithm, digits and period. False when it is neither, or its secret can't be whole bytes (rakazo `authenticatorKey`).
+/// algorithm, digits and period. False when it is neither, or its secret can't be whole bytes.
 #[must_use]
 pub fn authenticator_key_valid(text: &str) -> bool {
   let trimmed = text.trim();
@@ -518,7 +517,7 @@ impl VaultLogin {
     }
   }
 
-  /// Whether every field has a label and a value, each label is its own, and the key can be read (rakazo `LoginSecretValue`).
+  /// Whether every field has a label and a value, each label is its own, and the key can be read.
   fn valid(&self) -> bool {
     let mut labels = HashSet::new();
     (1..=LOGIN_FIELD_LIMIT).contains(&self.fields.len())
@@ -549,7 +548,7 @@ impl VaultLogin {
 }
 
 /// Whether `value` can be sent in an HTTP header as it is: Latin-1 only, no line break or NUL, and no space at either end a client
-/// would drop (rakazo `credentialHeader`).
+/// would drop.
 fn header_value(value: &str) -> bool {
   value.chars().all(|c| u32::from(c) <= 0xff && !matches!(c, '\r' | '\n' | '\0'))
     && !value.starts_with([' ', '\t'])
@@ -589,7 +588,7 @@ impl VaultValue {
   }
 }
 
-/// Whether `host` is a cloud metadata service (rakazo `isCloudMetadataHost`).
+/// Whether `host` is a cloud metadata service.
 fn metadata_host(host: &Host<&str>) -> bool {
   match host {
     Host::Domain(name) => METADATA_NAMES.contains(&name.trim_end_matches('.')),
@@ -612,7 +611,7 @@ fn metadata_host(host: &Host<&str>) -> bool {
 }
 
 /// `origin` as an HTTPS origin a credential can be saved for, or none: no user name, password, path, query or fragment, and never a
-/// cloud metadata service (rakazo `botSecretOriginSchema`).
+/// cloud metadata service.
 #[must_use]
 pub fn vault_origin(origin: &str) -> Option<String> {
   if utf16_len(origin) > ORIGIN_MAX {
@@ -630,8 +629,7 @@ pub fn vault_origin(origin: &str) -> Option<String> {
   .then(|| url.origin().ascii_serialization())
 }
 
-/// The site a pasted page address is saved under: the origin of an http or https URL without a user name or password (rakazo
-/// `pageUrlOrigin`).
+/// The site a pasted page address is saved under: the origin of an http or https URL without a user name or password.
 fn page_origin(value: &str) -> Option<String> {
   if utf16_len(value) > ORIGIN_MAX {
     return None;
@@ -642,7 +640,7 @@ fn page_origin(value: &str) -> Option<String> {
 }
 
 /// The origin a login also fills on, from a site as typed, or none when no login could be saved there: an HTTPS address without a user
-/// name, no wildcard, never a cloud metadata service (rakazo `otherSiteOrigin`).
+/// name, no wildcard, never a cloud metadata service.
 #[must_use]
 pub fn other_site_origin(site: &str) -> Option<String> {
   if utf16_len(site) > ORIGIN_MAX {
@@ -655,14 +653,14 @@ pub fn other_site_origin(site: &str) -> Option<String> {
   vault_origin(&url.origin().ascii_serialization())
 }
 
-/// The environment variable a command credential is exported as: `deploy-key` → `DEPLOY_KEY` (rakazo `commandVariableName`).
+/// The environment variable a command credential is exported as: `deploy-key` → `DEPLOY_KEY`.
 #[must_use]
 pub fn command_variable(name: &str) -> String {
   name.to_uppercase().replace('-', "_")
 }
 
 /// Whether the item `name` can be saved for `origin` with `auth`: its handle, its header or user name, a siteless kind without a site
-/// and a command variable that can be exported, or any other kind for an HTTPS site, as given (rakazo `botSecretDestinationSchema`).
+/// and a command variable that can be exported, or any other kind for an HTTPS site, as given.
 ///
 /// # Errors
 /// Returns the reason the destination can't be saved.
@@ -714,7 +712,7 @@ pub struct VaultDestination {
   pub auth: VaultAuth,
 }
 
-/// An item to save in a vault (rakazo `VaultPutInput`). Without a name it is a new item, named from its title. With a saved item's name,
+/// An item to save in a vault. Without a name it is a new item, named from its title. With a saved item's name,
 /// `value` may be left out to change only what is given of the rest; each of the rest left out stays as it is.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -809,7 +807,7 @@ fn save_target(request: &SaveVaultItem) -> Result<(), ValidationError> {
   Ok(())
 }
 
-/// What shows of a saved card: never its number or security code (rakazo `CardSummary`).
+/// What shows of a saved card: never its number or security code.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardSummary {
@@ -830,7 +828,7 @@ pub struct CardSummary {
 }
 
 /// What a list shows of an item's value: a login's first visible field and whether it has an authenticator key, a card's summary, or
-/// a contact (rakazo `VaultPreview`).
+/// a contact.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultPreview {
@@ -848,7 +846,7 @@ pub struct VaultPreview {
   pub contact: Option<ContactFields>,
 }
 
-/// What the owner sees of a saved item: never its value (rakazo `BotSecretMetadata`).
+/// What the owner sees of a saved item: never its value.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultItem {
@@ -888,7 +886,7 @@ pub struct SpaceVault {
   pub overridden: bool,
 }
 
-/// One login read from an export file on the person's device; the file itself never leaves it (rakazo `VaultImportRow`).
+/// One login read from an export file on the person's device; the file itself never leaves it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[validate(schema(function = "import_row", skip_on_field_errors = false))]
@@ -915,7 +913,7 @@ fn import_row(row: &VaultImportRow) -> Result<(), ValidationError> {
   Ok(())
 }
 
-/// Logins read from an export, saved as new items (rakazo `VaultImportInput`).
+/// Logins read from an export, saved as new items.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultImport {
@@ -933,7 +931,7 @@ impl VaultImport {
   }
 }
 
-/// Why an imported row was not saved (rakazo `VaultImportReason`).
+/// Why an imported row was not saved.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum VaultImportReason {
@@ -949,7 +947,7 @@ pub enum VaultImportReason {
   Limit,
 }
 
-/// How many rows were not saved, by why (rakazo `VaultImportSkipped`).
+/// How many rows were not saved, by why.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultImportSkipped {
@@ -975,7 +973,7 @@ pub struct VaultImportMiss {
   pub reason: VaultImportReason,
 }
 
-/// What an import saved (rakazo `VaultImportResult`).
+/// What an import saved.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultImportResult {
@@ -1006,8 +1004,7 @@ impl VaultImportResult {
 }
 
 /// The site a login read from an export is saved for: the first HTTPS one in a cell that may list several, split by commas or lines.
-/// A site written without a scheme is taken as HTTPS when its host has a dot, and a host's trailing dot is dropped (rakazo
-/// `vaultImportOrigin`).
+/// A site written without a scheme is taken as HTTPS when its host has a dot, and a host's trailing dot is dropped.
 #[must_use]
 pub fn vault_import_origin(cell: &str) -> Option<String> {
   cell
@@ -1034,7 +1031,7 @@ pub fn vault_import_origin(cell: &str) -> Option<String> {
     })
 }
 
-/// The login an import saves for a row: its username, when it has one, and its password (rakazo `vaultImportLogin`).
+/// The login an import saves for a row: its username, when it has one, and its password.
 #[must_use]
 pub fn vault_import_login(row: &VaultImportRow) -> VaultValue {
   let mut fields = Vec::with_capacity(2);

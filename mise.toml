@@ -89,7 +89,7 @@ ready_cmd = "{{ runtime }} exec {{ container }} bao status"
 
 [daemons.api]
 task = "dev:api"
-depends = ["postgres"]
+depends = ["postgres", "openbao"]
 ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_ADDR:-127.0.0.:17810}/healthz"'
 watch = [
   "Cargo.toml",

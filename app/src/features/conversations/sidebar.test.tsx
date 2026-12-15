@@ -16,7 +16,7 @@ import railDrag from "../../../testing/recordings/sidebar-rail-drag.recording.js
 import railToggle from "../../../testing/recordings/sidebar-rail-toggle.recording.json";
 import sectionRecording from "../../../testing/recordings/sidebar-section.recording.json";
 import spaces from "../../../testing/recordings/sidebar-spaces.recording.json";
-import { open, openChat, showChatsTop, showInChats } from "../../../testing/test-app";
+import { open, openChat, showChat, showChatsTop, showInChats } from "../../../testing/test-app";
 import {
   activityAttention,
   activityTime,
@@ -72,7 +72,8 @@ test("activity filters show as chips, narrow the runs and reset together", async
   const day = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-15`;
   await app.press("label:From");
   await app.press("role:button[Next month]");
-  await app.press("text:15");
+  // The calendar's day, drawn last: a count in the list behind it may read 15 too.
+  await app.press(`text:15 >> nth=${app.count("text:15") - 1}`);
   await app.waitFor(`text:From ${day}`);
   await app.waitFor("text:No runs match these filters.");
   await app.press("text:Reset all");
@@ -134,6 +135,8 @@ test("dragging a bot row above another reorders them", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, platform: "macos", recording: dragReorder });
   const lower = "Drag lower";
   const upper = "Drag upper";
+  // The chats above them vary with what the recorded run left, so the list scrolls to the rows first.
+  await showChat(app, lower);
   expect(above(app, upper, lower)).toBe(true);
   await app.drag(`role:button[${lower}]`, { y: -64 });
   await app.waitUntil(() => above(app, lower, upper));
@@ -150,6 +153,7 @@ function listedBetween(app: App, title: string, from: string, to: string) {
 test("a pin survives a new session", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, recording: pin });
   const name = "Pin keeper";
+  await showChat(app, name);
   expect(listedBetween(app, name, "Pinned", "Chats")).toBe(false);
   await app.rightClick(`role:button[${name}]`);
   await app.press("role:menuitem[Pin]");
@@ -164,16 +168,17 @@ test("a new section holds its chat in a new session", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, recording: sectionRecording });
   const name = "Sectioned";
   const section = "Field notes";
+  await showChat(app, name);
   await app.rightClick(`role:button[${name}]`);
   await app.press("role:menuitem[Move to]");
   await app.press("text:New section…");
   await app.type("label:Section name", section);
   await app.keyboard.press("enter");
   await showChatsTop(app);
-  await app.waitFor(`role:button[${section}]`);
+  await app.waitFor(`role:button[Personal, ${section}]`);
   await app.waitUntil(() => listedBetween(app, name, section, "Chats"));
   const fresh = await open("../../../App.tsx", { ...wideWindow, recording: sectionRecording });
-  await fresh.waitFor(`role:button[${section}]`);
+  await fresh.waitFor(`role:button[Personal, ${section}]`);
   expect(listedBetween(fresh, name, section, "Chats")).toBe(true);
 });
 
@@ -193,13 +198,14 @@ test("a new group chat is listed in a new session", async () => {
 
 test("the toggle folds the sidebar to a rail of tiles and back", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, recording: railToggle });
-  await app.waitFor("role:button[Operations]");
+  // The seed has a second space, so each header names its space too.
+  await app.waitFor("role:button[Personal, Operations]");
   await app.press("role:button[Minimize bots]");
   await app.waitFor("role:button[Show bots]");
-  await app.waitFor("role:button[Operations]", { state: "gone" });
+  await app.waitFor("role:button[Personal, Operations]", { state: "gone" });
   await app.waitFor("role:button[Writer]");
   await app.press("role:button[Show bots]");
-  await app.waitFor("role:button[Operations]");
+  await app.waitFor("role:button[Personal, Operations]");
 });
 
 test("dragging the sidebar's edge below the snap width folds it to the rail", async () => {

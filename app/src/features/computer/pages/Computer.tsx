@@ -1,8 +1,8 @@
-// Settings > Computers (rakazo apps/web/src/pages/settings/SettingsOverlay.tsx:476-495): the setup panel with its unavailable hint
-// (AccountSettingsOverlay.tsx:498-544, ComputersUnavailableHint.tsx) and this account's devices (ComputerDeviceSettings.tsx). Phone access
-// (PhonePairingSettings.tsx) needs the desktop app's phone bridge, and the cloud computer group's rows need a sandbox provider and plan
-// sizes: neither exists here, so neither shows, as in the reference without them.
-import { cleanup, effect, openUrl, signal, Text, View } from "nsh";
+// Settings > Computers: the setup panel with its unavailable hint
+// and this account's devices. Phone access
+// needs the desktop app's phone bridge, and the cloud computer group's rows need a sandbox provider and plan
+// sizes: neither exists here, so neither shows.
+import { cleanup, effect, signal, Text, View } from "nsh";
 import { IconButton } from "../../../components/IconButton";
 import { Notice } from "../../../components/Notice";
 import { SettingsGroup } from "../../../components/SettingsGroup";
@@ -28,11 +28,9 @@ import {
   showComputerSetup,
 } from "../state";
 
-const setupHelp = "https://github.com/elie222/rakazo/blob/main/docs/self-host-sandbox-providers.md";
-
 type Phase = "idle" | "loading" | "recovered" | "unavailable" | "failure";
 
-/** Shown while computers are off on this server, with Check again (ComputersUnavailableHint.tsx:28-143). */
+/** Shown while computers are off on this server, with Check again. */
 function ComputersUnavailableHint(props: {
   sandboxProvider: string | null;
   onRecovered: (provider: string) => void;
@@ -99,7 +97,6 @@ function ComputersUnavailableHint(props: {
               loading={phase() === "loading"}
               onPress={() => void checkAgain()}
             />
-            <TextButton label="Setup help" variant="ghost" onPress={() => void openUrl(setupHelp)} />
           </View>
         </If>
       </View>
@@ -107,8 +104,7 @@ function ComputersUnavailableHint(props: {
   );
 }
 
-/** The setup panel: the unavailable hint, which stays once shown so a successful check can show its confirmation
- * (AccountSettingsOverlay.tsx:498-544). */
+/** The setup panel: the unavailable hint, which stays once shown so a successful check can show its confirmation. */
 function ComputerSettingsPanel() {
   const hintShown = signal(computersAreUnavailable(sandboxProvider()));
   effect(() => {
@@ -128,7 +124,7 @@ function ComputerSettingsPanel() {
   );
 }
 
-/** The computers and phones paired to this account; devices belong to the person, not to a space (ComputerDeviceSettings.tsx:77-225). */
+/** The computers and phones paired to this account; devices belong to the person, not to a space. */
 function ComputerDeviceSettings() {
   const pending = signal(false);
   async function remove(id: string) {

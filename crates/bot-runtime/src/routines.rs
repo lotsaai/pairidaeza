@@ -9,7 +9,7 @@ use jiff::{
 };
 use protocol::RunState;
 
-use crate::{BotId, Error, MessageId, PersonId, Result, RoutineId, RunFailure, RunId, SpaceId, ThreadId};
+use crate::{BotId, Error, MessageId, ModelPin, PersonId, Result, RoutineId, RunFailure, RunId, SpaceId, ThreadId};
 
 /// When a routine fires, evaluated in one IANA time zone: one or more cron patterns of minute granularity, or one local date and
 /// time, once.
@@ -206,6 +206,8 @@ pub struct Routine {
   pub paused_at: Option<Timestamp>,
   /// Its revision, which every update raises.
   pub revision: u64,
+  /// The model its runs use instead of their bot's, with its thinking level; `None` follows the bot.
+  pub model: Option<ModelPin>,
 }
 
 /// What a person sets on a routine they create or edit.
@@ -219,6 +221,8 @@ pub struct RoutineDraft {
   pub schedule: Schedule,
   /// Whether it fires.
   pub active: bool,
+  /// The model its runs use instead of their bot's; `None` follows the bot.
+  pub model: Option<ModelPin>,
 }
 
 /// A due routine a worker claimed, with the slot it fires for.

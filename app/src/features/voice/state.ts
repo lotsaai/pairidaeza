@@ -10,8 +10,7 @@ import {
   type VoiceStatus,
 } from "pairidaeza/native";
 
-/** The account's voice, or a space's own for the caller while `voiceSpace` names it (rakazo `voice.*` with scope "account" or
- * "space"). Disconnecting is the account's: a space has no disconnect route. */
+/** The account's voice, or a space's own for the caller while `voiceSpace` names it. Disconnecting is the account's: a space has no disconnect route. */
 export const voiceSpace = signal<string | null>(null);
 const ME = "/api/v1/me/voice";
 const base = () => {

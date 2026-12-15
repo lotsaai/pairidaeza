@@ -1,10 +1,12 @@
 import { type JSX, Text, View } from "nsh";
 import { SectionHeading } from "../../../components/SectionHeading";
-import { AddProvider } from "./AddProvider";
-import { SettingsListRow } from "./SettingsListRow";
+import { modelMark } from "../model-marks";
 import { allProviders, busy, connectionName, connections, openConnection, openProvider } from "../state";
+import { AddProvider } from "./AddProvider";
+import { ModelMarkIcon } from "./ModelMarkIcon";
+import { SettingsListRow } from "./SettingsListRow";
 
-/** Every connection the member has, with the way to add another, even for a connected provider (rakazo providers-section.tsx:28). */
+/** Every connection the member has, with the way to add another, even for a connected provider. */
 export function ProvidersSection(props: { panel?: JSX.Element }) {
   // Saving a key reorders the account's connections; this list stays put.
   const sorted = () => [...connections()].sort((left, right) => connectionName(left).localeCompare(connectionName(right)));
@@ -21,6 +23,7 @@ export function ProvidersSection(props: { panel?: JSX.Element }) {
               testID={`model-provider-${credential().id}`}
               disabled={busy()}
               label={connectionName(credential())}
+              leading={<ModelMarkIcon size={16} mark={modelMark({ provider: credential().provider })} />}
               onPress={() => openProvider(credential().id)}
             >
               <If when={credential().reconnectRequired}>

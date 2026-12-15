@@ -38,14 +38,15 @@ VALUES (sqlc.arg(id)::uuid, sqlc.arg(organization_id), sqlc.arg(space_id), sqlc.
   'open', sqlc.narg(prompt)::bytea)
 RETURNING id;
 
--- Queues a run of a task. No row comes back when its source message already started a run, the run it retries was retried, or a run
--- already fires its routine's slot.
+-- Queues a run of a task, on the model it is pinned to when it has one. No row comes back when its source message already started a
+-- run, the run it retries was retried, or a run already fires its routine's slot.
 -- name: InsertRun :one
 INSERT INTO runs (id, organization_id, space_id, thread_id, bot_id, task_id, user_id, status, trigger, source_message_id, reply_optional,
-  retry_of_run_id, routine_id, slot_at)
+  retry_of_run_id, routine_id, slot_at, model_provider, model_id, thinking_level, model_pinned)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(organization_id), sqlc.arg(space_id), sqlc.arg(thread_id), sqlc.arg(bot_id), sqlc.arg(task_id)::uuid,
   sqlc.arg(user_id), 'queued', sqlc.arg(trigger), sqlc.narg(source_message_id)::uuid, sqlc.arg(reply_optional)::boolean,
-  sqlc.narg(retry_of_run_id)::uuid, sqlc.narg(routine_id)::uuid, sqlc.narg(slot_at)::timestamptz)
+  sqlc.narg(retry_of_run_id)::uuid, sqlc.narg(routine_id)::uuid, sqlc.narg(slot_at)::timestamptz, sqlc.narg(model_provider)::text,
+  sqlc.narg(model_id)::text, sqlc.narg(thinking_level)::text, sqlc.narg(model_provider)::text IS NOT NULL)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -75,7 +76,8 @@ WHERE r.id = (
   FOR UPDATE OF t, c SKIP LOCKED
 )
 RETURNING r.id, r.organization_id, r.space_id, r.thread_id, r.bot_id, r.task_id, r.user_id, r.trigger, r.lease_fence, r.source_message_id,
-  r.reply_optional, r.routine_id;
+  r.reply_optional, r.routine_id, r.model_provider, r.model_id, r.thinking_level, r.model_pinned, r.model_connection_id, r.model_backup,
+  r.turn_saved;
 
 -- Records a claim's attempt, and marks the attempts of earlier fences that never finished as lost.
 -- name: InsertAttempt :one
@@ -103,10 +105,13 @@ UPDATE runs SET lease_expires_at = now() + make_interval(secs => sqlc.arg(lease_
 WHERE id = sqlc.arg(id)::uuid AND status = 'running' AND lease_owner = sqlc.arg(owner) AND lease_fence = sqlc.arg(fence)::bigint
 RETURNING id;
 
--- Records the model a running run calls, under its fence.
+-- Records the model a running run calls, under its fence, the connection it calls it on and whether it moved to it from the model it
+-- started on; a pinned run keeps the model it was pinned to.
 -- name: RecordRunModel :one
-UPDATE runs SET model_provider = sqlc.arg(provider), model_id = sqlc.arg(model_id), thinking_level = sqlc.narg(thinking_level),
-  updated_at = now()
+UPDATE runs SET model_provider = CASE WHEN model_pinned THEN model_provider ELSE sqlc.arg(provider) END,
+  model_id = CASE WHEN model_pinned THEN model_id ELSE sqlc.arg(model_id) END,
+  thinking_level = CASE WHEN model_pinned THEN thinking_level ELSE sqlc.narg(thinking_level) END,
+  model_connection_id = sqlc.narg(connection_id)::uuid, model_backup = sqlc.arg(backup)::boolean, updated_at = now()
 WHERE id = sqlc.arg(id)::uuid AND status = 'running' AND lease_owner = sqlc.arg(owner) AND lease_fence = sqlc.arg(fence)::bigint
 RETURNING id;
 
@@ -223,11 +228,12 @@ WHERE r.thread_id = sqlc.arg(thread_id) AND r.user_id = sqlc.arg(user_id) AND r.
 ORDER BY m.id DESC
 LIMIT 1;
 
--- Queues again the run waiting on the answer to the question in message `message_id`, when `user_id` is the person it waits on. A
--- bot's introduction becomes its person's conversation once answered.
+-- Queues again the run waiting on the answer to the question in message `message_id`, when `user_id` is the person it waits on; its
+-- turn resumes on the backup it had moved to, else on the model its settings select then. A bot's introduction becomes its person's
+-- conversation once answered.
 -- name: ResumeAnsweredRun :one
 UPDATE runs SET status = 'queued', wake_at = NULL, trigger = CASE WHEN trigger = 'created' THEN 'user' ELSE trigger END,
-  updated_at = now()
+  turn_saved = true, updated_at = now()
 WHERE id = (SELECT m.run_id FROM messages m WHERE m.id = sqlc.arg(message_id)::uuid AND m.thread_id = sqlc.arg(thread_id))
   AND status = 'waiting_input' AND user_id = sqlc.arg(user_id)
 RETURNING id, bot_id;
@@ -252,9 +258,10 @@ WHERE thread_id = sqlc.arg(thread_id)
 ORDER BY created_at DESC
 LIMIT 1;
 
--- A run of a thread, for retrying it, and whether a person wrote in the thread since it started.
+-- A run of a thread, for retrying it, with the model it is pinned to, and whether a person wrote in the thread since it started.
 -- name: GetRun :one
-SELECT r.id, r.bot_id, r.status, r.trigger, r.user_id, r.source_message_id, r.retry_of_run_id,
+SELECT r.id, r.bot_id, r.status, r.trigger, r.user_id, r.source_message_id, r.retry_of_run_id, r.model_pinned, r.model_provider,
+  r.model_id, r.thinking_level,
   EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = r.thread_id AND m.role = 'user' AND m.created_at > r.created_at) AS answered
 FROM runs r
 WHERE r.id = sqlc.arg(id)::uuid AND r.thread_id = sqlc.arg(thread_id);

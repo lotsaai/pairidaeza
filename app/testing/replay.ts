@@ -49,10 +49,14 @@ export class Replay {
     if (events) return this.#events(events[1] ?? "", Number(events[2]));
     if (SPACE_CHANGES.test(path)) return this.#spaceChanges(path);
     const before = this.#writes[this.#sent] ?? this.#exchanges.length;
-    for (let i = before - 1; i >= 0; i -= 1) {
-      const e = this.#exchanges[i];
-      if (e && e.method === "GET" && this.#paths(e.path, path)) return this.#response(e);
-    }
+    const reads = this.#exchanges
+      .slice(0, before)
+      .filter((e) => e.method === "GET")
+      .reverse();
+    // A read the recording made of this very path answers it; only then may an id the app made stand for one the recording holds, so
+    // a seeded id (another space) never takes the answer recorded for a different one.
+    const read = reads.find((e) => e.path === path) ?? reads.find((e) => this.#paths(e.path, path));
+    if (read) return this.#response(read);
     throw new Error(`the recording has no answer to GET ${path} after ${this.#sent} writes`);
   }
 

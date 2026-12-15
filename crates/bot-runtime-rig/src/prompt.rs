@@ -13,7 +13,7 @@ const GROUP: &str =
 /// What the bot is told of a thread with its person.
 const DIRECT: &str = "Each person's message starts with their name.";
 
-/// What the bot is told of a scheduled run of one of its routines, as the reference product tells it: nobody is waiting on a reply.
+/// What the bot is told of a scheduled run of one of its routines: nobody is waiting on a reply.
 const ROUTINE: &str = "This is one scheduled run of your routine: do the work now, and do not schedule it again. If only the person can \
                        unblock you, ask for the specific action you need.";
 

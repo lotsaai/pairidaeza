@@ -1,4 +1,4 @@
-//! A self-hosted, OpenAI-compatible speech server (rakazo `openai-compatible-voice.ts`): what its connection form becomes, the
+//! A self-hosted, OpenAI-compatible speech server: what its connection form becomes, the
 //! addresses it may be reached at, and how its answers read.
 
 use std::{mem::take, net::IpAddr};
@@ -11,10 +11,10 @@ use url::Url;
 
 use crate::{Error, Result};
 
-/// The speech model a server uses when none is given (rakazo `DEFAULT_COMPATIBLE_TTS_MODEL`).
+/// The speech model a server uses when none is given.
 pub(crate) const DEFAULT_TTS_MODEL: &str = "mlx-community/Kokoro-82M-bf16";
 
-/// The transcription model a server uses when none is given (rakazo `DEFAULT_COMPATIBLE_STT_MODEL`).
+/// The transcription model a server uses when none is given.
 pub(crate) const DEFAULT_STT_MODEL: &str = "mlx-community/whisper-large-v3-turbo-asr-fp16";
 
 /// The longest model id.
@@ -52,7 +52,7 @@ static SUGGESTED_VOICE: Lazy<Regex> = lazy_regex!(r"^[\w.-]{1,64}$");
 /// The words of a refusal that name a field the server does not take.
 static UNRECOGNIZED_KEY: Lazy<Regex> = lazy_regex!(r"(?i)unrecognized|unrecognised|unknown|unexpected|unsupported|not allowed|extra");
 
-/// What the sealed secret of a self-hosted connection holds (rakazo `OpenAiCompatibleVoiceSecret`).
+/// What the sealed secret of a self-hosted connection holds.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Server {
@@ -93,7 +93,7 @@ fn setup(message: impl Into<String>) -> Error {
   Error::VoiceSetup { message: message.into() }
 }
 
-/// The address the server stores (rakazo `normalizeOpenAiCompatibleBaseUrl`): trailing slashes and a pasted request path dropped, `/v1`
+/// The address the server stores: trailing slashes and a pasted request path dropped, `/v1`
 /// added when no path segment is a version.
 pub(crate) fn normalize_base_url(raw: &str) -> Result<String> {
   let url = Url::parse(raw.trim()).map_err(|_cause| setup("Base URL must be an absolute HTTP(S) URL"))?;
@@ -127,8 +127,7 @@ fn private_host(url: &Url) -> bool {
   }
 }
 
-/// Refuses a cloud metadata or link-local host, and a public `http://` address a key would cross in the clear (rakazo
-/// `assertAllowedOpenAiCompatibleUrl`, `assertHttpsForKeyedOpenAiCompatibleUrl`).
+/// Refuses a cloud metadata or link-local host, and a public `http://` address a key would cross in the clear.
 fn checked_url(normalized: &str, key: Option<&str>) -> Result<()> {
   let url = Url::parse(normalized).map_err(|_cause| setup("Model server URL must be an absolute HTTP(S) URL"))?;
   let blocked = match url
@@ -172,7 +171,7 @@ fn checked_key(key: Option<&str>) -> Result<()> {
   Ok(())
 }
 
-/// The secret to store for `form` (rakazo `serializeOpenAiCompatibleVoiceSecret`). Blank fields keep the previous keys and models, but
+/// The secret to store for `form`. Blank fields keep the previous keys and models, but
 /// only for the same server, so a key is never carried to a new address.
 pub(crate) fn server_secret(form: &ServerForm<'_>, previous: Option<&Server>) -> Result<Server> {
   let base_url = normalize_base_url(form.base_url)?;
@@ -240,7 +239,7 @@ pub(crate) fn server_secret(form: &ServerForm<'_>, previous: Option<&Server>) ->
   })
 }
 
-/// Another server or speech model has its own voices, so saved voice choices cannot carry over (rakazo `voiceChoicesChanged`).
+/// Another server or speech model has its own voices, so saved voice choices cannot carry over.
 pub(crate) fn choices_changed(previous: Option<&Server>, next: &Server) -> bool {
   previous.is_some_and(|saved| saved.base_url != next.base_url || saved.tts_model != next.tts_model)
 }
@@ -315,7 +314,7 @@ pub(crate) fn fallback_voices(tts_model: &str, openai: &[VoiceInfo]) -> Vec<Voic
 }
 
 /// A server's voice list in any of its shapes: `{ data: [{ id, name }] }`, `{ voices: [{ id, name }] }`, `{ voices: ["af_heart"] }`
-/// or a bare array (rakazo `parseCompatibleVoiceList`).
+/// or a bare array.
 pub(crate) fn parse_voice_list(body: &Value) -> Vec<VoiceInfo> {
   let entries = body
     .as_array()
@@ -343,7 +342,7 @@ pub(crate) fn parse_voice_list(body: &Value) -> Vec<VoiceInfo> {
 }
 
 /// The voices a strict server's refusal names as the ones the model takes ("Try using a supported voice: Vivian, Serena, ...")
-/// (rakazo `suggestedVoices`).
+///.
 pub(crate) fn suggested_voices(body: &Value) -> Vec<String> {
   let text = body.to_string();
   let Some(phrase) = VOICE_HINT.find(&text) else {

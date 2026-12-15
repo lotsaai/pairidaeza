@@ -12,7 +12,7 @@ const buttonVariants = {
   ghost: { box: "hover:bg-accent active:bg-accent", label: "text-foreground", tone: "foreground" },
   /** A destructive action that does not lead the screen: ghost, in the destructive color. */
   danger: { box: "hover:bg-accent active:bg-accent", label: "text-destructive", tone: "destructive" },
-  /** Neutral until hovered or pressed, so a page of rows isn't lined with red (rakazo button.tsx:21). */
+  /** Neutral until hovered or pressed, so a page of rows isn't lined with red. */
   "destructive-secondary": {
     box: "bg-secondary hover:bg-destructive/10 active:bg-destructive/20",
     label: "text-secondary-foreground group-hover:text-destructive",

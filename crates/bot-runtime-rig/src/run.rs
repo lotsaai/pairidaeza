@@ -78,6 +78,8 @@ pub(crate) struct Run<C> {
   draft: Draft,
   /// The tools the bot may call besides `ask_user`.
   tools: Box<dyn Tools>,
+  /// Whether a model was called already, so the next is a backup.
+  called: bool,
 }
 
 impl<C: Connect + Send + 'static> Run<C> {
@@ -91,6 +93,7 @@ impl<C: Connect + Send + 'static> Run<C> {
       step: Step::Next,
       draft: Draft::default(),
       tools: Box::new(()),
+      called: false,
     }
   }
 
@@ -153,10 +156,13 @@ impl<C: Connect + Send + 'static> Run<C> {
       Ok(reply) => Step::Calling(reply),
       Err(error) => Step::Failed(error),
     };
+    let backup = mem::replace(&mut self.called, true);
     Some(RunEvent::Calling {
       provider: connection.provider,
       model: connection.model,
       thinking: connection.thinking,
+      connection: connection.connection,
+      backup,
     })
   }
 
@@ -336,6 +342,8 @@ mod tests {
           base_url: None,
           model: format!("model-{index}"),
           credential: Credential::ApiKey(SecretString::from("key")),
+          connection: None,
+          own_model: false,
           thinking: None,
           max_tokens: None,
         })
@@ -437,6 +445,8 @@ mod tests {
       provider: thinking.provider.clone(),
       model: thinking.model.clone(),
       thinking: thinking.thinking,
+      connection: None,
+      backup: false,
     };
     let events = replayed(told(HELLO, vec![thinking])).await;
     assert_eq!(events.first(), Some(&announced));
@@ -823,6 +833,8 @@ mod tests {
       base_url: None,
       model: "model".into(),
       credential: Credential::ApiKey(SecretString::from("key")),
+      connection: None,
+      own_model: false,
       thinking: None,
       max_tokens: None,
     };

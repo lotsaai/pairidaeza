@@ -69,7 +69,7 @@ async fn save_bot(
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.definition.normalize();
   request.validate()?;
-  Ok(Json(api.engine.bots.save(&Identity::from(claims), &id, request).await?))
+  Ok(Json(api.engine.save_bot(&Identity::from(claims), &id, request).await?))
 }
 
 #[utoipa::path(delete, path = "/bots/{id}", operation_id = "deleteBot", tag = "Bots",

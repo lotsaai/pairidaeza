@@ -2,16 +2,16 @@
 //! out.
 
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, HashSet},
   fmt::{Debug, Formatter, Result as FmtResult},
 };
 
 use lazy_regex::{Lazy, Regex, lazy_regex};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use validator::{Validate, ValidationError};
 
-use crate::ThinkingLevel;
+use crate::{ThinkingLevel, threads::present};
 
 /// A model API key holds at most this many characters once trimmed.
 pub const API_KEY_MAX: usize = 8192;
@@ -176,6 +176,13 @@ impl ModelConnectionSettings {
     ModelSettings {
       context_window: pick(|settings| settings.context_window).or(self.context_window),
       max_tokens: pick(|settings| settings.max_tokens).or(self.max_tokens),
+      images: own
+        .and_then(|settings| settings.images)
+        .or_else(|| defaults.and_then(|settings| settings.images))
+        .or_else(|| self.vision_model_ids.as_ref().map(|ids| ids.iter().any(|id| id == model_id))),
+      reasoning: own
+        .and_then(|settings| settings.reasoning)
+        .or_else(|| defaults.and_then(|settings| settings.reasoning)),
       thinking_level: own
         .and_then(|settings| settings.thinking_level)
         .or_else(|| defaults.and_then(|settings| settings.thinking_level))
@@ -540,6 +547,10 @@ pub struct SpaceModelRoles {
   pub overridden: bool,
   /// The space's own choices; every role is empty while the space follows the account.
   pub roles: ModelRoles,
+  /// Whether the model the space's own main role runs reads images where runs use it; absent when it runs none or that cannot be
+  /// told.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub sees_images: Option<bool>,
 }
 
 /// The caller's models: their connections without secrets and the models they run for each purpose across their account.
@@ -551,8 +562,128 @@ pub struct AccountModels {
   /// The models the caller runs for each purpose across their account.
   pub roles: ModelRoles,
   /// What the main role runs while the caller chose no model of their own: the deployment's default model, when an admin set one
-  /// (rakazo `ModelRoleView.deploymentPrimary`).
+  ///.
   pub deployment_primary: Option<ModelChoice>,
+  /// Whether the model the main role runs (its primary, else the deployment's default) reads images where runs use it; absent when
+  /// it runs none or that cannot be told.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub sees_images: Option<bool>,
+}
+
+/// A change to one role's models; what it leaves out stays as saved.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelRolePatch {
+  /// The model that runs first; null removes it, and leaving it out keeps the saved one.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<ModelChoicePatch>, nullable)]
+  #[validate(nested)]
+  pub primary: Option<Option<ModelChoicePatch>>,
+  /// The models that run when it fails, in order: at most ten, each model on each connection once. Leaving it out keeps the saved
+  /// ones.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(length(max = 10), custom(function = distinct_backups), nested)]
+  pub backups: Option<Vec<ModelChoicePatch>>,
+  /// Refuse saving a space's own models while the space follows the account's.
+  #[serde(default)]
+  pub require_active_override: bool,
+}
+
+/// A model a role runs, as a change names it: a thinking level it leaves out stays as saved for that model.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema, Validate)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelChoicePatch {
+  /// The provider id.
+  #[validate(length(min = 1, max = 64))]
+  pub provider: String,
+  /// The model id.
+  #[validate(length(min = 1, max = 200))]
+  pub model_id: String,
+  /// The connection that runs it; without one, the one that ran the model before when only one did.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[validate(regex(path = *CREDENTIAL_ID))]
+  pub credential_id: Option<String>,
+  /// Its thinking effort; null clears it, and leaving it out keeps the one saved for the model.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  #[schema(value_type = Option<ThinkingLevel>, nullable)]
+  pub thinking_level: Option<Option<ThinkingLevel>>,
+}
+
+/// Refuses a list that names the same model on the same connection twice.
+fn distinct_backups(backups: &[ModelChoicePatch]) -> Result<(), ValidationError> {
+  let mut seen = HashSet::with_capacity(backups.len());
+  if backups
+    .iter()
+    .all(|choice| seen.insert((&choice.provider, &choice.model_id, &choice.credential_id)))
+  {
+    Ok(())
+  } else {
+    Err(ValidationError::new("distinct").with_message("Backup models must be unique".into()))
+  }
+}
+
+/// The space whose organization model an account-wide main model choice replaces: the space the caller is in.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct RoleSaveQuery {
+  /// The space the caller is in; when it follows the account's models, saving the main model there stops its organization model.
+  pub space_id: Option<String>,
+}
+
+/// What runs for a person in a space while no bot runs its own model, as their account reads it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSetup {
+  /// Neither a main model of theirs nor the deployment's default can run: a bot without its own model runs nothing for them.
+  pub needs_model: bool,
+  /// The provider of the model that runs: their main model's while it can run, else the deployment's default.
+  pub default_provider: Option<String>,
+  /// The model that runs.
+  pub default_model: Option<String>,
+  /// The connection of theirs that runs their main model; none for an organization's or the deployment's.
+  pub default_credential_id: Option<String>,
+}
+
+/// The connection a disconnect preview is for.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct DisconnectQuery {
+  /// The connection.
+  pub credential_id: String,
+}
+
+/// What disconnecting one connection takes with it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DisconnectPreview {
+  /// It runs the main model, in the account's models or a space's own.
+  pub main_model: bool,
+  /// It serves another choice: a backup, or another purpose's model.
+  pub other_choice: bool,
+  /// The names of the caller's bots and active routines on the provider, at most three, only for its last connection.
+  pub used_by: Vec<String>,
+  /// How many of the caller's bots and active routines run on the provider, named or not.
+  pub used_by_total: u64,
+}
+
+/// A model a role may run, from the server's catalog.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoleModel {
+  /// The provider id.
+  pub provider: String,
+  /// The provider's model identifier.
+  pub id: String,
+  /// Its name.
+  pub label: String,
+  /// What the catalog knows of it; absent for a model only a connection names.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub facts: Option<ModelFacts>,
+  /// The caller's connections that run it, when they have several of its provider and not all of them do.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub credential_ids: Option<Vec<String>>,
 }
 
 /// What the model catalog knows of a model a provider lists.

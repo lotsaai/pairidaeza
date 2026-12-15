@@ -5,7 +5,7 @@ import { CompatibleModelFields } from "./CompatibleModelFields";
 import { ConnectionControls } from "./ConnectionControls";
 import { busy, connectKey, credential, isOpenAiCompatible, openAiCompatibleReady, pendingKind, selected, settingsDirty } from "../state";
 
-/** The connection's sign-in or key controls, or the compatible server's fields (ModelSettingsOverlay.tsx:236). */
+/** The connection's sign-in or key controls, or the compatible server's fields. */
 export function ConnectionForm() {
   return (
     <If when={selected()}>

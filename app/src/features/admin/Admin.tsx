@@ -10,7 +10,7 @@ import { DeploymentModelSettings, loadDeployment } from "../models";
 import { go } from "../shell";
 
 /**
- * The admin check every admin page makes before it shows (rakazo `me.isAdmin`): the deployment's settings answer only admins, so a
+ * The admin check every admin page makes before it shows: the deployment's settings answer only admins, so a
  * refusal sends anyone else back to the app, and any other failure shows with Retry.
  */
 function useAdminCheck() {
@@ -32,7 +32,7 @@ function useAdminCheck() {
   return { checking, failed, check };
 }
 
-/** The admin's failed access check, with Retry (AdminPage.tsx:45-55). */
+/** The admin's failed access check, with Retry. */
 function AccessFailure(props: { message: string; retrying: boolean; onRetry: () => void }) {
   return (
     <View class="gap-3">
@@ -44,7 +44,7 @@ function AccessFailure(props: { message: string; retrying: boolean; onRetry: () 
   );
 }
 
-/** `/admin`: where an admin goes to manage the server (rakazo AdminPage.tsx). */
+/** `/admin`: where an admin goes to manage the server. */
 export function AdminPage() {
   const access = useAdminCheck();
   return (
@@ -73,7 +73,7 @@ export function AdminPage() {
   );
 }
 
-/** `/admin/defaults`: what everyone on this server gets until they choose their own (rakazo AdminDefaultsPage.tsx). */
+/** `/admin/defaults`: what everyone on this server gets until they choose their own. */
 export function AdminDefaultsPage() {
   const access = useAdminCheck();
   return (

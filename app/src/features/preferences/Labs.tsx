@@ -1,11 +1,11 @@
-// Settings > Labs (rakazo apps/web/src/pages/settings/LabsSettingsPanel.tsx): a switch per feature this deployment lets the person turn on.
+// Settings > Labs: a switch per feature this deployment lets the person turn on.
 import { View } from "nsh";
 import { SettingsGroup } from "../../components/SettingsGroup";
 import { SwitchSetting } from "../../components/SwitchSetting";
 import { toast } from "../../components/Toast";
 import { currentPreferences, type LabFeature, labSaving, toggleLab } from "./state";
 
-/** Each feature's title and line (LabsSettingsPanel.tsx:23-44), in Labs' order. */
+/** Each feature's title and line, in Labs' order. */
 const labs: readonly { feature: LabFeature; title: string; description: string }[] = [
   { feature: "mail", title: "Mail", description: "Read, reply to, and approve your bots' email conversations" },
   { feature: "calendar", title: "Calendar", description: "A unified calendar of dated records, routines, and meetings" },
@@ -18,7 +18,7 @@ const labs: readonly { feature: LabFeature; title: string; description: string }
   },
 ];
 
-/** The Labs switches (LabsSettingsPanel.tsx:46-59). */
+/** The Labs switches. */
 export function LabsSettings() {
   return (
     <View testID="settings-labs">

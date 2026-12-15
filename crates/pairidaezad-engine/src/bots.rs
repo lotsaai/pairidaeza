@@ -72,7 +72,7 @@ impl Bots {
   }
 
   /// Save a bot at the requested revision. While its space runs every bot on one model, the bot's own model may only be cleared or
-  /// kept (rakazo `refuseLockedModelChange`).
+  /// kept.
   ///
   /// # Errors
   /// Returns a conflict, missing bot, locked model, database, or stored-data error.

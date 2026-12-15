@@ -55,7 +55,9 @@ export const start = (entry: string, options?: TestOpenOptions | null) => launch
 /** Starts the app signed in, and waits for the workspace when the entry is the app (`App.tsx` shows the seeded bots' chats). */
 export async function open(entry: string, options?: TestOpenOptions | null) {
   const app = await start(entry, options);
-  if (["/App.tsx", "/gated-app.tsx", "/transcript-app.tsx", "/settings-app.tsx"].some((name) => entry.endsWith(name))) {
+  if (
+    ["/App.tsx", "/gated-app.tsx", "/transcript-app.tsx", "/settings-app.tsx", "/onboarding-app.tsx"].some((name) => entry.endsWith(name))
+  ) {
     await app.waitFor("role:button[Writer]");
   }
   return app;

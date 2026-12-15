@@ -3,7 +3,7 @@ import { Modal } from "./Modal";
 import { TextButton } from "./TextButton";
 
 /**
- * A confirmation with Cancel and one action (rakazo's `ConfirmDialog`). While `busy`, both buttons are disabled and the dialog
+ * A confirmation with Cancel and one action. While `busy`, both buttons are disabled and the dialog
  * cannot be dismissed. `confirmDisabled` disables only the action.
  */
 export function ConfirmDialog(props: {

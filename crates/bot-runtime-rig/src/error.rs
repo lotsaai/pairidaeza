@@ -50,6 +50,9 @@ pub(crate) enum Error {
   /// The provider did not list its models.
   #[error("listing the provider's models failed")]
   Listing(#[source] Box<ProviderError>),
+  /// OpenRouter's catalog of its image or video models did not answer, or did not read.
+  #[error("reading OpenRouter's media models failed")]
+  MediaCatalog(#[source] BoxError),
   /// The connection's sign-in ended: the person must sign in again.
   #[error("the connection must be signed in again")]
   SignInRequired,
@@ -123,6 +126,7 @@ impl From<&Error> for RunFailure {
       | Error::ToolName(_)
       | Error::Unfinished
       | Error::Listing(_)
+      | Error::MediaCatalog(_)
       | Error::NoHttpClient
       | Error::Register(_)
       | Error::SignIn(_)

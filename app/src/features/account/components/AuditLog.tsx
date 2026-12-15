@@ -5,10 +5,10 @@ import { answer, errorText } from "../../../lib/requests";
 import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { TextButton } from "../../../components/TextButton";
 
-/** Events one read asks for (AuditLog.tsx:12). */
+/** Events one read asks for. */
 const PAGE_SIZE = 50;
 
-/** Metadata keys that name what changed or what was decided (rakazo's `IDENTIFYING_KEYS`, AuditLog.tsx:15). */
+/** Metadata keys that name what changed or what was decided. */
 const IDENTIFYING_KEYS = ["connectorId", "connectionId", "provider", "serverId", "id", "botId", "name", "decision"];
 
 function detailLabels(event: AuditEvent): string[] {
@@ -63,7 +63,7 @@ async function download(organizationId: string) {
 }
 
 /**
- * The organization's activity log, newest first, on its own page (rakazo's `AuditLog`, apps/web/src/components/audit/AuditLog.tsx).
+ * The organization's activity log, newest first, on its own page.
  * The server decides whose events it holds: everyone's for owners and admins, the reader's own for other members.
  */
 export function AuditLog(props: { organizationId: string; onBack: () => void }) {

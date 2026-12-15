@@ -41,7 +41,7 @@ const CHOSEN_NAME: &str = "Settings Name Tester";
 const KEY_NAME: &str = "General key journey";
 
 /// Opening Settings at General reads the lists its groups show, in the order the page draws them.
-async fn open_general(api: &mut Api) -> Result<Vec<ApiKey>> {
+pub(super) async fn open_general(api: &mut Api) -> Result<Vec<ApiKey>> {
   Session::open(api).await?;
   api.get::<Vec<String>>("/api/v1/me/trusted-sites").await?;
   let keys = api.get::<Vec<ApiKey>>("/api/v1/me/api-keys").await?;

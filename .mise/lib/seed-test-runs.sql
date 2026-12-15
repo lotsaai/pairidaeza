@@ -4,6 +4,8 @@
 --   Sales runs in Launch team on "looks good. @Sales sanity check the business tier bit" (Working); Researcher's answer there settled.
 --   Finance's introduction completed two days ago; Researcher's failed ten days ago (Recent, with a dated label).
 --   Stopper (app/src/features/conversations/sidebar.test.tsx: Stop puts the run in Recent as Cancelled) runs until the test stops it.
+--   Model chooser's introduction failed on a model its provider does not know, so its chat offers Choose a model
+--   (app/src/features/models/models.test.tsx).
 WITH seed (n, thread_id, bot_id, status, trigger, source_message_id, error, error_kind, age) AS (VALUES
   (1, '019b0a00-0000-7000-8000-000000000001', '019b0a00-0000-7000-8000-000000000001', 'waiting_input', 'user',
     '019af000-0000-7000-8000-0000000000c2', NULL, NULL, interval '50 minutes'),
@@ -16,7 +18,9 @@ WITH seed (n, thread_id, bot_id, status, trigger, source_message_id, error, erro
   (5, '019b0a00-0000-7000-8000-000000000003', '019b0a00-0000-7000-8000-000000000003', 'failed', 'created', NULL,
     'The model provider refused the request.', 'provider', interval '10 days'),
   (6, '019b0a00-0000-7000-8000-000000000130', '019b0a00-0000-7000-8000-000000000130', 'running', 'created', NULL, NULL, NULL,
-    interval '1 minute')
+    interval '1 minute'),
+  (7, '019b0a00-0000-7000-8000-000000000133', '019b0a00-0000-7000-8000-000000000133', 'failed', 'created', NULL,
+    'Unknown model for that provider', 'unknown_model', interval '2 minutes')
 ), tasks_made AS (
   INSERT INTO tasks (id, organization_id, space_id, thread_id, bot_id, user_id, status, created_at, updated_at)
   SELECT ('019b0a00-0000-7000-8000-0000000004' || lpad(seed.n::text, 2, '0'))::uuid, t.organization_id, t.space_id, t.id,

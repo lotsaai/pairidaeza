@@ -1,4 +1,4 @@
-import { RequestError, send } from "./auth";
+import { RequestError, refusedWith, send } from "./auth";
 
 /** Reads a route's answer text, rejecting a request the server refused or never answered with why. */
 export async function answer(path: string, method = "GET", body?: object | Blob, abort?: AbortSignal): Promise<string> {
@@ -8,13 +8,14 @@ export async function answer(path: string, method = "GET", body?: object | Blob,
   } catch {
     throw new RequestError("network");
   }
-  if (response.status === 401) throw new RequestError("unauthorized", 401);
-  if (!response.ok) throw new RequestError("http", response.status);
+  if (!response.ok) throw await refusedWith(response);
   return response.text();
 }
 
-/** What a failed action shows (rakazo `errorText` with its fallback): the reason a person can act on, else `fallback`. */
+/** What a failed action shows: the server's own words for a refusal, the reason a person can act
+ * on, else `fallback`. */
 export function errorText<T>(error: T, fallback: string): string {
   if (error instanceof RequestError && error.code === "network") return "Could not reach the server";
+  if (error instanceof RequestError && error.reason) return error.reason;
   return fallback;
 }

@@ -11,7 +11,7 @@ type Draft = { provider: string; modelId: string; apiKey: string };
 
 /**
  * An admin's choice of the model members without their own run on, and the key that pays for it. "Default" goes back to none.
- * The key never comes back from the server (rakazo deployment-model-settings.tsx).
+ * The key never comes back from the server.
  */
 export function DeploymentModelSettings() {
   // Null until edited, so what the server holds shows until then.
@@ -112,7 +112,7 @@ export function DeploymentModelSettings() {
               label="Save"
               loading={pending()}
               busyLabel="Saving…"
-              // The key is required while none is saved for this provider (deployment-model-settings.tsx:128).
+              // The key is required while none is saved for this provider.
               disabled={pending() || (!edited() && !setAside()) || Boolean(provider() && !keySaved() && !draft().apiKey.trim())}
               onPress={submit}
             />

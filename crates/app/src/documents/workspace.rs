@@ -226,6 +226,18 @@ pub struct Routine {
   pub paused_at: Option<String>,
   /// The revision its next write carries.
   pub revision: u64,
+  /// The provider of the model its runs use instead of their bot's; absent when they follow the bot.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model_provider: Option<String>,
+  /// The model its runs use instead of their bot's.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model_id: Option<String>,
+  /// How hard that model thinks; absent leaves it to the model's connection.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_level: Option<BotThinkingLevel>,
 }
 
 /// One run of a routine, as `/api/v1/routines/{id}/runs` answers it.
@@ -382,6 +394,10 @@ pub struct BotModel {
   pub provider: String,
   /// The provider's model identifier.
   pub id: String,
+  /// The connection that runs it; absent runs it on the person's newest connection of the provider that offers it.
+  #[prop(skip_none)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub credential_id: Option<String>,
 }
 
 /// A bot as its endpoints and the workspace document hold it: its identity, its revision and its definition.

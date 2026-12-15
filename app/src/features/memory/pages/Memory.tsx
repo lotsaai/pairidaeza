@@ -38,7 +38,7 @@ const PREVIEW_SCAN_LIMIT = 4096;
 const MEMORY_INDEX_PATH = "MEMORY.md";
 const LABELS = { main: "Main memory", archive: "Archive" };
 
-/** Turns an internal memory path like `MEMORY.md` into a plain title (SharedNotesSettings.tsx:35-50). */
+/** Turns an internal memory path like `MEMORY.md` into a plain title. */
 function memoryDocumentLabel(path: string, allPaths?: readonly string[]): string {
   const baseTitle = (value: string) =>
     value === MEMORY_INDEX_PATH ? LABELS.main : value === "ARCHIVE.md" ? LABELS.archive : value.replace(/\.md$/iu, "");
@@ -47,7 +47,7 @@ function memoryDocumentLabel(path: string, allPaths?: readonly string[]): string
   return allPaths.some((other) => other !== path && baseTitle(other) === base) ? path : base;
 }
 
-/** One-line plain preview of a note, skipping leading markdown headings within a bounded prefix (SharedNotesSettings.tsx:53-69). */
+/** One-line plain preview of a note, skipping leading markdown headings within a bounded prefix. */
 function memoryPreviewLine(content: string): string | null {
   const scanLimit = Math.min(content.length, PREVIEW_SCAN_LIMIT);
   let start = 0;
@@ -81,10 +81,10 @@ function ScopePicker(props: { value: MemoryScope; onChange: (scope: MemoryScope)
   );
 }
 
-/** A muted placeholder while a read is under way (rakazo `Skeleton`). */
+/** A muted placeholder while a read is under way. */
 const Skeleton = (props: { class: string }) => <View class={`rounded-md bg-muted ${props.class}`} />;
 
-/** One space's row: its name, a preview of what it remembers and, with several notes, how many (SharedNotesSettings.tsx:191-245). */
+/** One space's row: its name, a preview of what it remembers and, with several notes, how many. */
 function SharedNotesSpaceRow(props: { space: OpenSpace; label: string; first: boolean; onOpen: () => void }) {
   const list = resource(({ signal: abort }) => readDocs(props.space.id, abort));
   const docs = () => list() ?? [];
@@ -126,7 +126,7 @@ function SharedNotesSpaceRow(props: { space: OpenSpace; label: string; first: bo
   );
 }
 
-/** Each space's shared memory, as rows that open its page (rakazo `SharedNotesSettings`, SharedNotesSettings.tsx:151-189). */
+/** Each space's shared memory, as rows that open its page. */
 function SharedNotesSettings(props: { onOpenSpace: (space: OpenSpace) => void }) {
   const spaces = () => allSpaces();
   const singleSpace = () => spaces().length === 1;
@@ -163,8 +163,7 @@ function SharedNotesSettings(props: { onOpenSpace: (space: OpenSpace) => void })
 type DocChange = "save" | "remove" | "download";
 
 /**
- * One space's shared notes: straight into the editor when it has one, else a list of them (rakazo `SpaceSharedNotesPage`,
- * SharedNotesSettings.tsx:267-492).
+ * One space's shared notes: straight into the editor when it has one, else a list of them.
  */
 function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onBusyChange: (busy: boolean) => void }) {
   const list = resource(({ signal: abort }) => readDocs(props.space.id, abort));
@@ -396,14 +395,14 @@ type ProviderChange =
   | { kind: "scope"; scope: MemoryScope }
   | { kind: "disconnect" };
 
-/** The account's memory provider, or a space's own with `spaceId` (rakazo `MemoryProviderSettings`, MemorySettingsOverlay.tsx:113-376). */
+/** The account's memory provider, or a space's own with `spaceId`. */
 export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: (busy: boolean) => void }) {
   const inSpace = props.spaceId !== undefined;
   const config = resource<MemoryConfig | null>(({ signal: abort }) => readConfig(props.spaceId, abort));
   const providers = resource<MemoryProvider[]>(({ signal: abort }) => readProviders(abort));
   const selectedProvider = signal<string | undefined>(undefined);
   const defaultScope = signal<MemoryScope>("isolated");
-  // A space's own provider opens on its connect form (MemorySettingsOverlay.tsx:136).
+  // A space's own provider opens on its connect form.
   const adding = signal(inSpace);
   const editing = signal(false);
   const confirmingDisconnect = signal(false);
@@ -640,12 +639,12 @@ export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: 
   );
 }
 
-/** Settings › Memory: each space's shared notes, then the optional external memory provider (MemorySettingsOverlay.tsx:72-107). */
+/** Settings › Memory: each space's shared notes, then the optional external memory provider. */
 export function MemorySettings() {
   const openSpace = signal<OpenSpace | null>(null);
   const providerBusy = signal(false);
   const notesBusy = signal(false);
-  // Either section's work keeps settings open on this page until it ends (MemorySettingsOverlay.tsx:81-84).
+  // Either section's work keeps settings open on this page until it ends.
   effect(() => setSettingsBusy(providerBusy() || notesBusy()));
   cleanup(() => setSettingsBusy(false));
   return (

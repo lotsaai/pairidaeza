@@ -1,4 +1,4 @@
-//! Some of a space's bots as one zip, each bot's Export file in it (rakazo `apps/api/src/bots/bot-export.ts`): its setup, routines and
+//! Some of a space's bots as one zip, each bot's Export file in it: its setup, routines and
 //! its own chat's history. A one-time token downloads it, as the account export does.
 
 use std::io::{Cursor, Write};
@@ -53,8 +53,7 @@ struct ManifestRoutine {
 }
 
 impl<R: Runtime<Host = PostgresHost> + Routines<Host = PostgresHost>> Engine<R> {
-  /// A one-time token that downloads the bots `request` names of the space `space_id` the caller belongs to (rakazo
-  /// `POST /api/bots/export`).
+  /// A one-time token that downloads the bots `request` names of the space `space_id` the caller belongs to.
   ///
   /// # Errors
   /// Returns not found for a space the caller is not in or a bot that is not one of its, or a randomness, time or database error.

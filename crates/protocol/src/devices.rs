@@ -1,21 +1,20 @@
 //! HTTP representations of where a person's bots get computers: whether this deployment runs them, and the computers and phones the
-//! person paired to their account (rakazo `packages/contracts/src/devices/user-devices.ts`).
+//! person paired to their account.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;
 
-/// The most characters a device's name has (rakazo `userDevicePairRequest`).
+/// The most characters a device's name has.
 pub const DEVICE_NAME_MAX: u64 = 128;
 
-/// The most devices of one kind, computers or phones, a person pairs (rakazo `USER_DEVICE_LIMIT`).
+/// The most devices of one kind, computers or phones, a person pairs.
 pub const DEVICE_LIMIT: i64 = 10;
 
-/// The sandbox provider of a deployment whose computers are off (rakazo `computersAreUnavailable`).
+/// The sandbox provider of a deployment whose computers are off.
 pub const NO_SANDBOX_PROVIDER: &str = "none";
 
-/// Whether this deployment runs computers for bots, and lets people see its computer settings (rakazo `Me.sandboxProvider` and
-/// `Me.computerSettingsEnabled`).
+/// Whether this deployment runs computers for bots, and lets people see its computer settings.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComputerSetup {

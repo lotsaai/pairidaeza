@@ -105,15 +105,24 @@ export const send: typeof authenticatedRequest = async (path, method = "GET", bo
 /** Why a request failed: the server could not be reached, refused it, held a newer revision, or no longer knows the session. */
 export type RequestErrorCode = "network" | "http" | "conflict" | "unauthorized";
 
-/** What a refused or unanswered request rejects with. */
+/** What a refused or unanswered request rejects with; `reason` is the server's own words for a refusal it explains. */
 export class RequestError extends Error {
   readonly name = "RequestError";
   constructor(
     readonly code: RequestErrorCode,
     readonly status?: number,
+    readonly reason?: string,
   ) {
     super(status === undefined ? code : `${code} (HTTP ${status})`);
   }
+}
+
+/** What `response` refuses with: its status, and the server's words when it refused the request (4xx) in plain text. */
+export async function refusedWith(response: Response): Promise<RequestError> {
+  if (response.status === 401) return new RequestError("unauthorized", 401);
+  const plain = response.status < 500 && response.headers.get("content-type")?.startsWith("text/plain") === true;
+  const reason = plain ? (await response.text()).trim() : "";
+  return new RequestError("http", response.status, reason || undefined);
 }
 
 export function cancelSignIn(): void {

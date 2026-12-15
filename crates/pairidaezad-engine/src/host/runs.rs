@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, Failed, Fence, Lease, MessageId, MessageRun, ModelUsage, NewRun, PersonId,
-  Queued, RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId, ThreadId, WaitingAsk, WaitingInput,
-  WorkerId,
+  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, ConnectionId, Failed, Fence, HeldModel, Lease, MessageId, MessageRun,
+  ModelPin, ModelUsage, NewRun, PersonId, Queued, RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId,
+  ThreadId, WaitingAsk, WaitingInput, WorkerId,
 };
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
@@ -18,7 +18,10 @@ use protocol::{MessageBlock, RunState, RunTrigger, ThinkingLevel};
 use uuid::Uuid;
 
 use super::{PostgresStore, Texts, spelling};
-use crate::{Error, Result};
+use crate::{
+  Error, Result,
+  credentials::{thinking_level, thinking_text},
+};
 
 /// A task's own prompt, sealed under its space's keyring.
 static PROMPT: FieldSpec = FieldSpec::new(EntityKind::from_static("tasks"), FieldName::from_static("prompt"));
@@ -237,6 +240,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .build()
       .query_one(&self.client)
       .await?;
+    let thinking = run.pin.map(|pin| thinking_text(pin.thinking)).transpose()?.flatten();
     let inserted = InsertRun::builder()
       .id(*run.run.id().as_ref())
       .organization_id(thread.organization_id)
@@ -251,6 +255,9 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .retry_of_run_id(run.retry_of.map(|id| *id.as_ref()))
       .routine_id(run.fired.map(|fired| *fired.routine().as_ref()))
       .slot_at(run.fired.and_then(|fired| fired.slot()).as_ref())
+      .model_provider(run.pin.map(|pin| pin.provider.as_str()))
+      .model_id(run.pin.map(|pin| pin.model.as_str()))
+      .thinking_level(thinking.as_deref())
       .build()
       .query_opt(&self.client)
       .await?;
@@ -283,6 +290,23 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       owner: worker,
       fence: Fence::from(row.lease_fence),
     };
+    let pin = match (row.model_provider, row.model_id) {
+      (Some(provider), Some(model)) => Some(ModelPin {
+        provider,
+        model,
+        thinking: thinking_level(row.thinking_level)?,
+      }),
+      _ => None,
+    };
+    // A pin holds the run to its model; a turn that paused on a question after moving to a backup resumes on that backup; any other run's model columns only record what its last attempt called.
+    let model = match pin {
+      Some(pin) if row.model_pinned => Some(HeldModel::Pinned(pin)),
+      Some(pin) if row.turn_saved && row.model_backup => Some(HeldModel::Resumed {
+        pin,
+        connection: row.model_connection_id.map(ConnectionId::from),
+      }),
+      _ => None,
+    };
     Ok(Some(Claimed {
       run: Run::<Running>::restore(RunId::from(row.id), row.thread_id.into(), row.bot_id.into(), lease),
       space: row.space_id.into(),
@@ -291,6 +315,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       source: row.source_message_id.map(MessageId::from),
       may_stay_silent: row.reply_optional,
       routine: row.routine_id.map(RoutineId::from),
+      model,
     }))
   }
 
@@ -330,16 +355,23 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
     Ok(renewed.is_some())
   }
 
-  async fn record_model(&self, run: &Run<Running>, provider: &str, model: &str, thinking: Option<ThinkingLevel>) -> Result<bool> {
-    let thinking = thinking
-      .map(|level| serde_json::to_value(level).map(|value| value.as_str().map(str::to_owned)))
-      .transpose()?
-      .flatten();
+  async fn record_model(
+    &self,
+    run: &Run<Running>,
+    provider: &str,
+    model: &str,
+    thinking: Option<ThinkingLevel>,
+    connection: Option<ConnectionId>,
+    backup: bool,
+  ) -> Result<bool> {
+    let thinking = thinking_text(thinking)?;
     let owner = *run.lease().owner.as_ref();
     let recorded = RecordRunModel::builder()
       .provider(Some(provider))
       .model_id(Some(model))
       .thinking_level(thinking.as_deref())
+      .connection_id(connection.map(|connection| *connection.as_ref()))
+      .backup(backup)
       .id(*run.id().as_ref())
       .owner(Some(owner))
       .fence(i64::from(run.fence()))
@@ -581,12 +613,21 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .await?;
     row
       .map(|row| {
+        let pin = match (row.model_pinned, row.model_provider, row.model_id) {
+          (true, Some(provider), Some(model)) => Some(ModelPin {
+            provider,
+            model,
+            thinking: thinking_level(row.thinking_level)?,
+          }),
+          _ => None,
+        };
         Ok(RetryableRun {
           bot: row.bot_id.into(),
           status: spelling::parse_status(&row.status)?,
           trigger: spelling::parse_trigger(&row.trigger)?,
           person: row.user_id.into(),
           answered: row.answered,
+          pin,
         })
       })
       .transpose()

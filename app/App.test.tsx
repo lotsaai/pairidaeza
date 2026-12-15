@@ -61,6 +61,8 @@ test("a reaction shows under its message", async () => {
   await openChat(app, "Reacted");
   await app.hover("text:did the board deck go out?");
   await app.waitFor("role:button[React]");
+  // The pointer leaves the bubble for the actions beside it, and they stay.
+  await app.hover("role:button[React]");
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");
   await app.waitFor("role:button[🎉]", { state: "gone" });

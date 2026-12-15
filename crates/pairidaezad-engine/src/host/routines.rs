@@ -1,4 +1,4 @@
-use bot_runtime::{BotId, BotRun, Fire, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, Schedule};
+use bot_runtime::{BotId, BotRun, Fire, ModelPin, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, Schedule};
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, Keyring, Location};
@@ -10,7 +10,10 @@ use protocol::RunState;
 use uuid::Uuid;
 
 use super::{PostgresStore, SealedText, Texts, spelling};
-use crate::{Error, Result};
+use crate::{
+  Error, Result,
+  credentials::{thinking_level, thinking_text},
+};
 
 /// A routine's instruction, sealed under its space's keyring.
 static INSTRUCTION: FieldSpec = FieldSpec::new(EntityKind::from_static("routines"), FieldName::from_static("instruction"));
@@ -61,6 +64,9 @@ struct StoredRoutine {
   failures: i32,
   paused_at: Option<Timestamp>,
   revision: i64,
+  model_provider: Option<String>,
+  model_id: Option<String>,
+  thinking_level: Option<String>,
 }
 
 /// Builds a [`StoredRoutine`] from a generated row type with the routine columns.
@@ -83,6 +89,9 @@ macro_rules! stored_routine {
       failures: row.failures,
       paused_at: row.paused_at,
       revision: row.revision,
+      model_provider: row.model_provider,
+      model_id: row.model_id,
+      thinking_level: row.thinking_level,
     }
   }};
 }
@@ -103,6 +112,14 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
   async fn open_routine(&self, stored: StoredRoutine) -> Result<Routine> {
     let row = RoutineRow::new(stored.space_id, stored.id, stored.thread_id);
     let instruction: SealedText = self.cipher.open(&row.instruction(), stored.instruction).await?;
+    let model = match (stored.model_provider, stored.model_id) {
+      (Some(provider), Some(model)) => Some(ModelPin {
+        provider,
+        model,
+        thinking: thinking_level(stored.thinking_level)?,
+      }),
+      _ => None,
+    };
     Ok(Routine {
       id: RoutineId::from(stored.id),
       space: stored.space_id.into(),
@@ -118,6 +135,7 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
       failures: u32::try_from(stored.failures)?,
       paused_at: stored.paused_at,
       revision: u64::try_from(stored.revision)?,
+      model,
     })
   }
 }
@@ -126,6 +144,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
   async fn insert(&self, routine: &Routine) -> Result<()> {
     let instruction = self.seal_instruction(routine).await?;
     let crons: Vec<String> = routine.schedule.crons().map(str::to_owned).collect();
+    let thinking = routine.model.as_ref().map(|pin| thinking_text(pin.thinking)).transpose()?.flatten();
     InsertRoutine::builder()
       .id(*routine.id.as_ref())
       .bot_id(*routine.bot.as_ref())
@@ -142,6 +161,9 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
       .paused_at(routine.paused_at.as_ref())
       .revision(i64::try_from(routine.revision)?)
       .space_id(*routine.space.as_ref())
+      .model_provider(routine.model.as_ref().map(|pin| pin.provider.as_str()))
+      .model_id(routine.model.as_ref().map(|pin| pin.model.as_str()))
+      .thinking_level(thinking.as_deref())
       .build()
       .query_opt(&self.client)
       .await?
@@ -152,6 +174,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
   async fn update(&self, routine: &Routine) -> Result<bool> {
     let instruction = self.seal_instruction(routine).await?;
     let crons: Vec<String> = routine.schedule.crons().map(str::to_owned).collect();
+    let thinking = routine.model.as_ref().map(|pin| thinking_text(pin.thinking)).transpose()?.flatten();
     let updated = UpdateRoutine::builder()
       .name(&routine.name)
       .instruction(&instruction)
@@ -161,6 +184,9 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
       .next_run_at(routine.next_run_at.as_ref())
       .failures(i32::try_from(routine.failures)?)
       .paused_at(routine.paused_at.as_ref())
+      .model_provider(routine.model.as_ref().map(|pin| pin.provider.as_str()))
+      .model_id(routine.model.as_ref().map(|pin| pin.model.as_str()))
+      .thinking_level(thinking.as_deref())
       .id(*routine.id.as_ref())
       .revision(i64::try_from(routine.revision)?)
       .build()

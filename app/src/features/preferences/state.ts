@@ -43,7 +43,7 @@ async function save(patch: Partial<Preferences> | { labToggle: { feature: LabFea
   return AccountDecoder.preferences(await response.text());
 }
 
-/** Changes a preference this device shows at once (rakazo keeps these on the device): it goes back when the server refuses it, unless
+/** Changes a preference this device shows at once: it goes back when the server refuses it, unless
  * it was changed again meanwhile. */
 export async function setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): Promise<void> {
   const before = preferences()[key];
@@ -57,22 +57,21 @@ export async function setPreference<K extends keyof Preferences>(key: K, value: 
   }
 }
 
-/** Changes a preference rakazo saves on the account first (bot style, timezone, the chat switches it keeps on the server): it shows
+/** Changes a preference saved on the account first (bot style, timezone, the chat switches it keeps on the server): it shows
  * once the server holds it. */
 export async function savePreference<K extends keyof Preferences>(key: K, value: Preferences[K]): Promise<void> {
   const saved = await save({ [key]: value });
   preferences.update((all) => ({ ...all, [key]: saved[key] }));
 }
 
-/** The Labs features the server lists in its order (rakazo `LAB_FEATURES`). */
+/** The Labs features the server lists in its order. */
 const labOrder: readonly LabFeature[] = ["mail", "calendar", "board", "collections", "brief_updates"];
 
-/** A Labs switch's save is on its way: every switch waits for it (rakazo LabsSettingsPanel.tsx:18-22, `disabled={save.pending}`). */
+/** A Labs switch's save is on its way: every switch waits for it. */
 const labSave = signal(false);
 export const labSaving = () => labSave();
 
-/** Turns one Labs feature on or off: it shows at once, takes the server's list once saved and goes back when the server refuses
- * (rakazo shell-overlays.tsx:235-249). */
+/** Turns one Labs feature on or off: it shows at once, takes the server's list once saved and goes back when the server refuses. */
 export async function toggleLab(feature: LabFeature, enabled: boolean): Promise<void> {
   const before = preferences().labs;
   const shown = (labs: LabFeature[]) => preferences.update((all) => ({ ...all, labs }));

@@ -7,7 +7,7 @@ import { SpacesSettings, spacesSubpage } from "./pages/SpacesSettings";
 /** The dialogs spaces draw above the shell. */
 export const spacesLayers = [NewSpaceDialog];
 
-/** The Spaces page of settings (settings-nav.ts:80-85); a space's own page opens from it. */
+/** The Spaces page of settings; a space's own page opens from it. */
 export const spacesSettings: SettingsSection = {
   id: "spaces",
   order: 65,

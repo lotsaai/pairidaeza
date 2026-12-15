@@ -1,28 +1,33 @@
 import { type JSX, PanResponder, platform, signal, Text, View } from "nsh";
 import { Button, MenuItem, MenuSeparator } from "nsh/base";
 import { AppMenu } from "../../../components/AppMenu";
-import { FailureNote } from "../../../components/FailureNote";
-import { failureText } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { MenuRow, menuRowClass } from "../../../components/MenuRow";
+import { Notice } from "../../../components/Notice";
 import { SectionHeading } from "../../../components/SectionHeading";
+import { TextButton } from "../../../components/TextButton";
+import { toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
 import type { ModelChoice as Choice, ModelThinkingLevel as ThinkingLevel } from "pairidaeza/native";
 import {
   choiceKey,
   type ConnectableProvider,
   connectFor,
   connectionFor,
-  entryFor,
-  listPatch,
-  MAX_MODEL_BACKUPS,
-  type ModelRole,
   currentOrganizationId,
   deploymentPrimary,
+  entryFor,
+  listPatch,
+  loadOrganizationModels,
+  MAX_MODEL_BACKUPS,
+  type ModelRole,
   organization,
   providerLabel,
+  refreshAccount,
   reopen,
   roleDefaultThinking,
+  roleEntry,
   type RoleModelOption,
   roleOptions,
   roles,
@@ -33,12 +38,14 @@ import {
   settingsEditable,
   thinkingLabel,
 } from "../state";
+import { modelMark } from "../model-marks";
+import { ModelMarkIcon } from "./ModelMarkIcon";
 import { RoleModelPicker, rolePickerTrigger } from "./RoleModelPicker";
 
-/** Marks a picker option as one of the organization's shared models (rakazo core `organizationChoiceKey`). */
+/** Marks a picker option as one of the organization's shared models. */
 const ORGANIZATION = "organization:";
 
-/** One ordered list per model purpose: the first row runs, the rest take over in order (rakazo ModelRoleSettings.tsx). */
+/** One ordered list per model purpose: the first row runs, the rest take over in order. */
 export function ModelRoleSettings(props: {
   modelRole: ModelRole;
   title: string;
@@ -60,19 +67,20 @@ export function ModelRoleSettings(props: {
   primaryMenuItems?: JSX.Element;
 }) {
   const role = () => props.modelRole;
+  // A refused save or a failed reload, in the server's words; Retry reads the list again.
   const error = signal<string | null>(null);
-  let retry: (() => void) | null = null;
-  const run = (task: () => Promise<void>) => {
-    retry = () => run(task);
+  const reloading = signal(false);
+  const reload = () => {
+    reloading.set(true);
     error.set(null);
-    void task().then(
-      () => {
-        retry = null;
-      },
-      (cause) => error.set(failureText(cause)),
-    );
+    void refreshAccount()
+      .catch((cause) => error.set(errorText(cause, "Could not load models")))
+      .finally(() => reloading.set(false));
   };
-  const save = (update: Parameters<typeof saveRole>[1]) => run(() => saveRole(role(), update));
+  const save = (update: Parameters<typeof saveRole>[1]) => {
+    error.set(null);
+    return saveRole(role(), update).catch((cause) => error.set(errorText(cause, "Could not save models")));
+  };
   const view = () => roles()[role()];
   const primary = () => view().primary;
   const backups = () => view().backups;
@@ -81,7 +89,7 @@ export function ModelRoleSettings(props: {
     return first ? [first, ...backups()] : backups();
   };
   const options = () => roleOptions(role());
-  // The organization's shared models can only run as the main model (ModelRoleSettings.tsx:264-296).
+  // The organization's shared models can only run as the main model.
   const organizationId = () => (role() === "main" ? (organization().selectedId ?? null) : null);
   const organizationChoice = () => organization().connections.find((entry) => entry.id === organizationId());
   const primaryOptions = (): RoleModelOption[] =>
@@ -97,12 +105,12 @@ export function ModelRoleSettings(props: {
           })),
         ]
       : options();
-  const modelLabel = (choice: Choice) => entryFor(choice.provider, choice.modelId)?.label ?? choice.modelId;
+  const modelLabel = (choice: Choice) => roleEntry(role(), choice)?.label ?? choice.modelId;
   const providerName = (choice: Choice) => {
     const named = choice.credentialId && options().find((option) => option.credentialId === choice.credentialId)?.providerName;
     return named || providerLabel(choice.provider);
   };
-  // What runs when the member chose no first model; named in the empty row (ModelRoleSettings.tsx:332-340). Only the main role
+  // What runs when the member chose no first model; named in the empty row. Only the main role
   // has a deployment default here.
   const deployment = () => (role() === "main" ? deploymentPrimary() : null);
   const deploymentSource = () => {
@@ -149,25 +157,26 @@ export function ModelRoleSettings(props: {
       primary: choice,
       backups: choice ? current.backups.filter((item) => !sameChoice(item, choice)) : current.backups,
     }));
-  const selectOrganization = (id: string | null) => run(() => saveOrganization(currentOrganizationId(), { kind: "select", id }));
+  const selectOrganization = (id: string | null) =>
+    void saveOrganization(currentOrganizationId(), { kind: "select", id }).catch((cause) =>
+      toast(errorText(cause, "Could not save organization model")),
+    );
   const pickPrimary = (option: RoleModelOption | null) => {
     const shared = option?.credentialId?.startsWith(ORGANIZATION) ? option.credentialId.slice(ORGANIZATION.length) : null;
     if (shared) return selectOrganization(shared);
-    // Saving a main model replaces the organization model (ModelRoleSettings.tsx:308).
+    // Saving a main model replaces the organization model on the server.
     const replaced = organizationId();
-    run(async () => {
-      await saveRole(role(), (current) => ({
-        primary: option ? choiceOf(option) : null,
-        backups: option ? current.backups.filter((item) => !sameChoice(item, choiceOf(option))) : current.backups,
-      }));
-      if (replaced) await saveOrganization(currentOrganizationId(), { kind: "select", id: null });
-    });
+    void setPrimary(option ? choiceOf(option) : null).then(() =>
+      replaced ? loadOrganizationModels(currentOrganizationId()).catch(() => {}) : undefined,
+    );
   };
-  // modelRoleThinkingPatch: the level moves on the row it was picked for, wherever it is in the list.
+  // The primary is sent only when it is the row, so a fallback's effort never rewrites the main model.
   const setThinking = (target: Choice, level: ThinkingLevel | null) =>
     save((current) => {
       const withLevel = (item: Choice) => (sameChoice(item, target) ? { ...item, thinkingLevel: level } : item);
-      return { primary: current.primary && withLevel(current.primary), backups: current.backups.map(withLevel) };
+      return current.primary && sameChoice(current.primary, target)
+        ? { primary: withLevel(current.primary) }
+        : { backups: current.backups.map(withLevel) };
     });
   const connect = (slot: "primary" | number | "add") =>
     connectFor(role(), slot, role() === "main" && slot === "primary" && !primary() && !organizationId(), providerName);
@@ -175,7 +184,7 @@ export function ModelRoleSettings(props: {
     const request = reopen();
     return request && request.role === role() && request.slot === slot ? { query: request.query, key: request.key } : undefined;
   };
-  // The list as it reads mid-drag: the dragged row moves through it, and the order saves on release (ModelRoleSettings.tsx:208).
+  // The list as it reads mid-drag: the dragged row moves through it, and the order saves on release.
   const drag = signal<{ key: string; from: number; to: number } | null>(null);
   let rowHeight = 52;
   const shownRows = () => {
@@ -231,6 +240,17 @@ export function ModelRoleSettings(props: {
                 label: organizationId() ? organizationName() : defaultName(),
                 sub: organizationId() ? (organizationChoice() ? "Organization" : undefined) : deploymentSource(),
                 accessibilityLabel: props.hideHeading && !organizationId() ? props.defaultLabel : `Change ${props.title}`,
+                leading:
+                  organizationChoice() || deployment() ? (
+                    <ModelMarkIcon
+                      size={16}
+                      mark={modelMark(
+                        organizationChoice()
+                          ? { modelLabel: organizationChoice()?.label }
+                          : { provider: deployment()?.provider, modelId: deployment()?.modelId, modelLabel: defaultName() },
+                      )}
+                    />
+                  ) : undefined,
               })}
               options={primaryOptions()}
               current={
@@ -269,7 +289,7 @@ export function ModelRoleSettings(props: {
             const name = () => modelLabel(choice());
             const connection = () => connectionFor(choice());
             const offset = () => (primary() ? 0 : 1);
-            const levels = () => (props.thinking ? roleThinkingLevels(choice()) : []);
+            const levels = () => (props.thinking ? roleThinkingLevels(choice(), roleEntry(role(), choice())?.thinkingLevels) : []);
             const defaultThinking = () => roleDefaultThinking(choice(), levels());
             const thinkingLevels = (): ThinkingLevel[] =>
               levels().length > 0 && defaultThinking() === "off" ? ["off", ...levels()] : levels();
@@ -296,7 +316,17 @@ export function ModelRoleSettings(props: {
                     </>
                   </If>
                   <RoleModelPicker
-                    trigger={rolePickerTrigger({ label: name(), sub: providerName(choice()), accessibilityLabel: `Change ${name()}` })}
+                    trigger={rolePickerTrigger({
+                      label: name(),
+                      sub: providerName(choice()),
+                      accessibilityLabel: `Change ${name()}`,
+                      leading: (
+                        <ModelMarkIcon
+                          size={16}
+                          mark={modelMark({ provider: choice().provider, modelId: choice().modelId, modelLabel: name() })}
+                        />
+                      ),
+                    })}
                     options={isPrimary() ? primaryOptions() : options()}
                     current={choice()}
                     providers={props.providers}
@@ -396,7 +426,13 @@ export function ModelRoleSettings(props: {
         </If>
       </View>
       {props.panel}
-      <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => retry?.()} />
+      <If when={error()}>
+        {(message) => (
+          <Notice tone="error" action={<TextButton label="Retry" variant="ghost" disabled={reloading()} onPress={reload} />}>
+            {message()}
+          </Notice>
+        )}
+      </If>
     </View>
   );
 }

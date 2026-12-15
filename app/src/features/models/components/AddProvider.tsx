@@ -5,7 +5,7 @@ import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { type ConnectableProvider, SEARCH_THRESHOLD } from "../state";
 
-/** The "Add provider" row: a button opening a searchable list of every provider that can still be connected (rakazo providers-section.tsx:157). */
+/** The "Add provider" row: a button opening a searchable list of every provider that can still be connected. */
 export function AddProvider(props: {
   providers: ConnectableProvider[];
   disabled?: boolean;

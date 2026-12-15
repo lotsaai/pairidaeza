@@ -1,11 +1,28 @@
-use bot_runtime::{Bot, BotId, ConnectionId, Member, ModelConnection, PersonId, Settings, SpaceId, ThreadId};
+use bot_runtime::{Bot, BotId, ConnectionId, HeldModel, Member, ModelConnection, ModelStart, PersonId, Settings, SpaceId, ThreadId};
 use deadpool_postgres::GenericClient;
 use pairidaezad_storage::{GetBot, ListThreadMembers};
-use protocol::ModelSelection;
 use secrecy::SecretString;
 
 use super::PostgresStore;
-use crate::{Identity, Result};
+use crate::{
+  Identity, Result,
+  credentials::{Resolved, Start},
+};
+
+/// A selected model as the runtime calls it.
+fn model_connection(resolved: Resolved) -> ModelConnection {
+  let settings = resolved.connection.settings.for_model(&resolved.model_id);
+  ModelConnection {
+    own_model: resolved.connection.settings.model_id.as_deref() == Some(resolved.model_id.as_str()),
+    max_tokens: settings.max_tokens.map(u64::from),
+    connection: resolved.connection.id.map(ConnectionId::from),
+    credential: resolved.connection.credential,
+    thinking: resolved.thinking,
+    provider: resolved.connection.provider,
+    base_url: resolved.connection.base_url,
+    model: resolved.model_id,
+  }
+}
 
 impl<C: GenericClient + Send + Sync> Settings for PostgresStore<C> {
   async fn bot(&self, caller: &Identity, bot: &BotId) -> Result<Option<Bot>> {
@@ -44,30 +61,30 @@ impl<C: GenericClient + Send + Sync> Settings for PostgresStore<C> {
     )
   }
 
-  async fn models(&self, person: &PersonId, space: &SpaceId, bot_model: Option<&ModelSelection>) -> Result<Vec<ModelConnection>> {
-    let (person, space) = (*person.as_ref(), *space.as_ref());
-    let resolved = self.credentials.resolve(&self.client, person, space, bot_model).await?;
-    Ok(
-      resolved
-        .into_iter()
-        .map(|model| ModelConnection {
-          max_tokens: model.connection.settings.for_model(&model.model_id).max_tokens.map(u64::from),
-          credential: model.connection.credential,
-          thinking: model.thinking,
-          provider: model.connection.provider,
-          base_url: model.connection.base_url,
-          model: model.model_id,
-        })
-        .collect(),
-    )
+  async fn models(&self, person: &PersonId, space: &SpaceId, bot: &Bot, held: Option<&HeldModel>) -> Result<ModelStart> {
+    let start = self
+      .credentials
+      .start(&self.client, *person.as_ref(), *space.as_ref(), &bot.definition, held)
+      .await?;
+    Ok(match start {
+      Start::Ready { model, backups, held } => ModelStart::Ready {
+        model: model_connection(*model),
+        backups: backups.into_iter().map(model_connection).collect(),
+        held,
+      },
+      Start::Refused(failure) => ModelStart::Refused(failure),
+    })
   }
 
-  async fn has_model(&self, person: &PersonId, space: &SpaceId, bot_model: Option<&ModelSelection>) -> Result<bool> {
-    let resolved = self
+  async fn needs_model(&self, person: &PersonId, space: &SpaceId) -> Result<bool> {
+    self.credentials.needs_model(&self.client, *person.as_ref(), *space.as_ref()).await
+  }
+
+  async fn runs_own_model(&self, person: &PersonId, _space: &SpaceId, bot: &Bot) -> Result<bool> {
+    self
       .credentials
-      .resolve(&self.client, *person.as_ref(), *space.as_ref(), bot_model)
-      .await?;
-    Ok(!resolved.is_empty())
+      .runs_own_model(&self.client, *person.as_ref(), &bot.definition)
+      .await
   }
 
   async fn sign_in(&self, person: &PersonId, connection: &ConnectionId) -> Result<Option<SecretString>> {

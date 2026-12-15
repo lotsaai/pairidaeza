@@ -4,45 +4,52 @@ import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { TextButton } from "../../../components/TextButton";
 import { dismissToast, toast } from "../../../components/Toast";
+import { refreshBots } from "../../bots";
 import { botsWithOwnModel, useMainModelForBots } from "../state";
 
 const TOAST_ID = "space-bots-model";
 
 /**
  * Bots that ignore the main model. They stay out of sight behind a small icon by the heading, and come up as a toast when
- * the main model changes and they would not follow (rakazo space-bots-model.tsx).
+ * the main model changes and they would not follow.
  */
 export function SpaceBotsModelButton(props: { mainModelKey: string }) {
   const open = signal(false);
   const pinned = () => botsWithOwnModel();
   const pending = signal(false);
+  // Each bot saves on its own; any that fail are named and stay listed to retry.
   const switchAll = () => {
     if (pending()) return;
     pending.set(true);
-    const names = pinned()
-      .map((bot) => bot.name)
-      .join(", ");
     void useMainModelForBots()
-      .then(
-        () => open.set(false),
-        () => toast(`Could not switch ${names}. Try again.`),
-      )
+      .then(async (failed) => {
+        open.set(false);
+        if (failed.length > 0) toast(`Could not switch ${failed.join(", ")}. Try again.`);
+        await refreshBots();
+      })
+      .catch(() => {})
       .finally(() => pending.set(false));
   };
-  // The first read is what was already there; later ones follow a main model change.
+  // The first read is what was already there; later ones follow a main model change. Each reads the bots again first.
   let shownKey: string | null = null;
   effect(() => {
     const key = props.mainModelKey;
     untracked(() => {
       const changed = shownKey !== null && shownKey !== key;
       shownKey = key;
-      const stay = pinned();
-      if (!changed || stay.length === 0) return;
-      const names = stay.map((bot) => bot.name).join(", ");
-      toast(stay.length === 1 ? `${names} keeps its own model` : `${names} keep their own model`, {
-        id: TOAST_ID,
-        action: { label: "Use main model", onAction: switchAll },
-      });
+      // A failed read leaves the list as it was and raises nothing.
+      void Promise.resolve(refreshBots()).then(
+        () => {
+          const stay = pinned();
+          if (!changed || stay.length === 0) return;
+          const names = stay.map((bot) => bot.name).join(", ");
+          toast(stay.length === 1 ? `${names} keeps its own model` : `${names} keep their own model`, {
+            id: TOAST_ID,
+            action: { label: "Use main model", onAction: switchAll },
+          });
+        },
+        () => {},
+      );
     });
   });
   // The notice acts on this Space's bots, so it goes when this view does.

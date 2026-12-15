@@ -11,7 +11,7 @@ const SHOWN_AVATARS = 4;
 
 /**
  * Which bots can use something: all of them, or the ones picked, shown by their avatars. With one bot it only shows when
- * that bot is left out, since "all" already covers it (rakazo `AgentAccessControl`).
+ * that bot is left out, since "all" already covers it.
  */
 export function AgentAccessControl(props: {
   bots: Bot[];

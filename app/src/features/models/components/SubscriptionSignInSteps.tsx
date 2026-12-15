@@ -1,5 +1,5 @@
 import type { ModelOAuthBegin, ModelSignInSetup as SignInSetup } from "pairidaeza/native";
-import { openUrl, Text, View } from "nsh";
+import { computed, openUrl, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 import { Stepper, type StepperStep } from "./Stepper";
 import { TextButton } from "../../../components/TextButton";
@@ -146,9 +146,11 @@ export function SubscriptionSignInSteps(props: {
       },
     ];
   };
+  // Built once per change, so the steps on screen are the ones whose buttons are live: a rebuild disposes the previous steps' handlers.
+  const built = computed(() => steps(props.oauth));
   return (
     <If when={props.oauth || props.setup} else={start()}>
-      <Stepper class="mt-2" steps={steps(props.oauth)} completeLabel="Done" />
+      <Stepper class="mt-2" steps={built()} completeLabel="Done" />
     </If>
   );
 }

@@ -1,7 +1,7 @@
 //! The journeys of `app/src/features/memory/memory.test.tsx`: Settings > Memory against the shared memory and memory provider routes.
 //! Each puts back what it changed, so the test user's memory and connection are left as they were.
 
-use protocol::{ExportToken, MemoryConfig, MemoryDocument, MemoryProvider, SaveMemoryDocument};
+use protocol::{ExportToken, MemoryConfig, MemoryDocument, MemoryProvider, Organization, SaveMemoryDocument};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -31,13 +31,16 @@ const PROVIDER: &str = "/api/v1/me/memory/provider";
 /// What the test seed's Chief of Staff remembered in the default space (`.mise/lib/seed-test-memory.json`).
 const SEEDED: &str = "# Memory\n\nThe team ships on Fridays.\n";
 
-/// Opening Settings at Memory reads each space's shared memory for its card, the account's connection and the providers. Answers the
-/// default space.
+/// Opening Settings at Memory reads each space's shared memory for its card (`SharedNotesSpaceRow`, one per space the person is in),
+/// the account's connection and the providers. Answers the default space.
 async fn open_memory(api: &mut Api) -> Result<String> {
   let session = settings_session(api).await?;
-  api
-    .get::<Vec<MemoryDocument>>(&format!("/api/v1/spaces/{}/memory", session.space))
-    .await?;
+  let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
+  for space in orgs.iter().flat_map(|org| &org.spaces) {
+    api
+      .get::<Vec<MemoryDocument>>(&format!("/api/v1/spaces/{}/memory", space.id))
+      .await?;
+  }
   api.get::<Option<MemoryConfig>>(PROVIDER).await?;
   api.get::<Vec<MemoryProvider>>("/api/v1/memory/providers").await?;
   Ok(session.space)

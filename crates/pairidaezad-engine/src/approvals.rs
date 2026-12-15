@@ -22,7 +22,7 @@ use crate::{
   ids::Named,
 };
 
-/// A copy's mode until the person sets one (rakazo `defaultAutoReviewPreference`).
+/// A copy's mode until the person sets one.
 const DEFAULT_MODE: ApprovalMode = ApprovalMode::Auto;
 
 /// Which copy of the caller's approvals a call reads or writes.
@@ -250,7 +250,7 @@ impl Approvals {
   }
 
   /// Makes the space `space` use its own approvals for the caller, starting from their account's, or follow the account's again and
-  /// forget its own (rakazo `setSpaceSettingOverride` for `confirmations`). Setting what is already set changes nothing.
+  /// forget its own. Setting what is already set changes nothing.
   ///
   /// # Errors
   /// Returns not found when the caller is not in the space, or a database error.
@@ -312,7 +312,7 @@ impl Approvals {
   }
 
   /// When the current period of a limit that resets each `period` began: midnight today, Monday's midnight or the first of the month in
-  /// `zone`, or `starts_at` for a limit that never resets (rakazo `spendingPeriodStart`).
+  /// `zone`, or `starts_at` for a limit that never resets.
   fn period_start(period: SpendingPeriod, starts_at: Timestamp, zone: &TimeZone, now: Timestamp) -> Result<Timestamp> {
     let today = zone.to_datetime(now).date();
     let first = match period {

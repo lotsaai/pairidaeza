@@ -12,7 +12,7 @@ use pairidaeza_search::{SearchIndex, TextAnalyzer};
 use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
 use pairidaezad_storage::{keyring_store, listener, postgres_pool};
 use protocol::{
-  BotDefinition, CreateBot, MessageBlock, ModelChoice, ModelRole, ModelRoleChoices, SaveModelCredential, SendMessage, TextBlock, User,
+  BotDefinition, CreateBot, MessageBlock, ModelChoicePatch, ModelRole, ModelRolePatch, SaveModelCredential, SendMessage, TextBlock, User,
 };
 use secrecy::ExposeSecret;
 use secret_vault_value::SecretValue;
@@ -239,19 +239,19 @@ impl Database {
       .save_connection(identity, CONNECTION, connection)
       .await
       .expect("save connection");
-    let main = ModelRoleChoices {
-      primary: Some(ModelChoice {
+    let main = ModelRolePatch {
+      primary: Some(Some(ModelChoicePatch {
         provider: model.provider.clone(),
         model_id: model.model.clone(),
         credential_id: Some(CONNECTION.into()),
         thinking_level: None,
-      }),
-      backups: Vec::new(),
+      })),
+      ..ModelRolePatch::default()
     };
     self
       .engine
       .credentials
-      .save_role(identity, ModelRole::Main, &main)
+      .save_role(identity, ModelRole::Main, &main, None)
       .await
       .expect("save main model");
   }

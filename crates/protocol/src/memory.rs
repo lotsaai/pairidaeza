@@ -8,7 +8,7 @@ use validator::Validate;
 
 use crate::MemoryScope;
 
-/// The document every space keeps; it can be edited, never deleted (rakazo `MEMORY_INDEX_PATH`).
+/// The document every space keeps; it can be edited, never deleted.
 pub const MEMORY_INDEX_PATH: &str = "MEMORY.md";
 
 /// The most bytes a memory document holds.
@@ -17,7 +17,7 @@ pub const MEMORY_DOCUMENT_MAX: u64 = 262_144;
 /// The most characters a setting's value or a credential has.
 pub const MEMORY_SETTING_MAX: u64 = 4096;
 
-/// Whether the document at `path` can be deleted: every one but the index (rakazo `isDeletableMemoryDocument`).
+/// Whether the document at `path` can be deleted: every one but the index.
 #[must_use]
 pub fn memory_document_deletable(path: &str) -> bool {
   path != MEMORY_INDEX_PATH
@@ -101,7 +101,7 @@ pub struct MemorySettingsCheck {
   pub message: String,
 }
 
-/// One field of a provider's settings form (rakazo `ProviderSettingsField`).
+/// One field of a provider's settings form.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemorySettingsField {
@@ -148,7 +148,7 @@ pub struct MemorySettingsField {
   pub scopes_secrets: Option<bool>,
 }
 
-/// A memory provider and the settings it takes (rakazo `MemoryProviderDescriptor`).
+/// A memory provider and the settings it takes.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryProvider {
@@ -160,7 +160,7 @@ pub struct MemoryProvider {
   pub fields: Vec<MemorySettingsField>,
 }
 
-/// A memory provider connection, without its secrets (rakazo `SpaceMemoryConfig`).
+/// A memory provider connection, without its secrets.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryConfig {

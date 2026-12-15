@@ -19,10 +19,11 @@ import {
   retryRun,
 } from "../../../lib/transcripts";
 import { nav, wide } from "../../shell";
-import { messageTargetOf, messageTargetShown, openBotDetails } from "../navigation";
+import { messageTargetOf, messageTargetShown, openBotDetails, openBotModel } from "../navigation";
 import { botById } from "../../bots";
 import { botsOfChat, chatById } from "../state";
 import { currentPreferences } from "../../preferences";
+import { openSettings } from "../../settings";
 import { Composer } from "../components/composer";
 import { Row } from "../components/message";
 import { buildRows } from "../transcript";
@@ -151,6 +152,16 @@ export function ChatView(props: { chatId: string }) {
       <FailureNote
         class={wide() ? "px-7 pb-2" : "px-4 pb-2"}
         message={failedRun()?.error?.summary}
+        // The one action that fixes the run: another model for the bot that ran it, or the model
+        // connections, to connect one or replace a rejected key.
+        action={(() => {
+          const run = failedRun();
+          const recovery = run?.error?.recovery;
+          if (!run || !recovery) return undefined;
+          return recovery === "model"
+            ? { label: "Choose a model", onPress: () => openBotModel(run.botId) }
+            : { label: run.error?.kind === "auth" ? "Replace key" : "Connect a model", onPress: () => openSettings("models") };
+        })()}
         onDismiss={() => dismissFailedRun(props.chatId)}
         onRetry={
           failedRun()?.error?.retryable
