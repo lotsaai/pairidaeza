@@ -10,10 +10,12 @@ license = "UNLICENSED"
 base64.workspace = true
 bot-runtime.workspace = true
 deadpool-postgres.workspace = true
+email-kit.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 jiff.workspace = true
 lazy-regex.workspace = true
+openidconnect.workspace = true
 pairidaeza-cipher.workspace = true
 pairidaeza-search.workspace = true
 pairidaezad-storage.workspace = true
@@ -31,11 +33,13 @@ tracing.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true
+validator.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
 bot-runtime-rig.workspace = true
 bot-runtime-testsupport.workspace = true
+email-kit = { workspace = true, features = ["transport-lettre"] }
 pairidaeza-secrets.workspace = true
 secret-vault-value.workspace = true
 test-context.workspace = true

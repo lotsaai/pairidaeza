@@ -11,7 +11,6 @@ use axum::{
 use pairidaezad_engine::Identity;
 use protocol::{CreateRoutine, Routine, RoutineRun, RoutineRunsQuery, RunRoutine, SaveRoutine};
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -50,7 +49,6 @@ async fn create_routine(
   request: StdResult<Json<CreateRoutine>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Routine>)> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   let routine = api.engine.create_routine(&Identity::from(claims), &id, request).await?;
   Ok((StatusCode::CREATED, Json(routine)))
 }
@@ -77,7 +75,6 @@ async fn save_routine(
   request: StdResult<Json<SaveRoutine>, JsonRejection>,
 ) -> Result<Json<Routine>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(api.engine.save_routine(&Identity::from(claims), &id, request).await?))
 }
 
@@ -119,6 +116,5 @@ async fn list_routine_runs(
   query: StdResult<Query<RoutineRunsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<RoutineRun>>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
   Ok(Json(api.engine.routine_history(&Identity::from(claims), &id, query).await?))
 }

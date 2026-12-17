@@ -5,7 +5,7 @@ use axum::{
   extract::{Path, Query, State, rejection::JsonRejection},
   http::StatusCode,
 };
-use pairidaezad_engine::{Error as EngineError, Identity};
+use pairidaezad_engine::Identity;
 use protocol::{
   AccountModels, AddOrganizationModel, CredentialPath, DeploymentModelSettings, DeploymentModelUpdate, DisconnectPreview, DisconnectQuery,
   FinishModelSignIn, ListedModel, MediaModels, MediaPath, MediaSelection, ModelCatalog, ModelRole, ModelRolePatch, ModelSetup, ModelSignIn,
@@ -13,7 +13,6 @@ use protocol::{
   SignInPath, SpaceModelRoles, SpaceModels, StartModelSignIn,
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -50,7 +49,7 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
   responses((status = 200, body = DeploymentModelSettings), (status = 401, body = String), (status = 403), (status = 404),
     (status = 500, body = String)))]
 async fn deployment_model(State(api): State<Api>, Claims { claims, .. }: Claims<AccessClaims>) -> Result<Json<DeploymentModelSettings>> {
-  Ok(Json(api.engine.deployment_model(&Identity::from(claims), &api.admins).await?))
+  Ok(Json(api.engine.deployment_model(&Identity::from(claims)).await?))
 }
 
 #[utoipa::path(put, path = "/admin/deployment-model", operation_id = "updateDeploymentModel", tag = "Admin", security(("bearer" = [])),
@@ -65,15 +64,8 @@ async fn update_deployment_model(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<DeploymentModelUpdate>, JsonRejection>,
 ) -> Result<Json<DeploymentModelSettings>> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(Json(
-    api
-      .engine
-      .update_deployment_model(&Identity::from(claims), &api.admins, request)
-      .await?,
-  ))
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  Ok(Json(api.engine.update_deployment_model(&Identity::from(claims), request).await?))
 }
 
 #[utoipa::path(post, path = "/me/model-sign-ins", operation_id = "startModelSignIn", tag = "Account", security(("bearer" = [])),
@@ -90,8 +82,7 @@ async fn start_sign_in(
   request: StdResult<Json<StartModelSignIn>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ModelSignIn>)> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
-  let started = api.sign_ins.start(&api.engine, Identity::from(claims), request).await?;
+  let started = api.engine.start_sign_in(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(started)))
 }
 
@@ -104,9 +95,7 @@ async fn sign_in_state(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<SignInPath>,
 ) -> Result<Json<ModelSignInState>> {
-  path.validate()?;
-  let state = api.sign_ins.state(&Identity::from(claims), &path.id);
-  state.map(Json).ok_or(Error::Engine(EngineError::NotFound))
+  Ok(Json(api.engine.sign_in_state(&Identity::from(claims), &path)?))
 }
 
 #[utoipa::path(delete, path = "/me/model-sign-ins/{id}", operation_id = "cancelModelSignIn", tag = "Account",
@@ -118,12 +107,8 @@ async fn cancel_sign_in(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<SignInPath>,
 ) -> Result<StatusCode> {
-  path.validate()?;
-  if api.sign_ins.cancel(&Identity::from(claims), &path.id) {
-    Ok(StatusCode::NO_CONTENT)
-  } else {
-    Err(Error::Engine(EngineError::NotFound))
-  }
+  api.engine.cancel_sign_in(&Identity::from(claims), &path)?;
+  Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(post, path = "/me/model-sign-ins/{id}/finish", operation_id = "finishModelSignIn", tag = "Account",
@@ -140,12 +125,8 @@ async fn finish_sign_in(
   Path(path): Path<SignInPath>,
   request: StdResult<Json<FinishModelSignIn>, JsonRejection>,
 ) -> Result<StatusCode> {
-  path.validate()?;
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  api
-    .sign_ins
-    .finish(&api.engine, &Identity::from(claims), &path.id, &request.pasted)
-    .await?;
+  api.engine.finish_sign_in(&Identity::from(claims), &path, request).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -160,11 +141,8 @@ async fn save_credential(
   Path(path): Path<CredentialPath>,
   request: StdResult<Json<SaveModelCredential>, JsonRejection>,
 ) -> Result<StatusCode> {
-  path.validate()?;
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  api.engine.save_connection(&Identity::from(claims), &path.id, request).await?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  api.engine.save_connection(&Identity::from(claims), &path, request).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -177,8 +155,7 @@ async fn delete_credential(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<CredentialPath>,
 ) -> Result<StatusCode> {
-  path.validate()?;
-  api.engine.credentials.delete(&Identity::from(claims), &path.id).await?;
+  api.engine.credentials.delete(&Identity::from(claims), &path).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -205,7 +182,6 @@ async fn save_model_role(
   request: StdResult<Json<ModelRolePatch>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   api
     .engine
     .save_model_role(&Identity::from(claims), path.role, &request, query.space_id.as_deref())
@@ -256,8 +232,7 @@ async fn connection_models(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<CredentialPath>,
 ) -> Result<Json<Vec<ListedModel>>> {
-  path.validate()?;
-  Ok(Json(api.engine.connection_models(&Identity::from(claims), &path.id).await?))
+  Ok(Json(api.engine.connection_models(&Identity::from(claims), &path).await?))
 }
 
 #[utoipa::path(get, path = "/models/catalog", operation_id = "modelCatalog", tag = "Account", security(("bearer" = [])),
@@ -281,7 +256,6 @@ async fn probe(
   request: StdResult<Json<ProbeModels>, JsonRejection>,
 ) -> Result<Json<Vec<ListedModel>>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(api.engine.probe_models(&Identity::from(claims), request).await?))
 }
 
@@ -307,7 +281,6 @@ async fn save_media(
   request: StdResult<Json<MediaSelection>, JsonRejection>,
 ) -> Result<Json<MediaModels>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(api.engine.save_media(&Identity::from(claims), path.kind, request).await?))
 }
 
@@ -339,9 +312,7 @@ async fn add_organization_model(
   Path(id): Path<String>,
   request: StdResult<Json<AddOrganizationModel>, JsonRejection>,
 ) -> Result<StatusCode> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   api.engine.add_organization_model(&Identity::from(claims), &id, request).await?;
   Ok(StatusCode::CREATED)
 }
@@ -377,11 +348,10 @@ async fn select_organization_model(
   request: StdResult<Json<SelectOrganizationModel>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   api
     .engine
     .credentials
-    .select_organization_model(&Identity::from(claims), &id, request.id.as_deref())
+    .select_organization_model(&Identity::from(claims), &id, &request)
     .await?;
   Ok(StatusCode::NO_CONTENT)
 }
@@ -444,7 +414,6 @@ async fn save_space_model_role(
   request: StdResult<Json<ModelRolePatch>, JsonRejection>,
 ) -> Result<StatusCode> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   api
     .engine
     .save_space_model_role(&Identity::from(claims), &id, role, &request)

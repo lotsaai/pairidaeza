@@ -84,7 +84,7 @@ pub struct InviteMember {
   pub email: String,
 }
 
-/// An invitation just made: the link to share, since no email is sent.
+/// An invitation just made: the link that accepts it, which its email also carries.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationLink {

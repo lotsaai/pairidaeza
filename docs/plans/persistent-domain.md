@@ -16,7 +16,6 @@ Replace the fixture `workspace` document with a persistent domain model, then de
   - T4 has no `chat_groups` table: a group is a thread with a name (`threads.bot_id` XOR `threads.name`), and a bot's own thread has the bot's id. Per-user state is one `thread_states` row (pinned, archived, unread, unread marker, snooze, section, position) instead of `thread_reads` plus a section assignment table; sections are `sections`, per user per space. `preview` and `time` stay empty until T5. Sidebar order is the caller's `position`, with never-reordered chats first, newest first.
   - T5 unit 3 stores model keys in `model_credentials`, one row per user per model connection (the client's connection id), not per provider, with the provider and, for OpenAI-compatible connections, the base URL. The key is sealed under the user's keyring `user.<user id>`, which a trigger deletes with the user. `PUT` and `DELETE /me/credentials/{id}` write it; nothing reads it back over HTTP. The Models page sends a typed key there before saving its connection, and deletes it on Disconnect; the connection records themselves stay in the mock `models` document. The `reseal-messages` command is now `reseal`, covering messages and keys.
   - T5 units 4 and 5 follow `docs/plans/bot-runtime.md`: the run rules and the worker live in `bot-runtime-rig`, and `pairidaezad-engine` hosts them. The client follows a chat's events over SSE (`GET /chats/{id}/events`, through `webui` in the browser), shows a reply as it is written, and shows a failed run with a retry; the stand-in replies are deleted. Run tests replay model flows recorded once from the real provider (`mise run record:model-flows`); UI tests run against the real test model, and the browser UI tests replay recordings `api-acceptance` makes from the real API in the same run.
-- **Still mock-backed until `membership.md` lands:** space invites, removing a member and leaving a space. These still write the `spaces` field of the mock document. The real API refuses those writes, so the actions show a failure.
 
 ## Remaining work
 
@@ -28,7 +27,7 @@ Each remaining piece is its own plan, sized by the design it needs rather than b
 | Activity: done as `routines.md` R6 | `GET /spaces/{id}/runs`, the space change stream and the Activity view | Settled in R6 | `routines.md` |
 | `client-state.md` | The client on signals only (was T6) | No recorded status; its first step is an audit | T1 |
 | `user-settings.md` | Preferences and appearance per user (was T7) | None beyond the shape | T1 |
-| `membership.md` | Invites, guests, removal and leaving (was T8) | Email delivery, which nothing sends today; handing a leaver's bots, chats and routines to the owner | T3, `routines.md` |
+| `membership.md` | Invites, guests, removal and leaving (was T8) | Handing a leaver's bots, chats and routines to the owner | T3, `routines.md` |
 | Settings backends: models (`settings-models.md`) | Model connections, roles, catalog, probe and OAuth sign-in leave the `models` document | Decisions recorded in the plan | none |
 | Organization models (not written) | Org-wide model connections an admin adds for every member (`organization` in the `models` document); the reference's `OrganizationModelConnection` | Who may add one; how a member's run picks it against their own connections; sealing under the organization's keyring | `settings-models.md` |
 | Deployment model (S3, implemented) | The deployment's own default model and key, `deployment_model`, the key sealed under the `deployment` keyring; the reference's `DeploymentSettings` | Admins are the verified emails `PAIRIDAEZA_ADMIN_EMAILS` names | `settings-port.md` |
@@ -48,13 +47,6 @@ flowchart LR
 ```
 
 Every plan follows the existing boundaries: `pairidaezad` owns HTTP, JWT and OpenAPI; `pairidaezad-engine` owns settings, authorization and the runtime's host; `bot-runtime-rig` owns conversation and run rules; `pairidaezad-storage` owns migrations and generated queries; `protocol` owns contracts. Every PR ends with `mise verify`.
-
-## Verification still owed by the finished work
-
-Each plan's PRs carry unit, live and perf boxes. These are owed by T1 to T5 and are not recorded as run:
-
-- **Live:** restart persistence of tenancy ids, bots, spaces and sidebar state; send messages and a reply, restart, reopen (same order, same quote, preview updated); search an inflected word; a real model reply that streams and survives a restart.
-- **Perf**, each against a trunk baseline measured first: `GET /api/v1/data/bootstrap` median over 20 warm requests; `GET /chats` p95 with 200 threads (fail above 50 ms); first page of a 10,000-message thread (fail above 30 ms p95); search over 10,000 messages in one space; claim latency with 1,000 queued runs.
 
 ## Domain model
 
@@ -97,7 +89,3 @@ erDiagram
 
 - **How a request names its organization:** in the path (`/orgs/{id}/…`).
 
-## Unproven
-
-- None of the perf baselines have been measured.
-- Desktop decoding of the new id formats is only proven by each PR's live check.

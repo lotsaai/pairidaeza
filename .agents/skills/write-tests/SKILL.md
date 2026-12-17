@@ -12,6 +12,7 @@ Read first: `AGENTS.md` → "Coding Standards → Testing", "No Optionality / No
 ## Real services, nothing invented
 
 - A test runs against the real database, API, secrets store, identity provider and model provider. No mock, stub, fake, scripted model, scripted runtime, in-memory server or intercepted route stands in for a service that exists. Stubbing the network counts the same as mocking the database.
+- A test backend a library ships and tests itself behind the same contract as its real backends (an email library's in-memory or file transport) is allowed, configured as any backend is. A stand-in the project writes itself is not.
 - Model runs use the real model `mise.toml` names (`PAIRIDAEZA_TEST_MODEL_*`), with its key from the variable `PAIRIDAEZA_TEST_MODEL_KEY_VAR` names. The key and the main model are saved through the API, as a person saves them (`seed_test_api` in `.mise/lib/test-api.sh`). Check the provider's current model list before changing the model; never pick an old one.
 - Provider behaviour you cannot produce on demand is recorded once from the real provider, and the test asserts against the recording. Never hand-write a provider response.
 - A runtime rule that needs the model to misbehave on purpose (an empty reply, a call that breaks a tool's limit, a refused call repeated) is scripted with `MockStreamEvent`, marked `// Scripted: the test model will not …, however it is asked.` The test model is current and refuses such prompts; never tune a prompt until one model obeys.

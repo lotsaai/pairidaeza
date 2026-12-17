@@ -7,7 +7,6 @@ use pairidaezad_engine::{Error as EngineError, Identity};
 use protocol as wire;
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -35,9 +34,7 @@ async fn create_bot(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<wire::CreateBot>, JsonRejection>,
 ) -> Result<(StatusCode, Json<wire::StoredBot>)> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.definition.normalize();
-  request.validate()?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   let bot = api.engine.create_bot(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(bot)))
 }
@@ -63,9 +60,7 @@ async fn save_bot(
   Path(id): Path<String>,
   request: StdResult<Json<wire::SaveBot>, JsonRejection>,
 ) -> Result<Json<wire::StoredBot>> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.definition.normalize();
-  request.validate()?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   Ok(Json(api.engine.save_bot(&Identity::from(claims), &id, request).await?))
 }
 

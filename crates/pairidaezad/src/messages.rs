@@ -13,12 +13,11 @@ use futures_util::{Stream, StreamExt, future::ready};
 use pairidaezad_engine::Identity;
 use protocol::{AnswerAsk, ChatEvent, EventsQuery, MessagePage, MessagesQuery, SendMessage, ThreadMessage};
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
   api::{AccessClaims, Api},
-  threads::valid,
+  threads::body,
 };
 
 pub(crate) fn router() -> OpenApiRouter<Api> {
@@ -39,7 +38,6 @@ async fn list_messages(
   query: StdResult<Query<MessagesQuery>, QueryRejection>,
 ) -> Result<Json<MessagePage>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
   Ok(Json(api.engine.page(&Identity::from(claims), &id, query).await?))
 }
 
@@ -54,7 +52,7 @@ async fn send_message(
   Path(id): Path<String>,
   request: StdResult<Json<SendMessage>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ThreadMessage>)> {
-  let request = valid(request, SendMessage::normalize)?;
+  let request = body(request)?;
   let sent = api.engine.send(&Identity::from(claims), &id, request).await?;
   let status = if sent.created { StatusCode::CREATED } else { StatusCode::OK };
   Ok((status, Json(sent.message)))
@@ -95,7 +93,6 @@ async fn answer_question(
   request: StdResult<Json<AnswerAsk>, JsonRejection>,
 ) -> Result<Json<ThreadMessage>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(api.engine.answer(&Identity::from(claims), &id, &message_id, request).await?))
 }
 
@@ -113,7 +110,7 @@ async fn follow_chat(
 ) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
   let events = api.engine.events(&Identity::from(claims), &id, query.after).await?;
-  let events = events.take_until(api.stop.cancelled_owned()).scan((), |(), event| {
+  let events = events.take_until(api.engine.stopping().cancelled_owned()).scan((), |(), event| {
     let sent = event
       .inspect_err(|error| tracing::error!(%error, "reading a chat's events failed"))
       .ok()

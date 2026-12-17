@@ -17,6 +17,7 @@ use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
 use pairidaezad_storage::{Listener, Notifications};
 use protocol::{RunState, RunTrigger};
+use tokio_postgres::IsolationLevel;
 
 pub(crate) use self::{
   messages::{MessageRow, SealedBlocks, SealedTools, Spoken},
@@ -39,9 +40,9 @@ pub(crate) struct Postgres {
 }
 
 impl Postgres {
-  pub(crate) fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex) -> Self {
+  pub(crate) fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex, credentials: Credentials) -> Self {
     Self {
-      credentials: Credentials::new(pool.clone(), cipher.clone()),
+      credentials,
       pool,
       cipher,
       index,
@@ -125,6 +126,24 @@ pub struct PostgresStore<C> {
 impl<C> PostgresStore<C> {
   pub(crate) fn client(&self) -> &C {
     &self.client
+  }
+}
+
+impl PostgresStore<Client> {
+  /// A unit of work whose reads all see the one snapshot its first statement takes (`REPEATABLE READ`). A write it makes to a row
+  /// another transaction changed after that snapshot fails with a serialization failure, which the caller retries.
+  pub(crate) async fn begin_snapshot(&mut self) -> Result<PostgresStore<Transaction<'_>>> {
+    Ok(PostgresStore {
+      client: self
+        .client
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .start()
+        .await?,
+      cipher: self.cipher.clone(),
+      index: self.index.clone(),
+      credentials: self.credentials.clone(),
+    })
   }
 }
 

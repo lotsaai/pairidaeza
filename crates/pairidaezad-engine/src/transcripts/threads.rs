@@ -7,6 +7,7 @@ use pairidaezad_storage::{
 };
 use protocol::{Chat, ChatOrder, ChatState, CreateSection, RenameSection, Section};
 use uuid::Uuid;
+use validator::Validate;
 
 use super::Transcripts;
 use crate::{Error, Identity, Result, ids::Named};
@@ -85,8 +86,9 @@ impl Transcripts {
   /// Give each listed chat the position of its place in the list; every chat must be one the caller reaches.
   ///
   /// # Errors
-  /// Returns not found when a listed chat is not the caller's, or a database error.
+  /// Returns an invalid request, not found when a listed chat is not the caller's, or a database error.
   pub async fn reorder(&self, caller: &Identity, order: ChatOrder) -> Result<()> {
+    order.validate()?;
     let chat_ids: Vec<Uuid> = order.chat_ids.iter().map(|id| id.named()).collect::<Result<_>>()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
@@ -109,11 +111,16 @@ impl Transcripts {
   /// # Errors
   /// Returns a database error.
   pub async fn sections(&self, caller: &Identity) -> Result<Vec<Section>> {
+    self.sections_in(&self.pool.get().await?, caller).await
+  }
+
+  /// The caller's sections, oldest first, read on `client`.
+  pub(crate) async fn sections_in(&self, client: &impl GenericClient, caller: &Identity) -> Result<Vec<Section>> {
     let rows = ListSections::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_many(&self.pool.get().await?)
+      .query_many(client)
       .await?;
     Ok(
       rows
@@ -130,8 +137,10 @@ impl Transcripts {
   /// Create a section in a space the caller belongs to.
   ///
   /// # Errors
-  /// Returns not found for a space the caller is not in, or a database error.
-  pub async fn create_section(&self, caller: &Identity, request: CreateSection) -> Result<Section> {
+  /// Returns an invalid request, not found for a space the caller is not in, or a database error.
+  pub async fn create_section(&self, caller: &Identity, mut request: CreateSection) -> Result<Section> {
+    request.normalize();
+    request.validate()?;
     let space_id: Uuid = request.space_id.named()?;
     let row = InsertSection::builder()
       .id(Uuid::now_v7())
@@ -153,8 +162,10 @@ impl Transcripts {
   /// Rename one of the caller's sections.
   ///
   /// # Errors
-  /// Returns not found or a database error.
-  pub async fn rename_section(&self, caller: &Identity, id: &str, request: RenameSection) -> Result<Section> {
+  /// Returns an invalid request, not found or a database error.
+  pub async fn rename_section(&self, caller: &Identity, id: &str, mut request: RenameSection) -> Result<Section> {
+    request.normalize();
+    request.validate()?;
     let id: Uuid = id.named()?;
     let row = RenameSectionQuery::builder()
       .name(&request.name)

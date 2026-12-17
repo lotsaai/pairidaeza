@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-  LocalDecoder,
-  api::{AccessClaims, test_cipher, test_index},
+  EmailSettings, EmailTransportKind, LocalDecoder,
+  api::{AccessClaims, test_cipher, test_index, test_mail, test_settings},
 };
 use axum::{
   body::{Body, to_bytes},
@@ -9,9 +9,11 @@ use axum::{
   routing::get,
 };
 use deadpool_postgres::Pool;
+use email_kit::message::Mailbox;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, encode};
-use pairidaezad_engine::Identity;
-use protocol::{ModelChoicePatch, ModelRole, ModelRolePatch, User};
+use pairidaezad_engine::{Identity, Mail};
+use protocol::{CredentialPath, ModelChoicePatch, ModelRole, ModelRolePatch, Organization, User};
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use std::{env, process::Command};
 use test_context::{AsyncTestContext, test_context};
@@ -157,7 +159,9 @@ async fn sign_in(api: &Api, subject: &str) -> String {
     .engine
     .save_connection(
       &identity,
-      "019b0a00-0000-7000-8000-000000000301",
+      &CredentialPath {
+        id: "019b0a00-0000-7000-8000-000000000301".into(),
+      },
       serde_json::from_value(saved).unwrap(),
     )
     .await
@@ -180,39 +184,48 @@ async fn sign_in(api: &Api, subject: &str) -> String {
   space
 }
 
-async fn sign_in_without_model(api: &Api, subject: &str) -> String {
-  let claims = AccessClaims {
+/// Records `subject` as a sign-in does, with a profile made up for the test, and answers their organizations.
+async fn organizations(api: &Api, subject: &str) -> Vec<Organization> {
+  let identity = Identity::from(AccessClaims {
     iss: "issuer".into(),
     sub: subject.into(),
-  };
+  });
   let profile: User = serde_json::from_value(json!({
     "id": subject, "name": subject, "email": format!("{subject}@example.com"), "emailVerified": true
   }))
   .unwrap();
-  api.organizations(&claims, &profile).await.unwrap()[0].spaces[0].id.clone()
+  let user_id = api.engine.sign_in(&identity, &profile).await.unwrap();
+  api.engine.tenancy.organizations(user_id).await.unwrap()
+}
+
+async fn sign_in_without_model(api: &Api, subject: &str) -> String {
+  organizations(api, subject).await[0].spaces[0].id.clone()
 }
 
 async fn api(database: &Database) -> Api {
+  api_sending(database, test_mail()).await
+}
+
+async fn api_sending(database: &Database, mail: Mail) -> Api {
+  api_with(database, mail, test_settings(Admins::new(["admin@example.com"]))).await
+}
+
+async fn api_with(database: &Database, mail: Mail, settings: Settings) -> Api {
   let mut validation = Validation::new(Algorithm::HS256);
   validation.set_audience(&[AUDIENCE]);
   let cipher = test_cipher(&database.url).await;
   Api {
     decoder: Arc::new(LocalDecoder::new(vec![DecodingKey::from_secret(KEY)], validation).unwrap()),
-    http: reqwest::Client::new(),
-    userinfo: "http://127.0.0.1:1/userinfo".into(),
     documents: MockDocuments::new().unwrap(),
     engine: Engine::new(
       database.pool.clone(),
       cipher.clone(),
       test_index(&cipher),
       listener(&database.url).unwrap(),
+      mail,
+      settings,
       RigRuntime::new,
     ),
-    admins: Admins::new(["admin@example.com"]),
-    computer_settings_enabled: false,
-    web_url: "http://web.test".to_owned(),
-    sign_ins: SignIns::default(),
-    stop: CancellationToken::new(),
   }
 }
 
@@ -1578,15 +1591,7 @@ async fn a_probe_lists_an_endpoints_models_with_the_key_given_or_a_saved_connect
 }
 
 async fn organization_of(api: &Api, subject: &str) -> String {
-  let claims = AccessClaims {
-    iss: "issuer".into(),
-    sub: subject.into(),
-  };
-  let profile: User = serde_json::from_value(json!({
-    "id": subject, "name": subject, "email": format!("{subject}@example.com"), "emailVerified": true
-  }))
-  .unwrap();
-  api.organizations(&claims, &profile).await.unwrap()[0].id.clone()
+  organizations(api, subject).await[0].id.clone()
 }
 
 #[test_context(Database)]
@@ -2314,7 +2319,7 @@ async fn trusted_sites_are_each_persons_own(database: &mut Database) {
 #[test_context(Database)]
 #[tokio::test]
 async fn computer_setup_says_computers_are_off_and_whether_settings_show(database: &mut Database) {
-  let mut api = api(database).await;
+  let api = api(database).await;
   sign_in_without_model(&api, "ada").await;
   assert_eq!(
     call(&api.clone().router(), "GET", "/api/v1/me/computers", Some("ada"), None).await,
@@ -2323,8 +2328,16 @@ async fn computer_setup_says_computers_are_off_and_whether_settings_show(databas
       json!({ "sandboxProvider": "none", "computerSettingsEnabled": false })
     )
   );
-  api.computer_settings_enabled = true;
-  let app = api.router();
+  let app = api_with(
+    database,
+    test_mail(),
+    Settings {
+      computer_settings_enabled: true,
+      ..test_settings(Admins::new(["admin@example.com"]))
+    },
+  )
+  .await
+  .router();
   assert_eq!(
     call(&app, "GET", "/api/v1/me/computers", Some("ada"), None).await.1,
     json!({ "sandboxProvider": "none", "computerSettingsEnabled": true })
@@ -3393,13 +3406,12 @@ async fn shared_memory_is_sealed_saved_from_its_revision_and_only_its_space_reac
     .unwrap()
     .get(0);
   let bot = bot.to_string();
-  api
-    .engine
-    .memory
-    .remember(&bot, "MEMORY.md", "# Memory\n\nShips on Fridays.\n")
-    .await
-    .unwrap();
-  api.engine.memory.remember(&bot, "ARCHIVE.md", "Retired project\n").await.unwrap();
+  let documents: Vec<RememberedDocument> = serde_json::from_value(json!([
+    { "bot": bot, "path": "MEMORY.md", "content": "# Memory\n\nShips on Fridays.\n" },
+    { "bot": bot, "path": "ARCHIVE.md", "content": "Retired project\n" },
+  ]))
+  .unwrap();
+  api.engine.import_memory(&documents).await.unwrap();
   let app = api.router();
   let memory = format!("/api/v1/spaces/{space}/memory");
 
@@ -3741,15 +3753,7 @@ fn invitation_token(url: &Value) -> String {
 }
 
 async fn organizations_json(api: &Api, subject: &str) -> Value {
-  let claims = AccessClaims {
-    iss: "issuer".into(),
-    sub: subject.into(),
-  };
-  let profile: User = serde_json::from_value(json!({
-    "id": subject, "name": subject, "email": format!("{subject}@example.com"), "emailVerified": true
-  }))
-  .unwrap();
-  serde_json::to_value(api.organizations(&claims, &profile).await.unwrap()).unwrap()
+  serde_json::to_value(organizations(api, subject).await).unwrap()
 }
 
 #[test_context(Database)]
@@ -3942,6 +3946,104 @@ async fn an_invitation_link_brings_its_invitee_in_once_and_managers_change_and_r
     ada_team["spaces"].as_array().unwrap().iter().any(|s| s["id"] == joined["spaceId"]),
     "the removed member's own space passes to the remover"
   );
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn an_invitation_emails_its_link_and_the_emailed_link_brings_the_invitee_in(database: &mut Database) {
+  let api = api(database).await;
+  for subject in ["ada", "bob"] {
+    sign_in_without_model(&api, subject).await;
+  }
+  let app = api.clone().router();
+  let name = format!("Team {}", Uuid::now_v7());
+  let (_, organization) = call(&app, "POST", "/api/v1/orgs", Some("ada"), Some(json!({ "name": name }))).await;
+  let org = organization["id"].as_str().unwrap().to_owned();
+  let (status, link) = call(
+    &app,
+    "POST",
+    &format!("/api/v1/orgs/{org}/invitations"),
+    Some("ada"),
+    Some(json!({ "email": "bob@example.com" })),
+  )
+  .await;
+  assert_eq!(status, StatusCode::CREATED);
+
+  let mailpit = Url::parse(&env::var("PAIRIDAEZA_TEST_MAILPIT_URL").unwrap()).unwrap();
+  let mut search = mailpit.join("api/v1/search").unwrap();
+  search.query_pairs_mut().append_pair("query", &format!("subject:\"{name}\""));
+  let found: Value = reqwest::get(search)
+    .await
+    .unwrap()
+    .error_for_status()
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+  assert_eq!(found["messages_count"], json!(1), "one email for one invitation");
+  let summary = &found["messages"][0];
+  assert_eq!(summary["Subject"], json!(format!("ada invited you to {name}")));
+  let from: Mailbox = env::var("PAIRIDAEZA_EMAIL__FROM").unwrap().parse().unwrap();
+  assert_eq!(summary["From"]["Address"], json!(from.email().as_str()));
+  assert_eq!(summary["To"].as_array().unwrap().len(), 1);
+  assert_eq!(summary["To"][0]["Address"], json!("bob@example.com"));
+
+  let id = summary["ID"].as_str().unwrap();
+  let message: Value = reqwest::get(mailpit.join(&format!("api/v1/message/{id}")).unwrap())
+    .await
+    .unwrap()
+    .error_for_status()
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+  let text = message["Text"].as_str().unwrap();
+  assert!(text.contains(&format!("ada invited you to join {name} on Pairidaeza.")), "{text}");
+  let emailed = text.lines().find(|line| line.starts_with("http://web.test/join/")).unwrap();
+  assert_eq!(
+    emailed,
+    link["url"].as_str().unwrap(),
+    "the email carries the link the invitation answered"
+  );
+
+  let token = emailed.rsplit('/').next().unwrap();
+  let (status, joined) = call(&app, "POST", &format!("/api/v1/invitations/{token}/accept"), Some("bob"), None).await;
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(joined["organizationId"], json!(org));
+  let bob_orgs = organizations_json(&api, "bob").await;
+  let bob_team = bob_orgs.as_array().unwrap().iter().find(|o| o["id"] == json!(org)).unwrap();
+  assert_eq!(bob_team["role"], json!("member"));
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn an_invitation_whose_email_is_not_sent_fails_and_stays_open(database: &mut Database) {
+  let unreachable = EmailSettings {
+    transport: EmailTransportKind::Smtp,
+    smtp_url: Some("smtp://127.0.0.1:1".to_owned().into()),
+    resend_api_key: None,
+    from: env::var("PAIRIDAEZA_EMAIL__FROM").unwrap(),
+  };
+  let api = api_sending(database, unreachable.mail().unwrap()).await;
+  sign_in_without_model(&api, "ada").await;
+  let app = api.clone().router();
+  let org = team(&app, "ada").await;
+  let (status, _) = call(
+    &app,
+    "POST",
+    &format!("/api/v1/orgs/{org}/invitations"),
+    Some("ada"),
+    Some(json!({ "email": "bob@example.com" })),
+  )
+  .await;
+  assert_eq!(status, StatusCode::BAD_GATEWAY);
+  let (_, listed) = call(&app, "GET", &format!("/api/v1/orgs/{org}/members"), Some("ada"), None).await;
+  assert_eq!(
+    listed["invitations"].as_array().unwrap().len(),
+    1,
+    "the invitation stays, its link to copy"
+  );
+  assert_eq!(listed["invitations"][0]["email"], json!("bob@example.com"));
 }
 
 #[test_context(Database)]
@@ -4584,4 +4686,20 @@ async fn usage_adds_up_a_persons_own_model_calls_by_range_bot_and_model(database
     "only one's own calls"
   );
   assert_eq!(call(&app, "GET", "/api/v1/me/usage", None, None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[test_context(Database)]
+#[tokio::test]
+async fn key_commands_run_against_the_configured_keys_while_the_identity_provider_is_unreachable(database: &mut Database) {
+  // The configured secrets provider may reach its store over TLS; the entrypoint installs the same provider.
+  let _installed = rustls::crypto::aws_lc_rs::default_provider().install_default();
+  let mut config = Config::load().unwrap();
+  config.auth.issuer = "http://127.0.0.1:1".into();
+  config.database_url = SecretString::from(database.url.clone());
+
+  let rotated = rotate_data_keys(&config).await.unwrap();
+  let resealed = reseal_stored_values(&config).await.unwrap();
+  let rewrapped = rewrap_data_keys(&config).await.unwrap();
+
+  assert_eq!((rotated, resealed, rewrapped), (0, 0, 0), "a fresh database holds no keyring");
 }

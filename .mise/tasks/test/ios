@@ -2,7 +2,7 @@
 
 #MISE description="Run UI tests on ios against the real API"
 #MISE depends=["build:debug", "secrets:prepare"]
-#MISE daemons=["postgres", "webdriver"]
+#MISE daemons=["postgres", "mailpit", "webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD", "OLLAMA_API_KEY"]
 #MISE dir="{{config_root}}"
 

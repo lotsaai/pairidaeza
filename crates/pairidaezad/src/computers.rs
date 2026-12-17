@@ -6,11 +6,10 @@ use axum::{
   http::StatusCode,
 };
 use pairidaezad_engine::Identity;
-use protocol::{ComputerSetup, NO_SANDBOX_PROVIDER, PairDevice, PairedDevice, UserDeviceList};
+use protocol::{ComputerSetup, PairDevice, PairedDevice, UserDeviceList};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -34,10 +33,7 @@ struct IdPath {
     computers here, so the provider is `none`.",
   responses((status = 200, body = ComputerSetup), (status = 401, body = String)))]
 async fn computer_setup(State(api): State<Api>, _claims: Claims<AccessClaims>) -> Json<ComputerSetup> {
-  Json(ComputerSetup {
-    sandbox_provider: NO_SANDBOX_PROVIDER.to_owned(),
-    computer_settings_enabled: api.computer_settings_enabled,
-  })
+  Json(api.engine.computer_setup())
 }
 
 #[utoipa::path(get, path = "/me/devices", operation_id = "userDevices", tag = "Computers", security(("bearer" = [])),
@@ -59,7 +55,6 @@ async fn pair_device(
   request: StdResult<Json<PairDevice>, JsonRejection>,
 ) -> Result<(StatusCode, Json<PairedDevice>)> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   let paired = api.engine.accounts.pair_device(&Identity::from(claims), &request).await?;
   Ok((StatusCode::CREATED, Json(paired)))
 }

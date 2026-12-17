@@ -17,7 +17,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -48,9 +47,8 @@ struct DocumentPath {
   document: String,
 }
 
-fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
+fn body<T>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(request)
 }
 
@@ -304,8 +302,7 @@ async fn download_token(
   responses((status = 200, content_type = "text/markdown", body = String), (status = 400, body = String), (status = 404)))]
 async fn download(State(api): State<Api>, query: StdResult<Query<ExportQuery>, QueryRejection>) -> Result<impl IntoResponse> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
-  let (name, content) = api.engine.memory.download(&query.token).await?;
+  let (name, content) = api.engine.memory.download(&query).await?;
   // The name goes in a quoted header value: only characters that need no escaping there.
   let name: String = name
     .chars()

@@ -4,9 +4,8 @@ use protocol::{
   AnswerAsk, Chat, ChatEvent, CreateGroup, JoinGroup, MessagePage, MessagesQuery, RunActivity, RunsQuery, SendMessage, SpaceChange,
   ThreadMessage,
 };
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{Engine, Error, Identity, Result, host::PostgresHost};
 
@@ -17,9 +16,12 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// nothing.
   ///
   /// # Errors
-  /// Returns model required when no bot the message reaches has a model set up for the caller; not found for a thread the caller does
-  /// not reach; an invalid or taken identifier; a clock error; an invalid reply; or a database, encryption or serialization error.
-  pub async fn send(&self, caller: &Identity, thread_id: &str, request: SendMessage) -> Result<Sent> {
+  /// Returns an invalid request; model required when no bot the message reaches has a model set up for the caller; not found for a
+  /// thread the caller does not reach; an invalid or taken identifier; a clock error; an invalid reply; or a database, encryption or
+  /// serialization error.
+  pub async fn send(&self, caller: &Identity, thread_id: &str, mut request: SendMessage) -> Result<Sent> {
+    request.normalize();
+    request.validate()?;
     let thread: ThreadId = thread_id.parse().map_err(Error::UnknownId)?;
     Ok(self.runtime.send(caller, &thread, request).await?)
   }
@@ -27,9 +29,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Answer a bot's question with one of the actions it offers, and queue again the run that waits on the answer.
   ///
   /// # Errors
-  /// Returns not yours when the question waits on another person; not found; not asked; already answered; or a database, encryption
-  /// or serialization error.
+  /// Returns an invalid request; not yours when the question waits on another person; not found; not asked; already answered; or
+  /// a database, encryption or serialization error.
   pub async fn answer(&self, caller: &Identity, thread_id: &str, message_id: &str, request: AnswerAsk) -> Result<ThreadMessage> {
+    request.validate()?;
     let thread: ThreadId = thread_id.parse().map_err(Error::UnknownId)?;
     let message = MessageId::parse(message_id).ok().ok_or(Error::NotFound)?;
     Ok(self.runtime.answer(caller, &thread, message, request).await?)
@@ -79,8 +82,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// newest run when that failed: a client follows the chat's events after the cursor and misses nothing.
   ///
   /// # Errors
-  /// Returns not found for a thread the caller does not reach, an invalid cursor, or a database, decryption or stored-data error.
+  /// Returns an invalid request, not found for a thread the caller does not reach, an invalid cursor, or a database, decryption or
+  /// stored-data error.
   pub async fn page(&self, caller: &Identity, thread_id: &str, query: MessagesQuery) -> Result<MessagePage> {
+    query.validate()?;
     let thread: ThreadId = thread_id.parse().map_err(Error::UnknownId)?;
     Ok(self.runtime.page(caller, &thread, query).await?)
   }
@@ -122,8 +127,11 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Create a group chat of bots of one space the caller belongs to; it starts at the top of their list.
   ///
   /// # Errors
-  /// Returns not found for a space the caller is not in, an invalid relationship for a bot of another space, or a database error.
-  pub async fn create_group(&self, caller: &Identity, request: CreateGroup) -> Result<Chat> {
+  /// Returns an invalid request, not found for a space the caller is not in, an invalid relationship for a bot of another space, or
+  /// a database error.
+  pub async fn create_group(&self, caller: &Identity, mut request: CreateGroup) -> Result<Chat> {
+    request.normalize();
+    request.validate()?;
     Ok(self.runtime.create_group(caller, request).await?)
   }
 
@@ -143,20 +151,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   pub async fn delete_group(&self, caller: &Identity, id: &str) -> Result<()> {
     let group: ThreadId = id.parse().map_err(Error::UnknownId)?;
     Ok(self.runtime.delete_group(caller, &group).await?)
-  }
-}
-
-impl<R: Runtime<Host = PostgresHost> + Clone> Engine<R> {
-  /// Runs the bot runtime's workers and its relay of event signals to this process's followers, until `stop` is cancelled. A run cut
-  /// short by the stop is taken over by a worker once its lease expires.
-  pub fn start(&self, stop: CancellationToken) -> JoinHandle<()> {
-    let runtime = self.runtime.clone();
-    tokio::spawn(async move {
-      tokio::select! {
-        () = stop.cancelled() => {}
-        () = runtime.work() => {}
-      }
-    })
   }
 }
 

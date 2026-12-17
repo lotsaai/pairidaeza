@@ -4,22 +4,28 @@ use bot_runtime::{BotId, Credential, ModelConnection, RoutineId, ThreadId};
 use bot_runtime_rig::RigRuntime;
 use bot_runtime_testsupport::{Member, Recorded, Workbench};
 use deadpool_postgres::Pool;
+use email_kit::transport::lettre::LettreTransport;
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::{SearchIndex, TextAnalyzer};
 use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
 use pairidaezad_storage::{keyring_store, listener, postgres_pool};
 use protocol::{
-  BotDefinition, CreateBot, MessageBlock, ModelChoicePatch, ModelRole, ModelRolePatch, SaveModelCredential, SendMessage, TextBlock, User,
+  BotDefinition, CreateBot, CredentialPath, MessageBlock, ModelChoicePatch, ModelRole, ModelRolePatch, SaveModelCredential, SendMessage,
+  TextBlock, User,
 };
+use reqwest::Client;
 use secrecy::ExposeSecret;
 use secret_vault_value::SecretValue;
 use test_context::AsyncTestContext;
 use url::Url;
 use uuid::Uuid;
 
-use crate::{Engine, Identity, host::PostgresHost};
+use crate::{Admins, Engine, Identity, Mail, Settings, UserInfo, host::PostgresHost};
 
 const CONNECTION: &str = "019b0a00-0000-7000-8000-000000000301";
+
+/// An identity provider address nothing answers at.
+pub(crate) const UNREACHABLE_ISSUER: &str = "http://127.0.0.1:1";
 
 const MASTER_KEY: &str = "master-key";
 
@@ -38,6 +44,26 @@ pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
 pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
   let analyzer = TextAnalyzer::new().expect("dictionaries");
   SearchIndex::new(cipher.clone(), Arc::new(analyzer))
+}
+
+/// The mail the test environment sends: the SMTP server and sender `mise.toml` names.
+pub(crate) fn test_mail() -> Mail {
+  let url = env::var("PAIRIDAEZA_EMAIL__SMTP_URL").expect("test SMTP URL");
+  let from = env::var("PAIRIDAEZA_EMAIL__FROM").expect("test sender");
+  Mail::new(
+    Arc::new(LettreTransport::from_url(&url).expect("test SMTP transport")),
+    from.parse().expect("test sender address"),
+  )
+}
+
+/// The settings the tests run with: no admins, a web app at an address nothing serves, and an identity provider nothing answers at.
+pub(crate) fn test_settings() -> Settings {
+  Settings {
+    admins: Admins::default(),
+    web_url: "http://web.test".to_owned(),
+    computer_settings_enabled: false,
+    userinfo: UserInfo::new(Client::new(), UNREACHABLE_ISSUER.to_owned()),
+  }
 }
 
 pub(crate) struct Database {
@@ -80,7 +106,15 @@ impl AsyncTestContext for Database {
     Self {
       admin,
       name,
-      engine: Engine::new(pool.clone(), cipher, index.clone(), listener, RigRuntime::new),
+      engine: Engine::new(
+        pool.clone(),
+        cipher,
+        index.clone(),
+        listener,
+        test_mail(),
+        test_settings(),
+        RigRuntime::new,
+      ),
       index,
       url: database_url.into(),
       pool,
@@ -204,9 +238,17 @@ pub(crate) async fn say(database: &Database, person: &Person, thread_id: &str, t
 }
 
 impl Database {
-  pub(crate) fn engine_with(&self, cipher: ContentCipher) -> Engine<RigRuntime<PostgresHost>> {
+  pub(crate) fn engine_with(&self, cipher: ContentCipher, settings: Settings) -> Engine<RigRuntime<PostgresHost>> {
     let listener = listener(&self.url).expect("listener");
-    Engine::new(self.pool.clone(), cipher, self.index.clone(), listener, RigRuntime::new)
+    Engine::new(
+      self.pool.clone(),
+      cipher,
+      self.index.clone(),
+      listener,
+      test_mail(),
+      settings,
+      RigRuntime::new,
+    )
   }
 
   async fn set_model(&self, identity: &Identity, model: &ModelConnection) {
@@ -219,7 +261,7 @@ impl Database {
     .expect("connection");
     self
       .engine
-      .save_connection(identity, CONNECTION, connection)
+      .save_connection(identity, &CredentialPath { id: CONNECTION.into() }, connection)
       .await
       .expect("save connection");
     let main = ModelRolePatch {

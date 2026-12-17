@@ -94,6 +94,95 @@ impl<'a> GetProfileBuilder<'a, (&'a str, &'a str)> {
     GetProfile { issuer, subject }
   }
 }
+pub struct GetDisplayNameRow {
+  pub display_name: Option<String>,
+}
+impl GetDisplayNameRow {
+  pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
+    Ok(Self {
+      display_name: row.try_get(0)?,
+    })
+  }
+}
+pub struct GetDisplayName<'a> {
+  issuer: &'a str,
+  subject: &'a str,
+}
+impl<'a> GetDisplayName<'a> {
+  pub const QUERY: &'static str = r"SELECT display_name FROM users
+WHERE issuer = $1 AND subject = $2";
+  pub fn query_str(&self) -> &str {
+    Self::QUERY
+  }
+}
+impl<'a> GetDisplayName<'a> {
+  pub async fn query_one(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<GetDisplayNameRow, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_one(&stmt, &self.as_params()).await?;
+    GetDisplayNameRow::from_row(&row)
+  }
+  pub async fn query_opt(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<Option<GetDisplayNameRow>, deadpool_postgres::tokio_postgres::Error> {
+    let stmt = self.prepare(client).await?;
+    let row = client.query_opt(&stmt, &self.as_params()).await?;
+    match row {
+      Some(row) => Ok(Some(GetDisplayNameRow::from_row(&row)?)),
+      None => Ok(None),
+    }
+  }
+  pub async fn prepare(
+    &self,
+    client: &impl deadpool_postgres::GenericClient,
+  ) -> Result<deadpool_postgres::tokio_postgres::Statement, deadpool_postgres::tokio_postgres::Error> {
+    client.prepare_cached(self.query_str()).await
+  }
+  pub fn as_params(&self) -> [&(dyn ToSql + Sync); 2] {
+    [&self.issuer, &self.subject]
+  }
+}
+impl<'a> GetDisplayName<'a> {
+  pub const fn builder() -> GetDisplayNameBuilder<'a, ((), ())> {
+    GetDisplayNameBuilder {
+      fields: ((), ()),
+      _phantom: std::marker::PhantomData,
+    }
+  }
+}
+pub struct GetDisplayNameBuilder<'a, Fields = ((), ())> {
+  fields: Fields,
+  _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Subject> GetDisplayNameBuilder<'a, ((), Subject)> {
+  pub fn issuer(self, issuer: &'a str) -> GetDisplayNameBuilder<'a, (&'a str, Subject)> {
+    let ((), subject) = self.fields;
+    let _phantom = self._phantom;
+    GetDisplayNameBuilder {
+      fields: (issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a, Issuer> GetDisplayNameBuilder<'a, (Issuer, ())> {
+  pub fn subject(self, subject: &'a str) -> GetDisplayNameBuilder<'a, (Issuer, &'a str)> {
+    let (issuer, ()) = self.fields;
+    let _phantom = self._phantom;
+    GetDisplayNameBuilder {
+      fields: (issuer, subject),
+      _phantom,
+    }
+  }
+}
+impl<'a> GetDisplayNameBuilder<'a, (&'a str, &'a str)> {
+  pub fn build(self) -> GetDisplayName<'a> {
+    let (issuer, subject) = self.fields;
+    GetDisplayName { issuer, subject }
+  }
+}
 pub struct SetDisplayNameRow {
   pub name: String,
   pub email: String,
@@ -17031,10 +17120,16 @@ impl<'a> CountOtherInvitationsBuilder<'a, (uuid::Uuid, &'a str)> {
 }
 pub struct UpsertOrganizationInvitationRow {
   pub id: uuid::Uuid,
+  pub organization_name: String,
+  pub inviter_name: String,
 }
 impl UpsertOrganizationInvitationRow {
   pub fn from_row(row: &deadpool_postgres::tokio_postgres::Row) -> Result<Self, deadpool_postgres::tokio_postgres::Error> {
-    Ok(Self { id: row.try_get(0)? })
+    Ok(Self {
+      id: row.try_get(0)?,
+      organization_name: row.try_get(1)?,
+      inviter_name: row.try_get(2)?,
+    })
   }
 }
 pub struct UpsertOrganizationInvitation<'a> {
@@ -17047,12 +17142,16 @@ pub struct UpsertOrganizationInvitation<'a> {
   expires_at: &'a jiff::Timestamp,
 }
 impl<'a> UpsertOrganizationInvitation<'a> {
-  pub const QUERY: &'static str = r"INSERT INTO organization_invitations (id, organization_id, email, inviter_id, token_hash, token, expires_at)
-VALUES ($1, $2, $3, $4, $5::bytea,
-  $6::bytea, $7::timestamptz)
-ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, inviter_id = EXCLUDED.inviter_id, token_hash = EXCLUDED.token_hash,
-  token = EXCLUDED.token, expires_at = EXCLUDED.expires_at, created_at = now()
-RETURNING id";
+  pub const QUERY: &'static str = r"WITH saved AS (
+  INSERT INTO organization_invitations (id, organization_id, email, inviter_id, token_hash, token, expires_at)
+  VALUES ($1, $2, $3, $4, $5::bytea,
+    $6::bytea, $7::timestamptz)
+  ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, inviter_id = EXCLUDED.inviter_id, token_hash = EXCLUDED.token_hash,
+    token = EXCLUDED.token, expires_at = EXCLUDED.expires_at, created_at = now()
+  RETURNING id, organization_id, inviter_id
+)
+SELECT saved.id, o.name AS organization_name, COALESCE(s.display_name, s.name)::text AS inviter_name
+FROM saved JOIN organizations o ON o.id = saved.organization_id JOIN users s ON s.id = saved.inviter_id";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }

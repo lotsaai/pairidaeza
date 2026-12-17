@@ -1,19 +1,20 @@
 use base64::{Engine as _, prelude::BASE64_URL_SAFE_NO_PAD};
-use deadpool_postgres::Pool;
+use deadpool_postgres::{GenericClient, Pool};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use pairidaezad_storage::{
-  DeleteApiKey, DeleteMcpClient, DeleteTrustedSite, DeleteUserDevice, GetPreferences, GetPreferencesRow, GetProfile, InsertApiKey,
-  InsertExportToken, InsertTrustedSite, InsertUserDevice, ListApiKeys, ListMcpClients, ListTrustedSites, ListUserDevices, LockDeviceOwner,
-  SetDisplayName, TakeExportToken, UpdatePreferences,
+  DeleteApiKey, DeleteMcpClient, DeleteTrustedSite, DeleteUserDevice, GetDisplayName, GetPreferences, GetPreferencesRow, GetProfile,
+  InsertApiKey, InsertExportToken, InsertTrustedSite, InsertUserDevice, ListApiKeys, ListMcpClients, ListTrustedSites, ListUserDevices,
+  LockDeviceOwner, SetDisplayName, TakeExportToken, UpdatePreferences,
 };
 use protocol::{
   ApiKey, CreateApiKey, CreatedApiKey, DEVICE_LIMIT, DevicePlatform, ExportToken, McpClient, PairDevice, PairedDevice, Preferences,
-  PreferencesPatch, Profile, RenameProfile, UserDevice, UserDeviceList, UserPhone,
+  PreferencesPatch, Profile, RenameProfile, TrustedSite, User, UserDevice, UserDeviceList, UserPhone,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{Error, Identity, Result, ids::Named};
 
@@ -51,6 +52,25 @@ impl Accounts {
     Self { pool }
   }
 
+  /// `user` as the identity provider tells who they are, with the name the caller chose, when they chose one, in place of the
+  /// provider's, read on `client`.
+  ///
+  /// # Errors
+  /// Returns a database error.
+  pub(crate) async fn named(&self, client: &impl GenericClient, caller: &Identity, mut user: User) -> Result<User> {
+    let chosen = GetDisplayName::builder()
+      .issuer(&caller.issuer)
+      .subject(&caller.subject)
+      .build()
+      .query_opt(client)
+      .await?
+      .and_then(|row| row.display_name);
+    if let Some(name) = chosen {
+      user.name = name;
+    }
+    Ok(user)
+  }
+
   /// The caller's name and email.
   ///
   /// # Errors
@@ -73,8 +93,10 @@ impl Accounts {
   /// Gives the caller the name `request` holds, in place of their identity provider's.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, or a database error.
-  pub async fn rename(&self, caller: &Identity, request: &RenameProfile) -> Result<Profile> {
+  /// Returns an invalid request, not found when the caller has no user record, or a database error.
+  pub async fn rename(&self, caller: &Identity, mut request: RenameProfile) -> Result<Profile> {
+    request.normalize();
+    request.validate()?;
     let client = self.pool.get().await?;
     let row = SetDisplayName::builder()
       .display_name(Some(&request.name))
@@ -95,12 +117,16 @@ impl Accounts {
   /// # Errors
   /// Returns not found when the caller has no user record, or a database error.
   pub async fn preferences(&self, caller: &Identity) -> Result<Preferences> {
-    let client = self.pool.get().await?;
+    self.preferences_in(&self.pool.get().await?, caller).await
+  }
+
+  /// The caller's preferences, read on `client`.
+  pub(crate) async fn preferences_in(&self, client: &impl GenericClient, caller: &Identity) -> Result<Preferences> {
     let row = GetPreferences::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_opt(&client)
+      .query_opt(client)
       .await?
       .ok_or(Error::NotFound)?;
     Self::preferences_of(row)
@@ -109,9 +135,10 @@ impl Accounts {
   /// Changes the preferences `patch` holds and answers them all.
   ///
   /// # Errors
-  /// Returns an unknown-time-zone error for a zone this server cannot convert dates into, not found when the caller has no user
-  /// record, or a database error.
+  /// Returns an invalid request, an unknown-time-zone error for a zone this server cannot convert dates into, not found when the
+  /// caller has no user record, or a database error.
   pub async fn update_preferences(&self, caller: &Identity, patch: &PreferencesPatch) -> Result<Preferences> {
+    patch.validate()?;
     if let Some(zone) = &patch.timezone {
       TimeZone::get(zone).map_err(|source| Error::UnknownTimeZone {
         zone: zone.clone(),
@@ -207,14 +234,16 @@ impl Accounts {
     )
   }
 
-  /// Trusts `site` for the caller; trusting it again changes nothing. Answers the sites trusted after.
+  /// Trusts the caller's `site`; trusting it again changes nothing. Answers the sites trusted after.
   ///
   /// # Errors
-  /// Returns a database error.
-  pub async fn trust_site(&self, caller: &Identity, site: &str) -> Result<Vec<String>> {
+  /// Returns an invalid request, or a database error.
+  pub async fn trust_site(&self, caller: &Identity, mut site: TrustedSite) -> Result<Vec<String>> {
+    site.normalize();
+    site.validate()?;
     let client = self.pool.get().await?;
     InsertTrustedSite::builder()
-      .site(site)
+      .site(&site.site)
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
@@ -227,13 +256,15 @@ impl Accounts {
   /// Stops trusting `site`.
   ///
   /// # Errors
-  /// Returns not found when the caller does not trust it, or a database error.
-  pub async fn distrust_site(&self, caller: &Identity, site: &str) -> Result<()> {
+  /// Returns an invalid request, not found when the caller does not trust it, or a database error.
+  pub async fn distrust_site(&self, caller: &Identity, mut site: TrustedSite) -> Result<()> {
+    site.normalize();
+    site.validate()?;
     let client = self.pool.get().await?;
     let deleted = DeleteTrustedSite::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
-      .site(site)
+      .site(&site.site)
       .build()
       .query_many(&client)
       .await?;
@@ -268,8 +299,10 @@ impl Accounts {
   /// Makes the caller a new API key named as `request` asks: the answer is the only place the key appears, as only its hash is kept.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, a randomness error, or a database error.
-  pub async fn create_api_key(&self, caller: &Identity, request: &CreateApiKey) -> Result<CreatedApiKey> {
+  /// Returns an invalid request, not found when the caller has no user record, a randomness error, or a database error.
+  pub async fn create_api_key(&self, caller: &Identity, mut request: CreateApiKey) -> Result<CreatedApiKey> {
+    request.normalize();
+    request.validate()?;
     let key = format!("{API_KEY_PREFIX}{}", random_secret()?);
     let start: String = key.chars().take(API_KEY_START_CHARS).collect();
     let id = Uuid::now_v7();
@@ -288,7 +321,7 @@ impl Accounts {
     Ok(CreatedApiKey {
       listed: ApiKey {
         id: id.to_string(),
-        name: request.name.clone(),
+        name: request.name,
         start,
         last_used_at: None,
         created_at: row.created_at.to_string(),
@@ -357,9 +390,10 @@ impl Accounts {
   /// hash is kept.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, a device limit error when they already paired as many devices of its kind
-  /// as a person may, a randomness error, or a database error.
+  /// Returns an invalid request, not found when the caller has no user record, a device limit error when they already paired as many
+  /// devices of its kind as a person may, a randomness error, or a database error.
   pub async fn pair_device(&self, caller: &Identity, request: &PairDevice) -> Result<PairedDevice> {
+    request.validate()?;
     let token = random_secret()?;
     let id = Uuid::now_v7();
     let mut client = self.pool.get().await?;

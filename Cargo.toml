@@ -37,6 +37,7 @@ croner = { version = "5.0.2", default-features = false, features = ["std", "jiff
 dashmap = "6"
 deadpool-postgres = "0.14"
 dirs = "7"
+email-kit = "0.10.0"
 eyre = "0.6"
 fantoccini = { version = "0.22.1", default-features = false }
 futures-core = "0.3"

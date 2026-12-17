@@ -12,6 +12,7 @@ use protocol::{
 };
 use serde_json::Value;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
   Error, Identity, Result,
@@ -175,8 +176,11 @@ impl Approvals {
   /// changed, else a new one.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record or is not in the space, or a database or stored-data error.
-  pub async fn save_rule(&self, caller: &Identity, scope: ApprovalsScope<'_>, request: &SaveApprovalRule) -> Result<ApprovalRule> {
+  /// Returns an invalid request, not found when the caller has no user record or is not in the space, or a database or stored-data
+  /// error.
+  pub async fn save_rule(&self, caller: &Identity, scope: ApprovalsScope<'_>, mut request: SaveApprovalRule) -> Result<ApprovalRule> {
+    request.normalize();
+    request.validate()?;
     let effect = spelled(request.effect)?;
     let match_kind = spelled(request.match_kind)?;
     let match_key = approval_rule_key(request.match_kind, &request.match_value);
@@ -358,8 +362,9 @@ impl Approvals {
   /// Sets or removes the caller's spending limit, as `request` holds, and answers the status after it.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, or a database or stored-data error.
+  /// Returns an invalid request, not found when the caller has no user record, or a database or stored-data error.
   pub async fn set_spending_limit(&self, caller: &Identity, request: &SetSpendingLimit) -> Result<SpendingStatus> {
+    request.validate()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let owner = Self::owner(&transaction, caller, ApprovalsScope::Account, true).await?;

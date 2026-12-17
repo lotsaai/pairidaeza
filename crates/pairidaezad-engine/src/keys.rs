@@ -114,7 +114,7 @@ mod tests {
   use super::*;
   use crate::{
     Error, Identity,
-    test_database::{Database, bot, say, sign_in_with_model as sign_in, test_cipher},
+    test_database::{Database, bot, say, sign_in_with_model as sign_in, test_cipher, test_settings},
   };
   use deadpool_postgres::Client;
   use pairidaeza_cipher::{Error as CipherError, KeyringError, sealed_key_id};
@@ -149,7 +149,7 @@ mod tests {
 
   async fn texts(database: &Database, cipher: &ContentCipher, person: &Identity, thread: &str) -> Vec<MessageBlock> {
     database
-      .engine_with(cipher.clone())
+      .engine_with(cipher.clone(), test_settings())
       .page(person, thread, MessagesQuery::default())
       .await
       .expect("page")

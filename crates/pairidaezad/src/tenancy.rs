@@ -8,10 +8,9 @@ use axum_extra::{
   headers::{Authorization, authorization::Bearer},
 };
 use pairidaezad_engine::Identity;
-use protocol::{Create, Organization, Rename, Space, User};
+use protocol::{Create, Organization, Rename, Space};
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -26,28 +25,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(rename_space, delete_space))
 }
 
-impl Api {
-  pub(crate) async fn organizations(&self, claims: &AccessClaims, profile: &User) -> Result<Vec<Organization>> {
-    let identity = Identity::from(claims.clone());
-    let user_id = self.engine.sign_in(&identity, profile).await?;
-    Ok(self.engine.tenancy.organizations(user_id).await?)
-  }
-}
-
-fn create_request(request: StdResult<Json<Create>, JsonRejection>) -> Result<Create> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(request)
-}
-
-fn rename_request(request: StdResult<Json<Rename>, JsonRejection>) -> Result<Rename> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(request)
-}
-
 #[utoipa::path(get, path = "/orgs", operation_id = "listOrganizations", tag = "Organizations",
   security(("bearer" = [])),
   responses((status = 200, body = [Organization]), (status = 401, body = String), (status = 500, body = String), (status = 502, body = String)))]
@@ -56,8 +33,7 @@ async fn organizations(
   Claims { claims, .. }: Claims<AccessClaims>,
   TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
 ) -> Result<Json<Vec<Organization>>> {
-  let profile = api.user(&claims, bearer.token()).await?;
-  Ok(Json(api.organizations(&claims, &profile).await?))
+  Ok(Json(api.engine.organizations(&Identity::from(claims), bearer.token()).await?))
 }
 
 #[utoipa::path(post, path = "/orgs", operation_id = "createOrganization", tag = "Organizations",
@@ -68,7 +44,7 @@ async fn create_organization(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Organization>)> {
-  let request = create_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   let organization = api.engine.create_organization(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(organization)))
 }
@@ -82,7 +58,7 @@ async fn rename_organization(
   Path(org): Path<String>,
   request: StdResult<Json<Rename>, JsonRejection>,
 ) -> Result<Json<Organization>> {
-  let request = rename_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   let organization = api
     .engine
     .tenancy
@@ -112,7 +88,7 @@ async fn create_space(
   Path(org): Path<String>,
   request: StdResult<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Space>)> {
-  let request = create_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   let space = api.engine.tenancy.create_space(&Identity::from(claims), &org, request).await?;
   Ok((StatusCode::CREATED, Json(space)))
 }
@@ -127,7 +103,7 @@ async fn rename_space(
   Path((org, space)): Path<(String, String)>,
   request: StdResult<Json<Rename>, JsonRejection>,
 ) -> Result<Json<Space>> {
-  let request = rename_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   let space = api
     .engine
     .tenancy

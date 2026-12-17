@@ -2,7 +2,7 @@
 
 #MISE description="Run the Rust tests for this project"
 #MISE depends=["build:debug", "secrets:prepare"]
-#MISE daemons=["postgres"]
+#MISE daemons=["postgres", "mailpit"]
 #MISE dir="{{config_root}}"
 
 set -euo pipefail

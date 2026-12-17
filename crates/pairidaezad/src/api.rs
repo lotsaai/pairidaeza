@@ -1,15 +1,14 @@
 use crate::{
   Decoder, account, approvals, auth, bots, computers, credentials, memory, messages, mock_api::MockDocuments, organizations, routines,
-  runs, search, sign_ins::SignIns, spaces, tenancy, threads, usage, vault, voice, workspace,
+  runs, search, spaces, tenancy, threads, usage, vault, voice, workspace,
 };
 use axum::{Extension, Json, Router, extract::FromRef, routing::get};
 use bot_runtime_rig::RigRuntime;
-use pairidaezad_engine::{Admins, Engine as HostedEngine, Identity, PostgresHost};
+use pairidaezad_engine::{Engine as HostedEngine, Identity, PostgresHost};
 use serde::Deserialize;
 use std::sync::Arc;
 #[cfg(test)]
-pub(crate) use testing::{test_cipher, test_index};
-use tokio_util::sync::CancellationToken;
+pub(crate) use testing::{test_cipher, test_index, test_mail, test_settings};
 use utoipa::{
   OpenApi as _,
   openapi::{
@@ -40,15 +39,8 @@ impl From<AccessClaims> for Identity {
 #[derive(Clone)]
 pub(crate) struct Api {
   pub(crate) decoder: Decoder<AccessClaims>,
-  pub(crate) http: reqwest::Client,
-  pub(crate) userinfo: String,
   pub(crate) documents: MockDocuments,
   pub(crate) engine: Engine,
-  pub(crate) admins: Admins,
-  pub(crate) computer_settings_enabled: bool,
-  pub(crate) web_url: String,
-  pub(crate) sign_ins: SignIns,
-  pub(crate) stop: CancellationToken,
 }
 
 impl FromRef<Api> for Decoder<AccessClaims> {
@@ -118,12 +110,15 @@ async fn openapi(Extension(document): Extension<Arc<OpenApi>>) -> Json<OpenApi> 
 
 #[cfg(test)]
 mod testing {
+  use crate::{EmailSettings, EmailTransportKind};
   use pairidaeza_cipher::ContentCipher;
   use pairidaeza_search::{SearchIndex, TextAnalyzer};
   use pairidaeza_secrets::{Keys, MasterKeyVersion, SymmetricKeyFormat, memory_secrets};
+  use pairidaezad_engine::{Admins, Mail, Settings, UserInfo};
   use pairidaezad_storage::keyring_store;
+  use reqwest::Client;
   use secret_vault_value::SecretValue;
-  use std::{num::NonZeroU32, sync::Arc};
+  use std::{env, num::NonZeroU32, sync::Arc};
 
   pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
     let secrets = memory_secrets([("master-key".to_owned(), SecretValue::from(format!("{}=", "A".repeat(43))))]);
@@ -140,6 +135,29 @@ mod testing {
   pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
     SearchIndex::new(cipher.clone(), Arc::new(TextAnalyzer::new().unwrap()))
   }
+
+  /// The mail the development and test environment sends: the SMTP server and sender `mise.toml` names.
+  pub(crate) fn test_mail() -> Mail {
+    EmailSettings {
+      transport: EmailTransportKind::Smtp,
+      smtp_url: Some(env::var("PAIRIDAEZA_EMAIL__SMTP_URL").unwrap().into()),
+      resend_api_key: None,
+      from: env::var("PAIRIDAEZA_EMAIL__FROM").unwrap(),
+    }
+    .mail()
+    .unwrap()
+  }
+
+  /// The settings the route tests run with: `admins`, a web app at an address nothing serves, and an identity provider nothing
+  /// answers at, as no route test reaches the identity provider.
+  pub(crate) fn test_settings(admins: Admins) -> Settings {
+    Settings {
+      admins,
+      web_url: "http://web.test".to_owned(),
+      computer_settings_enabled: false,
+      userinfo: UserInfo::new(Client::new(), "http://127.0.0.1:1".to_owned()),
+    }
+  }
 }
 
 #[cfg(test)]
@@ -151,6 +169,7 @@ mod tests {
   };
   use deadpool_postgres::{Manager, Pool};
   use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+  use pairidaezad_engine::Admins;
   use pairidaezad_storage::listener;
   use tokio_postgres::NoTls;
   use tower::ServiceExt;
@@ -164,21 +183,16 @@ mod tests {
       .unwrap();
     Api {
       decoder: Arc::new(crate::LocalDecoder::new(vec![DecodingKey::from_secret(b"isolated-api-key")], validation).unwrap()),
-      http: reqwest::Client::new(),
-      userinfo: "http://127.0.0.1:1/userinfo".into(),
       documents: MockDocuments::new().unwrap(),
       engine: Engine::new(
         pool,
         cipher.clone(),
         test_index(&cipher),
         listener("host=127.0.0.1 dbname=unused sslmode=disable").unwrap(),
+        test_mail(),
+        test_settings(Admins::default()),
         RigRuntime::new,
       ),
-      admins: Admins::default(),
-      computer_settings_enabled: false,
-      web_url: "http://web.test".to_owned(),
-      sign_ins: SignIns::default(),
-      stop: CancellationToken::new(),
     }
     .router()
   }

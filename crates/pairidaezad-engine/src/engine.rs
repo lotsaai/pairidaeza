@@ -1,27 +1,31 @@
-use bot_runtime::{Bot, BotId, Host, PendingSignIn, ProviderAccess, Runtime, Session, SignIn, SpaceId, Work};
+use bot_runtime::{Bot, BotId, Host, ProviderAccess, Runtime, Session, SpaceId, Work};
 use deadpool_postgres::{Pool, Transaction};
 use futures_util::FutureExt;
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::SearchIndex;
 use pairidaezad_storage::Listener;
 use protocol::{
-  AddOrganizationModel, BotDefinition, Create, CreateBot, DeploymentModelOption, DeploymentModelProvider, DeploymentModelSettings,
-  DeploymentModelUpdate, JoinedOrganization, ListedModel, MediaKind, MediaModels, MediaOption, MediaSelection, MediaView, ModelCatalog,
-  ModelConnectionView, Organization, ProbeModels, ProviderAuth, SaveModelCredential, StartModelSignIn, StoredBot, User,
+  AddOrganizationModel, BotDefinition, ComputerSetup, Create, CreateBot, CredentialPath, DeploymentModelOption, DeploymentModelProvider,
+  DeploymentModelSettings, DeploymentModelUpdate, JoinedOrganization, ListedModel, MediaKind, MediaModels, MediaOption, MediaSelection,
+  MediaView, ModelCatalog, ModelConnectionView, NO_SANDBOX_PROVIDER, Organization, ProbeModels, ProviderAuth, SaveModelCredential,
+  StoredBot, User,
 };
 use reqwest::Client;
 use secrecy::SecretString;
 use serde_json::json;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
-  Accounts, Admins, Approvals, Bots, Credentials, Error, Identity, KeyManagement, Memory, Organizations, Result, Runs, Spaces, Tenancy,
-  Transcripts, Usage, Vault, Voice,
+  Accounts, Approvals, Bots, Credentials, Error, Identity, KeyManagement, Mail, Memory, Organizations, Result, Runs, Settings, Spaces,
+  Tenancy, Transcripts, Usage, UserInfo, Vault, Voice,
   credentials::OPENAI_COMPATIBLE,
   host::{Postgres, PostgresHost, PostgresStore},
   ids::Named,
   models::ModelListings,
   organizations::{AuditEntry, record},
+  sign_ins::SignIns,
   tenancy::DefaultSpace,
 };
 
@@ -61,31 +65,59 @@ pub struct Engine<R> {
   pub(crate) runtime: R,
   pub(crate) host: PostgresHost,
   pub(crate) listings: ModelListings,
+  pub(crate) userinfo: UserInfo,
+  pub(crate) sign_ins: SignIns,
+  pub(crate) stop: CancellationToken,
+  computer_settings_enabled: bool,
 }
 
 impl<R: Runtime<Host = PostgresHost>> Engine<R> {
-  /// The services over the database behind `pool`, sealing content with `cipher`, indexing messages with `index` and hearing of new
-  /// events through `listener`, and the bot runtime `runtime` builds over them, without accessing any of them.
-  pub fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex, listener: Listener, runtime: impl FnOnce(PostgresHost) -> R) -> Self {
-    let host = PostgresHost::new(Postgres::new(pool.clone(), cipher.clone(), index.clone()), listener);
+  /// The services over the database behind `pool`, sealing content with `cipher`, indexing messages with `index`, hearing of new
+  /// events through `listener`, sending email through `mail`, and run as the deployment's `settings` say, and the bot runtime
+  /// `runtime` builds over them, without accessing any of them.
+  pub fn new(
+    pool: Pool,
+    cipher: ContentCipher,
+    index: SearchIndex,
+    listener: Listener,
+    mail: Mail,
+    settings: Settings,
+    runtime: impl FnOnce(PostgresHost) -> R,
+  ) -> Self {
+    let credentials = Credentials::new(pool.clone(), cipher.clone(), settings.admins);
+    let data = Postgres::new(pool.clone(), cipher.clone(), index.clone(), credentials.clone());
+    let host = PostgresHost::new(data.clone(), listener);
     Self {
       tenancy: Tenancy::new(pool.clone()),
       bots: Bots::new(pool.clone()),
-      transcripts: Transcripts::new(pool.clone(), cipher.clone(), index),
-      credentials: Credentials::new(pool.clone(), cipher.clone()),
+      transcripts: Transcripts::new(data, pool.clone(), cipher.clone(), index),
+      credentials,
       keys: KeyManagement::new(pool.clone(), cipher.clone()),
       accounts: Accounts::new(pool.clone()),
       approvals: Approvals::new(pool.clone()),
       vault: Vault::new(pool.clone(), cipher.clone()),
       memory: Memory::new(pool.clone(), cipher.clone()),
       voice: Voice::new(pool.clone(), cipher.clone(), Client::new()),
-      organizations: Organizations::new(pool.clone(), cipher.clone()),
-      spaces: Spaces::new(pool.clone()),
+      organizations: Organizations::new(pool.clone(), cipher.clone(), mail, settings.web_url.clone()),
+      spaces: Spaces::new(pool.clone(), settings.web_url),
       usage: Usage::new(pool.clone()),
       runs: Runs::new(pool, cipher),
       runtime: runtime(host.clone()),
       host,
       listings: ModelListings::default(),
+      userinfo: settings.userinfo,
+      sign_ins: SignIns::default(),
+      stop: CancellationToken::new(),
+      computer_settings_enabled: settings.computer_settings_enabled,
+    }
+  }
+
+  /// Whether this deployment runs computers for bots, and whether people see its computer settings. No sandbox provider runs
+  /// computers here.
+  pub fn computer_setup(&self) -> ComputerSetup {
+    ComputerSetup {
+      sandbox_provider: NO_SANDBOX_PROVIDER.to_owned(),
+      computer_settings_enabled: self.computer_settings_enabled,
     }
   }
 
@@ -99,23 +131,36 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   pub async fn sign_in(&self, identity: &Identity, profile: &User) -> Result<Uuid> {
     let mut session = self.host.session().await?;
     let mut work = session.begin().await?;
+    let user_id = self.record_sign_in(&mut work, identity, profile).await?;
+    work.commit().await?;
+    Ok(user_id)
+  }
+
+  /// [`Self::sign_in`] inside the unit of work `work`.
+  pub(crate) async fn record_sign_in(
+    &self,
+    work: &mut PostgresStore<Transaction<'_>>,
+    identity: &Identity,
+    profile: &User,
+  ) -> Result<Uuid> {
     let user_id = self.tenancy.upsert_user(work.client(), identity, profile).await?;
     if let Some(space) = self
       .tenancy
       .found_personal_organization(work.client(), user_id, &profile.name)
       .await?
     {
-      self.seed_default_space(&mut work, &space, user_id).await?;
+      self.seed_default_space(work, &space, user_id).await?;
     }
-    work.commit().await?;
     Ok(user_id)
   }
 
   /// Create an organization the caller owns, with its default space and that space's default bot.
   ///
   /// # Errors
-  /// Returns a missing user, database or serialization error.
-  pub async fn create_organization(&self, identity: &Identity, request: Create) -> Result<Organization> {
+  /// Returns an invalid request, a missing user, database or serialization error.
+  pub async fn create_organization(&self, identity: &Identity, mut request: Create) -> Result<Organization> {
+    request.normalize();
+    request.validate()?;
     let mut session = self.host.session().await?;
     let user_id = self.tenancy.user_id(session.client(), identity).await?;
     let mut work = session.begin().await?;
@@ -170,26 +215,32 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     })
   }
 
-  /// Store the caller's model connection `id`, refusing a provider the bot runtime does not serve.
+  /// Store the caller's model connection `path.id`, refusing a provider the bot runtime does not serve.
   ///
   /// # Errors
-  /// Returns an unsupported-provider error, a missing-key error for a new connection without a key, or the errors of saving.
-  pub async fn save_connection(&self, caller: &Identity, id: &str, request: SaveModelCredential) -> Result<()> {
+  /// Returns an invalid request, an unsupported-provider error, a missing-key error for a new connection without a key, or the
+  /// errors of saving.
+  pub async fn save_connection(&self, caller: &Identity, path: &CredentialPath, mut request: SaveModelCredential) -> Result<()> {
+    path.validate()?;
+    request.normalize();
+    request.validate()?;
     if !self.runtime.serves(&request.provider) {
       return Err(Error::UnsupportedProvider {
         provider: request.provider,
       });
     }
-    self.credentials.save(caller, id, request).await
+    self.credentials.save(caller, &path.id, request).await
   }
 
-  /// The models the provider of the caller's connection `id` lists with its key, each with what the runtime's catalog knows of it.
+  /// The models the provider of the caller's connection `path.id` lists with its key, each with what the runtime's catalog knows of
+  /// it.
   ///
   /// # Errors
-  /// Returns not found for a connection that is not the caller's, an unsupported-provider error, a listing error when the provider
-  /// does not list them, or the errors of opening the connection.
-  pub async fn connection_models(&self, caller: &Identity, id: &str) -> Result<Vec<ListedModel>> {
-    let access = self.credentials.access(caller, id).await?;
+  /// Returns an invalid request, not found for a connection that is not the caller's, an unsupported-provider error, a listing error
+  /// when the provider does not list them, or the errors of opening the connection.
+  pub async fn connection_models(&self, caller: &Identity, path: &CredentialPath) -> Result<Vec<ListedModel>> {
+    path.validate()?;
+    let access = self.credentials.access(caller, &path.id).await?;
     Ok(self.runtime.models(&access).await?)
   }
 
@@ -211,9 +262,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// of the caller's connection named, else none.
   ///
   /// # Errors
-  /// Returns not found for a named connection that is not the caller's, a no-key error for a signed-in one, an unsupported provider
-  /// for one the runtime does not serve, or a listing error when the provider does not list them.
+  /// Returns an invalid request, not found for a named connection that is not the caller's, a no-key error for a signed-in one, an
+  /// unsupported provider for one the runtime does not serve, or a listing error when the provider does not list them.
   pub async fn probe_models(&self, caller: &Identity, probe: ProbeModels) -> Result<Vec<ListedModel>> {
+    probe.validate()?;
     let api_key = match (probe.api_key.filter(|key| !key.trim().is_empty()), &probe.credential_id) {
       (Some(key), _) => SecretString::from(key),
       (None, Some(id)) => self.credentials.access(caller, id).await?.api_key,
@@ -276,8 +328,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// models after.
   ///
   /// # Errors
-  /// Returns an invalid relationship for a model none of the caller's connections makes, or the errors of reading and saving.
+  /// Returns an invalid request, an invalid relationship for a model none of the caller's connections makes, or the errors of
+  /// reading and saving.
   pub async fn save_media(&self, caller: &Identity, kind: MediaKind, selection: MediaSelection) -> Result<MediaModels> {
+    selection.validate()?;
     let current = self.media_models(caller).await?;
     let offered = match kind {
       MediaKind::Image => &current.image,
@@ -297,8 +351,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Share a connection with an organization's members, refusing a provider the bot runtime does not serve.
   ///
   /// # Errors
-  /// Returns an unsupported-provider error, or the errors of [`Credentials::add_organization_model`].
-  pub async fn add_organization_model(&self, caller: &Identity, organization_id: &str, request: AddOrganizationModel) -> Result<()> {
+  /// Returns an invalid request, an unsupported-provider error, or the errors of [`Credentials::add_organization_model`].
+  pub async fn add_organization_model(&self, caller: &Identity, organization_id: &str, mut request: AddOrganizationModel) -> Result<()> {
+    request.normalize();
+    request.validate()?;
     if !self.runtime.serves(&request.provider) {
       return Err(Error::UnsupportedProvider {
         provider: request.provider,
@@ -336,8 +392,8 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   ///
   /// # Errors
   /// Returns forbidden for a caller who is not an admin, or a database error.
-  pub async fn deployment_model(&self, caller: &Identity, admins: &Admins) -> Result<DeploymentModelSettings> {
-    let saved = self.credentials.admin_deployment_choice(caller, admins).await?;
+  pub async fn deployment_model(&self, caller: &Identity) -> Result<DeploymentModelSettings> {
+    let saved = self.credentials.admin_deployment_choice(caller).await?;
     let providers = self.deployment_providers();
     let active = saved
       .as_ref()
@@ -353,16 +409,13 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Sets the model members without their own run on, with the key that pays for it, or removes it with a null provider. Runs read it when they start. Answers the settings after.
   ///
   /// # Errors
-  /// Returns forbidden for a caller who is not an admin, an unsupported-provider error for a provider not offered, an invalid
-  /// relationship for a model it does not run, a missing-key error, or the errors of saving.
-  pub async fn update_deployment_model(
-    &self,
-    caller: &Identity,
-    admins: &Admins,
-    update: DeploymentModelUpdate,
-  ) -> Result<DeploymentModelSettings> {
+  /// Returns an invalid request, forbidden for a caller who is not an admin, an unsupported-provider error for a provider not
+  /// offered, an invalid relationship for a model it does not run, a missing-key error, or the errors of saving.
+  pub async fn update_deployment_model(&self, caller: &Identity, mut update: DeploymentModelUpdate) -> Result<DeploymentModelSettings> {
+    update.normalize();
+    update.validate()?;
     match update.provider {
-      None => self.credentials.clear_deployment_model(caller, admins).await?,
+      None => self.credentials.clear_deployment_model(caller).await?,
       Some(provider) => {
         let offered = self.deployment_providers();
         let Some(entry) = offered.iter().find(|entry| entry.id == provider) else {
@@ -374,30 +427,11 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
         }
         self
           .credentials
-          .save_deployment_model(caller, admins, &provider, &model_id, update.api_key.map(SecretString::from))
+          .save_deployment_model(caller, &provider, &model_id, update.api_key.map(SecretString::from))
           .await?;
       }
     }
-    self.deployment_model(caller, admins).await
-  }
-
-  /// Starts signing a person in as `start` asks: answers the device code and where to enter it, with the rest of the sign-in, which
-  /// [`Credentials::save_sign_in`] stores once it ends; or the provider's page, with what [`Self::finish_sign_in`] needs.
-  ///
-  /// # Errors
-  /// Returns a sign-in error when the provider gives no code.
-  pub async fn start_sign_in(&self, start: &StartModelSignIn) -> Result<SignIn> {
-    Ok(self.runtime.sign_in(start.provider, start.mode()).await?)
-  }
-
-  /// Finishes the caller's browser sign-in `pending` with the value they `pasted`, and stores it as the connection `start` names.
-  ///
-  /// # Errors
-  /// Returns a no-code or another-state error for a value the person must paste again, a sign-in error when the provider refused,
-  /// or the errors of saving.
-  pub async fn finish_sign_in(&self, caller: &Identity, start: &StartModelSignIn, pending: &PendingSignIn, pasted: &str) -> Result<()> {
-    let credential = self.runtime.finish_sign_in(pending, pasted).await?;
-    self.credentials.save_sign_in(caller, start, credential).await
+    self.deployment_model(caller).await
   }
 
   pub(crate) async fn insert_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {

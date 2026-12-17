@@ -10,11 +10,13 @@ use pairidaezad_storage::{
   TakeMemoryDownloadToken, UpdateMemoryDocument, UpsertMemoryProvider,
 };
 use protocol::{
-  ConnectMemoryProvider, ExportToken, MEMORY_SETTING_MAX, MemoryConfig, MemoryDocument, MemoryFieldKind, MemoryProvider, MemoryScope,
-  MemorySettingsField, SaveMemoryDocument, UpdateMemoryProvider, memory_document_deletable,
+  ConnectMemoryProvider, ExportQuery, ExportToken, MEMORY_SETTING_MAX, MemoryConfig, MemoryDocument, MemoryFieldKind, MemoryProvider,
+  MemoryScope, MemorySettingsField, SaveMemoryDocument, UpdateMemoryProvider, memory_document_deletable,
 };
+use serde::Deserialize;
 use serde_json::{from_value, to_value};
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
   Error, Identity, Result,
@@ -31,6 +33,18 @@ type SealedContent = JsonEncoded<String>;
 type SealedCredentials = JsonEncoded<BTreeMap<String, String>>;
 
 const PAGE: i64 = 500;
+
+/// A shared memory document to import: the bot whose space holds it, where it goes, and its text.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RememberedDocument {
+  /// The bot whose space's shared memory holds the document.
+  pub bot: String,
+  /// Where in that memory it goes.
+  pub path: String,
+  /// Its text.
+  pub content: String,
+}
 
 /// Which copy of the caller's memory provider a call reads or writes.
 #[derive(Clone, Copy, Debug)]
@@ -338,9 +352,10 @@ impl Memory {
   /// Saves the text of one of the space's shared memory documents, unless it was saved since the revision the caller edited.
   ///
   /// # Errors
-  /// Returns not found when the caller is not in the space or the space has no such document, a conflict when it was saved since the
-  /// revision given, or a database or cipher error.
+  /// Returns an invalid request, not found when the caller is not in the space or the space has no such document, a conflict when it
+  /// was saved since the revision given, or a database or cipher error.
   pub async fn save_document(&self, caller: &Identity, space: &str, id: &str, request: SaveMemoryDocument) -> Result<MemoryDocument> {
+    request.validate()?;
     let id: Uuid = id.named()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
@@ -403,19 +418,28 @@ impl Memory {
     Ok(())
   }
 
-  /// Writes `content` at `path` in the shared memory of the space of the bot `bot`, as the bot's memory tool does: a new document, or
-  /// the next revision of the one there.
+  /// Writes each of `documents` in the shared memory of its bot's space, as the bot's memory tool does: a new document, or the next
+  /// revision of the one there. All are written, or none.
   ///
   /// # Errors
-  /// Returns not found when there is no such bot, or a database or cipher error.
-  pub async fn remember(&self, bot: &str, path: &str, content: &str) -> Result<()> {
-    let bot: Uuid = bot.named()?;
+  /// Returns not found when a bot does not exist, or a database or cipher error.
+  pub async fn import(&self, documents: &[RememberedDocument]) -> Result<()> {
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
+    for document in documents {
+      self.remember(&transaction, document).await?;
+    }
+    transaction.commit().await?;
+    Ok(())
+  }
+
+  async fn remember(&self, transaction: &impl GenericClient, document: &RememberedDocument) -> Result<()> {
+    let bot: Uuid = document.bot.named()?;
+    let (path, content) = (&document.path, &document.content);
     let space = GetMemoryBotSpace::builder()
       .id(bot)
       .build()
-      .query_opt(&transaction)
+      .query_opt(transaction)
       .await?
       .ok_or(Error::NotFound)?;
     let (space_id, organization_id) = (space.space_id, space.organization_id);
@@ -423,7 +447,7 @@ impl Memory {
       .space_id(space_id)
       .path(path)
       .build()
-      .query_opt(&transaction)
+      .query_opt(transaction)
       .await?;
     let id = existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id);
     let sealed = self
@@ -439,7 +463,7 @@ impl Memory {
           .content(&sealed)
           .id(id)
           .build()
-          .query_one(&transaction)
+          .query_one(transaction)
           .await?;
       }
       None => {
@@ -450,11 +474,10 @@ impl Memory {
           .path(path)
           .content(&sealed)
           .build()
-          .query_one(&transaction)
+          .query_one(transaction)
           .await?;
       }
     }
-    transaction.commit().await?;
     Ok(())
   }
 
@@ -492,12 +515,13 @@ impl Memory {
   /// still belongs to its space.
   ///
   /// # Errors
-  /// Returns not found for a token that expired, was used or was never made, or whose person left the space, or a database or cipher
-  /// error.
-  pub async fn download(&self, token: &str) -> Result<(String, String)> {
+  /// Returns an invalid request, not found for a token that expired, was used or was never made, or whose person left the space, or
+  /// a database or cipher error.
+  pub async fn download(&self, query: &ExportQuery) -> Result<(String, String)> {
+    query.validate()?;
     let client = self.pool.get().await?;
     let row = TakeMemoryDownloadToken::builder()
-      .token_hash(&digest(token))
+      .token_hash(&digest(&query.token))
       .build()
       .query_opt(&client)
       .await?
@@ -598,9 +622,10 @@ impl Memory {
   /// Connects `request`'s provider in the copy `copy` names, replacing the connection it had.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record or is not in the space, a refusal for settings the provider does not take, or
-  /// a database or cipher error.
+  /// Returns an invalid request, not found when the caller has no user record or is not in the space, a refusal for settings the
+  /// provider does not take, or a database or cipher error.
   pub async fn connect(&self, caller: &Identity, copy: MemoryCopy<'_>, request: ConnectMemoryProvider) -> Result<MemoryConfig> {
+    request.validate()?;
     let described = provider(&request.provider)?;
     let (settings, credentials) = checked(&described, &request.settings, &request.credentials, None)?;
     let mut client = self.pool.get().await?;
@@ -624,9 +649,10 @@ impl Memory {
   /// they go are unchanged.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, is not in the space or has nothing connected, a refusal for settings the
-  /// provider does not take, or a database, cipher or stored-data error.
+  /// Returns an invalid request, not found when the caller has no user record, is not in the space or has nothing connected, a
+  /// refusal for settings the provider does not take, or a database, cipher or stored-data error.
   pub async fn update(&self, caller: &Identity, copy: MemoryCopy<'_>, request: UpdateMemoryProvider) -> Result<MemoryConfig> {
+    request.validate()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let owner = Self::owner(&transaction, caller, copy).await?;
@@ -785,10 +811,56 @@ impl Memory {
 mod tests {
   use std::collections::BTreeMap;
 
-  use super::{checked, connection_label, keeps_secrets, memory_providers, provider};
+  use test_context::test_context;
+
+  use super::{RememberedDocument, checked, connection_label, keeps_secrets, memory_providers, provider};
+  use crate::{
+    Error,
+    test_database::{Database, bot, sign_in},
+  };
 
   fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+  }
+
+  fn document(bot: &str, path: &str) -> RememberedDocument {
+    RememberedDocument {
+      bot: bot.to_owned(),
+      path: path.to_owned(),
+      content: format!("# {path}\n"),
+    }
+  }
+
+  #[test_context(Database)]
+  #[tokio::test]
+  async fn an_import_with_one_document_that_fails_stores_none_of_them(database: &mut Database) {
+    let ada = sign_in(database, "ada").await;
+    let known = bot(database, &ada, &ada.space_id, "Archivist").await;
+    let client = database.pool.get().await.expect("connection");
+    let count = "SELECT count(*) FROM memory_documents";
+    let before: i64 = client.query_one(count, &[]).await.expect("count").get(0);
+
+    let imported = database
+      .engine
+      .memory
+      .import(&[
+        document(&known, "FIRST.md"),
+        document("019b0a00-0000-7000-8000-0000000009ff", "MISSING.md"),
+        document(&known, "LAST.md"),
+      ])
+      .await;
+    let after: i64 = client.query_one(count, &[]).await.expect("count").get(0);
+    database
+      .engine
+      .memory
+      .import(&[document(&known, "FIRST.md")])
+      .await
+      .expect("an import of known bots");
+    let stored: i64 = client.query_one(count, &[]).await.expect("count").get(0);
+
+    assert!(matches!(imported, Err(Error::NotFound)), "{imported:?}");
+    assert_eq!(after, before, "the document before the failing one was not kept");
+    assert_eq!(stored, before + 1);
   }
 
   #[test]

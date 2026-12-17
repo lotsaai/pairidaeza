@@ -13,7 +13,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -48,13 +47,6 @@ struct SpacePath {
 struct SpaceRulePath {
   id: String,
   rule: String,
-}
-
-fn rule_request(request: StdResult<Json<SaveApprovalRule>, JsonRejection>) -> Result<SaveApprovalRule> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(request)
 }
 
 #[utoipa::path(get, path = "/approvals/tools", operation_id = "approvalTools", tag = "Approvals", security(("bearer" = [])),
@@ -110,12 +102,12 @@ async fn save_rule(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<SaveApprovalRule>, JsonRejection>,
 ) -> Result<Json<ApprovalRule>> {
-  let request = rule_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   Ok(Json(
     api
       .engine
       .approvals
-      .save_rule(&Identity::from(claims), ApprovalsScope::Account, &request)
+      .save_rule(&Identity::from(claims), ApprovalsScope::Account, request)
       .await?,
   ))
 }
@@ -231,12 +223,12 @@ async fn save_space_rule(
   Path(path): Path<SpacePath>,
   request: StdResult<Json<SaveApprovalRule>, JsonRejection>,
 ) -> Result<Json<ApprovalRule>> {
-  let request = rule_request(request)?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   Ok(Json(
     api
       .engine
       .approvals
-      .save_rule(&Identity::from(claims), ApprovalsScope::Space(&path.id), &request)
+      .save_rule(&Identity::from(claims), ApprovalsScope::Space(&path.id), request)
       .await?,
   ))
 }
@@ -275,7 +267,6 @@ async fn set_spending(
   request: StdResult<Json<SetSpendingLimit>, JsonRejection>,
 ) -> Result<Json<SpendingStatus>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(
     api.engine.approvals.set_spending_limit(&Identity::from(claims), &request).await?,
   ))

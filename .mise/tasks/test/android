@@ -2,7 +2,7 @@
 
 #MISE description="Run UI tests on android against the real API"
 #MISE depends=["build:debug", "secrets:prepare"]
-#MISE daemons=["postgres", "webdriver", "android-emulator"]
+#MISE daemons=["postgres", "mailpit", "webdriver", "android-emulator"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD", "OLLAMA_API_KEY"]
 #MISE env={ADB_SERVER_SOCKET="tcp:127.0.0.1:17813"}
 #MISE dir="{{config_root}}"

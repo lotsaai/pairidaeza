@@ -29,12 +29,16 @@ SELECT count(*)::bigint AS open FROM organization_invitations
 WHERE organization_id = sqlc.arg(organization_id) AND expires_at > now() AND email <> sqlc.arg(email);
 
 -- name: UpsertOrganizationInvitation :one
-INSERT INTO organization_invitations (id, organization_id, email, inviter_id, token_hash, token, expires_at)
-VALUES (sqlc.arg(id), sqlc.arg(organization_id), sqlc.arg(email), sqlc.arg(inviter_id), sqlc.arg(token_hash)::bytea,
-  sqlc.arg(token)::bytea, sqlc.arg(expires_at)::timestamptz)
-ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, inviter_id = EXCLUDED.inviter_id, token_hash = EXCLUDED.token_hash,
-  token = EXCLUDED.token, expires_at = EXCLUDED.expires_at, created_at = now()
-RETURNING id;
+WITH saved AS (
+  INSERT INTO organization_invitations (id, organization_id, email, inviter_id, token_hash, token, expires_at)
+  VALUES (sqlc.arg(id), sqlc.arg(organization_id), sqlc.arg(email), sqlc.arg(inviter_id), sqlc.arg(token_hash)::bytea,
+    sqlc.arg(token)::bytea, sqlc.arg(expires_at)::timestamptz)
+  ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, inviter_id = EXCLUDED.inviter_id, token_hash = EXCLUDED.token_hash,
+    token = EXCLUDED.token, expires_at = EXCLUDED.expires_at, created_at = now()
+  RETURNING id, organization_id, inviter_id
+)
+SELECT saved.id, o.name AS organization_name, COALESCE(s.display_name, s.name)::text AS inviter_name
+FROM saved JOIN organizations o ON o.id = saved.organization_id JOIN users s ON s.id = saved.inviter_id;
 
 -- name: DeleteOrganizationInvitation :many
 DELETE FROM organization_invitations

@@ -11,13 +11,14 @@ use pairidaezad_storage::{
   SaveVoicePreference, UpdateVoiceConnection,
 };
 use protocol::{
-  ConnectVoice, SetSpeechModel, SetVoice, SpaceVoice, VOICE_KEY_MIN, VoiceCatalogEntry, VoiceCredential, VoiceInfo, VoiceModelConnection,
-  VoiceModelInfo, VoiceStatus,
+  ConnectVoice, SetSpeechModel, SetVoice, SpaceVoice, SpeakVoice, VOICE_KEY_MIN, VoiceCatalogEntry, VoiceCredential, VoiceInfo,
+  VoiceModelConnection, VoiceModelInfo, VoiceStatus,
 };
 use reqwest::Client;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use validator::Validate;
 
 pub use self::providers::Clip;
 use self::{
@@ -481,9 +482,10 @@ impl Voice {
   /// Makes `voice`'s provider the one the copy speaks with, with that voice.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record or is not in the space, a not-connected error when there is no connection
-  /// to pick from, or a database error.
+  /// Returns an invalid request, not found when the caller has no user record or is not in the space, a not-connected error when
+  /// there is no connection to pick from, or a database error.
   pub async fn set_voice(&self, caller: &Identity, copy: VoiceCopy<'_>, voice: &SetVoice) -> Result<VoiceStatus> {
+    voice.validate()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let owner = Self::owner(&transaction, caller, copy, true).await?;
@@ -733,8 +735,8 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// key is checked with the provider first, and a voice is picked from its list when none is kept.
   ///
   /// # Errors
-  /// Returns an unknown-provider or setup error for a form the provider does not take, the provider's refusal of the key, not found when
-  /// the caller is not in the space, or a database or cipher error.
+  /// Returns an invalid request, an unknown-provider or setup error for a form the provider does not take, the provider's refusal of
+  /// the key, not found when the caller is not in the space, or a database or cipher error.
   pub async fn connect_voice(
     &self,
     caller: &Identity,
@@ -742,6 +744,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     provider: &str,
     request: ConnectVoice,
   ) -> Result<VoiceCredential> {
+    request.validate()?;
     let provider = Provider::of(provider)?;
     let previous = if provider == Provider::SelfHosted {
       match self.voice.load(caller, VoiceCopy::Account, Some(provider.id())).await {
@@ -866,8 +869,8 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// only pick a replacement voice, so a listing that fails does not block the save.
   ///
   /// # Errors
-  /// Returns an unknown-provider or no-speech-model error, a setup error for a malformed id, a not-connected error, not found when the
-  /// caller is not in the space, or a database or cipher error.
+  /// Returns an invalid request, an unknown-provider or no-speech-model error, a setup error for a malformed id, a not-connected
+  /// error, not found when the caller is not in the space, or a database or cipher error.
   pub async fn set_speech_model(
     &self,
     caller: &Identity,
@@ -875,6 +878,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     provider: &str,
     request: &SetSpeechModel,
   ) -> Result<VoiceCredential> {
+    request.validate()?;
     let provider = Provider::of(provider)?;
     if !provider.speech_model() {
       return Err(Error::NoSpeechModel);
@@ -897,13 +901,14 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .await
   }
 
-  /// Speaks `text` with the voice the copy speaks with.
+  /// Speaks `request.text` with the voice the copy speaks with.
   ///
   /// # Errors
-  /// Returns a setup error for nothing to speak, a not-configured error when no provider or voice is chosen, the provider's failure, not
-  /// found when the caller is not in the space, or a database or cipher error.
-  pub async fn speak(&self, caller: &Identity, copy: VoiceCopy<'_>, text: &str) -> Result<Clip> {
-    let text = text.trim();
+  /// Returns an invalid request, a setup error for nothing to speak, a not-configured error when no provider or voice is chosen, the
+  /// provider's failure, not found when the caller is not in the space, or a database or cipher error.
+  pub async fn speak(&self, caller: &Identity, copy: VoiceCopy<'_>, request: &SpeakVoice) -> Result<Clip> {
+    request.validate()?;
+    let text = request.text.trim();
     if text.is_empty() {
       return Err(Error::VoiceSetup {
         message: "Nothing to speak.".to_owned(),

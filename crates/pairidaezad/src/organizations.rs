@@ -19,7 +19,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -68,9 +67,8 @@ struct TokenPath {
   token: String,
 }
 
-fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
+fn body<T>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(request)
 }
 
@@ -84,35 +82,24 @@ async fn members(
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<OrgPath>,
 ) -> Result<Json<OrganizationMembers>> {
-  Ok(Json(
-    api
-      .engine
-      .organizations
-      .members(&Identity::from(claims), &path.org, &api.web_url)
-      .await?,
-  ))
+  Ok(Json(api.engine.organizations.members(&Identity::from(claims), &path.org).await?))
 }
 
 #[utoipa::path(post, path = "/orgs/{org}/invitations", operation_id = "inviteToOrganization", tag = "Organizations",
   params(OrgPath), security(("bearer" = [])), request_body = InviteMember,
-  description = "Invites an address as a member for seven days and answers the link that accepts it: no email is sent. Inviting \
-    an address again replaces its invitation, whose link stops working.",
+  description = "Invites an address as a member for seven days, emails it the link that accepts it and answers the link. Inviting \
+    an address again replaces its invitation, whose link stops working. When the email is not sent the invitation stays, and its \
+    link copies from the member list.",
   responses((status = 201, body = InvitationLink), (status = 400, body = String), (status = 401, body = String), (status = 403),
-    (status = 404), (status = 409, body = String)))]
+    (status = 404), (status = 409, body = String), (status = 502, body = String)))]
 async fn invite(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
   Path(path): Path<OrgPath>,
   request: StdResult<Json<InviteMember>, JsonRejection>,
 ) -> Result<(StatusCode, Json<InvitationLink>)> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.email = request.email.trim().to_owned();
-  request.validate()?;
-  let link = api
-    .engine
-    .organizations
-    .invite(&Identity::from(claims), &path.org, &request.email, &api.web_url)
-    .await?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  let link = api.engine.organizations.invite(&Identity::from(claims), &path.org, request).await?;
   Ok((StatusCode::CREATED, Json(link)))
 }
 
@@ -188,7 +175,7 @@ async fn add_domain(
     api
       .engine
       .organizations
-      .add_domain(&Identity::from(claims), &path.org, &request.domain)
+      .add_domain(&Identity::from(claims), &path.org, &request)
       .await?,
   ))
 }
@@ -250,7 +237,6 @@ async fn audit_events(
   query: StdResult<Query<AuditQuery>, QueryRejection>,
 ) -> Result<Json<AuditEventPage>> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
   Ok(Json(
     api
       .engine
@@ -285,8 +271,7 @@ async fn audit_export_token(
   responses((status = 200, content_type = "application/x-ndjson", body = String), (status = 400, body = String), (status = 404)))]
 async fn audit_export(State(api): State<Api>, query: StdResult<Query<ExportQuery>, QueryRejection>) -> Result<impl IntoResponse> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
-  let lines = api.engine.organizations.export_audit_log(&query.token).await?;
+  let lines = api.engine.organizations.export_audit_log(&query).await?;
   let day = Timestamp::now().strftime("%Y-%m-%d");
   Ok((
     [

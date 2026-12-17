@@ -38,11 +38,16 @@ impl Bots {
   /// # Errors
   /// Returns a database or stored-data error.
   pub async fn list(&self, caller: &Identity) -> Result<Vec<StoredBot>> {
+    self.list_in(&self.pool.get().await?, caller).await
+  }
+
+  /// The bots of every space the caller belongs to, read on `client`.
+  pub(crate) async fn list_in(&self, client: &impl GenericClient, caller: &Identity) -> Result<Vec<StoredBot>> {
     let rows = ListBots::builder()
       .issuer(&caller.issuer)
       .subject(&caller.subject)
       .build()
-      .query_many(&self.pool.get().await?)
+      .query_many(client)
       .await?;
     rows.into_iter().map(|row| Ok(stored_bot!(row))).collect()
   }

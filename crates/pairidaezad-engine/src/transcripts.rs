@@ -21,14 +21,9 @@ pub struct Transcripts {
 }
 
 impl Transcripts {
-  /// Transcripts over the database behind `pool`, sealing messages with `cipher` and indexing them with `index`, without accessing
-  /// any of them.
-  pub fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex) -> Self {
-    Self {
-      data: Postgres::new(pool.clone(), cipher.clone(), index.clone()),
-      pool,
-      cipher,
-      index,
-    }
+  /// Transcripts over the database behind `pool` through `data`, sealing messages with `cipher` and indexing them with `index`,
+  /// without accessing any of them.
+  pub(crate) fn new(data: Postgres, pool: Pool, cipher: ContentCipher, index: SearchIndex) -> Self {
+    Self { data, pool, cipher, index }
   }
 }

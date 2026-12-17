@@ -3,6 +3,10 @@
 SELECT COALESCE(display_name, name)::text AS name, email FROM users
 WHERE issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject);
 
+-- name: GetDisplayName :one
+SELECT display_name FROM users
+WHERE issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject);
+
 -- name: SetDisplayName :one
 UPDATE users SET display_name = sqlc.arg(display_name), updated_at = now()
 WHERE issuer = sqlc.arg(issuer) AND subject = sqlc.arg(subject)

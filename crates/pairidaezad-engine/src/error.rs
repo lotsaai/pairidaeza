@@ -1,17 +1,63 @@
 use std::io::Error as IoError;
 
 use bot_runtime::Error as RuntimeError;
+use email_kit::{
+  message::{MailboxParseError, MessageValidationError},
+  transport::TransportError,
+};
 use getrandom::Error as RandomError;
 use jiff::Error as TimeError;
+use openidconnect::UserInfoError;
 use protocol::{Organization, Routine, Space, StoredBot, ThinkingLevel};
 use reqwest::Error as HttpError;
 use serde_json::Error as JsonError;
+use tokio_postgres::error::SqlState;
 use uuid::{Error as UuidError, Uuid};
+use validator::ValidationErrors;
 use zip::result::ZipError;
 
 /// Application operation failure.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+  /// A request breaks a rule its contract declares: a blank or too long field, a malformed identifier.
+  #[error("invalid request")]
+  Invalid(#[from] ValidationErrors),
+  /// The identity provider no longer accepts the access token: revoked, or replaced by a refresh.
+  #[error("the identity provider rejected the access token")]
+  RejectedToken,
+  /// The identity provider's discovery document could not be fetched or read from its issuer.
+  #[error("the identity provider's discovery at {issuer} failed")]
+  Discovery {
+    /// The issuer asked.
+    issuer: String,
+    /// The request's failure.
+    #[source]
+    source: HttpError,
+  },
+  /// The identity provider's discovery document names another issuer than the configured one.
+  #[error("the identity provider's discovery names another issuer than {issuer}")]
+  IssuerMismatch {
+    /// The configured issuer.
+    issuer: String,
+  },
+  /// The identity provider's discovery document names no UserInfo endpoint.
+  #[error("the identity provider at {issuer} has no UserInfo endpoint")]
+  MissingUserInfo {
+    /// The configured issuer.
+    issuer: String,
+  },
+  /// The identity provider's UserInfo endpoint could not be asked.
+  #[error("the identity provider's UserInfo request failed")]
+  UserInfoRequest(#[source] HttpError),
+  /// The identity provider's UserInfo answer is invalid, or belongs to another subject.
+  #[error("the identity provider's UserInfo answer is invalid")]
+  UserInfo(#[source] UserInfoError<HttpError>),
+  /// The identity provider's profile lacks a claim a user needs.
+  #[error("the identity provider's profile is missing {claim}")]
+  MissingProfile {
+    /// The claim.
+    claim: &'static str,
+  },
   /// Invalid space or parent relationship.
   #[error("invalid space or parent")]
   InvalidRelationship,
@@ -81,6 +127,27 @@ pub enum Error {
   /// The invitation was sent to another address than the caller's; the answer never names it.
   #[error("Sign in with the email address this invitation was sent to")]
   InvitationEmail,
+  /// An address email is sent to does not parse.
+  #[error("{email:?} is not an address email can be sent to")]
+  EmailRecipient {
+    /// The address.
+    email: String,
+    /// The parse failure.
+    #[source]
+    source: MailboxParseError,
+  },
+  /// An email could not be put together from its parts.
+  #[error("the email could not be put together")]
+  EmailMessage(#[source] MessageValidationError),
+  /// The transport did not take an email.
+  #[error("the email to {email} was not sent")]
+  EmailSend {
+    /// The recipient.
+    email: String,
+    /// The transport's failure.
+    #[source]
+    source: Box<TransportError>,
+  },
   /// An address outside the organization's allowed domains; the invitee never learns which those are.
   #[error("{}", if *.invitee { "Your email domain is not allowed to join this organization" } else { "Only email addresses on this organization's allowed domains can be invited" })]
   DomainNotAllowed {
@@ -372,6 +439,13 @@ pub enum Error {
 
 /// Application operation result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl Error {
+  /// PostgreSQL refused the unit of work because another transaction changed what its snapshot read: running it again can succeed.
+  pub(crate) fn is_serialization_failure(&self) -> bool {
+    matches!(self, Self::Postgres(error) if error.code() == Some(&SqlState::T_R_SERIALIZATION_FAILURE))
+  }
+}
 
 fn thinking_levels(levels: &[ThinkingLevel]) -> String {
   levels

@@ -255,7 +255,7 @@ impl Transcripts {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::test_database::{Database, Person, bot, say, share, sign_in_with_model as sign_in, test_cipher, uuid};
+  use crate::test_database::{Database, Person, bot, say, share, sign_in_with_model as sign_in, test_cipher, test_settings, uuid};
   use deadpool_postgres::Client;
   use pairidaeza_cipher::Error as CipherError;
   use protocol::{MessageAuthor, MessagePage, MessagesQuery, ReplyPreview, SendMessage, TextBlock, ThreadMessage};
@@ -563,7 +563,7 @@ mod tests {
     let first = send_text(database, &ada, &thread, "first").await.id;
     let second = send_text(database, &ada, &thread, "second").await.id;
 
-    let restarted = database.engine_with(test_cipher(&database.url).await);
+    let restarted = database.engine_with(test_cipher(&database.url).await, test_settings());
     let page = restarted
       .page(&ada.identity, &thread, MessagesQuery::default())
       .await

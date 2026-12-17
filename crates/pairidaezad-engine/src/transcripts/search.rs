@@ -1,6 +1,7 @@
 use pairidaezad_storage::{GetUserId, ListSpaces};
 use protocol::{SEARCH_HITS_MAX, SearchHit, SearchQuery, SearchResults};
 use uuid::Uuid;
+use validator::Validate;
 
 use super::Transcripts;
 use crate::{Error, Identity, Result, host::Spoken, ids::Named};
@@ -10,8 +11,10 @@ impl Transcripts {
   /// first: at most the query's limit, or 25. Only the newest 500 messages that match are ranked.
   ///
   /// # Errors
-  /// Returns not found for a space the caller is not a member of, or a database, decryption or analysis error.
-  pub async fn search(&self, caller: &Identity, space_id: &str, query: SearchQuery) -> Result<SearchResults> {
+  /// Returns an invalid request, not found for a space the caller is not a member of, or a database, decryption or analysis error.
+  pub async fn search(&self, caller: &Identity, space_id: &str, mut query: SearchQuery) -> Result<SearchResults> {
+    query.normalize();
+    query.validate()?;
     let space_id: Uuid = space_id.named()?;
     let client = self.pool.get().await?;
     let user = GetUserId::builder()

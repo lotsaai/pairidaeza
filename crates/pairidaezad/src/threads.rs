@@ -7,7 +7,6 @@ use pairidaezad_engine::Identity;
 use protocol::{Chat, ChatOrder, ChatState, CreateGroup, CreateSection, JoinGroup, RenameSection, Section};
 use std::result::Result as StdResult;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -27,10 +26,9 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(rename_section, delete_section))
 }
 
-pub(crate) fn valid<T: Validate>(request: StdResult<Json<T>, JsonRejection>, normalize: fn(&mut T)) -> Result<T> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  normalize(&mut request);
-  request.validate()?;
+/// The request a JSON body holds; the engine operation that takes it validates it.
+pub(crate) fn body<T>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   Ok(request)
 }
 
@@ -56,7 +54,7 @@ async fn order_chats(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<ChatOrder>, JsonRejection>,
 ) -> Result<StatusCode> {
-  let request = valid(request, |_| {})?;
+  let request = body(request)?;
   api.engine.transcripts.reorder(&Identity::from(claims), request).await?;
   Ok(StatusCode::NO_CONTENT)
 }
@@ -91,7 +89,7 @@ async fn create_group(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<CreateGroup>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Chat>)> {
-  let request = valid(request, CreateGroup::normalize)?;
+  let request = body(request)?;
   let chat = api.engine.create_group(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(chat)))
 }
@@ -117,7 +115,7 @@ async fn create_section(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<CreateSection>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Section>)> {
-  let request = valid(request, CreateSection::normalize)?;
+  let request = body(request)?;
   let section = api.engine.transcripts.create_section(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(section)))
 }
@@ -131,7 +129,7 @@ async fn rename_section(
   Path(id): Path<String>,
   request: StdResult<Json<RenameSection>, JsonRejection>,
 ) -> Result<Json<Section>> {
-  let request = valid(request, RenameSection::normalize)?;
+  let request = body(request)?;
   Ok(Json(
     api.engine.transcripts.rename_section(&Identity::from(claims), &id, request).await?,
   ))

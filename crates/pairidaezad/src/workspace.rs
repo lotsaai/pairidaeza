@@ -13,8 +13,8 @@ use axum_extra::{
   TypedHeader,
   headers::{Authorization, authorization::Bearer},
 };
-use pairidaezad_engine::Identity;
-use protocol::{Chat, Organization, OrganizationRole, Preferences, Section, StoredBot, User};
+use pairidaezad_engine::{Identity, Workspace};
+use protocol::{Preferences, User};
 use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -30,48 +30,22 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new().routes(routes!(bootstrap)).routes(routes!(patch_document))
 }
 
-struct Durable {
-  user: User,
-  organizations: Vec<Organization>,
-  bots: Vec<StoredBot>,
-  chats: Vec<Chat>,
-  sections: Vec<Section>,
-}
-
-impl Api {
-  async fn durable(&self, claims: &AccessClaims, token: &str) -> Result<Durable> {
-    let mut user = self.user(claims, token).await?;
-    let organizations = self.organizations(claims, &user).await?;
-    let identity = Identity::from(claims.clone());
-    user.name = self.engine.accounts.profile(&identity).await?.name;
-    let bots = self.engine.bots.list(&identity).await?;
-    let chats = self.engine.transcripts.chats(&identity).await?;
-    let sections = self.engine.transcripts.sections(&identity).await?;
-    Ok(Durable {
-      user,
-      organizations,
-      bots,
-      chats,
-      sections,
-    })
-  }
-}
-
-fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
-  let Durable {
+fn overlay(document: &mut MockDocument, workspace: &Workspace) -> Result<()> {
+  let Workspace {
     user,
     organizations,
     bots,
     chats,
     sections,
-  } = durable;
+    ..
+  } = workspace;
   document
     .state
     .insert("account".into(), json!({ "name": user.name, "email": user.email }));
   document.state.insert("bots".into(), serde_json::to_value(bots)?);
   let spaces: Vec<Value> = organizations
     .iter()
-    .flat_map(|organization| &organization.spaces)
+    .flat_map(|managed| &managed.organization.spaces)
     .map(|space| {
       let members: Vec<Value> = space
         .members
@@ -87,11 +61,12 @@ fn overlay(document: &mut MockDocument, durable: &Durable) -> Result<()> {
   document.state.insert("spaces".into(), spaces.into());
   let organizations: Vec<Value> = organizations
     .iter()
-    .map(|organization| {
+    .map(|managed| {
+      let organization = &managed.organization;
       json!({
         "id": organization.id, "name": organization.name, "isPersonal": organization.is_personal,
         "revision": organization.revision, "memberCount": organization.member_count,
-        "canManage": matches!(organization.role, OrganizationRole::Owner | OrganizationRole::Admin), "role": organization.role,
+        "canManage": managed.can_manage, "role": organization.role,
       })
     })
     .collect();
@@ -108,13 +83,15 @@ async fn bootstrap(
   Claims { claims, .. }: Claims<AccessClaims>,
   TypedHeader(bearer): TypedHeader<Authorization<Bearer>>,
 ) -> Result<Json<Bootstrap>> {
-  let durable = api.durable(&claims, bearer.token()).await?;
-  let preferences = api.engine.accounts.preferences(&Identity::from(claims.clone())).await?;
+  let workspace = api.engine.workspace(&Identity::from(claims.clone()), bearer.token()).await?;
   let mut documents = api.documents.snapshot(claims.iss, claims.sub).await;
-  overlay(documents.get_mut("workspace").ok_or(Error::MissingFixture("workspace"))?, &durable)?;
+  overlay(
+    documents.get_mut("workspace").ok_or(Error::MissingFixture("workspace"))?,
+    &workspace,
+  )?;
   Ok(Json(Bootstrap {
-    user: durable.user,
-    preferences,
+    user: workspace.user,
+    preferences: workspace.preferences,
     documents,
   }))
 }
@@ -129,8 +106,8 @@ async fn patch_document(
   Path(namespace): Path<String>,
   Json(patch): Json<MockDocumentPatch>,
 ) -> Result<Response> {
-  let durable = if namespace == "workspace" {
-    Some(api.durable(&claims, bearer.token()).await?)
+  let workspace = if namespace == "workspace" {
+    Some(api.engine.workspace(&Identity::from(claims.clone()), bearer.token()).await?)
   } else {
     None
   };
@@ -143,8 +120,8 @@ async fn patch_document(
     Err((status, Some(document))) => (status, document),
     Err((status, None)) => return Ok(status.into_response()),
   };
-  if let Some(durable) = durable {
-    overlay(&mut document, &durable)?;
+  if let Some(workspace) = workspace {
+    overlay(&mut document, &workspace)?;
   }
   Ok((status, Json(document)).into_response())
 }
@@ -153,7 +130,11 @@ async fn patch_document(
 mod tests {
   use super::*;
   use crate::mock_api::MockDocuments;
-  use protocol::{BotDefinition, ComputerMode, Member, ReplyMode, Space, SpaceRole};
+  use pairidaezad_engine::ManagedOrganization;
+  use protocol::{
+    AppLocale, Appearance, AvatarSet, BotDefinition, Chat, ComputerMode, Member, Organization, OrganizationRole, ReplyMode, Section,
+    SidebarDensity, Space, SpaceRole, StoredBot,
+  };
 
   fn bot(id: &str, name: &str) -> StoredBot {
     StoredBot {
@@ -188,8 +169,8 @@ mod tests {
     }
   }
 
-  fn durable(bots: Vec<StoredBot>, chats: Vec<Chat>, sections: Vec<Section>) -> Durable {
-    Durable {
+  fn workspace(bots: Vec<StoredBot>, chats: Vec<Chat>, sections: Vec<Section>) -> Workspace {
+    Workspace {
       user: User {
         id: "issuer|subject".into(),
         name: "Real user".into(),
@@ -201,28 +182,46 @@ mod tests {
         family_name: None,
         locale: None,
       },
-      organizations: vec![Organization {
-        id: "org-1".into(),
-        name: "Real user".into(),
-        is_personal: true,
-        revision: 2,
-        member_count: 1,
-        role: OrganizationRole::Owner,
-        spaces: vec![Space {
-          id: "space-1".into(),
-          organization_id: "org-1".into(),
-          name: "Personal".into(),
-          is_default: true,
-          revision: 3,
-          role: SpaceRole::Owner,
-          members: vec![Member {
-            id: "user-1".into(),
-            name: "Real user".into(),
-            email: "user@example.com".into(),
-            picture: Some("https://example.com/me.png".into()),
+      preferences: Preferences {
+        appearance: Appearance::System,
+        bot_avatar_set: AvatarSet::Organic,
+        sidebar_density: SidebarDensity::Comfortable,
+        language: AppLocale::En,
+        timezone: None,
+        send_with_enter: true,
+        composer_model_picker: false,
+        stream_replies: true,
+        show_tool_activity: false,
+        load_web_images: false,
+        notification_sounds: false,
+        call_auto_language: false,
+        labs: Vec::new(),
+      },
+      organizations: vec![ManagedOrganization {
+        can_manage: true,
+        organization: Organization {
+          id: "org-1".into(),
+          name: "Real user".into(),
+          is_personal: true,
+          revision: 2,
+          member_count: 1,
+          role: OrganizationRole::Owner,
+          spaces: vec![Space {
+            id: "space-1".into(),
+            organization_id: "org-1".into(),
+            name: "Personal".into(),
+            is_default: true,
+            revision: 3,
             role: SpaceRole::Owner,
+            members: vec![Member {
+              id: "user-1".into(),
+              name: "Real user".into(),
+              email: "user@example.com".into(),
+              picture: Some("https://example.com/me.png".into()),
+              role: SpaceRole::Owner,
+            }],
           }],
-        }],
+        },
       }],
       bots,
       chats,
@@ -260,7 +259,7 @@ mod tests {
       name: "Operations".into(),
     }];
     let bots = vec![bot("chief", "Renamed"), bot("new-bot", "New bot")];
-    overlay(&mut document, &durable(bots, chats, sections)).unwrap();
+    overlay(&mut document, &workspace(bots, chats, sections)).unwrap();
     assert_eq!(document.state["bots"].as_array().unwrap().len(), 2);
     assert_eq!(document.state["account"]["name"], "Real user");
     assert_eq!(
@@ -284,7 +283,7 @@ mod tests {
     );
     assert_eq!(document.state["chats"].as_array().unwrap().len(), 2);
     assert!(!document.state.contains_key("unreadMarkers"));
-    overlay(&mut document, &durable(Vec::new(), Vec::new(), Vec::new())).unwrap();
+    overlay(&mut document, &workspace(Vec::new(), Vec::new(), Vec::new())).unwrap();
     assert!(document.state["bots"].as_array().unwrap().is_empty());
     assert!(document.state["chats"].as_array().unwrap().is_empty());
   }

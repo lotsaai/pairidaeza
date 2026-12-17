@@ -12,16 +12,17 @@ use pairidaezad_storage::{
   SetAllowedDomains, SetOrganizationMemberRole, TakeAuditExportToken, TransferOwnedSpaces, UpsertOrganizationInvitation,
 };
 use protocol::{
-  ALLOWED_DOMAINS_MAX, AUDIT_PAGE_DEFAULT, AUDIT_PAGE_MAX, AllowedDomains, AuditActorType, AuditEvent, AuditEventPage, AuditOutcome,
-  AuditQuery, CreateSharedLogin, ExportToken, InvitationLink, InvitationPreview, MemberRole, OrganizationInvitation, OrganizationMember,
-  OrganizationMembers, OrganizationRole, PENDING_INVITATIONS_MAX, SetSharedLoginAgents, SharedLogin, SharedLoginAgent, SharedLoginSettings,
-  allowed_domain, email_allowed, shared_login_origin,
+  ALLOWED_DOMAINS_MAX, AUDIT_PAGE_DEFAULT, AUDIT_PAGE_MAX, AllowedDomain, AllowedDomains, AuditActorType, AuditEvent, AuditEventPage,
+  AuditOutcome, AuditQuery, CreateSharedLogin, ExportQuery, ExportToken, InvitationLink, InvitationPreview, InviteMember, MemberRole,
+  OrganizationInvitation, OrganizationMember, OrganizationMembers, OrganizationRole, PENDING_INVITATIONS_MAX, SetSharedLoginAgents,
+  SharedLogin, SharedLoginAgent, SharedLoginSettings, allowed_domain, email_allowed, shared_login_origin,
 };
 use serde_json::{Value, json, to_vec};
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
-  Error, Identity, Result,
+  Error, Identity, Mail, Result,
   accounts::{EXPORT_TOKEN_LIFETIME, digest, random_secret},
   ids::Named,
 };
@@ -108,11 +109,20 @@ pub(crate) struct Joined {
 pub struct Organizations {
   pool: Pool,
   cipher: ContentCipher,
+  mail: Mail,
+  web_url: String,
 }
 
 impl Organizations {
-  pub(crate) fn new(pool: Pool, cipher: ContentCipher) -> Self {
-    Self { pool, cipher }
+  /// The organizations behind `pool`, sealing invitation tokens with `cipher`, emailing invitations through `mail` with links that
+  /// open on the web app at `web_url`, without accessing any of them.
+  pub(crate) fn new(pool: Pool, cipher: ContentCipher, mail: Mail, web_url: String) -> Self {
+    Self {
+      pool,
+      cipher,
+      mail,
+      web_url,
+    }
   }
 
   async fn member(client: &impl GenericClient, caller: &Identity, organization_id: Uuid) -> Result<(Uuid, OrganizationRole)> {
@@ -149,12 +159,11 @@ impl Organizations {
     )
   }
 
-  /// Everyone in the organization; for its owner and admins also its open invitations with their links on the web app at
-  /// `join_base`.
+  /// Everyone in the organization; for its owner and admins also its open invitations with their links on the web app.
   ///
   /// # Errors
   /// Returns not found for someone who does not belong to it, or a cipher or database error.
-  pub async fn members(&self, caller: &Identity, organization_id: &str, join_base: &str) -> Result<OrganizationMembers> {
+  pub async fn members(&self, caller: &Identity, organization_id: &str) -> Result<OrganizationMembers> {
     let organization_id: Uuid = organization_id.named()?;
     let client = self.pool.get().await?;
     let (user_id, role) = Self::member(&client, caller, organization_id).await?;
@@ -194,7 +203,7 @@ impl Organizations {
         invitations.push(OrganizationInvitation {
           id: row.id.to_string(),
           email: row.email,
-          url: join_url(join_base, &token.0),
+          url: join_url(&self.web_url, &token.0),
           expires_at: row.expires_at.to_string(),
         });
       }
@@ -213,15 +222,19 @@ impl Organizations {
     })
   }
 
-  /// Invites `email` to the organization as a member; inviting an address again replaces its invitation, whose link stops working.
-  /// Answers the link on the web app at `join_base`: no email is sent.
+  /// Invites `request.email`, trimmed, to the organization as a member and emails it the link that accepts it, on the web app;
+  /// inviting an address again replaces its invitation, whose link stops working. The invitation is kept when its email is not
+  /// sent: its link copies from the member list.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not manage it, an already-member, domain or limit error, or a randomness,
-  /// time, cipher or database error.
-  pub async fn invite(&self, caller: &Identity, organization_id: &str, email: &str, join_base: &str) -> Result<InvitationLink> {
+  /// Returns an invalid request or a recipient error for an address email cannot reach, not found or forbidden for a caller who
+  /// does not manage it, an already-member, domain or limit error, an email error, or a randomness, time, cipher or database error.
+  pub async fn invite(&self, caller: &Identity, organization_id: &str, mut request: InviteMember) -> Result<InvitationLink> {
+    request.email = request.email.trim().to_owned();
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
-    let email = normalized_email(email);
+    let to = Mail::recipient(&request.email)?;
+    let email = normalized_email(&request.email);
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let allowed = Self::lock(&transaction, organization_id).await?;
@@ -255,7 +268,7 @@ impl Organizations {
       .cipher
       .seal(&InvitationRow::new(organization_id, id).token(), &SealedToken::new(token.clone()))
       .await?;
-    UpsertOrganizationInvitation::builder()
+    let saved = UpsertOrganizationInvitation::builder()
       .id(id)
       .organization_id(organization_id)
       .email(&email)
@@ -280,9 +293,15 @@ impl Organizations {
     )
     .await?;
     transaction.commit().await?;
-    Ok(InvitationLink {
-      url: join_url(join_base, &token),
-    })
+    let link = InvitationLink {
+      url: join_url(&self.web_url, &token),
+    };
+    let preview = InvitationPreview {
+      organization_name: saved.organization_name,
+      inviter_name: saved.inviter_name,
+    };
+    self.mail.invitation(to, &preview, &link).await?;
+    Ok(link)
   }
 
   /// Cancels one of the organization's open invitations; one already gone changes nothing.
@@ -480,13 +499,15 @@ impl Organizations {
     Ok(AllowedDomains { allowed_domains: domains })
   }
 
-  /// Limits who may be invited from now on to addresses on `domain` too; adding one twice changes nothing. People who already
-  /// belong stay.
+  /// Limits who may be invited from now on to addresses on `request.domain` too; adding one twice changes nothing. People who
+  /// already belong stay.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not manage it, an invalid domain error, or a database error.
-  pub async fn add_domain(&self, caller: &Identity, organization_id: &str, domain: &str) -> Result<AllowedDomains> {
-    let domain = allowed_domain(domain).ok_or(Error::InvalidDomain { too_many: false })?;
+  /// Returns an invalid request, not found or forbidden for a caller who does not manage it, an invalid domain error, or a database
+  /// error.
+  pub async fn add_domain(&self, caller: &Identity, organization_id: &str, request: &AllowedDomain) -> Result<AllowedDomains> {
+    request.validate()?;
+    let domain = allowed_domain(&request.domain).ok_or(Error::InvalidDomain { too_many: false })?;
     self.change_domains(caller, organization_id, domain, true).await
   }
 
@@ -608,9 +629,10 @@ impl Organizations {
   /// One page of the organization's activity log, newest first, after the event `query.cursor` names.
   ///
   /// # Errors
-  /// Returns not found for someone who does not belong to it, an invalid relationship for a cursor that is no event id, or a
-  /// database error.
+  /// Returns an invalid request, not found for someone who does not belong to it, an invalid relationship for a cursor that is no
+  /// event id, or a database error.
   pub async fn audit_events(&self, caller: &Identity, organization_id: &str, query: &AuditQuery) -> Result<AuditEventPage> {
+    query.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let before: Option<Uuid> = query.cursor.as_deref().map(|cursor| cursor.related()).transpose()?;
     let size = query.limit.unwrap_or(AUDIT_PAGE_DEFAULT).min(AUDIT_PAGE_MAX);
@@ -646,12 +668,13 @@ impl Organizations {
   /// Uses an export token: records the export, then answers the log its person may read as JSON Lines, newest first.
   ///
   /// # Errors
-  /// Returns not found for a token that expired, was used or was never made, or whose person left the organization, or a database
-  /// or serialization error.
-  pub async fn export_audit_log(&self, token: &str) -> Result<Vec<u8>> {
+  /// Returns an invalid request, not found for a token that expired, was used or was never made, or whose person left the
+  /// organization, or a database or serialization error.
+  pub async fn export_audit_log(&self, query: &ExportQuery) -> Result<Vec<u8>> {
+    query.validate()?;
     let client = self.pool.get().await?;
     let row = TakeAuditExportToken::builder()
-      .token_hash(&digest(token))
+      .token_hash(&digest(&query.token))
       .build()
       .query_opt(&client)
       .await?
@@ -760,8 +783,10 @@ impl Organizations {
   /// Adds a shared login for the organization's bots `request.bot_ids`.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not manage it, an origin or agents error, or a database error.
+  /// Returns an invalid request, not found or forbidden for a caller who does not manage it, an origin or agents error, or a
+  /// database error.
   pub async fn create_shared_login(&self, caller: &Identity, organization_id: &str, request: &CreateSharedLogin) -> Result<SharedLogin> {
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let origin = shared_login_origin(&request.origin).ok_or(Error::SharedLoginOrigin)?;
     let name = request.name.trim();
@@ -790,8 +815,8 @@ impl Organizations {
   /// `request.expected_bot_ids` was read.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not manage it, not found for a login not of it, an agents or access
-  /// changed error, or a database error.
+  /// Returns an invalid request, not found or forbidden for a caller who does not manage it, not found for a login not of it, an
+  /// agents or access changed error, or a database error.
   pub async fn set_shared_login_agents(
     &self,
     caller: &Identity,
@@ -799,6 +824,7 @@ impl Organizations {
     id: &str,
     request: &SetSharedLoginAgents,
   ) -> Result<SharedLogin> {
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let id: Uuid = id.named()?;
     let mut client = self.pool.get().await?;

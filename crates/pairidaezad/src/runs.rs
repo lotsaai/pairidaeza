@@ -77,7 +77,7 @@ async fn follow_space(
   Path(id): Path<String>,
 ) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {
   let changes = api.engine.space_events(&Identity::from(claims), &id).await?;
-  let changes = changes.take_until(api.stop.cancelled_owned()).scan((), |(), change| {
+  let changes = changes.take_until(api.engine.stopping().cancelled_owned()).scan((), |(), change| {
     let sent = change
       .inspect_err(|error| tracing::error!(%error, "reading a space's runs failed"))
       .ok()

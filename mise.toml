@@ -59,6 +59,7 @@ oxfmt = "latest"
 oxlint = "latest"
 "cargo:wasm-bindgen-cli" = "latest"
 openbao = "latest"
+mailpit = "latest"
 jq = "latest"
 
 [secrets.fnox]
@@ -85,9 +86,14 @@ env = { BAO_DEV_ROOT_TOKEN_ID = "pairidaeza-dev-root", BAO_ADDR = "http://127.0.
 runtime_args = ["--cap-add=IPC_LOCK"]
 ready_cmd = "{{ runtime }} exec {{ container }} bao status"
 
+# Mailpit receives the email the API sends in development and tests: SMTP on 1025, its web UI and API on 8025, the messages in memory.
+[daemons.mailpit]
+run = "exec mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025"
+ready_port = 8025
+
 [daemons.api]
 task = "dev:api"
-depends = ["postgres", "openbao"]
+depends = ["postgres", "openbao", "mailpit"]
 ready_cmd = 'curl --fail --silent "http://${PAIRIDAEZA_ADDR:-127.0.0.:17810}/healthz"'
 watch = [
   "Cargo.toml",
@@ -168,3 +174,7 @@ LINDERA_CACHE = "{{env.HOME}}/.cache/lindera"
 BAO_ADDR = "http://127.0.0.1:8200"
 BAO_TOKEN = "pairidaeza-dev-root"
 PAIRIDAEZA_SECRETS__PROVIDER = "vault"
+PAIRIDAEZA_EMAIL__TRANSPORT = "smtp"
+PAIRIDAEZA_EMAIL__SMTP_URL = "smtp://127.0.0.1:1025"
+PAIRIDAEZA_EMAIL__FROM = "Pairidaeza <pairidaeza@example.com>"
+PAIRIDAEZA_TEST_MAILPIT_URL = "http://127.0.0.1:8025"

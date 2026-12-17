@@ -18,7 +18,6 @@ mod routines;
 mod runs;
 mod search;
 mod server;
-mod sign_ins;
 mod spaces;
 mod tenancy;
 mod threads;
@@ -31,6 +30,8 @@ pub use axumext::{
   AuthError, BearerTokenExtractor, Claims, CookieTokenExtractor, Decoder, ExtractorConfig, HeaderTokenExtractor, JwtDecoder, JwtError,
   LocalDecoder, RemoteJwksDecoder, RemoteJwksDecoderBuilder, RemoteJwksDecoderConfig, RemoteJwksDecoderConfigBuilder, TokenExtractor,
 };
-pub use config::{Auth, Config, KeySettings, SecretsKind, SecretsSettings, UnknownSecretsKind};
+pub use config::{
+  Auth, Config, EmailSettings, EmailTransportKind, KeySettings, SecretsKind, SecretsSettings, UnknownEmailTransport, UnknownSecretsKind,
+};
 pub use error::{Error, Result};
 pub use server::{Background, application, import_memory, import_transcript, reseal_stored_values, rewrap_data_keys, rotate_data_keys};

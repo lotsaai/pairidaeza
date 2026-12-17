@@ -17,7 +17,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -54,9 +53,8 @@ struct TokenPath {
   token: String,
 }
 
-fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
+fn body<T>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(request)
 }
 
@@ -133,8 +131,8 @@ async fn invite(
   Path(path): Path<SpacePath>,
   request: StdResult<Json<CreateSpaceInvite>, JsonRejection>,
 ) -> Result<(StatusCode, Json<SpaceInviteLink>)> {
-  body(request)?;
-  let link = api.engine.spaces.invite(&Identity::from(claims), &path.id, &api.web_url).await?;
+  let request = body(request)?;
+  let link = api.engine.spaces.invite(&Identity::from(claims), &path.id, &request).await?;
   Ok((StatusCode::CREATED, Json(link)))
 }
 
@@ -252,8 +250,7 @@ async fn bots_export_token(
   responses((status = 200, content_type = "application/zip", body = Vec<u8>), (status = 400, body = String), (status = 404)))]
 async fn bots_export(State(api): State<Api>, query: StdResult<Query<ExportQuery>, QueryRejection>) -> Result<impl IntoResponse> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
-  let zip = api.engine.export_bots(&query.token).await?;
+  let zip = api.engine.export_bots(&query).await?;
   Ok((
     [
       (header::CONTENT_TYPE, "application/zip"),

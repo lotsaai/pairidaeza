@@ -4,6 +4,7 @@ use axum::{
   http::{StatusCode, header::InvalidHeaderValue},
   response::{IntoResponse, Response},
 };
+use email_kit::{message::MailboxParseError, transport::lettre::lettre::transport::smtp::Error as SmtpError};
 use pairidaeza_cipher::Error as CipherError;
 use pairidaeza_search::Error as SearchError;
 use pairidaeza_secrets::Error as SecretsError;
@@ -52,6 +53,26 @@ pub enum Error {
     #[source]
     source: ParseIntError,
   },
+  /// The email transport needs a setting that is not set.
+  #[error("the {transport} email transport needs {setting}")]
+  MissingEmailSetting {
+    /// The selected transport.
+    transport: &'static str,
+    /// The environment variable that holds the setting.
+    setting: &'static str,
+  },
+  /// PAIRIDAEZA_EMAIL__SMTP_URL is not an SMTP connection URL.
+  #[error("PAIRIDAEZA_EMAIL__SMTP_URL is not an SMTP connection URL")]
+  SmtpUrl(#[source] SmtpError),
+  /// PAIRIDAEZA_EMAIL__FROM is not a mailbox.
+  #[error("PAIRIDAEZA_EMAIL__FROM {from:?} is not an email address")]
+  EmailSender {
+    /// The configured sender.
+    from: String,
+    /// The parse failure.
+    #[source]
+    source: MailboxParseError,
+  },
   /// The secrets or key provider could not be built.
   #[error(transparent)]
   Secrets(#[from] SecretsError),
@@ -79,9 +100,6 @@ pub enum Error {
   /// PostgreSQL connection configuration failed.
   #[error(transparent)]
   PostgresConfig(#[from] pairidaezad_storage::Error),
-  /// Request content failed validation.
-  #[error(transparent)]
-  Invalid(#[from] validator::ValidationErrors),
   /// Stored revision cannot be represented by the API.
   #[error("stored bot revision is invalid")]
   InvalidRevision(#[from] std::num::TryFromIntError),
@@ -91,12 +109,9 @@ pub enum Error {
   /// Time arithmetic or parsing failed.
   #[error("time failed")]
   Time(#[from] jiff::Error),
-  /// A provider discovery, JWKS, or profile request failed.
+  /// A provider discovery or JWKS request failed.
   #[error(transparent)]
   Http(#[from] reqwest::Error),
-  /// The provider returned an invalid or mismatched UserInfo response.
-  #[error(transparent)]
-  UserInfo(#[from] openidconnect::UserInfoError<reqwest::Error>),
   /// JWT decoder initialization failed.
   #[error(transparent)]
   Jwt(#[from] crate::JwtError),
@@ -106,18 +121,6 @@ pub enum Error {
   /// Discovery returned a different issuer.
   #[error("the discovered issuer does not match the configured issuer")]
   IssuerMismatch,
-  /// Discovery omitted the profile endpoint.
-  #[error("the provider has no UserInfo endpoint")]
-  MissingUserInfo,
-  /// The profile does not belong to the bearer-token subject.
-  #[error("the UserInfo subject does not match the access token")]
-  SubjectMismatch,
-  /// The provider no longer accepts the bearer token (revoked, or replaced by a refresh).
-  #[error("the provider rejected the access token")]
-  RejectedToken,
-  /// A required profile field was absent.
-  #[error("the provider profile is missing {0}")]
-  MissingProfile(&'static str),
   /// A provider named a voice a response header cannot carry.
   #[error("invalid response header value")]
   Header(#[from] InvalidHeaderValue),
@@ -126,10 +129,22 @@ pub enum Error {
 impl IntoResponse for Error {
   fn into_response(self) -> Response {
     match self {
-      Error::SubjectMismatch | Error::RejectedToken => (StatusCode::UNAUTHORIZED, "Authentication failed").into_response(),
+      Error::Engine(EngineError::RejectedToken) => (StatusCode::UNAUTHORIZED, "Authentication failed").into_response(),
+      Error::Engine(
+        error @ (EngineError::Discovery { .. }
+        | EngineError::IssuerMismatch { .. }
+        | EngineError::MissingUserInfo { .. }
+        | EngineError::UserInfoRequest(_)
+        | EngineError::UserInfo(_)
+        | EngineError::MissingProfile { .. }),
+      ) => {
+        tracing::error!(error = %error, "API request failed");
+        (StatusCode::BAD_GATEWAY, "Authentication failed").into_response()
+      }
       Error::InvalidRequest(_)
       | Error::InvalidQuery(_)
-      | Error::Invalid(_)
+      | Error::Engine(EngineError::EmailRecipient { .. })
+      | Error::Engine(EngineError::Invalid(_))
       | Error::Engine(
         EngineError::InvalidRelationship
         | EngineError::InvalidMessageId(_)
@@ -267,6 +282,14 @@ impl IntoResponse for Error {
         tracing::warn!(error = ?error, "a voice provider's answer cannot be used");
         let message = error.to_string();
         (StatusCode::BAD_GATEWAY, message).into_response()
+      }
+      Error::Engine(error @ (EngineError::EmailMessage(_) | EngineError::EmailSend { .. })) => {
+        tracing::error!(error = ?error, "an email was not sent");
+        (
+          StatusCode::BAD_GATEWAY,
+          "The invitation was made, but its email was not sent. Copy its link to share it.",
+        )
+          .into_response()
       }
       error @ (Error::Engine(_)
       | Error::Postgres(_)

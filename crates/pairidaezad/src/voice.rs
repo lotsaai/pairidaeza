@@ -13,7 +13,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -57,9 +56,8 @@ struct SpaceProviderPath {
   provider: String,
 }
 
-fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
+fn body<T>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(request)
 }
 
@@ -217,7 +215,7 @@ async fn speak(
   request: StdResult<Json<SpeakVoice>, JsonRejection>,
 ) -> Result<impl IntoResponse> {
   let request = body(request)?;
-  clip(api.engine.speak(&Identity::from(claims), VoiceCopy::Account, &request.text).await?)
+  clip(api.engine.speak(&Identity::from(claims), VoiceCopy::Account, &request).await?)
 }
 
 #[utoipa::path(get, path = "/spaces/{id}/voice/credentials", operation_id = "spaceVoiceCredentials", tag = "Spaces", params(SpacePath),
@@ -359,7 +357,7 @@ async fn space_speak(
   clip(
     api
       .engine
-      .speak(&Identity::from(claims), VoiceCopy::Space(&path.id), &request.text)
+      .speak(&Identity::from(claims), VoiceCopy::Space(&path.id), &request)
       .await?,
   )
 }

@@ -1,8 +1,10 @@
 use crate::{Error, Result};
 use confique::{Config as _, env::parse::list_by_comma};
+use email_kit::transport::{SharedTransport, lettre::LettreTransport, resend::ResendTransport};
 use pairidaeza_cipher::ContentCipher;
 use pairidaeza_search::{SearchIndex, TextAnalyzer};
 use pairidaeza_secrets::{KeyProviderKind, Keys, MasterKeyVersion, Secrets, SymmetricKeyFormat, memory_secrets, vault_secrets};
+use pairidaezad_engine::Mail;
 use pairidaezad_storage::keyring_store;
 use secrecy::{ExposeSecret, SecretString};
 use secret_vault_value::SecretValue;
@@ -39,6 +41,9 @@ pub struct Config {
   /// Where the web app is served: invitation links open it there.
   #[config(env = "PAIRIDAEZA_WEB_URL", default = "http://127.0.0.1:17811")]
   pub web_url: String,
+  /// How the API sends email, and from whom.
+  #[config(nested)]
+  pub email: EmailSettings,
 }
 
 /// Zitadel issuer, audience, and JWT verification policy.
@@ -126,6 +131,78 @@ pub struct KeySettings {
   /// With `transit`: the Transit key that wraps data keys.
   #[config(env = "PAIRIDAEZA_KEYS__TRANSIT_KEY", default = "pairidaeza-keys")]
   pub transit_key: String,
+}
+
+/// Which transport sends email.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum EmailTransportKind {
+  /// An SMTP server.
+  Smtp,
+  /// Resend's API.
+  Resend,
+}
+
+/// An email transport name other than `smtp` or `resend`.
+#[derive(Debug, ThisError)]
+#[error("unknown email transport {0:?}; expected `smtp` or `resend`")]
+pub struct UnknownEmailTransport(String);
+
+impl FromStr for EmailTransportKind {
+  type Err = UnknownEmailTransport;
+
+  fn from_str(value: &str) -> StdResult<Self, UnknownEmailTransport> {
+    match value {
+      "smtp" => Ok(Self::Smtp),
+      "resend" => Ok(Self::Resend),
+      other => Err(UnknownEmailTransport(other.to_owned())),
+    }
+  }
+}
+
+/// The email transport, its settings and the sender.
+#[derive(confique::Config, Debug, Clone)]
+pub struct EmailSettings {
+  /// `smtp` sends through the SMTP server at `smtp_url`; `resend` through Resend with `resend_api_key`.
+  #[config(env = "PAIRIDAEZA_EMAIL__TRANSPORT", parse_env = EmailTransportKind::from_str)]
+  pub transport: EmailTransportKind,
+  /// With `smtp`: the server as an `smtp://` or `smtps://` URL, its credentials as the URL's user and password and its TLS mode as
+  /// `?tls=required` or `?tls=opportunistic`.
+  #[config(env = "PAIRIDAEZA_EMAIL__SMTP_URL")]
+  pub smtp_url: Option<SecretString>,
+  /// With `resend`: the API key.
+  #[config(env = "PAIRIDAEZA_EMAIL__RESEND_API_KEY")]
+  pub resend_api_key: Option<SecretString>,
+  /// The sender every email names: an address, or `Name <address>`.
+  #[config(env = "PAIRIDAEZA_EMAIL__FROM")]
+  pub from: String,
+}
+
+impl EmailSettings {
+  /// The configured transport and sender. Call it inside the Tokio runtime: the SMTP transport starts its connection pool there.
+  pub(crate) fn mail(&self) -> Result<Mail> {
+    let transport: SharedTransport = match self.transport {
+      EmailTransportKind::Smtp => {
+        let url = self.smtp_url.as_ref().ok_or(Error::MissingEmailSetting {
+          transport: "smtp",
+          setting: "PAIRIDAEZA_EMAIL__SMTP_URL",
+        })?;
+        Arc::new(LettreTransport::from_url(url.expose_secret()).map_err(Error::SmtpUrl)?)
+      }
+      EmailTransportKind::Resend => {
+        let key = self.resend_api_key.as_ref().ok_or(Error::MissingEmailSetting {
+          transport: "resend",
+          setting: "PAIRIDAEZA_EMAIL__RESEND_API_KEY",
+        })?;
+        Arc::new(ResendTransport::new(key.expose_secret()))
+      }
+    };
+    let from = self.from.trim().parse().map_err(|source| Error::EmailSender {
+      from: self.from.clone(),
+      source,
+    })?;
+    Ok(Mail::new(transport, from))
+  }
 }
 
 impl SecretsSettings {

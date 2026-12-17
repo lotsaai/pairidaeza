@@ -7,7 +7,6 @@ use axum::{
 use pairidaezad_engine::Identity;
 use protocol::{SearchQuery, SearchResults};
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -29,8 +28,6 @@ async fn search_space(
   Path(id): Path<String>,
   query: StdResult<Query<SearchQuery>, QueryRejection>,
 ) -> Result<Json<SearchResults>> {
-  let Query(mut query) = query.map_err(Error::InvalidQuery)?;
-  query.normalize();
-  query.validate()?;
+  let Query(query) = query.map_err(Error::InvalidQuery)?;
   Ok(Json(api.engine.transcripts.search(&Identity::from(claims), &id, query).await?))
 }

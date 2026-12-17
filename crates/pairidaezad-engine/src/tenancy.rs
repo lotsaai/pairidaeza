@@ -8,9 +8,10 @@ use pairidaezad_storage::{
 use protocol::{Create, Member, Organization, OrganizationRole, Rename, Space, SpaceRole, User};
 use serde_json::json;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
-  Error, Result,
+  Error, ManagedOrganization, Result,
   ids::Named,
   organizations::{AuditEntry, record},
 };
@@ -141,15 +142,14 @@ impl Tenancy {
   /// Rename an organization the caller owns or administers, at the revision they saw.
   ///
   /// # Errors
-  /// Returns not found, forbidden, a conflict with the current organization, or a database error.
-  pub async fn rename_organization(&self, identity: &Identity, organization_id: &str, request: Rename) -> Result<Organization> {
+  /// Returns an invalid request, not found, forbidden, a conflict with the current organization, or a database error.
+  pub async fn rename_organization(&self, identity: &Identity, organization_id: &str, mut request: Rename) -> Result<Organization> {
+    request.normalize();
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let client = self.pool.get().await?;
     let user_id = self.user_id(&client, identity).await?;
-    if !matches!(
-      self.organization_role(&client, organization_id, user_id).await?,
-      OrganizationRole::Owner | OrganizationRole::Admin
-    ) {
+    if !Self::manages(self.organization_role(&client, organization_id, user_id).await?) {
       return Err(Error::Forbidden);
     }
     let renamed = RenameOrganization::builder()
@@ -216,8 +216,10 @@ impl Tenancy {
   /// Create a space the caller owns in an organization they are a full member of.
   ///
   /// # Errors
-  /// Returns not found, forbidden, or a database error.
-  pub async fn create_space(&self, identity: &Identity, organization_id: &str, request: Create) -> Result<Space> {
+  /// Returns an invalid request, not found, forbidden, or a database error.
+  pub async fn create_space(&self, identity: &Identity, organization_id: &str, mut request: Create) -> Result<Space> {
+    request.normalize();
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let mut client = self.pool.get().await?;
     let user_id = self.user_id(&client, identity).await?;
@@ -235,8 +237,10 @@ impl Tenancy {
   /// Rename a space the caller owns, at the revision they saw.
   ///
   /// # Errors
-  /// Returns not found, forbidden, a conflict with the current space, or a database error.
-  pub async fn rename_space(&self, identity: &Identity, organization_id: &str, space_id: &str, request: Rename) -> Result<Space> {
+  /// Returns an invalid request, not found, forbidden, a conflict with the current space, or a database error.
+  pub async fn rename_space(&self, identity: &Identity, organization_id: &str, space_id: &str, mut request: Rename) -> Result<Space> {
+    request.normalize();
+    request.validate()?;
     let (organization_id, space_id): (Uuid, Uuid) = (organization_id.named()?, space_id.named()?);
     let client = self.pool.get().await?;
     let user_id = self.user_id(&client, identity).await?;
@@ -331,12 +335,33 @@ impl Tenancy {
       .ok_or(Error::NotFound)
   }
 
+  /// Whether `role` manages its organization: owners and admins do.
+  pub(crate) fn manages(role: OrganizationRole) -> bool {
+    matches!(role, OrganizationRole::Owner | OrganizationRole::Admin)
+  }
+
   /// The organizations a user belongs to, oldest first, each with the user's spaces in it and their members.
   ///
   /// # Errors
   /// Returns a database error or a stored role this version does not know.
   pub async fn organizations(&self, user_id: Uuid) -> Result<Vec<Organization>> {
     self.organizations_of(&self.pool.get().await?, user_id).await
+  }
+
+  /// The organizations a user belongs to, as [`Self::organizations`] lists them, read on `client`, each with whether the user's
+  /// role manages it.
+  pub(crate) async fn managed_organizations(&self, client: &impl GenericClient, user_id: Uuid) -> Result<Vec<ManagedOrganization>> {
+    Ok(
+      self
+        .organizations_of(client, user_id)
+        .await?
+        .into_iter()
+        .map(|organization| ManagedOrganization {
+          can_manage: Self::manages(organization.role),
+          organization,
+        })
+        .collect(),
+    )
   }
 
   async fn organizations_of(&self, client: &impl GenericClient, user_id: Uuid) -> Result<Vec<Organization>> {

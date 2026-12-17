@@ -3,9 +3,10 @@ use std::io::{Cursor, Write};
 use bot_runtime::{Host, Routines, Runtime};
 use jiff::Timestamp;
 use pairidaezad_storage::{GetSpaceCaller, InsertBotExportToken, ListSpaceBotsByIds, TakeBotExportToken};
-use protocol::{AvatarSet, BotDefinition, ExportBots, ExportToken, ThreadMessage, bot_export_paths};
+use protocol::{AvatarSet, BotDefinition, ExportBots, ExportQuery, ExportToken, ThreadMessage, bot_export_paths};
 use serde::Serialize;
 use uuid::Uuid;
+use validator::Validate;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
@@ -50,8 +51,10 @@ impl<R: Runtime<Host = PostgresHost> + Routines<Host = PostgresHost>> Engine<R> 
   /// A one-time token that downloads the bots `request` names of the space `space_id` the caller belongs to.
   ///
   /// # Errors
-  /// Returns not found for a space the caller is not in or a bot that is not one of its, or a randomness, time or database error.
+  /// Returns an invalid request, not found for a space the caller is not in or a bot that is not one of its, or a randomness, time
+  /// or database error.
   pub async fn bots_export_token(&self, caller: &Identity, space_id: &str, request: &ExportBots) -> Result<ExportToken> {
+    request.validate()?;
     let space_id: Uuid = space_id.named()?;
     let asked: Vec<Uuid> = request.bot_ids.iter().map(|id| id.as_str().related()).collect::<Result<_>>()?;
     let mut ids = asked.clone();
@@ -89,15 +92,17 @@ impl<R: Runtime<Host = PostgresHost> + Routines<Host = PostgresHost>> Engine<R> 
     Ok(ExportToken { token })
   }
 
-  /// The bots a token was made for, as a zip of each one's Export file, in the order they were asked for; the token works once,
-  /// while its person still belongs to the space.
+  /// The bots `query.token` was made for, as a zip of each one's Export file, in the order they were asked for; the token works
+  /// once, while its person still belongs to the space.
   ///
   /// # Errors
-  /// Returns not found for a token that expired, was used or was never made, or a database, decryption or archive error.
-  pub async fn export_bots(&self, token: &str) -> Result<Vec<u8>> {
+  /// Returns an invalid request, not found for a token that expired, was used or was never made, or a database, decryption or
+  /// archive error.
+  pub async fn export_bots(&self, query: &ExportQuery) -> Result<Vec<u8>> {
+    query.validate()?;
     let session = self.host.session().await?;
     let grant = TakeBotExportToken::builder()
-      .token_hash(&digest(token))
+      .token_hash(&digest(&query.token))
       .build()
       .query_opt(session.client())
       .await?

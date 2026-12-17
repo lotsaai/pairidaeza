@@ -16,14 +16,15 @@ use pairidaezad_storage::{
   UpsertOrganizationModelChoice,
 };
 use protocol::{
-  AddOrganizationModel, BotDefinition, DisconnectPreview, MediaKind, MediaSelection, ModelAuthKind, ModelChoice, ModelChoicePatch,
-  ModelConnectionSettings, ModelConnectionView, ModelRole, ModelRolePatch, ModelRoles, ModelSetup, OrganizationConnection,
-  OrganizationModels, SaveModelCredential, StartModelSignIn, ThinkingLevel,
+  AddOrganizationModel, BotDefinition, CredentialPath, DisconnectPreview, MediaKind, MediaSelection, ModelAuthKind, ModelChoice,
+  ModelChoicePatch, ModelConnectionSettings, ModelConnectionView, ModelRole, ModelRolePatch, ModelRoles, ModelSetup,
+  OrganizationConnection, OrganizationModels, SaveModelCredential, SelectOrganizationModel, StartModelSignIn, ThinkingLevel,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{Error, Identity, Result, ids::Named};
 
@@ -390,12 +391,14 @@ fn thinking(choice: &OwnChoice<'_>, selected: &Selected, main: Option<&MainModel
 pub struct Credentials {
   pool: Pool,
   cipher: ContentCipher,
+  admins: Admins,
 }
 
 impl Credentials {
-  /// The credentials stored behind `pool`, sealed with `cipher`, without accessing either.
-  pub fn new(pool: Pool, cipher: ContentCipher) -> Self {
-    Self { pool, cipher }
+  /// The credentials stored behind `pool`, sealed with `cipher`, which `admins` administer the deployment's model of, without
+  /// accessing either.
+  pub fn new(pool: Pool, cipher: ContentCipher, admins: Admins) -> Self {
+    Self { pool, cipher, admins }
   }
 
   pub(crate) async fn user_id(&self, client: &impl GenericClient, caller: &Identity) -> Result<Uuid> {
@@ -425,12 +428,13 @@ impl Credentials {
     Ok(opened.0)
   }
 
-  /// Whether the caller administers the deployment: their identity provider verified their email, and `admins` names it.
+  /// Whether the caller administers the deployment: their identity provider verified their email, and the deployment's admins
+  /// name it.
   ///
   /// # Errors
   /// Returns not found when the caller has no user record, or a database error.
-  pub async fn is_admin(&self, caller: &Identity, admins: &Admins) -> Result<bool> {
-    if admins.0.is_empty() {
+  pub async fn is_admin(&self, caller: &Identity) -> Result<bool> {
+    if self.admins.0.is_empty() {
       return Ok(false);
     }
     let client = self.pool.get().await?;
@@ -441,11 +445,11 @@ impl Credentials {
       .query_opt(&client)
       .await?
       .ok_or(Error::NotFound)?;
-    Ok(row.email_verified && admins.0.contains(&row.email.to_lowercase()))
+    Ok(row.email_verified && self.admins.0.contains(&row.email.to_lowercase()))
   }
 
-  async fn require_admin(&self, caller: &Identity, admins: &Admins) -> Result<()> {
-    if self.is_admin(caller, admins).await? {
+  async fn require_admin(&self, caller: &Identity) -> Result<()> {
+    if self.is_admin(caller).await? {
       Ok(())
     } else {
       Err(Error::Forbidden)
@@ -472,20 +476,19 @@ impl Credentials {
     )
   }
 
-  pub(crate) async fn admin_deployment_choice(&self, caller: &Identity, admins: &Admins) -> Result<Option<ModelChoice>> {
-    self.require_admin(caller, admins).await?;
+  pub(crate) async fn admin_deployment_choice(&self, caller: &Identity) -> Result<Option<ModelChoice>> {
+    self.require_admin(caller).await?;
     self.deployment_choice().await
   }
 
   pub(crate) async fn save_deployment_model(
     &self,
     caller: &Identity,
-    admins: &Admins,
     provider: &str,
     model_id: &str,
     key: Option<SecretString>,
   ) -> Result<()> {
-    self.require_admin(caller, admins).await?;
+    self.require_admin(caller).await?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let secret = match key {
@@ -506,8 +509,8 @@ impl Credentials {
     Ok(())
   }
 
-  pub(crate) async fn clear_deployment_model(&self, caller: &Identity, admins: &Admins) -> Result<()> {
-    self.require_admin(caller, admins).await?;
+  pub(crate) async fn clear_deployment_model(&self, caller: &Identity) -> Result<()> {
+    self.require_admin(caller).await?;
     let client = self.pool.get().await?;
     DeleteDeploymentModel::builder().build().query_many(&client).await?;
     Ok(())
@@ -587,13 +590,14 @@ impl Credentials {
     Ok(())
   }
 
-  /// Delete the caller's connection `id` with its key, and the model choices it ran; deleting one that is not stored changes nothing.
-  /// The choices naming no connection go with its provider's last connection; those naming it go by foreign key.
+  /// Delete the caller's connection `path.id` with its key, and the model choices it ran; deleting one that is not stored changes
+  /// nothing. The choices naming no connection go with its provider's last connection; those naming it go by foreign key.
   ///
   /// # Errors
-  /// Returns a database error.
-  pub async fn delete(&self, caller: &Identity, id: &str) -> Result<()> {
-    let id: Uuid = id.named()?;
+  /// Returns an invalid request for an identifier that is not a UUID, or a database error.
+  pub async fn delete(&self, caller: &Identity, path: &CredentialPath) -> Result<()> {
+    path.validate()?;
+    let id: Uuid = path.id.named()?;
     let mut client = self.pool.get().await?;
     let user_id = self.user_id(&client, caller).await?;
     let transaction = client.transaction().await?;
@@ -1559,16 +1563,18 @@ impl Credentials {
     Ok(())
   }
 
-  /// Make the caller run an organization connection as their main model in its spaces, or their own main model again with `None`.
+  /// Make the caller run the organization connection `request.id` as their main model in its spaces, or their own main model again
+  /// with `None`.
   ///
   /// # Errors
-  /// Returns not found when the caller does not belong to the organization, an invalid relationship for a connection the
-  /// organization does not share, or a database error.
-  pub async fn select_organization_model(&self, caller: &Identity, organization_id: &str, id: Option<&str>) -> Result<()> {
+  /// Returns an invalid request, not found when the caller does not belong to the organization, an invalid relationship for a
+  /// connection the organization does not share, or a database error.
+  pub async fn select_organization_model(&self, caller: &Identity, organization_id: &str, request: &SelectOrganizationModel) -> Result<()> {
+    request.validate()?;
     let organization_id: Uuid = organization_id.named()?;
     let client = self.pool.get().await?;
     let (user_id, _) = self.organization_member(&client, caller, organization_id).await?;
-    let Some(id) = id else {
+    let Some(id) = request.id.as_deref() else {
       DeleteOrganizationModelChoice::builder()
         .organization_id(organization_id)
         .user_id(user_id)
@@ -1679,7 +1685,10 @@ impl Credentials {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::test_database::{Database, Person, say, share, sign_in, sign_in_with_model, uuid};
+  use crate::{
+    Settings as EngineSettings,
+    test_database::{Database, Person, say, share, sign_in, sign_in_with_model, test_cipher, test_settings, uuid},
+  };
   use bot_runtime::{Host, ModelPin, PersonId, Session, Settings, Work};
   use bot_runtime_testsupport::Recorded;
   use pairidaeza_cipher::sealed_key_id;
@@ -1776,7 +1785,7 @@ mod tests {
     let id = listed.connections[0].id.clone();
     engine
       .credentials
-      .select_organization_model(&bob.identity, &ada.organization_id, Some(&id))
+      .select_organization_model(&bob.identity, &ada.organization_id, &SelectOrganizationModel { id: Some(id) })
       .await
       .expect("select");
     let shared = starts_on(database, &bob.user_id, &ada.space_id).await;
@@ -1798,22 +1807,27 @@ mod tests {
   async fn the_deployment_model_an_admin_sets_runs_for_people_without_a_main_model(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
     let bob = sign_in(database, "bob").await;
-    let engine = &database.engine;
-    let admins = Admins::new([" ADA@example.com "]);
+    let engine = database.engine_with(
+      test_cipher(&database.url).await,
+      EngineSettings {
+        admins: Admins::new([" ADA@example.com "]),
+        ..test_settings()
+      },
+    );
     let set = |api_key: Option<&str>| DeploymentModelUpdate {
       provider: Some("openai".into()),
       model_id: Some("chat-latest".into()),
       api_key: api_key.map(str::to_owned),
     };
 
-    let refused = engine.update_deployment_model(&bob.identity, &admins, set(Some("sk-bob"))).await;
-    let keyless = engine.update_deployment_model(&ada.identity, &admins, set(None)).await;
+    let refused = engine.update_deployment_model(&bob.identity, set(Some("sk-bob"))).await;
+    let keyless = engine.update_deployment_model(&ada.identity, set(None)).await;
     let saved = engine
-      .update_deployment_model(&ada.identity, &admins, set(Some("sk-deployment")))
+      .update_deployment_model(&ada.identity, set(Some("sk-deployment")))
       .await
       .expect("save");
     let kept = engine
-      .update_deployment_model(&ada.identity, &admins, set(None))
+      .update_deployment_model(&ada.identity, set(None))
       .await
       .expect("keep the key");
     let resolved = starts_on(database, &bob.user_id, &bob.space_id).await;
@@ -1832,7 +1846,6 @@ mod tests {
     let cleared = engine
       .update_deployment_model(
         &ada.identity,
-        &admins,
         DeploymentModelUpdate {
           provider: None,
           model_id: None,
@@ -1844,6 +1857,7 @@ mod tests {
     assert_eq!((cleared.provider, cleared.key_saved), (None, false));
     let after = starts_on(database, &bob.user_id, &bob.space_id).await;
     assert!(after.is_none());
+    engine.keys.shutdown().await;
   }
 
   #[test_context(Database)]
@@ -1853,7 +1867,13 @@ mod tests {
     let engine = &database.engine;
     let saved = serde_json::from_value(serde_json::json!({ "provider": "openai", "apiKey": "sk-openai" })).expect("request");
     engine
-      .save_connection(&ada.identity, "019b0a00-0000-7000-8000-000000000901", saved)
+      .save_connection(
+        &ada.identity,
+        &CredentialPath {
+          id: "019b0a00-0000-7000-8000-000000000901".into(),
+        },
+        saved,
+      )
       .await
       .expect("save");
     let offered = engine.media_models(&ada.identity).await.expect("media");
@@ -1883,7 +1903,13 @@ mod tests {
     let engine = &database.engine;
     let saved = serde_json::from_value(serde_json::json!({ "provider": "openrouter", "apiKey": "sk-or-unused" })).expect("request");
     engine
-      .save_connection(&ada.identity, "019b0a00-0000-7000-8000-000000000902", saved)
+      .save_connection(
+        &ada.identity,
+        &CredentialPath {
+          id: "019b0a00-0000-7000-8000-000000000902".into(),
+        },
+        saved,
+      )
       .await
       .expect("save");
 
@@ -2036,8 +2062,9 @@ mod tests {
     let ada = sign_in(database, "ada").await;
     save(database, &ada, OPENAI_1, "sk-ada").await;
     let credentials = &database.engine.credentials;
-    credentials.delete(&ada.identity, OPENAI_1).await.expect("delete");
-    credentials.delete(&ada.identity, OPENAI_1).await.expect("delete again");
+    let path = CredentialPath { id: OPENAI_1.into() };
+    credentials.delete(&ada.identity, &path).await.expect("delete");
+    credentials.delete(&ada.identity, &path).await.expect("delete again");
 
     assert!(matches!(opened(database, &ada, OPENAI_1).await, Err(Error::NotFound)));
   }

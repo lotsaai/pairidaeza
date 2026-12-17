@@ -7,10 +7,11 @@ use pairidaezad_storage::{
   ListSpaceMemberViews, RemoveSpaceMember, UpsertSpacePolicy,
 };
 use protocol::{
-  JoinedSpace, LeftSpace, SPACE_INVITES_OPEN_MAX, SpaceInviteLink, SpaceInvitePreview, SpaceMember, SpaceMembers, SpacePerson, SpacePolicy,
-  SpacePolicyModel, SpacePolicyView, SpaceRole,
+  CreateSpaceInvite, JoinedSpace, LeftSpace, SPACE_INVITES_OPEN_MAX, SpaceInviteLink, SpaceInvitePreview, SpaceMember, SpaceMembers,
+  SpacePerson, SpacePolicy, SpacePolicyModel, SpacePolicyView, SpaceRole,
 };
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
   Error, Identity, Result,
@@ -34,11 +35,13 @@ const NO_POLICY: SpacePolicy = SpacePolicy {
 #[derive(Clone, Debug)]
 pub struct Spaces {
   pool: Pool,
+  web_url: String,
 }
 
 impl Spaces {
-  pub(crate) fn new(pool: Pool) -> Self {
-    Self { pool }
+  /// The spaces behind `pool`, whose invite links open on the web app at `web_url`, without accessing either.
+  pub(crate) fn new(pool: Pool, web_url: String) -> Self {
+    Self { pool, web_url }
   }
 
   async fn caller(client: &impl GenericClient, caller: &Identity, space_id: Uuid) -> Result<GetSpaceCallerRow> {
@@ -239,11 +242,13 @@ impl Spaces {
     })
   }
 
-  /// A new single-use link into the space on the web app at `join_base`; no email is sent, so it is shared by hand.
+  /// A new single-use link into the space on the web app; no email is sent, so it is shared by hand.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not own the space, a limit error, or a randomness, time or database error.
-  pub async fn invite(&self, caller: &Identity, space_id: &str, join_base: &str) -> Result<SpaceInviteLink> {
+  /// Returns an invalid request, not found or forbidden for a caller who does not own the space, a limit error, or a randomness,
+  /// time or database error.
+  pub async fn invite(&self, caller: &Identity, space_id: &str, request: &CreateSpaceInvite) -> Result<SpaceInviteLink> {
+    request.validate()?;
     let space_id: Uuid = space_id.named()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
@@ -273,7 +278,7 @@ impl Spaces {
       .await?;
     transaction.commit().await?;
     Ok(SpaceInviteLink {
-      url: invite_url(join_base, &token),
+      url: invite_url(&self.web_url, &token),
       expires_at: expires_at.to_string(),
       emailed: false,
     })
@@ -420,8 +425,9 @@ impl Spaces {
   /// Replaces the space's whole policy; saving no limits removes it, as if the space never had one.
   ///
   /// # Errors
-  /// Returns not found or forbidden for a caller who does not own the space, or a database error.
+  /// Returns an invalid request, not found or forbidden for a caller who does not own the space, or a database error.
   pub async fn save_policy(&self, caller: &Identity, space_id: &str, policy: SpacePolicy) -> Result<SpacePolicyView> {
+    policy.validate()?;
     let space_id: Uuid = space_id.named()?;
     let mut next = policy;
     if let Some(tools) = &mut next.allowed_tools {

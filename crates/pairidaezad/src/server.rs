@@ -2,17 +2,15 @@ use crate::{
   Config, Error, RemoteJwksDecoder, RemoteJwksDecoderConfig, Result,
   api::{Api, Engine},
   mock_api::MockDocuments,
-  sign_ins::SignIns,
 };
 use axum::Router;
 use bot_runtime_rig::RigRuntime;
 use jsonwebtoken::{Algorithm, Validation};
 use openidconnect::core::CoreProviderMetadata;
-use pairidaezad_engine::{Admins, ImportedMessage, Transcripts};
+use pairidaezad_engine::{Admins, ImportedMessage, RememberedDocument, Settings, UserInfo};
 use pairidaezad_storage::{listener, postgres_pool};
-use reqwest::redirect::Policy;
+use reqwest::{Client, redirect::Policy};
 use secrecy::ExposeSecret;
-use serde::Deserialize;
 use std::{fs, path::Path, sync::Arc, time::Duration};
 use telemetry::HttpTelemetry;
 use tokio::task::JoinHandle;
@@ -27,11 +25,28 @@ fn access_token_validation(issuer: &str, audience: &str) -> Validation {
   validation
 }
 
+/// The engine over the configured database, keys, search index, email transport, identity provider and bot runtime, without
+/// contacting any of them: the engine discovers the identity provider when an operation first needs it.
 async fn engine(config: &Config) -> Result<Engine> {
+  let http = Client::builder().redirect(Policy::none()).build()?;
   let cipher = config.cipher().await?;
   let index = config.search_index(&cipher)?;
   let url = config.database_url.expose_secret();
-  Ok(Engine::new(postgres_pool(url)?, cipher, index, listener(url)?, RigRuntime::new))
+  let settings = Settings {
+    admins: Admins::new(&config.admin_emails),
+    web_url: config.web_url.clone(),
+    computer_settings_enabled: config.computer_settings_enabled,
+    userinfo: UserInfo::new(http, config.auth.issuer.clone()),
+  };
+  Ok(Engine::new(
+    postgres_pool(url)?,
+    cipher,
+    index,
+    listener(url)?,
+    config.email.mail()?,
+    settings,
+    RigRuntime::new,
+  ))
 }
 
 /// Stores the transcript in the JSON file at `path` (an array of messages), sealed with the configured keys, into the configured
@@ -47,31 +62,17 @@ pub async fn import_transcript(config: &Config, path: &Path) -> Result<()> {
   Ok(imported?)
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RememberedDocument {
-  bot: String,
-  path: String,
-  content: String,
-}
-
 /// Writes the shared memory documents in the JSON file at `path` (an array of `bot`, `path` and `content`), each as its bot's memory
-/// tool writes it, sealed with the configured keys, into the configured database.
+/// tool writes it, sealed with the configured keys, into the configured database: all of them, or none.
 ///
 /// # Errors
 /// Returns a file, JSON, configuration, database or cipher failure, or a bot that does not exist.
 pub async fn import_memory(config: &Config, path: &Path) -> Result<()> {
   let documents: Vec<RememberedDocument> = serde_json::from_slice(&fs::read(path)?)?;
   let engine = engine(config).await?;
-  let imported = async {
-    for document in &documents {
-      engine.memory.remember(&document.bot, &document.path, &document.content).await?;
-    }
-    Ok::<_, Error>(())
-  }
-  .await;
+  let imported = engine.import_memory(&documents).await;
   engine.keys.shutdown().await;
-  imported
+  Ok(imported?)
 }
 
 /// Gives every keyring a new data key version that seals from now on; older versions keep opening until
@@ -81,11 +82,7 @@ pub async fn import_memory(config: &Config, path: &Path) -> Result<()> {
 /// Returns a configuration or database failure, or the keyring whose new data key cannot be wrapped or written.
 pub async fn rotate_data_keys(config: &Config) -> Result<u64> {
   let engine = engine(config).await?;
-  let rotated = async {
-    engine.keys.check().await?;
-    engine.keys.rotate().await
-  }
-  .await;
+  let rotated = engine.rotate_keys().await;
   engine.keys.shutdown().await;
   Ok(rotated?)
 }
@@ -97,11 +94,7 @@ pub async fn rotate_data_keys(config: &Config) -> Result<u64> {
 /// Returns a configuration or database failure, or the key that does not unwrap or wrap.
 pub async fn rewrap_data_keys(config: &Config) -> Result<u64> {
   let engine = engine(config).await?;
-  let rewrapped = async {
-    engine.keys.check().await?;
-    engine.keys.rewrap().await
-  }
-  .await;
+  let rewrapped = engine.rewrap_keys().await;
   engine.keys.shutdown().await;
   Ok(rewrapped?)
 }
@@ -114,137 +107,82 @@ pub async fn rewrap_data_keys(config: &Config) -> Result<u64> {
 /// Returns a configuration or database failure, or the value that does not open or seal.
 pub async fn reseal_stored_values(config: &Config) -> Result<u64> {
   let engine = engine(config).await?;
-  let resealed = async {
-    engine.keys.check().await?;
-    let messages = engine.transcripts.reseal().await?;
-    let credentials = engine.credentials.reseal().await?;
-    let prompts = engine.runs.reseal().await?;
-    let vault = engine.vault.reseal().await?;
-    let memory = engine.memory.reseal().await?;
-    let voice = engine.voice.reseal().await?;
-    Ok::<_, Error>(
-      messages
-        .saturating_add(credentials)
-        .saturating_add(prompts)
-        .saturating_add(vault)
-        .saturating_add(memory)
-        .saturating_add(voice),
-    )
-  }
-  .await;
+  let resealed = engine.reseal().await;
   engine.keys.shutdown().await;
-  resealed
+  Ok(resealed?)
 }
 
-/// The background work [`application`] starts: the JWKS refresh, the re-index of messages indexed under another analyzer version,
-/// the worker that runs bots' queued runs, and the keyrings' change signals.
+/// The background work [`application`] starts: the JWKS refresh and the engine's own, which ends the event streams the server serves
+/// when it stops.
 #[derive(Debug)]
 pub struct Background {
   jwks: CancellationToken,
-  reindex: CancellationToken,
-  reindexing: JoinHandle<()>,
-  stop: CancellationToken,
   working: JoinHandle<()>,
   engine: Engine,
 }
 
 impl Background {
-  /// A token that, once cancelled, ends the event streams the server serves and stops the worker, so a graceful shutdown need not
-  /// wait for followers to leave.
+  /// A token that, once cancelled, ends the event streams the server serves and stops the engine's background work, so a graceful
+  /// shutdown need not wait for followers to leave.
   pub fn stopping(&self) -> CancellationToken {
-    self.stop.clone()
+    self.engine.stopping()
   }
 
-  /// Stops the background work and waits for the re-index, the worker and the keyrings' to end.
+  /// Stops the background work and waits for the engine's and the keyrings' to end.
   pub async fn stop(self) {
     self.jwks.cancel();
-    self.reindex.cancel();
-    self.stop.cancel();
-    if let Err(error) = self.reindexing.await {
-      tracing::error!(%error, "the message re-index task failed");
-    }
+    self.engine.stopping().cancel();
     if let Err(error) = self.working.await {
-      tracing::error!(%error, "the run worker failed");
+      tracing::error!(%error, "the engine's background work failed");
     }
     self.engine.keys.shutdown().await;
   }
 }
 
-fn spawn_reindex(transcripts: Transcripts, stop: CancellationToken) -> JoinHandle<()> {
-  tokio::spawn(async move {
-    tokio::select! {
-      () = stop.cancelled() => {}
-      outcome = Box::pin(transcripts.reindex()) => match outcome {
-        Ok(indexed) => tracing::info!(indexed, "messages indexed"),
-        Err(error) => tracing::error!(%error, "re-indexing messages failed"),
-      },
-    }
-  })
-}
-
-/// Configures authentication and composes the real and mock API routers, after proving that the configured master key wraps every
-/// stored keyring and unwraps its active data key. Stop the returned background work once the server has stopped.
+/// Configures authentication and composes the real and mock API routers, then starts the engine, which first proves that the
+/// configured master key wraps every stored keyring and unwraps its active data key. Stop the returned background work once the
+/// server has stopped.
 ///
 /// # Errors
-/// Returns configuration, key, discovery, JWKS, or fixture parsing failures before serving requests.
+/// Returns configuration, discovery, JWKS, key, or fixture parsing failures before serving requests.
 pub async fn application(config: &Config) -> Result<(Router, Background)> {
   let documents = MockDocuments::new()?;
-  let engine = engine(config).await?;
-  let admins = Admins::new(&config.admin_emails);
-  let computer_settings_enabled = config.computer_settings_enabled;
-  let web_url = config.web_url.clone();
-  engine.keys.check().await?;
-  let added = engine.keys.add_beacon_versions().await?;
-  if added > 0 {
-    tracing::info!(added, "keyrings given a beacon version for search");
-  }
-  let config = &config.auth;
-  if config.project_id.trim().is_empty() {
+  if config.auth.project_id.trim().is_empty() {
     return Err(Error::MissingAudience);
   }
-  let http = reqwest::Client::builder().redirect(Policy::none()).build()?;
-  let metadata: CoreProviderMetadata = http
-    .get(format!("{}/.well-known/openid-configuration", config.issuer.trim_end_matches('/')))
+  let auth = &config.auth;
+  let metadata: CoreProviderMetadata = Client::builder()
+    .redirect(Policy::none())
+    .build()?
+    .get(format!("{}/.well-known/openid-configuration", auth.issuer.trim_end_matches('/')))
     .send()
     .await?
     .error_for_status()?
     .json()
     .await?;
-  if metadata.issuer().as_str() != config.issuer {
+  if metadata.issuer().as_str() != auth.issuer {
     return Err(Error::IssuerMismatch);
   }
-  let userinfo = metadata.userinfo_endpoint().ok_or(Error::MissingUserInfo)?.as_str().to_owned();
-  let validation = access_token_validation(&config.issuer, &config.project_id);
+  let engine = engine(config).await?;
   let decoder = RemoteJwksDecoder::builder()
     .jwks_url(metadata.jwks_uri().as_str().to_owned())
-    .validation(validation)
+    .validation(access_token_validation(&auth.issuer, &auth.project_id))
     .config(
       RemoteJwksDecoderConfig::builder()
-        .cache_duration(Duration::from_secs(config.jwks_refresh_seconds))
+        .cache_duration(Duration::from_secs(auth.jwks_refresh_seconds))
         .build(),
     )
     .build()?;
-  let reindex = CancellationToken::new();
-  let stop = CancellationToken::new();
+  let jwks = decoder.initialize().await?;
   let background = Background {
-    jwks: decoder.initialize().await?,
-    reindexing: spawn_reindex(engine.transcripts.clone(), reindex.clone()),
-    reindex,
-    working: engine.start(stop.clone()),
-    stop: stop.clone(),
+    working: engine.start().await?,
+    jwks,
     engine: engine.clone(),
   };
   let api = Api {
     decoder: Arc::new(decoder),
-    http,
-    userinfo,
     documents,
     engine,
-    admins,
-    computer_settings_enabled,
-    web_url,
-    sign_ins: SignIns::default(),
-    stop,
   };
   Ok((HttpTelemetry::router(api.router()), background))
 }

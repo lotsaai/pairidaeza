@@ -8,10 +8,12 @@ use futures_util::FutureExt;
 use jiff::Timestamp;
 use pairidaezad_storage::GetUserIdentity;
 use protocol::{
-  BotDefinition, Create, CreateBot, CreateGroup, ImportResult, ImportedSpace, MessageBlock, MessageRole, MessagesQuery, ThreadMessage,
+  BotDefinition, Create, CreateBot, CreateGroup, ExportQuery, ImportResult, ImportedSpace, MessageBlock, MessageRole, MessagesQuery,
+  ThreadMessage,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use validator::Validate;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{Engine, Error, Identity, Result, host::PostgresHost, ids::Named, transcripts::RestoredMessage};
@@ -76,13 +78,15 @@ fn records_path(space_id: &str) -> String {
 }
 
 impl<R: Runtime<Host = PostgresHost>> Engine<R> {
-  /// The data of the person the export token `token` was made for, as a zip: every space they belong to, with its bots, group chats
-  /// and the messages of both. The token works once.
+  /// The data of the person the export token `query.token` was made for, as a zip: every space they belong to, with its bots, group
+  /// chats and the messages of both. The token works once.
   ///
   /// # Errors
-  /// Returns not found for a token that expired, was used or was never made, or a database, decryption or archive error.
-  pub async fn export_account(&self, token: &str) -> Result<Vec<u8>> {
-    let user_id = self.accounts.take_export_token(token).await?;
+  /// Returns an invalid request, not found for a token that expired, was used or was never made, or a database, decryption or
+  /// archive error.
+  pub async fn export_account(&self, query: &ExportQuery) -> Result<Vec<u8>> {
+    query.validate()?;
+    let user_id = self.accounts.take_export_token(&query.token).await?;
     let client = self.host.session().await?;
     let row = GetUserIdentity::builder()
       .id(user_id)

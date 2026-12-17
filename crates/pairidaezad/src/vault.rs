@@ -8,7 +8,6 @@ use protocol::{SaveVaultItem, SpaceVault, VaultImport, VaultImportResult, VaultI
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error,
@@ -44,17 +43,8 @@ struct SpaceItemPath {
   name: String,
 }
 
-fn save_request(request: Result<Json<SaveVaultItem>, JsonRejection>) -> Result<SaveVaultItem, Error> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(request)
-}
-
-fn import_request(request: Result<Json<VaultImport>, JsonRejection>) -> Result<VaultImport, Error> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
+fn body<T>(request: Result<Json<T>, JsonRejection>) -> Result<T, Error> {
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
   Ok(request)
 }
 
@@ -76,7 +66,7 @@ async fn save(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: Result<Json<SaveVaultItem>, JsonRejection>,
 ) -> Result<Json<VaultItem>, Error> {
-  let request = save_request(request)?;
+  let request = body(request)?;
   Ok(Json(
     api.engine.vault.save(&Identity::from(claims), VaultScope::Account, request).await?,
   ))
@@ -125,12 +115,12 @@ async fn import(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: Result<Json<VaultImport>, JsonRejection>,
 ) -> Result<Json<VaultImportResult>, Error> {
-  let request = import_request(request)?;
+  let request = body(request)?;
   Ok(Json(
     api
       .engine
       .vault
-      .import(&Identity::from(claims), VaultScope::Account, &request)
+      .import(&Identity::from(claims), VaultScope::Account, request)
       .await?,
   ))
 }
@@ -190,7 +180,7 @@ async fn space_save(
   Path(path): Path<SpacePath>,
   request: Result<Json<SaveVaultItem>, JsonRejection>,
 ) -> Result<Json<VaultItem>, Error> {
-  let request = save_request(request)?;
+  let request = body(request)?;
   Ok(Json(
     api
       .engine
@@ -244,12 +234,12 @@ async fn space_import(
   Path(path): Path<SpacePath>,
   request: Result<Json<VaultImport>, JsonRejection>,
 ) -> Result<Json<VaultImportResult>, Error> {
-  let request = import_request(request)?;
+  let request = body(request)?;
   Ok(Json(
     api
       .engine
       .vault
-      .import(&Identity::from(claims), VaultScope::Space(&path.id), &request)
+      .import(&Identity::from(claims), VaultScope::Space(&path.id), request)
       .await?,
   ))
 }

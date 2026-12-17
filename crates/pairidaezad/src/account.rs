@@ -18,7 +18,6 @@ use protocol::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::Validate;
 
 use crate::{
   Claims, Error, Result,
@@ -67,10 +66,8 @@ async fn rename(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<RenameProfile>, JsonRejection>,
 ) -> Result<Json<Profile>> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(Json(api.engine.accounts.rename(&Identity::from(claims), &request).await?))
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  Ok(Json(api.engine.accounts.rename(&Identity::from(claims), request).await?))
 }
 
 #[utoipa::path(get, path = "/me/preferences", operation_id = "preferences", tag = "Account", security(("bearer" = [])),
@@ -90,7 +87,6 @@ async fn update_preferences(
   request: StdResult<Json<PreferencesPatch>, JsonRejection>,
 ) -> Result<Json<Preferences>> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
-  request.validate()?;
   Ok(Json(
     api.engine.accounts.update_preferences(&Identity::from(claims), &request).await?,
   ))
@@ -113,10 +109,8 @@ async fn trust_site(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<TrustedSite>, JsonRejection>,
 ) -> Result<Json<Vec<String>>> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  Ok(Json(api.engine.accounts.trust_site(&Identity::from(claims), &request.site).await?))
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  Ok(Json(api.engine.accounts.trust_site(&Identity::from(claims), request).await?))
 }
 
 #[utoipa::path(delete, path = "/me/trusted-sites/{site}", operation_id = "distrustSite", tag = "Account", security(("bearer" = [])),
@@ -126,11 +120,9 @@ async fn trust_site(
 async fn distrust_site(
   State(api): State<Api>,
   Claims { claims, .. }: Claims<AccessClaims>,
-  Path(mut path): Path<TrustedSite>,
+  Path(path): Path<TrustedSite>,
 ) -> Result<StatusCode> {
-  path.normalize();
-  path.validate()?;
-  api.engine.accounts.distrust_site(&Identity::from(claims), &path.site).await?;
+  api.engine.accounts.distrust_site(&Identity::from(claims), path).await?;
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -151,10 +143,8 @@ async fn create_api_key(
   Claims { claims, .. }: Claims<AccessClaims>,
   request: StdResult<Json<CreateApiKey>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CreatedApiKey>)> {
-  let Json(mut request) = request.map_err(Error::InvalidRequest)?;
-  request.normalize();
-  request.validate()?;
-  let created = api.engine.accounts.create_api_key(&Identity::from(claims), &request).await?;
+  let Json(request) = request.map_err(Error::InvalidRequest)?;
+  let created = api.engine.accounts.create_api_key(&Identity::from(claims), request).await?;
   Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -206,8 +196,7 @@ async fn export_token(State(api): State<Api>, Claims { claims, .. }: Claims<Acce
   responses((status = 200, content_type = "application/zip", body = Vec<u8>), (status = 400, body = String), (status = 404)))]
 async fn export(State(api): State<Api>, query: StdResult<Query<ExportQuery>, QueryRejection>) -> Result<impl IntoResponse> {
   let Query(query) = query.map_err(Error::InvalidQuery)?;
-  query.validate()?;
-  let archive = api.engine.export_account(&query.token).await?;
+  let archive = api.engine.export_account(&query).await?;
   Ok((
     [
       (header::CONTENT_TYPE, "application/zip"),

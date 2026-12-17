@@ -13,6 +13,7 @@ use protocol::{
 };
 use secrecy::ExposeSecret;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
   Engine, Error, Identity, Result,
@@ -214,9 +215,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// replaces the organization model of `space_id`, the space they are in, while it follows their account's models.
   ///
   /// # Errors
-  /// Returns a model choice error, not found when the caller has no user record or does not belong to `space_id`, or a database or
-  /// cipher error.
+  /// Returns an invalid request, a model choice error, not found when the caller has no user record or does not belong to
+  /// `space_id`, or a database or cipher error.
   pub async fn save_model_role(&self, caller: &Identity, role: ModelRole, patch: &ModelRolePatch, space_id: Option<&str>) -> Result<()> {
+    patch.validate()?;
     self.check_role_patch(caller, role, patch).await?;
     self.credentials.save_role(caller, role, patch, space_id).await
   }
@@ -224,9 +226,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Changes the models the caller runs for `role` in one space, once each choice can run as chosen.
   ///
   /// # Errors
-  /// Returns a model choice error, not found for a space the caller does not belong to, a customization-off error when the patch
-  /// requires the space's own models and they are off, or a database or cipher error.
+  /// Returns an invalid request, a model choice error, not found for a space the caller does not belong to, a customization-off
+  /// error when the patch requires the space's own models and they are off, or a database or cipher error.
   pub async fn save_space_model_role(&self, caller: &Identity, space_id: &str, role: ModelRole, patch: &ModelRolePatch) -> Result<()> {
+    patch.validate()?;
     self.check_role_patch(caller, role, patch).await?;
     self.credentials.save_space_role(caller, space_id, role, patch).await
   }
@@ -420,8 +423,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// the same space. When a model is set up for the caller, the bot introduces itself in its conversation.
   ///
   /// # Errors
-  /// Returns a model choice error, an invalid relationship, database, or serialization error.
-  pub async fn create_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
+  /// Returns an invalid request, a model choice error, an invalid relationship, database, or serialization error.
+  pub async fn create_bot(&self, caller: &Identity, mut request: CreateBot) -> Result<StoredBot> {
+    request.definition.normalize();
+    request.validate()?;
     let space_id: Uuid = request.space_id.related()?;
     self.check_bot_model(caller, space_id, None, &request.definition).await?;
     self.insert_bot(caller, request).await
@@ -430,8 +435,10 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
   /// Save a bot at the requested revision once its model can run as chosen.
   ///
   /// # Errors
-  /// Returns not found for a bot the caller does not reach, a model choice error, or the errors of saving it.
-  pub async fn save_bot(&self, caller: &Identity, id: &str, request: SaveBot) -> Result<StoredBot> {
+  /// Returns an invalid request, not found for a bot the caller does not reach, a model choice error, or the errors of saving it.
+  pub async fn save_bot(&self, caller: &Identity, id: &str, mut request: SaveBot) -> Result<StoredBot> {
+    request.definition.normalize();
+    request.validate()?;
     let current = self.bots.get(caller, id).await?.ok_or(Error::NotFound)?;
     let space_id: Uuid = current.space_id.named()?;
     self

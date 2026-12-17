@@ -7,6 +7,7 @@ use protocol::{
   ThinkingLevel,
 };
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{Engine, Error, Identity, Result, host::PostgresHost};
 
@@ -23,9 +24,11 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
   /// Create a routine of a bot the caller reaches, replying in the bot's own chat or the group the request names.
   ///
   /// # Errors
-  /// Returns a schedule error for a cron pattern or time zone that cannot be read; not found for a bot or chat the caller does not
-  /// reach; an invalid relationship for a group the bot is not in; the routine limit; or a database or encryption error.
+  /// Returns an invalid request; a schedule error for a cron pattern or time zone that cannot be read; not found for a bot or chat the
+  /// caller does not reach; an invalid relationship for a group the bot is not in; the routine limit; or a database or encryption
+  /// error.
   pub async fn create_routine(&self, caller: &Identity, bot_id: &str, request: CreateRoutine) -> Result<WireRoutine> {
+    request.validate()?;
     let bot: BotId = bot_id.parse().map_err(Error::UnknownId)?;
     let thread = match request.thread_id {
       Some(thread) => thread.parse().map_err(Error::UnknownId)?,
@@ -70,9 +73,10 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
   /// Replace what a person set on a routine the caller reaches, while it is still at the request's revision.
   ///
   /// # Errors
-  /// Returns a schedule error; not found; a routine conflict carrying the routine as it is now when it changed since the revision;
-  /// the routine limit or a creator who left its space when turning it on; or a database or encryption error.
+  /// Returns an invalid request; a schedule error; not found; a routine conflict carrying the routine as it is now when it changed
+  /// since the revision; the routine limit or a creator who left its space when turning it on; or a database or encryption error.
   pub async fn save_routine(&self, caller: &Identity, routine_id: &str, request: SaveRoutine) -> Result<WireRoutine> {
+    request.validate()?;
     let routine: RoutineId = routine_id.parse().map_err(Error::UnknownId)?;
     let current = self.runtime.routine(caller, &routine).await?.model;
     let model = routine_model(current.as_ref(), request.model_provider, request.model_id, request.thinking_level)?;
@@ -123,8 +127,9 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
   /// A page of the runs of a routine the caller reaches, newest first.
   ///
   /// # Errors
-  /// Returns an invalid run identifier for a `before` that is not a UUIDv7, not found, or a database error.
+  /// Returns an invalid request, an invalid run identifier for a `before` that is not a UUIDv7, not found, or a database error.
   pub async fn routine_history(&self, caller: &Identity, routine_id: &str, query: RoutineRunsQuery) -> Result<Vec<WireRun>> {
+    query.validate()?;
     let routine: RoutineId = routine_id.parse().map_err(Error::UnknownId)?;
     let before = query.before.as_deref().map(run).transpose()?;
     let limit = query.limit.unwrap_or(ROUTINE_RUNS_PAGE_DEFAULT);

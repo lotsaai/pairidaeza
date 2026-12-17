@@ -17,6 +17,7 @@ use serde_json::{Value, from_value, to_value};
 use unicode_normalization::UnicodeNormalization;
 use url::Url;
 use uuid::Uuid;
+use validator::Validate;
 
 use crate::{
   Error, Identity, Result,
@@ -400,10 +401,13 @@ impl Vault {
   /// item; with one it saves the value, a new item taking a free name from its title.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record, is not in the space, names an item that is not saved or a bot the item can't
-  /// be chosen for; a refusal when the space uses the account's vault, the vault is full, the item would change its destination, its
-  /// command variable is another's, or the item can't be used as asked; or a database, cipher or stored-data error.
-  pub async fn save(&self, caller: &Identity, scope: VaultScope<'_>, request: SaveVaultItem) -> Result<VaultItem> {
+  /// Returns an invalid request; not found when the caller has no user record, is not in the space, names an item that is not saved or
+  /// a bot the item can't be chosen for; a refusal when the space uses the account's vault, the vault is full, the item would change
+  /// its destination, its command variable is another's, or the item can't be used as asked; or a database, cipher or stored-data
+  /// error.
+  pub async fn save(&self, caller: &Identity, scope: VaultScope<'_>, mut request: SaveVaultItem) -> Result<VaultItem> {
+    request.normalize();
+    request.validate()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let owner = Self::writable(&transaction, caller, scope).await?;
@@ -635,9 +639,11 @@ impl Vault {
   /// be a login, saved already for its site and username, or past a full vault is counted and left out.
   ///
   /// # Errors
-  /// Returns not found when the caller has no user record or is not in the space, a refusal when the space uses the account's vault, or
-  /// a database or cipher error.
-  pub async fn import(&self, caller: &Identity, scope: VaultScope<'_>, request: &VaultImport) -> Result<VaultImportResult> {
+  /// Returns an invalid request, not found when the caller has no user record or is not in the space, a refusal when the space uses
+  /// the account's vault, or a database or cipher error.
+  pub async fn import(&self, caller: &Identity, scope: VaultScope<'_>, mut request: VaultImport) -> Result<VaultImportResult> {
+    request.normalize();
+    request.validate()?;
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let owner = Self::writable(&transaction, caller, scope).await?;
