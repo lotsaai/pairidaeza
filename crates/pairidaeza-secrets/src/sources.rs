@@ -41,7 +41,6 @@ mod tests {
   use kms_aead::{DataEncryptionKey, KmsAeadDecryptionProvider, KmsAeadEncryptionProvider, formats::SymmetricKeyFormat};
   use std::{env, num::NonZeroU32};
 
-  /// The `openbao` mise daemon, as `mise.toml` addresses it.
   fn dev_vault() -> (String, SecretValue) {
     (
       env::var("BAO_ADDR").expect("BAO_ADDR"),

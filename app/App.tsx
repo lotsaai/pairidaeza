@@ -1,4 +1,3 @@
-// The composition root: puts together what each feature adds to the others, then mounts the window.
 import "./assets/fonts/IBMPlexSans[wdth,wght].ttf";
 import "./assets/fonts/IBMPlexSerif-Regular.ttf";
 import "./assets/fonts/IBMPlexMono-Regular.ttf";
@@ -70,7 +69,6 @@ const layers = [
   () => <SearchPalette sources={searchSources} />,
 ];
 
-/** Every store takes its part of a workspace load, after what each keeps on this device for the user is read. */
 async function load(bootstrap: Bootstrap) {
   const userId = bootstrap.user.id;
   await Promise.all([

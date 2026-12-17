@@ -12,7 +12,6 @@ import search from "./testing/recordings/mobile-search.recording.json";
 import settings from "./testing/recordings/mobile-settings.recording.json";
 import { open, openChat, routineZone } from "./testing/test-app";
 
-/** Hovers where the app's platform has a mouse (a desktop, the web); the driver rejects on a phone, where the actions always show. */
 async function hoverWhereMouse(app: App, selector: string) {
   try {
     await app.hover(selector);
@@ -21,7 +20,6 @@ async function hoverWhereMouse(app: App, selector: string) {
   }
 }
 
-/** Creates a bot named `name` the way the phone's picker does, and waits for its chat, which opens once the bot is saved. */
 async function createBotOnPhone(app: App, name: string) {
   await app.press("role:button[Create]");
   await app.type("id:bot-create-picker >> text:Search", "new bot");
@@ -39,7 +37,6 @@ test("mobile chat sends a message, a reply arrives, and it reopens from the chat
   await app.press("role:button[Send]");
   await app.waitFor("Shorten the summary");
   expect(app.value("text:Message Pocket relay")).toBe("");
-  // The reply comes from the real test model.
   await app.waitFor("id:bot-reply", { timeout: 30_000 });
   await app.press("role:button[Back]");
   await app.press("role:button[Pocket relay]");
@@ -82,7 +79,6 @@ test("in a new bot's chat, mobile message actions quote a reply and retain a rea
   const app = await open("./App.tsx", { recording: freshActions });
   const name = "Pocket quoter";
   await createBotOnPhone(app, name);
-  // A reply arriving re-renders the transcript and ends the hover: wait for the introduction, then for the reply to what is sent.
   await app.waitFor("id:bot-reply", { timeout: 30_000 });
   const words = "what does tomorrow look like?";
   const sent = "role:group[/^what does tomorrow look like\\?/]";
@@ -173,7 +169,6 @@ test("mobile integrations install, remove and create a bot from a template", asy
   );
   await app.press("text:Connect apps");
   await app.press("role:button[Add Notion]");
-  // The count changes once the add is saved.
   await app.waitFor(`text:${connected + 1} apps connected`);
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
@@ -182,7 +177,6 @@ test("mobile integrations install, remove and create a bot from a template", asy
   await app.press("role:button[Open Notion]");
   app.onDialog(() => "Remove");
   await app.press("role:button[Uninstall]");
-  // The count changes once the removal is saved; on the web a Close pressed before then is not honored.
   await app.waitFor(`text:${connected} apps connected`);
   await app.press("id:close-integrations");
   await app.waitFor("id:integrations", { state: "gone" });
@@ -217,7 +211,6 @@ test("mobile routine is created, changed, paused and run, its run opens its mess
   await app.waitFor("text:Paused");
   await app.press("text:Pocket digest");
   await app.press("role:button[Run now]");
-  // The run's reply comes from the real test model.
   await app.waitFor("role:button[/^Open message/]", { timeout: 30_000 });
   await app.press("role:button[/^Open message/]");
   await app.waitFor("text:Message Pocket routines");

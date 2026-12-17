@@ -1,11 +1,8 @@
-//! HTTP representations of bot configuration and saved bots.
-
 use lazy_regex::{Lazy, Regex, lazy_regex};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;
 
-/// A hex colour (`#rgb` or `#rrggbb`) with an optional `::shape_N`, or any `image/*` base64 data URL.
 static COLOR: Lazy<Regex> = lazy_regex!(
   r"^(?:#(?:\p{AHex}{3}|\p{AHex}{6})(?:::shape_[\p{Nd}&&\p{ASCII}]+)?|data:image/[[\p{Alphabetic}\p{Nd}.+\-]&&\p{ASCII}]+;base64,(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4})*(?:[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{2}==|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{3}=|[[\p{Alphabetic}\p{Nd}+/]&&\p{ASCII}]{4}))$"
 );
@@ -161,7 +158,6 @@ pub struct BotDefinition {
   pub disabled_builtin_tools: Vec<ToolId>,
 }
 
-/// A new bot's configuration: the values the UI starts a new bot with, and every space's first bot.
 impl Default for BotDefinition {
   fn default() -> Self {
     Self {

@@ -6,5 +6,4 @@
 
 set -euo pipefail
 
-# webui on PAIRIDAEZA_WEB_URL, the registered callback's origin, sends every path it does not answer here.
 exec nsh dev --target web --port 17815 "$@"

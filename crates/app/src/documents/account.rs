@@ -1,6 +1,3 @@
-//! The caller's own account as the account routes answer it: their name, preferences, trusted sites, API keys, MCP clients, the
-//! export token and what an import made.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::from_str;

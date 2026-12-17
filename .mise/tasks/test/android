@@ -10,10 +10,7 @@
 set -euo pipefail
 source .mise/lib/test-api.sh
 
-# The app on the device gets PAIRIDAEZA_API_URL (nsh.json capabilities.process.env): route its port to the run's API.
 adb -s emulator-5680 reverse "tcp:${test_api_addr##*:}" "tcp:${test_api_addr##*:}"
-# A test entry other than App.tsx starts without that variable and calls the app's default port: route it to the run's API too,
-# so no test reaches the development API.
 adb -s emulator-5680 reverse tcp:17810 "tcp:${test_api_addr##*:}"
 
 trap 'stop_test_api || exit 1' EXIT

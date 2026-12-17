@@ -1,5 +1,3 @@
-//! HTTP representations of a person's own account: their name, preferences, trusted sites, API keys, MCP clients and data export.
-
 use lazy_regex::{Lazy, Regex, lazy_regex};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -13,10 +11,8 @@ pub const PROFILE_NAME_MAX: u64 = 80;
 /// The most characters an API key's name has.
 pub const API_KEY_NAME_MAX: u64 = 64;
 
-/// A site as trusted: a lowercase host name, with its port when it has one.
 static SITE: Lazy<Regex> = lazy_regex!(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$");
 
-/// A time zone's IANA name, such as `Pacific/Auckland`: never a fixed offset.
 static TIME_ZONE: Lazy<Regex> = lazy_regex!(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+)*$");
 
 /// The person's name and email, as the app shows them.

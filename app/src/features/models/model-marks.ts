@@ -16,9 +16,7 @@ import xai from "../../../assets/marks/xai.svg";
 
 export type ModelMark = {
   src: ImageAsset;
-  /** The maker's brand color, which is data; a mark without one is drawn in the text color. */
   color?: string;
-  /** The product word the maker puts before every model's name ("Claude"), left off beside the mark. */
   family?: string;
 };
 
@@ -36,7 +34,6 @@ const MARKS: Record<string, ModelMark> = {
   openai: { src: openai },
 };
 
-/** The names a maker goes by in model ids, catalog labels and provider ids, folded to letters and digits. */
 const MAKERS: Record<string, string> = {
   anthropic: "anthropic",
   claude: "anthropic",
@@ -70,10 +67,6 @@ const MAKERS: Record<string, string> = {
   openrouter: "openrouter",
 };
 
-/**
- * The mark of the company that made a model: named by its id's prefix ("anthropic/…" through a router), then its catalog label's
- * ("Anthropic: …"), then its model name's family prefix ("deepseek-…", "gpt-…"), then the provider that runs it.
- */
 export function modelMark(model: { provider?: string | null; modelId?: string | null; modelLabel?: string | null }): ModelMark | undefined {
   const leadingToken = (text?: string | null) => text?.split(/[-_.\s/:]/u)[0];
   const leadingWord = (text?: string | null) => text?.match(/^([a-zA-Z]+)/u)?.[1];

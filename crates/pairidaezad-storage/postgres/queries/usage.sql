@@ -1,18 +1,11 @@
--- Usage queries read one person's own model calls in the spaces they belong to, keyed by their user id; a space is named only after
--- the engine checked they belong to it.
 
--- The caller's user id and the time zone they picked, if any.
 -- name: GetUsageUser :one
 SELECT u.id, p.timezone FROM users u LEFT JOIN user_preferences p ON p.user_id = u.id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject);
 
--- Whether the user belongs to the space.
 -- name: GetUsageMember :one
 SELECT user_id FROM space_members WHERE space_id = sqlc.arg(space_id) AND user_id = sqlc.arg(user_id);
 
--- The user's model calls in the spaces they belong to (or in `space_id`) from the local day `since` (YYYY-MM-DD) in `zone` on, folded
--- into one row per run, local day (YYYY-MM-DD), model and bot, with the bot's name while it exists ('' once deleted) and the routine
--- that started the run while it exists. A sum adds up the calls that reported the figure; it is complete only when every call did.
 -- name: ListUsage :many
 SELECT u.run_id, to_char(u.created_at AT TIME ZONE sqlc.arg(zone)::text, 'YYYY-MM-DD') AS day, u.provider, u.model, u.bot_id,
   (b.id IS NOT NULL)::boolean AS bot_exists, COALESCE(b.definition->>'name', '')::text AS bot_name, ro.id AS routine_id,

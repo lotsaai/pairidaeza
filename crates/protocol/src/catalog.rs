@@ -1,6 +1,3 @@
-//! HTTP representations of the providers the server calls models of, the hosted OpenAI-compatible endpoints it knows, and the probe
-//! of an OpenAI-compatible endpoint's models.
-
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use lazy_regex::{Lazy, Regex, lazy_regex};
@@ -10,10 +7,8 @@ use validator::{Validate, ValidationError};
 
 use crate::{API_KEY_MAX, ModelApiProtocol, SignInProvider};
 
-/// A model connection identifier: a UUID in its hyphenated form.
 static CREDENTIAL_ID: Lazy<Regex> = lazy_regex!(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
-/// An absolute `http` or `https` URL.
 static HTTP_URL: Lazy<Regex> = lazy_regex!(r"^[hH][tT][tT][pP][sS]?://");
 
 /// How a provider can be connected.
@@ -143,8 +138,6 @@ pub struct ProbeModels {
   pub credential_id: Option<String>,
 }
 
-/// Checks the key's length without the derived validators, which copy the checked value into their error, and that a probe without a
-/// provider names the OpenAI-compatible endpoint's address it is listed at.
 fn probe_checks(request: &ProbeModels) -> Result<(), ValidationError> {
   if let Some(key) = &request.api_key
     && key.chars().count() > API_KEY_MAX

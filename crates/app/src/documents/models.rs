@@ -1,5 +1,3 @@
-//! The `models` document: the account Models page's catalog, connections, roles and sign-in answers.
-
 use nsh_core::{
   element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
   prelude::*,
@@ -644,7 +642,6 @@ pub struct ModelSetup {
   pub default_credential_id: Option<String>,
 }
 
-/// What the catalog knows of a model a provider lists.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListedFacts {
@@ -653,7 +650,6 @@ struct ListedFacts {
   thinking_levels: Option<Vec<ModelThinkingLevel>>,
 }
 
-/// A model a role may run, as the server answers it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RoleModelAnswer {
@@ -666,7 +662,6 @@ struct RoleModelAnswer {
   credential_ids: Option<Vec<String>>,
 }
 
-/// A model a connection's provider or an endpoint lists.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct Listed {
   id: String,
@@ -675,7 +670,6 @@ struct Listed {
   facts: Option<ListedFacts>,
 }
 
-/// A sign-in as the server answers its start.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 enum Started {

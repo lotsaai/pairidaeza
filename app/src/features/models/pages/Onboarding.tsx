@@ -1,5 +1,3 @@
-// The "Connect a model" step a new account meets before the app, without the credits option. It shows over the app: when the workspace in view is new and nothing could run a bot there (`needsModel`), and in the browser from
-// the address /onboarding/model or /onboarding.
 import { effect, type JSX, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Input } from "../../../components/Input";
@@ -53,10 +51,8 @@ import {
   connectKey,
 } from "../state";
 
-/** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
 type ProviderAuth = "sign-in" | "key";
 
-/** Top providers shown first (its openai-codex is this catalog's chatgpt). */
 const MAIN_PROVIDER_OPTIONS: readonly { provider: string; auth?: ProviderAuth; apiLabel?: string }[] = [
   { provider: "chatgpt" },
   { provider: "anthropic", auth: "sign-in" },
@@ -66,34 +62,27 @@ const MAIN_PROVIDER_OPTIONS: readonly { provider: string; auth?: ProviderAuth; a
   { provider: "google" },
 ];
 
-/** Select value for a hosted compatible service; the rest of the value is its base URL. */
 const ENDPOINT_PRESET_OPTION = "endpoint-preset:";
 
 const optionValue = (id: string, auth?: ProviderAuth) => (auth ? `${id}:${auth}` : id);
 
-/** Whether the step shows, and the step its address asked for until the app can read what the space needs. */
 const shown = signal(false);
 const requested = signal<"model" | "decide" | null>(null);
 const providerAuth = signal<ProviderAuth | undefined>(undefined);
 const showMoreProviders = signal(false);
-/** The person skipped the step; it shows again only when an address asks for it, or in the next session. */
 let skipped = false;
-/** Opens the step its address names: /onboarding/model always shows it, /onboarding only when a model is needed, read afresh. Any other path changes nothing. */
 export function openOnboardingAt(path: string) {
   if (path === "/onboarding/model") requested.set("model");
   else if (path === "/onboarding") requested.set("decide");
 }
 
 let addressRead = false;
-/** In the browser, opens the step its address names, once per page load. */
 export function openOnboardingFromAddress() {
   if (addressRead || platform.os !== "web") return;
   addressRead = true;
   openOnboardingAt(globalThis.top?.location.pathname ?? "");
 }
 
-/** The providers to offer: the main ones first, the rest by popularity then name with the hosted compatible services after the
- * compatible provider. */
 function providerOptions() {
   const byId = new Map(groups().map((group) => [group.id, group.entries[0]]));
   const main = MAIN_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map((option) => ({
@@ -134,8 +123,6 @@ const canSaveModel = () =>
     (isOpenAiCompatible() ? openAiCompatibleReady() : acceptsKey() && apiKey().trim()),
   );
 
-/** The step's form, held for the step's whole life: a new connection that becomes the main model, in the space's own models while the
- * space has them. */
 function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
   const { copied, copy } = useCopyText();
   const space = untracked(currentSpaceId);
@@ -311,7 +298,6 @@ function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
         <TextButton
           variant="primary"
           label="Continue"
-          // Until the space says whether it has its own models, a save would not know which main model it sets.
           disabled={!canSaveModel() || overrides() === undefined}
           loading={pendingKind() === "connect"}
           onPress={() => {
@@ -333,7 +319,6 @@ function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
   );
 }
 
-/** A field's label above it. */
 function Labeled(props: { label: string; children: JSX.Element }) {
   return (
     <View class="gap-2">
@@ -343,15 +328,11 @@ function Labeled(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** The onboarding step over the app, with the account menu in its corner. It shows when the workspace in view is
- * new, holding no bot but the default one, no group and no chat with a line in it, or when its address asked; then only while a model is needed, unless /onboarding/model asked. After a
- * connection it leads on to the app, at the default bot's chat when there is one. */
 export function Onboarding(props: { account: JSX.Element; onDone: (botId: string) => void }) {
   effect(() => {
     const fresh = allBots().every((bot) => bot.isDefault) && chats().every((chat) => chat.botIds.length === 1 && !chat.preview);
     if (fresh && needsModel() && !skipped) untracked(() => shown.set(true));
   });
-  // An address waits for the spaces, then reads what the space needs; a failed read leads on to the app.
   effect(() => {
     const asked = requested();
     if (!asked || !currentSpaceId()) return;

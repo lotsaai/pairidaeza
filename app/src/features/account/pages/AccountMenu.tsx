@@ -18,7 +18,6 @@ import { activeOrganization, allOrganizations, switchOrganization } from "../org
 import { currentAccount, docsUrl } from "../state";
 import { connectedCount } from "../../integrations";
 
-/** The footer: a failed log out shows its note above the account row, where the closed menu was. */
 export function AccountMenu(props: { mini: boolean }) {
   const signOutError = signal<string | null>(null);
   const signOut = () => {

@@ -17,7 +17,6 @@ import { botById } from "../bots";
 
 const query = signal<string | null>(null);
 const selectedId = signal<string | null>(null);
-/** Artifacts whose deletion is on its way, and why one failed, by artifact id. */
 const deleting = signal<ReadonlySet<string>>(new Set());
 const deleteErrors = signal<Readonly<Record<string, string>>>({});
 const withoutError = (id: string) => deleteErrors.update((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));

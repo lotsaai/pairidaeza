@@ -12,7 +12,6 @@ import { ModelMarkIcon } from "./ModelMarkIcon";
 const MORE = "more:";
 const CONNECT = "connect-a-model";
 
-/** That a model reads no images, beside its name. */
 function TextOnlyMark() {
   return (
     <View accessibilityLabel="Can't read images" tooltip={<Tooltip label="Can't read images" />} class="shrink-0">
@@ -21,41 +20,27 @@ function TextOnlyMark() {
   );
 }
 
-/**
- * A bot's model as one settings row, or as a small button in the message box (`compact`): either names the model in use and opens the
- * list, sectioned by the connection that runs each model, newest first, with older versions behind Show more.
- */
 export function ChatModelPicker(props: {
   testID?: string;
   choices: readonly ChatModelChoice[];
   value: string;
   onChange: (key: string) => void;
   compact?: boolean;
-  /** What the button calls the selected choice, when that differs from its row in the list. */
   selectedLabel?: string;
-  /** Shown after the model on the compact button, such as its thinking level. */
   detail?: string;
-  /** More of the model's settings beside the list (`compact` only); `close` shuts the panel. */
   aside?: (close: () => void) => JSX.Element;
-  /** The selected model's maker, marked on the compact button. */
   mark?: ModelMark;
-  /** Whether picking this model leaves the panel open, so its other settings can be changed next. */
   staysOpen?: (key: string) => boolean;
-  /** Offered at the end of the list, to connect a provider's models. */
   onConnect?: () => void;
   disabled?: boolean;
-  /** Controls whether the list is open, for a caller that also opens it from the keyboard. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Shown on hover over the compact button, such as its keyboard shortcuts. */
   hint?: string;
-  /** The row's button, for a caller that moves the focus to it. */
   buttonRef?: (node: ViewRef) => void;
 }) {
   const openState = signal(false);
   const open = () => props.open ?? openState();
   const query = signal("");
-  // Older versions of each model wait behind Show more, one provider at a time.
   const expanded = signal<ReadonlySet<string>>(new Set());
   const anchorWidth = signal(0);
   const needle = () => query().trim().toLowerCase();
@@ -69,7 +54,6 @@ export function ChatModelPicker(props: {
   const textOnly = () => selected()?.images === false;
   const model = () => props.selectedLabel ?? selected()?.label ?? "Choose a model";
   const rows = () => new Map(sections().flatMap((section) => section.data.map((choice) => [choice.key, choice] as const)));
-  // A provider section's heading carries its maker's mark when all its models share one.
   const headingMarks = () =>
     new Map(
       sections().flatMap((section) => {
@@ -91,7 +75,6 @@ export function ChatModelPicker(props: {
     ...(props.onConnect ? [{ id: CONNECT, label: "Connect a model", group: null }] : []),
   ];
   const openChange = (next: boolean) => {
-    // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
     if (!next) {
       query.set("");
       expanded.set(new Set());

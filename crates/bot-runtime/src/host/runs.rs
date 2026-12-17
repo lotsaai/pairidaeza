@@ -3,7 +3,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use protocol::{RunState, RunTrigger, ThinkingLevel};
 
-use super::{HeldModel, HostTypes, ModelPin};
+use super::{HeldModel, HostTypes, LockedThread, ModelPin};
 use crate::{
   BotId, Cancelled, Completed, ConnectionId, Failed, Lease, MessageId, PersonId, Queued, Routine, RoutineId, Run, RunFailure, RunId,
   Running, SpaceId, ThreadId, WaitingInput, WorkerId,
@@ -33,12 +33,12 @@ pub struct NewRun<'a> {
 }
 
 impl<'a> NewRun<'a> {
-  /// The run `id` of `routine`, as its creator, told the routine's instruction, on the routine's model when it has one, for the slot
-  /// `slot`; `None` for a run started by hand.
+  /// The run `id` of `routine`, in its locked `thread`, as its creator, told the routine's instruction, on the routine's model when it
+  /// has one, for the slot `slot`; `None` for a run started by hand.
   #[must_use]
-  pub fn routine(id: RunId, routine: &'a Routine, slot: Option<Timestamp>) -> Self {
+  pub fn routine(id: RunId, thread: &LockedThread, routine: &'a Routine, slot: Option<Timestamp>) -> Self {
     Self {
-      run: Run::new(id, routine.thread, routine.bot),
+      run: Run::new(id, thread, routine.bot),
       person: &routine.creator,
       trigger: RunTrigger::Routine,
       source: None,
@@ -271,15 +271,15 @@ pub trait RunStore: HostTypes {
   /// Stops a run that ran under `lease`, with its attempt and its task, and releases the lease. `false` when the lease is lost.
   fn cancel(&self, run: &Run<Cancelled>, lease: &Lease) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
-  /// Stops every run of `thread` whose status is one of `statuses`, with their running attempts and their tasks, releasing their
-  /// leases and wake times, under no lease. Answers the runs it stopped.
-  fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
+  /// Stops every run of the locked `thread` whose status is one of `statuses`, with their running attempts and their tasks, releasing
+  /// their leases and wake times, under no lease. Answers the runs it stopped.
+  fn cancel_thread(&self, thread: &LockedThread, statuses: &[RunState]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
 
-  /// Queues again the run of `thread` that wrote the question `ask` and waits on its answer, when `person` is the person it works for;
-  /// a bot's introduction becomes that person's conversation. Answers the run. `None` when no such run waits.
+  /// Queues again the run of the locked `thread` that wrote the question `ask` and waits on its answer, when `person` is the person it
+  /// works for; a bot's introduction becomes that person's conversation. Answers the run. `None` when no such run waits.
   fn resume_answered(
     &self,
-    thread: &ThreadId,
+    thread: &LockedThread,
     ask: MessageId,
     person: &PersonId,
   ) -> impl Future<Output = Result<Option<BotRun>, Self::Error>> + Send;

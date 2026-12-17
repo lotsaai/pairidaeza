@@ -9,12 +9,9 @@ export function SettingsRow(props: {
   control?: JSX.Element;
   children?: JSX.Element;
   first?: boolean;
-  /** The row's control is saving and the screen waits for it: the row dims and shows a spinner. */
   loading?: boolean;
-  /** Why the control's last save failed, shown under the content; `onDismiss` clears it. */
   error?: string | null;
   onDismiss?: () => void;
-  /** Saves again after a failure. */
   onRetry?: () => void;
 }) {
   return (

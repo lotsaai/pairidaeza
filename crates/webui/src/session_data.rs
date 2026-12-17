@@ -10,11 +10,11 @@ use crate::{browser::Client, oauth_http};
 pub(crate) struct Identity {
   pub id: String,
   pub subject: String,
-  #[serde(serialize_with = "serialize_secret")]
+  #[serde(serialize_with = "expose_for_session_store")]
   pub auth_hash: SecretString,
-  #[serde(serialize_with = "serialize_secret")]
+  #[serde(serialize_with = "expose_for_session_store")]
   pub access_token: SecretString,
-  #[serde(serialize_with = "serialize_optional_secret")]
+  #[serde(serialize_with = "expose_optional_for_session_store")]
   pub refresh_token: Option<SecretString>,
   pub expires_at: i64,
 }
@@ -156,12 +156,11 @@ impl SessionData {
   }
 }
 
-// The PostgreSQL identity document must persist credentials; other callers keep them secret.
-fn serialize_secret<S: serde::Serializer>(secret: &SecretString, serializer: S) -> Result<S::Ok, S::Error> {
+fn expose_for_session_store<S: serde::Serializer>(secret: &SecretString, serializer: S) -> Result<S::Ok, S::Error> {
   serializer.serialize_str(secret.expose_secret())
 }
 
-fn serialize_optional_secret<S: serde::Serializer>(secret: &Option<SecretString>, serializer: S) -> Result<S::Ok, S::Error> {
+fn expose_optional_for_session_store<S: serde::Serializer>(secret: &Option<SecretString>, serializer: S) -> Result<S::Ok, S::Error> {
   secret.as_ref().map(ExposeSecret::expose_secret).serialize(serializer)
 }
 

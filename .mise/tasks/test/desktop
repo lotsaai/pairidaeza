@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 #MISE description="Verify the desktop application, including native authentication, against the real API"
-#MISE depends=["build:debug", "secrets:prepare"]
+#MISE depends=["build:debug", "dist:desktop", "secrets:prepare"]
 #MISE daemons=["postgres", "webdriver"]
 #MISE secrets=["TEST_USER", "TEST_USER_EMAIL", "TEST_PASSWORD", "OLLAMA_API_KEY"]
 #MISE dir="{{config_root}}"
@@ -22,6 +22,11 @@ MINGW* | MSYS* | CYGWIN*) target=windows ;;
 	exit 1
 	;;
 esac
+
+if [[ "$target" == linux ]]; then
+	xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+		bash .mise/lib/desktop-link-handoff.sh "$PWD/target/dist/desktop/pairidaeza/pairidaeza"
+fi
 
 trap 'stop_test_api || exit 1' EXIT
 start_test_api

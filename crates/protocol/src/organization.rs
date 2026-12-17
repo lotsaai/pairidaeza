@@ -1,5 +1,3 @@
-//! HTTP representations of an organization's members, invitations, allowed domains, activity log and shared logins.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +10,6 @@ use crate::{OrganizationRole, other_site_origin};
 /// Email domains one organization may limit its new members to.
 pub const ALLOWED_DOMAINS_MAX: usize = 20;
 
-/// The longest allowed domain.
 const DOMAIN_MAX: usize = 200;
 
 /// Invitations one organization holds open at once.

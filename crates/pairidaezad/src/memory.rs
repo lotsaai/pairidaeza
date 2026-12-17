@@ -1,7 +1,3 @@
-//! Authenticated HTTP access to a space's shared memory documents (list, save from a revision, remove, download) and to the caller's
-//! memory provider connection, in their account or a space's own copy for them: the providers there are, connect, change its
-//! settings, set its default memory scope and disconnect.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -28,7 +24,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for memory.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(providers))
@@ -44,19 +39,15 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpacePath {
-  /// The space's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct DocumentPath {
-  /// The space's identifier.
   id: String,
-  /// The document's identifier.
   document: String,
 }
 
-/// A request body, parsed and validated once.
 fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;

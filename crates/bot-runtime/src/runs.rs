@@ -1,9 +1,3 @@
-//! A bot's run of one turn, as a state machine the compiler checks: each state is its own type, and a transition consumes the run in
-//! one state and returns it in the next, so a run that is not running cannot complete and a settled run cannot move at all.
-//!
-//! The host persists each transition under the run's fence: a write names the fence it holds, and a worker whose lease another
-//! worker took over holds an older fence and writes nothing.
-
 use std::{
   fmt::{self, Display, Formatter},
   str::FromStr,
@@ -12,7 +6,7 @@ use std::{
 use protocol::{RunError, RunErrorKind, RunErrorRecovery, RunState};
 use uuid::Uuid;
 
-use crate::{BotId, Error, Result, ThreadId};
+use crate::{BotId, Error, LockedThread, Result, ThreadId};
 
 /// A run's identifier: a UUIDv7.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -146,7 +140,6 @@ impl State for Cancelled {
 /// A state a person may stop a run in.
 pub trait Cancellable: State {}
 
-/// Declares the states a person may stop a run in, and lists their statuses for the write that stops every such run of a thread.
 macro_rules! cancellable {
   ($($state:ty),+) => {
     $(impl Cancellable for $state {})+
@@ -221,12 +214,12 @@ impl<S: Cancellable> Run<S> {
 }
 
 impl Run<Queued> {
-  /// A new run, never claimed.
+  /// A new run in the locked `thread`, never claimed.
   #[must_use]
-  pub fn new(id: RunId, thread: ThreadId, bot: BotId) -> Self {
+  pub fn new(id: RunId, thread: &LockedThread, bot: BotId) -> Self {
     Self {
       id,
-      thread,
+      thread: thread.id,
       bot,
       fence: Fence::default(),
       state: Queued,
@@ -350,7 +343,6 @@ impl RunFailure {
 }
 
 impl AsRef<str> for RunFailure {
-  /// The failure as stored.
   fn as_ref(&self) -> &str {
     match self {
       Self::Credit => "credit",

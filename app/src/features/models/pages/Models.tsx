@@ -1,4 +1,3 @@
-// Account Models settings.
 import { Text } from "nsh";
 import { ModelsLists } from "../components/ModelsLists";
 import { ModelsPage } from "./ModelsPage";
@@ -24,7 +23,6 @@ export function ModelsSettings() {
   );
 }
 
-/** A space's own models, embedded in its settings. */
 export function SpaceModelsSettings(props: { spaceId: string }) {
   useSpaceModels(props.spaceId);
   return (

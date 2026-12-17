@@ -10,7 +10,6 @@ from pathlib import Path
 
 RECORDINGS = Path("app/testing/recordings")
 STAMP = RECORDINGS / "inputs.sha256"
-# What an API answer, a scenario's requests or the test seed depend on.
 CRATES = (
     "api-acceptance",
     "bot-runtime",

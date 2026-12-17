@@ -1,5 +1,3 @@
-//! What a host gives a bot runtime: its data, its settings and its access checks, on a session or inside a unit of work.
-
 mod access;
 mod events;
 mod messages;
@@ -21,7 +19,7 @@ pub use self::{
   runs::{ActivityRun, BotRun, Claimed, FiredRoutine, MessageRun, ModelUsage, NewRun, RetryableRun, RunStore, RunSummary, WaitingAsk},
   settings::{Credential, HeldModel, Member, ModelConnection, ModelPin, ModelStart, ProviderAccess, Settings},
   steering::{Held, SteeringStore},
-  threads::{LockedThread, ThreadStore},
+  threads::{BotThreadsLocked, LockedThread, ThreadStore},
 };
 use crate::ThreadId;
 

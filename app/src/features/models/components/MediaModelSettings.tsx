@@ -8,7 +8,6 @@ import { media, saveMedia } from "../state";
 
 const titles = { image: "Image model", video: "Video model" } as const;
 
-/** The image and video models bots use, shown once one of the member's connections makes them; a failed pick is a toast. */
 export function MediaModelSettings() {
   return (
     <Each of={["image", "video"] as const} key={(role) => role}>

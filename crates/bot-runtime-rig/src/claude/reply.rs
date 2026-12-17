@@ -1,21 +1,15 @@
-//! Claude's replies with the tool-name prefix the requests add taken off again (OMP `providers/anthropic-identity.ts:162-167`,
-//! `providers/anthropic.ts:2454-2461`), so Rig sees the names of the tools it offered.
-
 use std::mem;
 
 use futures_util::{StreamExt, stream};
 use rig_core::http_client::{BoxedStream, Bytes, LazyBody};
 use serde_json::Value;
 
-/// What the requests put before the name of each of Rig's tools.
 pub(super) const TOOL_PREFIX: char = '_';
 
-/// Whether `haystack` holds `needle`, which is not empty.
 pub(super) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
   !needle.is_empty() && haystack.windows(needle.len()).any(|window| window == needle)
 }
 
-/// Takes one prefix off the name of `block` when it is a tool call; answers whether it did.
 fn unprefix(block: &mut Value) -> bool {
   if block.get("type").and_then(Value::as_str) != Some("tool_use") {
     return false;
@@ -32,7 +26,6 @@ fn unprefix(block: &mut Value) -> bool {
   }
 }
 
-/// A whole reply's `content` with its tool calls' names unprefixed; any other body as it came.
 fn unprefixed_reply(body: Bytes) -> Bytes {
   if !contains(&body, b"tool_use") {
     return body;
@@ -53,12 +46,10 @@ fn unprefixed_reply(body: Bytes) -> Bytes {
   serde_json::to_vec(&reply).map_or(body, Bytes::from)
 }
 
-/// A whole reply's body, unprefixed once read.
 pub(super) fn unprefixed_body(body: LazyBody) -> LazyBody {
   Box::pin(async move { body.await.map(unprefixed_reply) })
 }
 
-/// A streamed reply's event `line` with the tool call it starts unprefixed; `None` when it starts none or needs no change.
 fn unprefixed_line(line: &[u8]) -> Option<Vec<u8>> {
   let data = line.strip_prefix(b"data:")?;
   if !contains(data, b"content_block_start") {
@@ -73,15 +64,12 @@ fn unprefixed_line(line: &[u8]) -> Option<Vec<u8>> {
   Some(rewritten)
 }
 
-/// The lines of a streamed reply as they arrive: complete ones go on, rewritten where they start a tool call; a partial one waits
-/// for the rest of it.
 #[derive(Debug, Default)]
 struct Lines {
   partial: Vec<u8>,
 }
 
 impl Lines {
-  /// The complete lines `chunk` ends, with what came before it.
   fn push(&mut self, chunk: &[u8]) -> Bytes {
     self.partial.extend_from_slice(chunk);
     let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') else {
@@ -91,7 +79,6 @@ impl Lines {
     Self::unprefixed(mem::replace(&mut self.partial, rest))
   }
 
-  /// Whatever is left once the reply ended.
   fn finish(&mut self) -> Bytes {
     Self::unprefixed(mem::take(&mut self.partial))
   }
@@ -118,7 +105,6 @@ impl Lines {
   }
 }
 
-/// A streamed reply with the tool calls it starts unprefixed.
 pub(super) fn unprefixed_events(events: BoxedStream) -> BoxedStream {
   Box::pin(stream::unfold(Some((events, Lines::default())), |state| async move {
     let (mut events, mut lines) = state?;

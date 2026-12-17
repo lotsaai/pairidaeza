@@ -1,6 +1,3 @@
-//! What the app does as a person uses it, as requests in the app's order: opening the workspace and chats, sending, creating and
-//! editing bots, chats and routines, and saving the fixture documents. Each body is built the way the app builds it.
-
 use std::{
   collections::{BTreeMap, BTreeSet},
   time::{Duration, SystemTime, UNIX_EPOCH},
@@ -21,30 +18,21 @@ use crate::{
   recorder::{Api, Stream},
 };
 
-/// How long a bot's reply from the test model may take.
 const REPLY_WITHIN: Duration = Duration::from_secs(60);
 
-/// The bot colors in the app's order (`botColors`, app/src/features/bots/state.ts): the New bot form starts with the first, a template
-/// takes the one of its place in the catalog.
 const BOT_COLORS: [&str; 7] = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
 const NEW_BOT_COLOR: &str = "#3EC5A8";
 
-/// The time zone the routine tests give the app (`localeSettings` in `app/App.test.tsx` and `app/mobile.test.tsx`): the zone a new
-/// routine's schedule is read in. The seeded routines have it too (`seed_routine`, .mise/lib/test-api.sh).
 pub(crate) const ROUTINE_TIME_ZONE: &str = "Europe/Berlin";
 
-/// How many runs the first page of a routine's history holds as the app reads it (`ROUTINE_RUNS_FIRST_PAGE`,
-/// app/src/features/bots/state.ts).
 const ROUTINE_RUNS_FIRST_PAGE: u32 = 5;
 
-/// A fixture document as the API answers a save of it.
 #[derive(Debug, Deserialize)]
 struct Document {
   revision: u64,
   state: Value,
 }
 
-/// A chat the app has open: the page it read and its events.
 #[derive(Debug)]
 pub(crate) struct Opened {
   pub(crate) page: MessagePage,
@@ -52,7 +40,6 @@ pub(crate) struct Opened {
 }
 
 impl Opened {
-  /// The id of the message on the page that says `text`.
   pub(crate) fn message(&self, text: &str) -> Result<String> {
     self
       .page
@@ -64,26 +51,18 @@ impl Opened {
   }
 }
 
-/// What one app session knows: the lists the workspace load read, the revisions of what it saved since.
 #[derive(Debug, Default)]
 pub(crate) struct Session {
   pub(crate) chats: Vec<Chat>,
   pub(crate) sections: Vec<Section>,
   pub(crate) bots: Vec<StoredBot>,
-  /// The space the app works in: the personal organization's default space.
   pub(crate) space: String,
-  /// The personal organization.
   pub(crate) org: String,
-  /// The account's model connections and roles as the Models store read them.
   pub(crate) account: AccountModels,
-  /// Each fixture document's revision and state, by name.
   documents: BTreeMap<String, (u64, Value)>,
 }
 
 impl Session {
-  /// What the app reads as it opens, in its order, then the chat a wide window shows first (the first listed: not archived, not
-  /// snoozed). A phone shows the list instead and reads no chat; recording it anyway answers either layout. The chat list reads the
-  /// space's runs and follows their changes while it shows (`useSpaceRuns`).
   pub(crate) async fn open(api: &mut Api) -> Result<Self> {
     let mut session = Self::bootstrap(api).await?;
     let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
@@ -103,12 +82,8 @@ impl Session {
     session.space = space.id.clone();
     session.org = personal.id.clone();
     session.account = session.models(api).await?;
-    // A bot's model row and the message box's model read the space's policy for the model it locks (`useSpaceModelLock`); recorded
-    // here so any later view of them has its answer.
     api.get::<Value>(&format!("/api/v1/spaces/{}/policy", session.space)).await?;
-    // The Approvals store reads the account's approval mode as the app opens (`loadApprovals`); the Models page shows it.
     api.get::<Value>("/api/v1/me/approvals/mode").await?;
-    // The Computers settings section is offered by what these say (`loadComputer`), so the app reads them as it opens.
     api.get::<ComputerSetup>("/api/v1/me/computers").await?;
     api.get::<UserDeviceList>("/api/v1/me/devices").await?;
     session.runs(api).await?;
@@ -127,8 +102,6 @@ impl Session {
     Ok(session)
   }
 
-  /// Reading the space's runs as Activity and the chat list's work lines do: those that work or wait, then each chat's latest
-  /// settled one.
   pub(crate) async fn runs(&self, api: &mut Api) -> Result<Vec<RunActivity>> {
     let mut runs: Vec<RunActivity> = api.get(&format!("/api/v1/spaces/{}/runs?filter=active", self.space)).await?;
     let recent: Vec<RunActivity> = api.get(&format!("/api/v1/spaces/{}/runs?filter=recent", self.space)).await?;
@@ -136,9 +109,6 @@ impl Session {
     Ok(runs)
   }
 
-  /// What the Models store reads as the app opens (`loadModels`): the catalog, the account's connections and roles, the models each
-  /// keyed provider lists from one of its connections, the models each role may choose, what runs for the caller in the current space,
-  /// the media models, and the current space's organization's models.
   pub(crate) async fn models(&self, api: &mut Api) -> Result<AccountModels> {
     api.get::<Value>("/api/v1/models/catalog").await?;
     let account = self.refresh_account(api).await?;
@@ -147,9 +117,6 @@ impl Session {
     Ok(account)
   }
 
-  /// What the Models store reads again after a connection is saved (`refreshAccount`): the account's connections and roles, the models
-  /// each keyed provider lists from one of its connections, the models each role may choose, and what runs for the caller in the
-  /// current space.
   pub(crate) async fn refresh_account(&self, api: &mut Api) -> Result<AccountModels> {
     let account: AccountModels = api.get("/api/v1/me/models").await?;
     let mut listed = Vec::new();
@@ -165,7 +132,6 @@ impl Session {
     Ok(account)
   }
 
-  /// Only the workspace load's first read, as the test entry of the document stores does (app/testing/api-test-app.tsx).
   pub(crate) async fn bootstrap(api: &mut Api) -> Result<Self> {
     let bootstrap: Value = api.get("/api/v1/data/bootstrap").await?;
     let documents = bootstrap
@@ -181,12 +147,10 @@ impl Session {
     })
   }
 
-  /// The chat titled `title`.
   pub(crate) fn chat(&self, title: &str) -> Result<&Chat> {
     self.chats.iter().find(|c| c.title == title).ok_or_else(|| no_such("chat", title))
   }
 
-  /// The bot named `name`.
   pub(crate) fn bot(&self, name: &str) -> Result<&StoredBot> {
     self
       .bots
@@ -195,13 +159,11 @@ impl Session {
       .ok_or_else(|| no_such("bot", name))
   }
 
-  /// Opens the chat titled `title` from the list.
   pub(crate) async fn open_chat(&self, api: &mut Api, title: &str) -> Result<Opened> {
     let id = self.chat(title)?.id.clone();
     self.open_chat_id(api, &id).await
   }
 
-  /// Opening a chat: its newest page, marking it read when it has news (`markOpened`), then its events.
   pub(crate) async fn open_chat_id(&self, api: &mut Api, id: &str) -> Result<Opened> {
     let page: MessagePage = api.get(&format!("/api/v1/chats/{id}/messages?limit=50")).await?;
     if let Some(chat) = self.chats.iter().find(|c| c.id == id) {
@@ -218,7 +180,6 @@ impl Session {
     Ok(Opened { page, events })
   }
 
-  /// A field of a fixture document as the session holds it.
   pub(crate) fn field(&self, document: &str, field: &str) -> Result<Value> {
     self
       .documents
@@ -228,7 +189,6 @@ impl Session {
       .ok_or_else(|| no_such("document field", &format!("{document}.{field}")))
   }
 
-  /// A list field of a fixture document.
   pub(crate) fn list(&self, document: &str, field: &str) -> Result<Vec<Value>> {
     self
       .field(document, field)?
@@ -237,7 +197,6 @@ impl Session {
       .ok_or_else(|| no_such("list", &format!("{document}.{field}")))
   }
 
-  /// Saves `changes` to a fixture document under the revision the session holds, as the store does (app/src/lib/fixtures.ts).
   pub(crate) async fn save_document(&mut self, api: &mut Api, name: &str, changes: Value) -> Result<()> {
     let revision = self
       .documents
@@ -252,12 +211,10 @@ impl Session {
     Ok(())
   }
 
-  /// Creates a bot as the New bot form does, then the app opens its chat; answers the bot and its chat.
   pub(crate) async fn create_bot(&mut self, api: &mut Api, name: &str) -> Result<(StoredBot, Opened)> {
     self.create_bot_with(api, name, NEW_BOT_COLOR, "").await
   }
 
-  /// Creates the bot of the catalog's template `name`, as its page does: the template's prompt, the color of its place.
   pub(crate) async fn create_bot_from_template(&mut self, api: &mut Api, name: &str) -> Result<(StoredBot, Opened)> {
     let templates = self.list("templates", "templates")?;
     let (place, template) = templates
@@ -291,12 +248,10 @@ impl Session {
     Ok((bot, Opened { page, events }))
   }
 
-  /// Saves one edit of the bot `id` as the bot panel does: a PUT under the revision the last save answered.
   pub(crate) async fn edit_bot(&mut self, api: &mut Api, id: &str, edit: impl FnOnce(&mut BotDefinition)) -> Result<()> {
     self.put_bot(api, id, edit, false).await
   }
 
-  /// An edit of the bot `id` under a revision another device's save made stale: the API refuses it.
   pub(crate) async fn edit_stale_bot(&mut self, api: &mut Api, id: &str, edit: impl FnOnce(&mut BotDefinition)) -> Result<()> {
     self.put_bot(api, id, edit, true).await
   }
@@ -317,8 +272,6 @@ impl Session {
     Ok(())
   }
 
-  /// Deletes the bot `name` (`deleteBot`, app/src/features/bots/state.ts): the bot, the lists read again, then what belongs to it taken
-  /// out of the workspace document: its pages and files.
   pub(crate) async fn delete_bot(&mut self, api: &mut Api, name: &str) -> Result<()> {
     let id = self.bot(name)?.id.clone();
     api.write::<Value>(Method::DELETE, &format!("/api/v1/bots/{id}"), None).await?;
@@ -331,7 +284,6 @@ impl Session {
     self.save_document(api, "workspace", changes).await
   }
 
-  /// Creates a group chat of `bots` named `name`, as the New group form does, then the app opens it.
   pub(crate) async fn create_group(&mut self, api: &mut Api, name: &str, bots: &[&str]) -> Result<()> {
     let bot_ids = bots.iter().map(|b| self.bot(b).map(|b| b.id.clone())).collect::<Result<Vec<_>>>()?;
     let request = CreateGroup {
@@ -349,7 +301,6 @@ impl Session {
     Ok(())
   }
 
-  /// Changes a chat's own state (`setChat`): a pin, a section.
   pub(crate) async fn set_chat(&mut self, api: &mut Api, title: &str, state: Value) -> Result<()> {
     let id = self.chat(title)?.id.clone();
     api
@@ -358,7 +309,6 @@ impl Session {
       .map(drop)
   }
 
-  /// Creates a section named `name` and moves the chat `title` into it (`createSection`).
   pub(crate) async fn create_section_with(&mut self, api: &mut Api, name: &str, title: &str) -> Result<()> {
     let request = CreateSection {
       space_id: self.space.clone(),
@@ -373,7 +323,6 @@ impl Session {
     Ok(())
   }
 
-  /// Moves the chat `source` to `target`'s place in the stored order (`reorderChat`) and saves the order.
   pub(crate) async fn reorder(&mut self, api: &mut Api, source: &str, target: &str) -> Result<()> {
     let from = self
       .chats
@@ -391,8 +340,6 @@ impl Session {
     api.write(Method::PUT, "/api/v1/chats/order", Some(&order)).await.map(drop)
   }
 
-  /// The bot chats listed in the same sidebar group as `id`, in order (`sidebarGroups`, `moveRow`): pinned ones together, else those of
-  /// its section, else the rest.
   pub(crate) fn group_bot_rows(&self, id: &str) -> Result<Vec<String>> {
     let chat = self.chats.iter().find(|c| c.id == id).ok_or_else(|| no_such("chat", id))?;
     let now = now_ms();
@@ -415,7 +362,6 @@ impl Session {
     )
   }
 
-  /// Creates a private space named `name` in the personal organization, then reads the organizations again.
   pub(crate) async fn create_space(&mut self, api: &mut Api, name: &str) -> Result<String> {
     let path = format!("/api/v1/orgs/{}/spaces", self.org);
     let space: Value = decode(&path, &api.write(Method::POST, &path, Some(&json!({ "name": name }))).await?)?;
@@ -427,7 +373,6 @@ impl Session {
       .ok_or_else(|| no_such("space id", name))
   }
 
-  /// Deletes the space `id`, then reads the organizations, bots, chats and sections again.
   pub(crate) async fn delete_space(&mut self, api: &mut Api, id: &str) -> Result<()> {
     api
       .write::<Value>(Method::DELETE, &format!("/api/v1/orgs/{}/spaces/{id}", self.org), None)
@@ -440,7 +385,6 @@ impl Session {
   }
 }
 
-/// Sends `text` to a chat as the composer does, answering the message `reply_to` when given; answers the new message's id.
 pub(crate) async fn send_message(api: &mut Api, chat: &str, text: &str, reply_to: Option<&str>) -> Result<String> {
   let message = SendMessage {
     id: Uuid::now_v7().to_string(),
@@ -453,7 +397,6 @@ pub(crate) async fn send_message(api: &mut Api, chat: &str, text: &str, reply_to
   Ok(message.id)
 }
 
-/// Waits on a chat's events for a bot's reply: a bot's message, not the update of a question of its that was just answered.
 pub(crate) async fn bot_reply(api: &mut Api, events: &mut Stream) -> Result<()> {
   api
     .until(events, "a bot's reply", REPLY_WITHIN, |event| {
@@ -463,7 +406,6 @@ pub(crate) async fn bot_reply(api: &mut Api, events: &mut Stream) -> Result<()> 
     .await
 }
 
-/// Waits on a chat's events for a bot's run to end: completed, failed or cancelled.
 pub(crate) async fn run_end(api: &mut Api, events: &mut Stream) -> Result<()> {
   api
     .until(events, "a run's end", REPLY_WITHIN, |event| {
@@ -472,24 +414,20 @@ pub(crate) async fn run_end(api: &mut Api, events: &mut Stream) -> Result<()> {
     .await
 }
 
-/// Opening a bot's Routines tab (`useRoutines`): the bot's routines.
 pub(crate) async fn open_routines(api: &mut Api, bot: &str) -> Result<Vec<Routine>> {
   api.get(&format!("/api/v1/bots/{bot}/routines")).await
 }
 
-/// The routine `name` among `routines`.
 pub(crate) fn routine<'a>(routines: &'a [Routine], name: &str) -> Result<&'a Routine> {
   routines.iter().find(|r| r.name == name).ok_or_else(|| no_such("routine", name))
 }
 
-/// Opening a routine's editor, and each time it hears of the routine's runs (`RoutineHistory`): the newest page of its history.
 pub(crate) async fn routine_history(api: &mut Api, routine: &str) -> Result<Vec<RoutineRun>> {
   api
     .get(&format!("/api/v1/routines/{routine}/runs?limit={ROUTINE_RUNS_FIRST_PAGE}"))
     .await
 }
 
-/// Creates a routine of the bot `bot` replying in its own chat, active, in the routine tests' zone, as the editor's Create routine does.
 pub(crate) async fn create_routine(api: &mut Api, bot: &str, name: &str, instruction: &str, cron: &str) -> Result<Routine> {
   let request = CreateRoutine {
     name: name.to_owned(),
@@ -506,7 +444,6 @@ pub(crate) async fn create_routine(api: &mut Api, bot: &str, name: &str, instruc
   decode(&path, &api.write(Method::POST, &path, Some(&request)).await?)
 }
 
-/// What the editor's Save and its Active switch send for `routine` after `edit`: everything a person sets, under the revision read.
 fn save_request(routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> SaveRoutine {
   let mut request = SaveRoutine {
     revision: routine.revision,
@@ -523,21 +460,18 @@ fn save_request(routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> SaveR
   request
 }
 
-/// Saves one change of `routine` as the editor's Save or its Active switch does; answers the routine as saved.
 pub(crate) async fn save_routine(api: &mut Api, routine: &Routine, edit: impl FnOnce(&mut SaveRoutine)) -> Result<Routine> {
   let path = format!("/api/v1/routines/{}", routine.id);
   let request = save_request(routine, edit);
   decode(&path, &api.write(Method::PUT, &path, Some(&request)).await?)
 }
 
-/// A change of `routine` the API refuses with `status` (422: the bot has as many active routines as it may).
 pub(crate) async fn refused_routine_save(api: &mut Api, routine: &Routine, status: u16, edit: impl FnOnce(&mut SaveRoutine)) -> Result<()> {
   let path = format!("/api/v1/routines/{}", routine.id);
   let request = save_request(routine, edit);
   api.refused_write(Method::PUT, &path, Some(&request), status).await.map(drop)
 }
 
-/// Runs the routine `routine` now as Run now does, under a new run id.
 pub(crate) async fn run_routine(api: &mut Api, routine: &str) -> Result<()> {
   let request = RunRoutine {
     id: Uuid::now_v7().to_string(),
@@ -548,7 +482,6 @@ pub(crate) async fn run_routine(api: &mut Api, routine: &str) -> Result<()> {
     .map(drop)
 }
 
-/// Deletes the routine `routine` as the editor's Delete does, once confirmed.
 pub(crate) async fn delete_routine(api: &mut Api, routine: &str) -> Result<()> {
   api
     .write::<Value>(Method::DELETE, &format!("/api/v1/routines/{routine}"), None)
@@ -556,14 +489,12 @@ pub(crate) async fn delete_routine(api: &mut Api, routine: &str) -> Result<()> {
     .map(drop)
 }
 
-/// The text a person types, as the field holds it after each key.
 pub(crate) fn keystrokes(text: &str) -> impl Iterator<Item = &str> {
   text
     .char_indices()
     .filter_map(|(at, c)| at.checked_add(c.len_utf8()).and_then(|end| text.get(..end)))
 }
 
-/// The answer `body` of the request to `path`, decoded.
 pub(crate) fn decode<T: DeserializeOwned>(path: &str, body: &str) -> Result<T> {
   serde_json::from_str(body).map_err(|source| Error::Decode {
     path: path.to_owned(),
@@ -578,7 +509,6 @@ pub(crate) fn no_such(kind: &'static str, name: &str) -> Error {
   }
 }
 
-/// Now in milliseconds since the epoch, as chats' snooze times are.
 fn now_ms() -> u64 {
   SystemTime::now()
     .duration_since(UNIX_EPOCH)

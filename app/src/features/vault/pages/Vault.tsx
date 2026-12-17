@@ -33,16 +33,13 @@ import {
   vaultKind,
 } from "../vaultModel";
 
-/** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
 
-/** Lowercasing can create new composable sequences, so normalize again afterward. */
 const vaultSearchKey = (value: string) => value.normalize("NFC").toLowerCase().normalize("NFC");
 
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 type Importing = { read: number; csv: VaultCsv };
 
-/** The items in the account's vault, whose bots are chosen across every Space that uses it, or a space's own with `spaceId`. Embedded, its busy state goes to `onBusyChange` instead of settings. */
 export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
   const list = resource(({ signal: abort }) => readItems(props.spaceId, abort));
   const items = () => list() ?? [];
@@ -52,14 +49,10 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   const editing = signal<Editing | null>(null);
   const importing = signal<Importing | null>(null);
   const busy = signal(false);
-  // The list could not be read again after a change, so it may be out of date.
   const rereadFailed = signal(false);
-  // Counts file picks: only the last one's read is shown, whichever finishes first.
   let reads = 0;
-  // A reveal whose item closed while it waited is dropped.
   let revealAttempt = 0;
 
-  // Saving keeps settings open on this page until it ends.
   const reportBusy = props.onBusyChange ?? setSettingsBusy;
   effect(() => reportBusy(busy()));
   cleanup(() => reportBusy(false));
@@ -83,12 +76,10 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     }
     const fresh = await refresh();
     rereadFailed.set(!fresh);
-    // Which bots may use it is shown as saved even when the list can't be read again, so it never reads as blocked once bots can use it.
     if (!fresh && (result.policy || result.allBots !== undefined))
       list.mutate([...items().filter((row) => row.name !== saved.name), saved]);
   }
 
-  // Read on this device: the export file itself is never uploaded.
   async function readExport() {
     let picked: PickedFile | undefined;
     try {
@@ -99,7 +90,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     if (!picked) return;
     const read = ++reads;
     const tooLarge = picked.status === "tooLarge" || picked.size > VAULT_IMPORT_FILE_LIMIT;
-    // A file that can't be read, such as one deleted since it was picked, says so.
     const text = tooLarge ? undefined : await picked.file?.text().catch(() => undefined);
     const csv: VaultCsv = text !== undefined ? parseVaultCsv(text) : { error: tooLarge ? "too_large" : "unreadable" };
     if (read === reads) importing.set({ read, csv });
@@ -126,7 +116,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     }
   }
 
-  /** Leaves the opened item; a reveal still waiting for it is dropped. */
   function closeItem() {
     revealAttempt += 1;
     opened.set(null);
@@ -154,7 +143,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   function startEdit(item: VaultItem, revealed?: VaultRevealed) {
     const auth = item.auth;
     if (!auth) return;
-    // The item stays opened underneath, so saving or going back returns to it.
     editing.set({
       kind: vaultKind(auth.type),
       mode: "edit",
@@ -176,7 +164,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     });
   }
 
-  // A new item can be limited to chosen bots unless the saved ones show this server can't.
   const newItem = (kind: VaultKind): Editing => ({
     kind,
     mode: "new",
@@ -206,7 +193,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     );
   const openedItem = () => items().find((item) => item.name === opened());
   const itemKind = (item: VaultItem) => (item.auth ? vaultKind(item.auth.type) : null);
-  // A review plans against the Vault as read, so it waits for a good read.
   const listRead = () => list() !== undefined && list.error() === undefined;
 
   function NewMenu() {
@@ -320,7 +306,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   }
 
   return (
-    // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
     <If
       when={editing()}
       else={
@@ -351,7 +336,6 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
                 saved={items()}
                 onImport={importRows}
                 failureText={(error) =>
-                  // On two lines: joining the two would need punctuation each language writes its way.
                   `${errorText(error, "Could not import")}\nSome logins may have been saved. Importing the file again skips them.`
                 }
                 onBack={() => {

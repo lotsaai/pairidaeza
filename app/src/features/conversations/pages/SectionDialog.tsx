@@ -1,4 +1,3 @@
-// Naming a section: a new one (moving the chat it came from into it) or a rename.
 import { type Signal, signal, Text, View } from "nsh";
 import { Modal } from "../../../components/Modal";
 import { Input } from "../../../components/Input";
@@ -11,7 +10,6 @@ import { createSection, renameSection } from "../state";
 
 const close = () => sectionDialog.set(null);
 
-/** The form: mounted only while the dialog is open. */
 function SectionForm(props: { pending: Signal<boolean> }) {
   const error = signal<string | null>(null);
   const save = async () => {

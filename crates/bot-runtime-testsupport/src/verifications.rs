@@ -1,6 +1,3 @@
-//! The verifications a host runs: each drives the runtime through its public operations over the host's data, with the model's part
-//! replayed from a flow recorded from the real provider, and panics when the runtime or the host does not behave as the contract says.
-
 use std::{
   fmt::{self, Debug, Formatter},
   path::{Path, PathBuf},
@@ -24,40 +21,29 @@ use crate::{
   workbench::{Member, Workbench},
 };
 
-/// Asks for a plain reply.
 const HELLO: &str = "Say hello in one short sentence.";
 
-/// Asks for one question, then for a plain reply once it is answered.
 const ASK: &str = "Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else. Once I answer, confirm \
                    the day in one short sentence and ask nothing more.";
 
-/// How long a follower may wait for an event that a signal announces. Shorter than the interval after which a follower reads its
-/// log again unasked, so an event in time proves the signal arrived.
 const SIGNALLED: Duration = Duration::from_secs(5);
 
-/// How long the probe waits for one signal to reach the runtime's followers before it signals again.
 const PROBE: Duration = Duration::from_millis(200);
 
-/// The schedule of every routine a verification makes: each minute.
 const EVERY_MINUTE: &str = "* * * * *";
 
-/// The schedule of a routine a verification needs and must not see fire: each New Year's Day.
 const NEW_YEAR: &str = "0 0 1 1 *";
 
-/// How many active routines a bot may have.
 const ROUTINES_MAX: usize = 50;
 
-/// Asks the bot to schedule a repeating routine of its own.
 const SCHEDULE_STANDUP: &str = "Use the schedule_create tool: name \"Standup\", instruction \"Remind me to post my standup.\", crons \
                                 [\"0 9 * * 1-5\"], timezone Europe/Berlin. Then confirm in one short sentence.";
 
-/// Asks the bot to set a one-time reminder.
 const REMIND_ONCE: &str = "Use the schedule_create tool: name \"Dentist\", instruction \"Remind me of the dentist.\", at \
                            2030-01-02T09:00, timezone UTC. Then confirm in one short sentence.";
 
 /// The verifications of the runtime over the host a workbench holds.
 pub struct Verifications<'a, W> {
-  /// The host under test.
   bench: &'a W,
 }
 
@@ -73,18 +59,14 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     Self { bench }
   }
 
-  /// Where the verifications' recordings are.
   fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
   }
 
-  /// The recorded flow of the verification `scenario`.
   async fn recorded(scenario: &'static str) -> Recorded {
     Recorded::start(&Self::fixtures(), scenario).await
   }
 
-  /// The recorded flow of the verification `scenario`, replayed by the shape of each request: the schedule tools answer identifiers and
-  /// times that differ on every run.
   async fn recorded_shaped(scenario: &'static str) -> Recorded {
     Recorded::start_shaped(&Self::fixtures(), scenario).await
   }
@@ -93,8 +75,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     self.bench.runtime()
   }
 
-  /// A person named `name` with a bot whose chat is idle: the bot was created before `model` was set up, so it introduced itself to
-  /// nobody. Answers the person and the bot's thread.
   async fn idle_chat(&self, name: &str, model: &ModelConnection) -> (Member<W::Host>, ThreadId) {
     let person = self.bench.person(name).await;
     let bot = self.bench.bot(&person).await;
@@ -110,7 +90,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     }
   }
 
-  /// Sends `words` from `person` to `thread`; answers the message's identifier.
   async fn say(&self, person: &Member<W::Host>, thread: &ThreadId, words: &str) -> String {
     self
       .runtime()
@@ -121,12 +100,10 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .id
   }
 
-  /// Runs every due run until none is left.
   async fn drain(&self) {
     while self.runtime().run_due().await.expect("work") {}
   }
 
-  /// The newest message of `thread` as `person` reads it.
   async fn newest(&self, person: &Member<W::Host>, thread: &ThreadId) -> ThreadMessage {
     let page = self
       .runtime()
@@ -136,13 +113,11 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     page.messages.into_iter().next().expect("a message")
   }
 
-  /// The newest run of `thread`.
   async fn newest_run(&self, thread: &ThreadId) -> RunSummary {
     let session = self.bench.host().session().await.expect("session");
     session.newest_run(thread).await.expect("runs").expect("a run")
   }
 
-  /// How many messages of `thread` bots wrote.
   async fn bot_messages(&self, thread: &ThreadId) -> usize {
     let session = self.bench.host().session().await.expect("session");
     let page = Page {
@@ -153,7 +128,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     entries.iter().filter(|entry| entry.message.role == MessageRole::Bot).count()
   }
 
-  /// Answers the question `question` asks with the first action it offers, as `person`.
   async fn answer(&self, person: &Member<W::Host>, thread: &ThreadId, question: &ThreadMessage) -> Result<ThreadMessage, Error> {
     let action_id = question
       .blocks
@@ -406,8 +380,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       let runtime = self.runtime().clone();
       async move { runtime.work().await }
     });
-    // The runtime relays signals once one sent now reaches a follower of the space: the message's run is new to the follower, so the
-    // first signal it hears brings a change.
     let watched = self.runtime().space_events(&ada.caller, &ada.space).await.expect("watch");
     let mut watched = Box::pin(watched);
     let first = self.say(&ada, &thread, HELLO).await;
@@ -450,7 +422,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     recorded.finish().await;
   }
 
-  /// What a person sets on a routine of theirs that fires each minute.
   fn draft(active: bool) -> RoutineDraft {
     RoutineDraft {
       name: "Greeting".into(),
@@ -461,7 +432,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     }
   }
 
-  /// An active routine of the bot whose own thread is `thread`, made by `person`, replying there.
   async fn routine(&self, person: &Member<W::Host>, thread: &ThreadId) -> Routine {
     let bot = BotId::from(*thread.as_ref());
     self
@@ -471,7 +441,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .expect("create routine")
   }
 
-  /// A new person, their bot, and an active routine of the bot; no model is set up for the person.
   async fn routine_without_model(&self, name: &str) -> (Member<W::Host>, ThreadId, Routine) {
     let person = self.bench.person(name).await;
     let thread = ThreadId::from(self.bench.bot(&person).await);
@@ -479,7 +448,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     (person, thread, routine)
   }
 
-  /// The routine `routine` as `person` reads it.
   async fn reread(&self, person: &Member<W::Host>, routine: &Routine) -> Routine {
     self
       .runtime()
@@ -491,7 +459,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .expect("the routine")
   }
 
-  /// Every run of `routine`, newest first.
   async fn history(&self, person: &Member<W::Host>, routine: &RoutineId) -> Vec<RoutineRun> {
     self
       .runtime()
@@ -500,7 +467,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .expect("history")
   }
 
-  /// Runs `routine` by hand as `person`, as a new run.
   async fn run_now(&self, person: &Member<W::Host>, routine: &Routine) -> bool {
     self
       .runtime()
@@ -509,13 +475,11 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .expect("run now")
   }
 
-  /// Runs `routine` by hand as `person`, and claims its run.
   async fn routine_run_working(&self, person: &Member<W::Host>, routine: &Routine) -> Claimed {
     assert!(self.run_now(person, routine).await, "run now queued nothing");
     self.runtime().claim().await.expect("claim").expect("the routine's run")
   }
 
-  /// Runs `routine` by hand as `person` five times, each to its end; with no model set up, each fails the same way.
   async fn fail_five_times(&self, person: &Member<W::Host>, routine: &Routine) {
     for _ in 0..5 {
       self.run_now(person, routine).await;
@@ -523,7 +487,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     }
   }
 
-  /// A reply a test writes for a run whose model it does not call.
   fn written_reply() -> RunEnd {
     RunEnd::Completed(Reply {
       blocks: vec![MessageBlock::Text(TextBlock { text: "done".into() })],
@@ -692,8 +655,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     assert!(matches!(refused, Err(Error::RoutineLimit { .. })), "{refused:?}");
   }
 
-  /// An active routine of the bot whose own thread is `thread`, made by `person`, whose next slot is a year away, so no verification
-  /// sees it fire.
   async fn quiet_routine(&self, person: &Member<W::Host>, thread: &ThreadId) -> Routine {
     let draft = RoutineDraft {
       schedule: Schedule::new([NEW_YEAR], "UTC").expect("schedule"),
@@ -706,7 +667,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
       .expect("create routine")
   }
 
-  /// The routines of the bot whose own thread is `thread`, as `person` reads them.
   async fn routines_of(&self, person: &Member<W::Host>, thread: &ThreadId) -> Vec<Routine> {
     self
       .runtime()
@@ -740,7 +700,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     self.say(&ada, &thread, REMIND_ONCE).await;
     self.drain().await;
     let reminder = self.routines_of(&ada, &thread).await.into_iter().next().expect("the reminder");
-    // Its slot is years away: move it back past now, by its whole distance from now and a minute more.
     let slot = reminder.next_run_at.expect("the reminder's slot").as_second();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_secs();
     let ahead = u64::try_from(slot).expect("a slot after 1970").saturating_sub(now);
@@ -760,7 +719,6 @@ impl<'a, W: Workbench> Verifications<'a, W> {
     let ada = self.bench.person("ada").await;
     let thread = ThreadId::from(self.bench.bot(&ada).await);
     let other = ThreadId::from(self.bench.bot(&ada).await);
-    // Both bots exist before the model is set up, so neither introduces itself.
     self.bench.connect(&ada, &recorded.connection()).await;
     let theirs = self.quiet_routine(&ada, &other).await;
 

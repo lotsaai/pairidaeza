@@ -1,5 +1,3 @@
-//! What one space's routes answer: its members, an invite link, its policy, whether a setting is its own, and a bots export token.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::from_str;

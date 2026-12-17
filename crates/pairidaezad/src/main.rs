@@ -5,23 +5,17 @@ use clap::{Parser, Subcommand};
 use pairidaezad::{Config, application, reseal_stored_values, rewrap_data_keys, rotate_data_keys};
 use telemetry::{Service, Telemetry};
 
-/// The Pairidaeza API server.
 #[derive(Debug, Parser)]
 #[command(version)]
 struct Cli {
-  /// A maintenance command to run instead of serving.
   #[command(subcommand)]
   command: Option<Command>,
 }
 
-/// Key maintenance commands.
 #[derive(Debug, Subcommand)]
 enum Command {
-  /// Give every keyring a new data key version that seals from now on; run `reseal` afterwards to move stored values.
   RotateKeys,
-  /// Wrap every stored data key again under the newest master key version, so an older version can be removed.
   RewrapKeys,
-  /// Seal every stored message, model credential, task prompt and vault value again under its keyring's active data key version.
   Reseal,
 }
 

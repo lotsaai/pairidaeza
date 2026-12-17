@@ -1,7 +1,3 @@
-//! The journeys of `app/src/features/spaces/spaces.test.tsx`: Settings > Spaces and the test user's default space's page, against the
-//! space routes. The journey copies an invite link, cancels the open invites, then exports the space's bots, so it leaves no link
-//! behind.
-
 use protocol::{ExportToken, SpaceApprovals, SpaceInviteLink, SpaceMembers, SpaceModelRoles, SpacePolicyView, SpaceVault, SpaceVoice};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -19,7 +15,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[Scenario {
   run: |api| Box::pin(space_page(api)),
 }];
 
-/// What the space's page reads as it opens: its members, its policy, which settings it customizes and its own memory provider.
 async fn open_page(api: &mut Api, base: &str) -> Result<()> {
   api.get::<SpaceMembers>(&format!("{base}/members")).await?;
   api.get::<SpacePolicyView>(&format!("{base}/policy")).await?;
@@ -30,7 +25,6 @@ async fn open_page(api: &mut Api, base: &str) -> Result<()> {
   api.get::<Value>(&format!("{base}/memory/provider")).await.map(drop)
 }
 
-/// Opens the default space's page, copies an invite link, cancels the open invites, then exports the space's bots.
 async fn space_page(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let base = format!("/api/v1/spaces/{}", session.space);

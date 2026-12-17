@@ -134,8 +134,6 @@ function drop(id: string, dy: number) {
   else joinGroup(action.groupId, source.botId).catch(shownUnderRow);
 }
 
-// A header's space or section being deleted, and why a deletion failed, keyed by `space:<id>` or `section:<id>` (the list's rows are
-// recycled, so this lives outside them).
 const headerDeletes = signal<ReadonlySet<string>>(new Set());
 const headerFailures = signal<Readonly<Record<string, string>>>({});
 const dismissHeaderFailure = (key: string) =>
@@ -144,7 +142,6 @@ const dismissHeaderFailure = (key: string) =>
 const markHeaderDeleting = (key: string, on: boolean) =>
   headerDeletes.update((keys) => (on ? new Set([...keys, key]) : new Set([...keys].filter((other) => other !== key))));
 
-/** Deletes a space from its header: the header dims until the server answers, and shows why it failed. */
 async function deleteSpaceFromHeader(id: string) {
   const key = `space:${id}`;
   markHeaderDeleting(key, true);
@@ -158,7 +155,6 @@ async function deleteSpaceFromHeader(id: string) {
   }
 }
 
-/** Deletes a section from its header: the header dims until the server answers, and shows why it failed. */
 async function deleteSectionFromHeader(id: string) {
   const key = `section:${id}`;
   markHeaderDeleting(key, true);

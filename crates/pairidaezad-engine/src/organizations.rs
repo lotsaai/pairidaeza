@@ -1,7 +1,3 @@
-//! Organizations: who belongs to each and with what role, the invitations that bring people in, the email domains new members must
-//! be on, the log of what people did to it, and the sites its bots sign in to with one shared session. Invitation tokens are kept as
-//! their SHA-256, and sealed under the organization's keyring so its managers can copy a link again.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use deadpool_postgres::{GenericClient, Pool, Transaction};
@@ -30,16 +26,12 @@ use crate::{
   ids::Named,
 };
 
-/// How long an invitation's link works.
 const INVITATION_LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
 
-/// The sealed token of an invitation, as the authenticated data names it.
 static INVITATION_TOKEN: FieldSpec = FieldSpec::new(EntityKind::from_static("organization_invitation"), FieldName::from_static("token"));
 
-/// A sealed invitation token as its plaintext: its text.
 type SealedToken = JsonEncoded<String>;
 
-/// Where an invitation's token is stored, which is what it is sealed to: the invitation `id` of the organization.
 struct InvitationRow {
   organization_id: String,
   id: String,
@@ -63,25 +55,16 @@ impl InvitationRow {
   }
 }
 
-/// Something someone did to an organization, as its log records it.
 pub(crate) struct AuditEntry<'a> {
-  /// The organization.
   pub(crate) organization_id: Uuid,
-  /// Who did it.
   pub(crate) actor_id: Uuid,
-  /// A stable dotted name.
   pub(crate) action: &'a str,
-  /// The kind of thing it changed.
   pub(crate) target_type: &'a str,
-  /// What it changed.
   pub(crate) target_id: String,
-  /// A name for what it changed.
   pub(crate) target_label: Option<&'a str>,
-  /// Small, flat details: an object of strings, numbers and booleans.
   pub(crate) metadata: Value,
 }
 
-/// Records `entry` in its organization's log, in the unit of work of the change it records.
 pub(crate) async fn record(client: &impl GenericClient, entry: AuditEntry<'_>) -> Result<()> {
   InsertAuditEvent::builder()
     .id(Uuid::now_v7())
@@ -98,17 +81,14 @@ pub(crate) async fn record(client: &impl GenericClient, entry: AuditEntry<'_>) -
   Ok(())
 }
 
-/// An address as invitations store it.
 fn normalized_email(email: &str) -> String {
   email.trim().to_lowercase()
 }
 
-/// The link that accepts an invitation, on the web app at `join_base`.
 fn join_url(join_base: &str, token: &str) -> String {
   format!("{}/join/{token}", join_base.trim_end_matches('/'))
 }
 
-/// A stored metadata value as the log shows it: its text.
 fn metadata_text(value: Value) -> Option<String> {
   match value {
     Value::String(text) => Some(text),
@@ -117,13 +97,9 @@ fn metadata_text(value: Value) -> Option<String> {
   }
 }
 
-/// The person who joined by an invitation, and where.
 pub(crate) struct Joined {
-  /// The organization they joined.
   pub(crate) organization_id: Uuid,
-  /// Who they are.
   pub(crate) user_id: Uuid,
-  /// The invitation they used.
   pub(crate) invitation_id: Uuid,
 }
 
@@ -135,12 +111,10 @@ pub struct Organizations {
 }
 
 impl Organizations {
-  /// The organizations in the database behind `pool`, sealing invitation tokens with `cipher`, without accessing either.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher) -> Self {
     Self { pool, cipher }
   }
 
-  /// The caller's user id and role in `organization_id`; not found for someone who does not belong to it or is a guest there.
   async fn member(client: &impl GenericClient, caller: &Identity, organization_id: Uuid) -> Result<(Uuid, OrganizationRole)> {
     let row = GetOrganizationMember::builder()
       .issuer(&caller.issuer)
@@ -156,7 +130,6 @@ impl Organizations {
     }
   }
 
-  /// The caller's user id when they own or administer `organization_id`.
   async fn manager(client: &impl GenericClient, caller: &Identity, organization_id: Uuid) -> Result<Uuid> {
     match Self::member(client, caller, organization_id).await? {
       (_, OrganizationRole::Member) => Err(Error::Forbidden),
@@ -164,7 +137,6 @@ impl Organizations {
     }
   }
 
-  /// Locks the organization for a change of its members, invitations or domains; answers its allowed domains.
   async fn lock(transaction: &Transaction<'_>, organization_id: Uuid) -> Result<Vec<String>> {
     Ok(
       LockOrganization::builder()
@@ -330,7 +302,6 @@ impl Organizations {
       .build()
       .query_many(&transaction)
       .await?;
-    // Only an open invitation of this organization's is recorded as cancelled.
     if !cancelled.is_empty() {
       record(
         &transaction,
@@ -350,7 +321,6 @@ impl Organizations {
     Ok(())
   }
 
-  /// The role of `member` in the organization, which must not be a guest's.
   async fn role_of(client: &impl GenericClient, organization_id: Uuid, member: Uuid) -> Result<OrganizationRole> {
     let row = GetOrganizationRole::builder()
       .organization_id(organization_id)
@@ -469,7 +439,6 @@ impl Organizations {
     Ok(())
   }
 
-  /// Changes the allowed domains from what they are now, under the organization's lock; a real change is recorded.
   async fn change_domains(&self, caller: &Identity, organization_id: &str, domain: String, add: bool) -> Result<AllowedDomains> {
     let organization_id: Uuid = organization_id.named()?;
     let mut client = self.pool.get().await?;
@@ -526,12 +495,10 @@ impl Organizations {
   /// # Errors
   /// Returns not found or forbidden for a caller who does not manage it, or a database error.
   pub async fn remove_domain(&self, caller: &Identity, organization_id: &str, domain: &str) -> Result<AllowedDomains> {
-    // A stored value that would not pass today's rules can still be removed.
     let domain = allowed_domain(domain).unwrap_or_else(|| domain.trim().to_lowercase());
     self.change_domains(caller, organization_id, domain, false).await
   }
 
-  /// The open invitation `token` finds, for the signed-in invitee on an allowed domain only.
   async fn invitation(client: &impl GenericClient, caller: &Identity, token: &str) -> Result<GetInvitationByTokenRow> {
     let row = GetInvitationByToken::builder()
       .issuer(&caller.issuer)
@@ -563,11 +530,8 @@ impl Organizations {
     })
   }
 
-  /// Uses an invitation in `transaction`, making the caller a member: claiming it and adding them commit together, so it is used at
-  /// most once; a guest becomes a member and keeps their spaces.
   pub(crate) async fn join(&self, transaction: &Transaction<'_>, caller: &Identity, token: &str) -> Result<Joined> {
     let row = Self::invitation(transaction, caller, token).await?;
-    // The allowed domains checked are still the organization's while this join commits.
     let allowed = Self::lock(transaction, row.organization_id).await?;
     if !email_allowed(&row.caller_email, &allowed) {
       return Err(Error::DomainNotAllowed { invitee: true });
@@ -592,7 +556,6 @@ impl Organizations {
     })
   }
 
-  /// One page of the activity log, newest first: owners and admins read everyone's events, members only their own.
   async fn page(
     client: &impl GenericClient,
     organization_id: Uuid,
@@ -635,7 +598,6 @@ impl Organizations {
       .collect()
   }
 
-  /// Whose events `role` reads: everyone's for owners and admins, only their own for members.
   const fn scope(user_id: Uuid, role: OrganizationRole) -> Option<Uuid> {
     match role {
       OrganizationRole::Member | OrganizationRole::Guest => Some(user_id),
@@ -723,7 +685,6 @@ impl Organizations {
     }
   }
 
-  /// The organization's shared logins.
   async fn logins(client: &impl GenericClient, organization_id: Uuid) -> Result<Vec<SharedLogin>> {
     Ok(
       ListOrganizationLogins::builder()
@@ -743,7 +704,6 @@ impl Organizations {
     )
   }
 
-  /// One of the organization's shared logins.
   async fn login(client: &impl GenericClient, organization_id: Uuid, id: Uuid) -> Result<SharedLogin> {
     let id = id.to_string();
     Self::logins(client, organization_id)
@@ -753,7 +713,6 @@ impl Organizations {
       .ok_or(Error::NotFound)
   }
 
-  /// Allows the bots `bot_ids` of the organization to use the login, refusing any not in it.
   async fn grant(transaction: &Transaction<'_>, organization_id: Uuid, login_id: Uuid, bot_ids: &[String]) -> Result<()> {
     let wanted = bot_ids.iter().map(|id| id.as_str().related()).collect::<Result<BTreeSet<Uuid>>>()?;
     let wanted: Vec<Uuid> = wanted.into_iter().collect();

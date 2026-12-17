@@ -1,5 +1,3 @@
-//! Authenticated HTTP access to a user's chats, group chats and sections.
-
 use axum::{
   Json,
   extract::{Path, State, rejection::JsonRejection},
@@ -16,7 +14,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for authenticated chat and section operations.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(list_chats))
@@ -30,7 +27,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
     .routes(routes!(rename_section, delete_section))
 }
 
-/// The request body, normalized and checked against its contract.
 pub(crate) fn valid<T: Validate>(request: StdResult<Json<T>, JsonRejection>, normalize: fn(&mut T)) -> Result<T> {
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   normalize(&mut request);

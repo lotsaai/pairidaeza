@@ -2,7 +2,6 @@ import { View } from "nsh";
 import { Icon } from "./Icon";
 import { Input } from "./Input";
 
-/** A search box for a list: a search icon, then the field. */
 export function ListSearchInput(props: { query: string; onQueryChange: (query: string) => void; label: string; placeholder: string }) {
   return (
     <View class="min-h-9 flex-row items-center gap-2 rounded-lg border border-input/30 bg-input/30 ps-2">

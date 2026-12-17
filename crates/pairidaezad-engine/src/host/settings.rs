@@ -9,7 +9,6 @@ use crate::{
   credentials::{Resolved, Start},
 };
 
-/// A selected model as the runtime calls it.
 fn model_connection(resolved: Resolved) -> ModelConnection {
   let settings = resolved.connection.settings.for_model(&resolved.model_id);
   ModelConnection {

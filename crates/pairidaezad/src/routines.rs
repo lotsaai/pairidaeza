@@ -1,5 +1,3 @@
-//! Authenticated HTTP access to a bot's routines, running one now, and its history.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -20,7 +18,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for authenticated routine operations.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(list_routines, create_routine))

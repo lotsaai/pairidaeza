@@ -10,13 +10,10 @@ use serde_json::json;
 use url::Url;
 use uuid::Uuid;
 
-/// The `Streamed` bot's chat.
 const CHAT: &str = "019b0a00-0000-7000-8000-000000000125";
 
-/// The part of a transcript page this check reads.
 #[derive(Deserialize)]
 struct Page {
-  /// The chat's newest event cursor.
   cursor: i64,
 }
 

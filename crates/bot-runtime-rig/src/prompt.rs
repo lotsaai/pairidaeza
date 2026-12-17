@@ -1,30 +1,21 @@
-//! The bot's system prompt, written from its definition, what started the run and whether the thread is a group.
-
 use std::fmt::{self, Display, Formatter};
 
 use protocol::{BotDefinition, RunTrigger};
 
 use crate::{ask::ASK_USER, turn::RunRequest};
 
-/// What the bot is told of a thread that people and other bots share.
 const GROUP: &str =
   "This is a group chat with people and other bots; each message starts with who wrote it. Reply only to what is meant for you.";
 
-/// What the bot is told of a thread with its person.
 const DIRECT: &str = "Each person's message starts with their name.";
 
-/// What the bot is told of a scheduled run of one of its routines: nobody is waiting on a reply.
 const ROUTINE: &str = "This is one scheduled run of your routine: do the work now, and do not schedule it again. If only the person can \
                        unblock you, ask for the specific action you need.";
 
-/// Who the bot is and how it works, as its system prompt says. The profile is what teammates see; the instructions are private.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SystemPrompt<'a> {
-  /// The bot's definition.
   definition: &'a BotDefinition,
-  /// What started the run.
   trigger: RunTrigger,
-  /// Whether people and other bots share the thread.
   group: bool,
 }
 

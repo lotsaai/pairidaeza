@@ -17,7 +17,6 @@ test("Export opens a one-time download, and an export imports back as new spaces
   await app.press("role:button[Import data]");
   await app.waitFor("text:Imported", { timeout: 30_000 });
 
-  // Deletes the imported space, so the files after this one see the test user's spaces only.
   await app.press("role:button[Close user settings]");
   await showInChats(app, "role:button[Actions for Imported notes]");
   app.onDialog(() => "Delete space");

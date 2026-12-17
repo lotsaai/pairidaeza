@@ -1,5 +1,3 @@
-//! What the usage route answers: the caller's own model usage over a range, narrowed to a selection.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

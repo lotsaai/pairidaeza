@@ -1,7 +1,6 @@
 import type { SettingsSection } from "../settings";
 import { ApprovalsSettings } from "./pages/Approvals";
 
-/** The Approvals page of settings. */
 export const approvalsSettings: SettingsSection = {
   id: "approvals",
   order: 30,

@@ -3,7 +3,6 @@ import { Input } from "../../../components/Input";
 import { CompatibleKeyField } from "./CompatibleKeyField";
 import { apiKey, compatibleKeyRequired, credential, updateApiKey } from "../state";
 
-/** The compatible connection's key field. */
 export function CompatibleKeyInput() {
   return (
     <View class="mt-5">

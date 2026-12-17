@@ -42,32 +42,22 @@ import { modelMark } from "../model-marks";
 import { ModelMarkIcon } from "./ModelMarkIcon";
 import { RoleModelPicker, rolePickerTrigger } from "./RoleModelPicker";
 
-/** Marks a picker option as one of the organization's shared models. */
 const ORGANIZATION = "organization:";
 
-/** One ordered list per model purpose: the first row runs, the rest take over in order. */
 export function ModelRoleSettings(props: {
   modelRole: ModelRole;
   title: string;
   hideHeading?: boolean;
-  /** What runs when the first slot is empty. */
   defaultLabel: string;
   providers: ConnectableProvider[];
-  /** Opens one connection's page. */
   onManage: (credentialId: string) => void;
-  /** Opens one model's settings on the connection that runs it. */
   onManageModel: (choice: { modelId: string; credentialId: string }) => void;
-  /** Offer effort on each row whose model can think. */
   thinking?: boolean;
-  /** The connection form, when it was opened from this list. */
   panel?: JSX.Element;
-  /** Sits at the end of the heading row. */
   headerAction?: JSX.Element;
-  /** Extra items in the first row's menu. */
   primaryMenuItems?: JSX.Element;
 }) {
   const role = () => props.modelRole;
-  // A refused save or a failed reload, in the server's words; Retry reads the list again.
   const error = signal<string | null>(null);
   const reloading = signal(false);
   const reload = () => {
@@ -89,7 +79,6 @@ export function ModelRoleSettings(props: {
     return first ? [first, ...backups()] : backups();
   };
   const options = () => roleOptions(role());
-  // The organization's shared models can only run as the main model.
   const organizationId = () => (role() === "main" ? (organization().selectedId ?? null) : null);
   const organizationChoice = () => organization().connections.find((entry) => entry.id === organizationId());
   const primaryOptions = (): RoleModelOption[] =>
@@ -110,8 +99,6 @@ export function ModelRoleSettings(props: {
     const named = choice.credentialId && options().find((option) => option.credentialId === choice.credentialId)?.providerName;
     return named || providerLabel(choice.provider);
   };
-  // What runs when the member chose no first model; named in the empty row. Only the main role
-  // has a deployment default here.
   const deployment = () => (role() === "main" ? deploymentPrimary() : null);
   const deploymentSource = () => {
     const choice = deployment();
@@ -122,9 +109,7 @@ export function ModelRoleSettings(props: {
     return choice ? modelLabel(choice) : props.defaultLabel;
   };
   const canAdd = () => Boolean(primary() || deployment() || organizationId()) && backups().length < MAX_MODEL_BACKUPS;
-  // Order only means something once there is more than one row.
   const ordered = () => rows().length + (primary() ? 0 : 1) > 1;
-  // Behind an organization model the saved main model stays, unseen, until the organization model goes.
   const hiddenPrimaryCount = () => (organizationId() && primary() ? 1 : 0);
   const rowClass = () => `min-h-[52px] flex-row items-center gap-2.5 py-2 pe-2 ${ordered() ? "ps-2" : "ps-3"}`;
   const choiceOf = (option: { provider: string; id: string; credentialId?: string }): Choice => ({
@@ -147,7 +132,6 @@ export function ModelRoleSettings(props: {
   const place = (slot: Choice | "add", choice: Choice) =>
     save((current) => {
       const list = current.primary ? [current.primary, ...current.backups] : current.backups;
-      // A pick made from rows that were still catching up may already be in the loaded list; it keeps its place.
       if (list.some((item) => sameChoice(item, choice))) return {};
       const at = slot === "add" ? -1 : list.findIndex((item) => sameChoice(item, slot));
       return listPatch(current, at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)));
@@ -164,13 +148,11 @@ export function ModelRoleSettings(props: {
   const pickPrimary = (option: RoleModelOption | null) => {
     const shared = option?.credentialId?.startsWith(ORGANIZATION) ? option.credentialId.slice(ORGANIZATION.length) : null;
     if (shared) return selectOrganization(shared);
-    // Saving a main model replaces the organization model on the server.
     const replaced = organizationId();
     void setPrimary(option ? choiceOf(option) : null).then(() =>
       replaced ? loadOrganizationModels(currentOrganizationId()).catch(() => {}) : undefined,
     );
   };
-  // The primary is sent only when it is the row, so a fallback's effort never rewrites the main model.
   const setThinking = (target: Choice, level: ThinkingLevel | null) =>
     save((current) => {
       const withLevel = (item: Choice) => (sameChoice(item, target) ? { ...item, thinkingLevel: level } : item);
@@ -184,7 +166,6 @@ export function ModelRoleSettings(props: {
     const request = reopen();
     return request && request.role === role() && request.slot === slot ? { query: request.query, key: request.key } : undefined;
   };
-  // The list as it reads mid-drag: the dragged row moves through it, and the order saves on release.
   const drag = signal<{ key: string; from: number; to: number } | null>(null);
   let rowHeight = 52;
   const shownRows = () => {

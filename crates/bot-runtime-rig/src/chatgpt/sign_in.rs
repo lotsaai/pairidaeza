@@ -1,7 +1,3 @@
-//! The ChatGPT sign-in by pasted redirect address (OMP `rules/auth/openai-codex.kdl:4-26`, `registry/oauth/openai-codex.ts`): the
-//! page at auth.openai.com, the code exchange, and the record in the shape Rig's ChatGPT authenticator reads, so Rig refreshes it as
-//! it refreshes a device-code sign-in.
-
 use bot_runtime::PendingSignIn;
 use http::{Method, Request, header::CONTENT_TYPE};
 use jiff::Timestamp;
@@ -19,19 +15,14 @@ use crate::{
   sign_in::{Authorize, claims, post},
 };
 
-/// Codex's public OAuth client.
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 
-/// The redirect address OpenAI allows for this client; the person pastes it back.
 const REDIRECT_URI: &str = "http://localhost:1455/auth/callback";
 
-/// Where a code is exchanged.
 const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 
-/// The claim that holds the ChatGPT workspace a token draws on.
 const AUTH_CLAIM: &str = "https://api.openai.com/auth";
 
-/// auth.openai.com's sign-in page. The originator is the one Rig's ChatGPT dialect sends its requests with.
 pub(crate) const AUTHORIZE: Authorize = Authorize {
   url: "https://auth.openai.com/oauth/authorize",
   client_id: CLIENT_ID,
@@ -51,7 +42,6 @@ pub(crate) const AUTHORIZE: Authorize = Authorize {
   ],
 };
 
-/// The token endpoint's answer.
 #[derive(Debug, Deserialize)]
 struct Tokens {
   access_token: String,
@@ -60,20 +50,16 @@ struct Tokens {
   expires_in: Option<i64>,
 }
 
-/// A ChatGPT sign-in as Rig's ChatGPT authenticator keeps it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct Record {
   access_token: String,
   refresh_token: Option<String>,
   id_token: Option<String>,
-  /// When the access token expires, in Unix seconds: its `exp` claim, else the answer's lifetime from `now`.
   expires_at: Option<i64>,
-  /// The ChatGPT workspace: the access token's claim, else the ID token's.
   account_id: Option<String>,
 }
 
 impl Record {
-  /// The sign-in `tokens` answered at `now`.
   fn signed_in(tokens: Tokens, now: i64) -> Self {
     let access = claims(&tokens.access_token);
     let account = |claims: &Value| {
@@ -99,7 +85,6 @@ impl Record {
   }
 }
 
-/// The exchange of `code` for the browser sign-in `pending`, as a form (`registry/oauth/openai-codex.ts:160-171`).
 fn exchange_request(pending: &PendingSignIn, code: &str) -> Result<Request<Bytes>, AuthError> {
   let body = form_urlencoded::Serializer::new(String::new())
     .append_pair("grant_type", "authorization_code")
@@ -118,10 +103,6 @@ fn exchange_request(pending: &PendingSignIn, code: &str) -> Result<Request<Bytes
   )
 }
 
-/// Exchanges `code` for the browser sign-in `pending`: answers the sign-in's record.
-///
-/// # Errors
-/// Returns a sign-in error when the provider refused the exchange or its answer does not read.
 pub(crate) async fn exchange(http: &DynHttpClient, pending: &PendingSignIn, code: &str) -> Result<SecretString> {
   let signed_in = async {
     let tokens: Tokens = serde_json::from_slice(&post(http, exchange_request(pending, code)?).await?)?;
@@ -142,12 +123,10 @@ mod tests {
   use super::*;
   use crate::sign_in::{Change, http, refresh};
 
-  /// An unsigned JWT with `claims`.
   fn token(claims: &Value) -> String {
     format!("eyJhbGciOiJub25lIn0.{}.", BASE64_URL_SAFE_NO_PAD.encode(claims.to_string()))
   }
 
-  /// A time far ahead, in Unix seconds.
   const LATER: i64 = 4_102_444_800;
 
   #[test]

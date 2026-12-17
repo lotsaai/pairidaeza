@@ -1,6 +1,3 @@
-//! The engine as the bot runtime's host: its data over PostgreSQL, sealed with the content cipher and indexed for search, on a pooled
-//! connection or inside a transaction of one, and the signals of the threads whose event logs gained events.
-
 mod access;
 mod events;
 mod messages;
@@ -29,14 +26,10 @@ pub(crate) use self::{
 };
 use crate::{Credentials, Error, Identity, Result};
 
-/// The channel each committed thread event is signalled on, with the thread's id as the payload.
 const EVENTS_CHANNEL: &str = "thread_events";
 
-/// How long the signals wait before listening again after their connection ended or listening failed.
 const RELISTEN_DELAY: Duration = Duration::from_secs(1);
 
-/// The engine's data: the database behind a pool, the cipher that seals what it stores, the index that finds messages, and the
-/// models people set up.
 #[derive(Clone, Debug)]
 pub(crate) struct Postgres {
   pool: Pool,
@@ -46,7 +39,6 @@ pub(crate) struct Postgres {
 }
 
 impl Postgres {
-  /// The data behind `pool`, sealed with `cipher` and indexed with `index`, without accessing any of them.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher, index: SearchIndex) -> Self {
     Self {
       credentials: Credentials::new(pool.clone(), cipher.clone()),
@@ -56,7 +48,6 @@ impl Postgres {
     }
   }
 
-  /// A store on a connection of the pool.
   pub(crate) async fn session(&self) -> Result<PostgresStore<Client>> {
     Ok(self.store(self.pool.get().await?))
   }
@@ -79,7 +70,6 @@ pub struct PostgresHost {
 }
 
 impl PostgresHost {
-  /// The host over `data`, hearing of committed events through `listener`, without accessing either.
   pub(crate) fn new(data: Postgres, listener: Listener) -> Self {
     Self { data, listener }
   }
@@ -133,7 +123,6 @@ pub struct PostgresStore<C> {
 }
 
 impl<C> PostgresStore<C> {
-  /// The client, for the engine's own reads and writes in the same session or unit of work.
   pub(crate) fn client(&self) -> &C {
     &self.client
   }
@@ -166,7 +155,6 @@ impl Work for PostgresStore<Transaction<'_>> {
   }
 }
 
-/// Values as the text a query that selects by them takes.
 struct Texts(Vec<String>);
 
 impl From<&[RunState]> for Texts {

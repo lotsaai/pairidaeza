@@ -2,10 +2,7 @@ import { batch, signal } from "nsh";
 import { type ComputerSetup, ComputerDecoder, type UserDeviceList } from "pairidaeza/native";
 import { answer } from "../../lib/requests";
 
-/** Whether this deployment runs computers and shows their settings; null
- * until the first read. */
 const setup = signal<ComputerSetup | null>(null);
-/** The computers and phones paired to the account; null until the first read. */
 const deviceList = signal<UserDeviceList | null>(null);
 const devicesFailed = signal(false);
 const devicesReading = signal(false);
@@ -15,7 +12,6 @@ export const readSetup = async (): Promise<ComputerSetup> => ComputerDecoder.set
 let setupReads = 0;
 let deviceReads = 0;
 
-/** Reads the paired devices again; a failed read keeps the last list and says so. */
 export function loadDevices(): void {
   const read = ++deviceReads;
   devicesReading.set(true);
@@ -38,20 +34,17 @@ export function loadDevices(): void {
   );
 }
 
-/** Reads what decides whether Settings offers Computers: the deployment's setup and the paired devices. */
 export function loadComputer(): void {
   const read = ++setupReads;
   void readSetup().then(
     (next) => {
       if (read === setupReads) setup.set(next);
     },
-    // Unread, the setup offers nothing; the next launch or Check again reads it again.
     () => undefined,
   );
   loadDevices();
 }
 
-/** Sets the setup a check read. */
 export const setSandboxProvider = (sandboxProvider: string) =>
   setup.update((current) => (current ? { ...current, sandboxProvider } : current));
 
@@ -59,16 +52,11 @@ export const sandboxProvider = () => setup()?.sandboxProvider ?? null;
 export const computerSettingsEnabled = () => setup()?.computerSettingsEnabled ?? false;
 export const devices = () => deviceList()?.devices ?? [];
 export const phones = () => deviceList()?.phones ?? [];
-/** The list has answered at least once. */
 export const devicesLoaded = () => deviceList() !== null;
-/** The last read of the list failed. */
 export const devicesReadFailed = () => devicesFailed();
-/** The list never answered and its last read failed. */
 export const devicesLoadFailed = () => deviceList() === null && devicesFailed();
 export const devicesFetching = () => devicesReading();
 
-/** Removes the device `id` from the account; the list is read again either way, since a failed removal may
- * still have changed it. */
 export async function removeDevice(id: string): Promise<void> {
   try {
     await answer(`/api/v1/me/devices/${encodeURIComponent(id)}`, "DELETE");
@@ -81,7 +69,6 @@ export const computersAreUnavailable = (provider: string | null) => provider ===
 export const canChooseOwnComputer = (provider: string | null) =>
   !!provider && !computersAreUnavailable(provider) && provider !== "desktop" && provider !== "fake";
 
-/** Holds the setup panel open for four seconds after a check finds computers again. */
 const recoveryHold = signal(false);
 let recoveryTimer: number | undefined;
 export const keepComputerRecovery = () => recoveryHold();
@@ -95,7 +82,6 @@ export function releaseComputerRecovery(): void {
   recoveryHold.set(false);
 }
 
-/** The setup panel shows. */
 export const showComputerSetup = () =>
   computerSettingsEnabled() &&
   (canChooseOwnComputer(sandboxProvider()) || keepComputerRecovery() || computersAreUnavailable(sandboxProvider()));

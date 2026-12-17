@@ -29,7 +29,6 @@ export function DeploymentModelSettings() {
   const submit = () => {
     if (pending()) return;
     pending.set(true);
-    // The form is enabled again before "Saved" shows, so what the toast confirms can be changed at once.
     void saveDeployment(draft()).then(
       () => {
         pending.set(false);
@@ -112,7 +111,6 @@ export function DeploymentModelSettings() {
               label="Save"
               loading={pending()}
               busyLabel="Saving…"
-              // The key is required while none is saved for this provider.
               disabled={pending() || (!edited() && !setAside()) || Boolean(provider() && !keySaved() && !draft().apiKey.trim())}
               onPress={submit}
             />

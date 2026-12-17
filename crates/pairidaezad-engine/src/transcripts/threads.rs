@@ -1,5 +1,3 @@
-//! Threads: a bot's own conversation and group conversations, each person's sections, and each person's own state of a thread.
-
 use bot_runtime::{MessageId, ThreadStore};
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
@@ -26,7 +24,6 @@ impl Transcripts {
     self.data.session().await?.chats(caller).await
   }
 
-  /// The thread `id`, when the caller reaches it through membership of its space.
   pub(crate) async fn thread(&self, client: &impl GenericClient, caller: &Identity, id: Uuid) -> Result<Option<GetThreadRow>> {
     Ok(
       GetThread::builder()

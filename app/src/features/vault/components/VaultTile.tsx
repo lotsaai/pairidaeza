@@ -11,7 +11,6 @@ const kindIcons: Record<VaultKind, IconName> = {
   variable: "square-terminal",
 };
 
-/** The initial of a site's own name, so `app.example.com` shows "E", not "A". */
 function siteLetter(origin: string | undefined): string | undefined {
   if (!origin || !URL.canParse(origin)) return undefined;
   const { hostname } = new URL(origin);

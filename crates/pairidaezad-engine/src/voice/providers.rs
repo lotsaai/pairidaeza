@@ -1,6 +1,3 @@
-//! The speech providers voice connects to: what Settings lists for each, and
-//! the requests that check a key, list voices and speech models, and speak.
-
 use std::{env::temp_dir, path::Path, process::Stdio, time::Duration};
 
 use lazy_regex::{Lazy, Regex, lazy_regex};
@@ -13,40 +10,28 @@ use uuid::Uuid;
 use super::server::{Server, fallback_voices, kokoro_lang_code, parse_voice_list, rejects_key, suggested_voices};
 use crate::{Error, Result};
 
-/// The most bytes of audio a provider may answer.
 const AUDIO_MAX: usize = 16 * 1024 * 1024;
 
-/// The most bytes of JSON a provider may answer.
 const JSON_MAX: usize = 1024 * 1024;
 
-/// How long a key check or a listing may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How long speaking may take.
 const SPEAK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long a self-hosted server may take to list its voices.
 const SERVER_LIST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A header-safe speech model id.
 static SPEECH_MODEL_ID: Lazy<Regex> = lazy_regex!(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$");
 
-/// OpenAI's own words for an account that cannot pay, which it also answers with 429.
 static BILLING: Lazy<Regex> = lazy_regex!(r"(?i)\bcredits?\b|billing|exceeded your current quota|paid subscription|account is not active");
 
-/// A refusal of the audio format a model cannot make.
 static FORMAT_REFUSAL: Lazy<Regex> = lazy_regex!(r"(?i)\b(?:mp3|mpeg|pcm|format)\b");
 
-/// xAI's words for a key it does not know, which it answers with 400.
 static XAI_BAD_KEY: Lazy<Regex> = lazy_regex!(r"(?i)\b(?:incorrect|invalid) api key\b");
 
-/// xAI's words for an account that cannot pay, which it answers with 403.
 static XAI_BILLING: Lazy<Regex> = lazy_regex!(r"(?i)\bcredits?\b|billing|paid subscription|account is not active");
 
-/// Where `say` is on a Mac.
 const SAY: &str = "/usr/bin/say";
 
-/// OpenAI's voices, which it does not list.
 const OPENAI_VOICES: [(&str, &str, Option<&str>); 13] = [
   ("alloy", "Alloy", Some("Neutral")),
   ("ash", "Ash", Some("Clear")),
@@ -63,7 +48,6 @@ const OPENAI_VOICES: [(&str, &str, Option<&str>); 13] = [
   ("verse", "Verse", Some("Expressive")),
 ];
 
-/// A speech provider this server has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Provider {
   MacOs,
@@ -76,14 +60,10 @@ pub(crate) enum Provider {
   SelfHosted,
 }
 
-/// What reaches a provider: nothing, its key, or a self-hosted server's settings.
 #[derive(Clone, Debug)]
 pub(crate) enum Access {
-  /// The provider needs no key.
   Keyless,
-  /// The key, the person's or the one of the model connection voice uses.
   Key(String),
-  /// A self-hosted server.
   Server(Server),
 }
 
@@ -107,13 +87,11 @@ pub struct Clip {
   pub voice_id: Option<String>,
 }
 
-/// Whether `value` is a speech model id a header can carry.
 pub(crate) fn speech_model_id(value: &str) -> bool {
   SPEECH_MODEL_ID.is_match(value)
 }
 
 impl Provider {
-  /// Every provider, in the order Settings lists them.
   pub(crate) const ALL: [Self; 8] = [
     Self::MacOs,
     Self::ElevenLabs,
@@ -125,7 +103,6 @@ impl Provider {
     Self::SelfHosted,
   ];
 
-  /// The provider of `id` this server can run.
   pub(crate) fn of(id: &str) -> Result<Self> {
     Self::ALL
       .into_iter()
@@ -159,37 +136,30 @@ impl Provider {
     }
   }
 
-  /// Whether this server can run it: `say` only on a Mac.
   pub(crate) fn available(self) -> bool {
     self != Self::MacOs || (cfg!(target_os = "macos") && Path::new(SAY).exists())
   }
 
-  /// It needs no key.
   pub(crate) const fn keyless(self) -> bool {
     matches!(self, Self::MacOs)
   }
 
-  /// One of the account's model connections to it can stand in for the key.
   pub(crate) const fn model_connection(self) -> bool {
     matches!(self, Self::Xai | Self::OpenRouter)
   }
 
-  /// The connection takes a speech model id.
   pub(crate) const fn speech_model(self) -> bool {
     matches!(self, Self::ElevenLabs | Self::FishAudio | Self::OpenRouter)
   }
 
-  /// It lists its speech models.
   pub(crate) const fn speech_models(self) -> bool {
     matches!(self, Self::OpenRouter)
   }
 
-  /// It transcribes speech too.
   pub(crate) const fn transcribe(self) -> bool {
     !matches!(self, Self::MacOs | Self::Cartesia)
   }
 
-  /// What Settings lists for it, before the account's model connections.
   pub(crate) fn catalog(self) -> VoiceCatalogEntry {
     let description = match self {
       Self::MacOs => "Voices installed on the Mac running the server.",
@@ -220,10 +190,6 @@ impl Provider {
     }
   }
 
-  /// Checks the key reaches the provider.
-  ///
-  /// # Errors
-  /// Returns the provider's refusal, or that it could not be reached, as the person reads it.
   pub(crate) async fn verify(self, http: &Client, access: &Access) -> Result<()> {
     let key = access.key();
     match (self, access) {
@@ -269,10 +235,6 @@ impl Provider {
     }
   }
 
-  /// The voices it speaks with, those of `model` when it lists voices per speech model.
-  ///
-  /// # Errors
-  /// Returns the provider's refusal, or that it failed or could not be reached.
   pub(crate) async fn voices(self, http: &Client, access: &Access, model: Option<&str>) -> Result<Vec<VoiceInfo>> {
     let key = access.key();
     match (self, access) {
@@ -360,10 +322,6 @@ impl Provider {
     }
   }
 
-  /// The speech models it lists, by name; none for a provider that lists none.
-  ///
-  /// # Errors
-  /// Returns the provider's refusal, or that it failed or could not be reached.
   pub(crate) async fn models(self, http: &Client, access: &Access) -> Result<Vec<VoiceModelInfo>> {
     if self != Self::OpenRouter {
       return Ok(Vec::new());
@@ -377,10 +335,6 @@ impl Provider {
     Ok(models)
   }
 
-  /// Speaks `text` with `voice` and the speech model `model` over the provider's default.
-  ///
-  /// # Errors
-  /// Returns the provider's refusal, that it failed or could not be reached, or audio that cannot be played.
   pub(crate) async fn speak(self, http: &Client, access: &Access, text: &str, voice: &str, model: Option<&str>) -> Result<Clip> {
     let key = access.key();
     let model = model.filter(|model| !model.trim().is_empty());
@@ -452,7 +406,6 @@ impl Provider {
   }
 }
 
-/// OpenAI's voices.
 fn openai_voices() -> Vec<VoiceInfo> {
   OPENAI_VOICES
     .iter()
@@ -464,7 +417,6 @@ fn openai_voices() -> Vec<VoiceInfo> {
     .collect()
 }
 
-/// A path segment, percent-encoded.
 fn urlencoded(segment: &str) -> String {
   segment
     .bytes()
@@ -478,12 +430,10 @@ fn urlencoded(segment: &str) -> String {
     .collect()
 }
 
-/// A request to Cartesia, with its key and API version.
 fn cartesia(request: RequestBuilder, key: &str) -> RequestBuilder {
   request.bearer_auth(key).header("Cartesia-Version", "2026-08-14")
 }
 
-/// The string field `key` of `value`, when it is a non-empty one.
 fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
   value
     .get(key)
@@ -492,7 +442,6 @@ fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     .filter(|text| !text.is_empty())
 }
 
-/// The objects of the array field `key` of `body`.
 fn items<'a>(body: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
   body
     .get(key)
@@ -502,7 +451,6 @@ fn items<'a>(body: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     .filter(|item| item.is_object())
 }
 
-/// The body read whole, refused past `max` bytes.
 async fn capped(mut response: Response, max: usize) -> Result<Vec<u8>> {
   let too_large = || Error::VoiceAnswer {
     message: "Voice response is too large.",
@@ -523,7 +471,6 @@ async fn capped(mut response: Response, max: usize) -> Result<Vec<u8>> {
   Ok(bytes)
 }
 
-/// An error answer's JSON; null when it cannot be read.
 async fn json_of(response: Response) -> Value {
   capped(response, JSON_MAX)
     .await
@@ -532,14 +479,12 @@ async fn json_of(response: Response) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// A successful answer's JSON.
 async fn json_required(response: Response) -> Result<Value> {
   from_slice(&capped(response, JSON_MAX).await?).map_err(|_cause| Error::VoiceAnswer {
     message: "Voice provider returned invalid JSON.",
   })
 }
 
-/// The provider's own reason in an error answer.
 fn detail(body: &Value) -> String {
   let text = |value: Option<&Value>| {
     value
@@ -568,12 +513,10 @@ fn detail(body: &Value) -> String {
     .unwrap_or_default()
 }
 
-/// ElevenLabs' machine-readable `detail.status`.
 fn reason_code(body: &Value) -> Option<&str> {
   body.get("detail").and_then(|value| value.get("status")).and_then(Value::as_str)
 }
 
-/// The message of a failed request.
 fn http_message(status: StatusCode, provider: &str, what: &str, body: &Value) -> String {
   let theirs = detail(body);
   let or = |fallback: String| if theirs.is_empty() { fallback } else { theirs.clone() };
@@ -591,7 +534,6 @@ fn http_message(status: StatusCode, provider: &str, what: &str, body: &Value) ->
   }
 }
 
-/// The account issue a failure is: `Some(true)` a rejected key, `Some(false)` an account out of credit.
 fn account_issue(status: StatusCode, body: &Value) -> Option<bool> {
   match status.as_u16() {
     402 => Some(false),
@@ -614,7 +556,6 @@ fn account_issue(status: StatusCode, body: &Value) -> Option<bool> {
   }
 }
 
-/// The error a failed request is: the account's to fix, an outage to wait out, or a refusal.
 fn request_error(status: StatusCode, provider: &str, what: &str, body: &Value) -> Error {
   let message = http_message(status, provider, what, body);
   match account_issue(status, body) {
@@ -628,7 +569,6 @@ fn request_error(status: StatusCode, provider: &str, what: &str, body: &Value) -
   }
 }
 
-/// xAI's statuses read as the other providers': a bad key it answers with 400, an account out of credit with 403.
 fn xai_error(status: StatusCode, what: &str, body: &Value) -> Error {
   let message = detail(body);
   let status = if status == StatusCode::BAD_REQUEST && XAI_BAD_KEY.is_match(&message) {
@@ -641,14 +581,12 @@ fn xai_error(status: StatusCode, what: &str, body: &Value) -> Error {
   request_error(status, "xAI", what, body)
 }
 
-/// The provider could not be reached to check a key.
 fn unreachable(provider: &str) -> Error {
   Error::VoiceRefused {
     message: format!("Couldn't reach {provider} to check that key. Check your connection."),
   }
 }
 
-/// Checks a key with one read.
 async fn verify_get(request: RequestBuilder, provider: Provider) -> Result<()> {
   let response = request
     .timeout(LIST_TIMEOUT)
@@ -667,7 +605,6 @@ async fn verify_get(request: RequestBuilder, provider: Provider) -> Result<()> {
   })
 }
 
-/// A successful listing's JSON.
 async fn listing(request: RequestBuilder, provider: Provider, what: &str) -> Result<Value> {
   let response = request
     .timeout(LIST_TIMEOUT)
@@ -682,7 +619,6 @@ async fn listing(request: RequestBuilder, provider: Provider, what: &str) -> Res
   json_required(response).await
 }
 
-/// The audio of a successful speech request.
 async fn audio(request: RequestBuilder, provider: Provider) -> Result<Vec<u8>> {
   let response = request
     .timeout(SPEAK_TIMEOUT)
@@ -697,7 +633,6 @@ async fn audio(request: RequestBuilder, provider: Provider) -> Result<Vec<u8>> {
   capped(response, AUDIO_MAX).await
 }
 
-/// Every voice in Cartesia's library, a page at a time, up to 20 pages.
 async fn cartesia_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   let mut voices = Vec::new();
   let mut after: Option<String> = None;
@@ -739,7 +674,6 @@ async fn cartesia_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   Ok(voices)
 }
 
-/// The person's own Fish Audio voices, then the best-scored public ones.
 async fn fish_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   let own = fish_models(http, key, true).await?;
   let public = fish_models(http, key, false).await?;
@@ -783,7 +717,6 @@ async fn fish_voices(http: &Client, key: &str) -> Result<Vec<VoiceInfo>> {
   Ok(voices)
 }
 
-/// Fish Audio's voice models, the person's own (up to 20 pages) or the public ones (up to 5), 100 a page.
 async fn fish_models(http: &Client, key: &str, own: bool) -> Result<Vec<Value>> {
   let pages: u32 = if own { 20 } else { 5 };
   let mut models = Vec::new();
@@ -827,7 +760,6 @@ async fn fish_models(http: &Client, key: &str, own: bool) -> Result<Vec<Value>> 
   Ok(models)
 }
 
-/// Every speech model OpenRouter lists, with the voices each one takes.
 async fn openrouter_models(http: &Client, key: &str) -> Result<Vec<(VoiceModelInfo, Vec<String>)>> {
   let body = listing(
     http
@@ -866,7 +798,6 @@ async fn openrouter_models(http: &Client, key: &str) -> Result<Vec<(VoiceModelIn
   )
 }
 
-/// The media type of an answer, lowercase, without its parameters.
 fn media_type(response: &Response) -> String {
   response
     .headers()
@@ -877,7 +808,6 @@ fn media_type(response: &Response) -> String {
     .unwrap_or_default()
 }
 
-/// The sample rate and channel count of an `audio/pcm;rate=…;channels=…` type.
 fn pcm_format(content_type: &str) -> Option<(u32, u16)> {
   let mut parts = content_type.split(';').map(str::trim);
   if !parts.next()?.eq_ignore_ascii_case("audio/pcm") {
@@ -897,7 +827,6 @@ fn pcm_format(content_type: &str) -> Option<(u32, u16)> {
   Some((rate, channels))
 }
 
-/// Raw 16-bit little-endian samples as a WAV file; a trailing partial frame is dropped.
 fn pcm_to_wav(pcm: &[u8], rate: u32, channels: u16) -> Option<Vec<u8>> {
   let block = channels.checked_mul(2)?;
   let data_len = pcm.len().checked_sub(pcm.len().checked_rem(usize::from(block))?)?;
@@ -919,7 +848,6 @@ fn pcm_to_wav(pcm: &[u8], rate: u32, channels: u16) -> Option<Vec<u8>> {
   Some(wav)
 }
 
-/// Speaks through OpenRouter: MP3, or raw samples as WAV for a model that refuses MP3.
 async fn openrouter_speak(http: &Client, key: &str, text: &str, voice: &str, model: Option<&str>) -> Result<Clip> {
   let send = |format: &'static str| {
     http
@@ -977,7 +905,6 @@ async fn openrouter_speak(http: &Client, key: &str, text: &str, voice: &str, mod
   }
 }
 
-/// A request to a self-hosted server, with its key when it has one.
 fn server_request(request: RequestBuilder, key: Option<&str>) -> RequestBuilder {
   match key {
     Some(key) => request.bearer_auth(key),
@@ -985,17 +912,14 @@ fn server_request(request: RequestBuilder, key: Option<&str>) -> RequestBuilder 
   }
 }
 
-/// The address of `path` on the server.
 fn on_server(server: &Server, path: &str) -> String {
   format!("{}/{path}", server.base_url)
 }
 
-/// The server's voice list address for its speech model.
 fn voices_url(server: &Server) -> String {
   format!("{}?model={}", on_server(server, "audio/voices"), urlencoded(&server.tts_model))
 }
 
-/// Reaches the server and checks its key: its model list, or its voice list when it has none.
 async fn verify_server(http: &Client, server: &Server) -> Result<()> {
   let origin = server.base_url.split('/').take(3).collect::<Vec<_>>().join("/");
   let unreachable = || Error::VoiceRefused {
@@ -1023,7 +947,6 @@ async fn verify_server(http: &Client, server: &Server) -> Result<()> {
   })
 }
 
-/// The server's voices, or the ones its speech model takes when it lists none or cannot be reached.
 async fn server_voices(http: &Client, server: &Server) -> Result<Vec<VoiceInfo>> {
   let fallback = || fallback_voices(&server.tts_model, &openai_voices());
   let Ok(response) = server_request(http.get(voices_url(server)), server.api_key.as_deref())
@@ -1040,7 +963,6 @@ async fn server_voices(http: &Client, server: &Server) -> Result<Vec<VoiceInfo>>
   Ok(if voices.is_empty() { fallback() } else { voices })
 }
 
-/// A self-hosted server's error, its own words kept short and single-line, the key never echoed.
 fn server_error(status: StatusCode, what: &str, body: &Value, key: Option<&str>) -> Error {
   let mut short = detail(body);
   if let Some(key) = key.filter(|key| !key.is_empty()) {
@@ -1062,16 +984,11 @@ fn server_error(status: StatusCode, what: &str, body: &Value, key: Option<&str>)
   request_error(status, "The speech server", what, &body)
 }
 
-/// One attempt to speak on a self-hosted server.
 enum Attempt {
-  /// The server spoke.
   Spoke(Response),
-  /// The server refused, with its status and body.
   Refused(StatusCode, Value),
 }
 
-/// Speaks with one voice on a self-hosted server: Kokoro voices with their language, retried without it once the server refuses the
-/// field; `lang_refused` remembers that, so no later attempt sends it again.
 async fn server_attempt(http: &Client, server: &Server, text: &str, voice: &str, lang_refused: &mut bool) -> Result<Attempt> {
   let send = |lang: Option<&str>| {
     let mut body = json!({ "model": server.tts_model, "voice": voice, "input": text, "response_format": "mp3" });
@@ -1102,13 +1019,10 @@ async fn server_attempt(http: &Client, server: &Server, text: &str, voice: &str,
   Ok(Attempt::Refused(status, refusal))
 }
 
-/// A status a strict server refuses a request's fields with.
 fn refusing(status: StatusCode) -> bool {
   matches!(status.as_u16(), 400 | 422)
 }
 
-/// Speaks on a self-hosted server; a strict server that refuses the voice is tried once with the first voice it names, and the clip
-/// reports the voice it used.
 async fn server_speak(http: &Client, server: &Server, text: &str, voice: &str) -> Result<Clip> {
   let mut lang_refused = false;
   let key = server.api_key.as_deref();
@@ -1128,7 +1042,6 @@ async fn server_speak(http: &Client, server: &Server, text: &str, voice: &str) -
   }
 }
 
-/// A self-hosted server's MP3; anything else is not a clip.
 async fn server_clip(response: Response, voice_id: Option<String>) -> Result<Clip> {
   let mime = media_type(&response);
   if mime != "audio/mpeg" && mime != "audio/mp3" {
@@ -1143,7 +1056,6 @@ async fn server_clip(response: Response, voice_id: Option<String>) -> Result<Cli
   })
 }
 
-/// The voices of `say -v ?`, the full name kept and the locale as the description, Premium and Enhanced first.
 fn parse_say_voices(output: &str) -> Vec<VoiceInfo> {
   static LINE: Lazy<Regex> = lazy_regex!(r"^(.+?)\s+([a-z]{2,3}[_-][A-Za-z0-9_-]+)\s+#");
   let mut voices: Vec<VoiceInfo> = output
@@ -1162,7 +1074,6 @@ fn parse_say_voices(output: &str) -> Vec<VoiceInfo> {
   voices
 }
 
-/// The voices installed on the Mac running the server.
 async fn installed_voices() -> Result<Vec<VoiceInfo>> {
   let output = timeout(
     Duration::from_secs(10),
@@ -1178,7 +1089,6 @@ async fn installed_voices() -> Result<Vec<VoiceInfo>> {
   Ok(parse_say_voices(&String::from_utf8_lossy(&output.stdout)))
 }
 
-/// Speaks `text` with an installed voice into a WAV file and reads it back.
 async fn say(text: &str, voice: &str) -> Result<Clip> {
   if !installed_voices().await?.iter().any(|installed| installed.id == voice) {
     return Err(Error::VoiceRefused {
@@ -1224,7 +1134,6 @@ async fn say(text: &str, voice: &str) -> Result<Clip> {
     })
   }
   .await;
-  // The file is gone either way; a missing one is nothing to remove.
   let _removed = fs::remove_file(&file).await;
   spoken
 }

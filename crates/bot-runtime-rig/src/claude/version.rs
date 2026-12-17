@@ -1,7 +1,3 @@
-//! The Claude Code version a request claims. Anthropic refuses one it finds too old with `claude_code_version_too_old`, naming the
-//! version it requires; that version is adopted for the rest of the process, so a stale pin costs one refused request, and it never
-//! moves back (OMP `providers/claude-code-fingerprint.ts:56-67`).
-
 use std::{
   fmt::{self, Display, Formatter},
   sync::{Mutex, PoisonError},
@@ -9,33 +5,24 @@ use std::{
 
 use serde_json::Value;
 
-/// The Claude Code release the requests claim until the server asks for a newer one.
 const PINNED: Version = Version(2, 1, 336);
 
-/// The code of the refusal that names the version required.
 const TOO_OLD: &str = "claude_code_version_too_old";
 
-/// What follows the required version in the refusal's message.
 const REQUIRED: &str = " or newer is required";
 
-/// The versions adopted by this process's Claude requests.
 pub(super) static ADOPTED: Versions = Versions::new();
 
-/// A Claude Code release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Version(u64, u64, u64);
 
 impl Version {
-  /// `text` as a `major.minor.patch` release.
   fn parse(text: &str) -> Option<Self> {
     let mut parts = text.split('.').map(str::parse::<u64>);
     let version = Self(parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?);
     parts.next().is_none().then_some(version)
   }
 
-  /// The version a refusal's `body` requires, when it is the too-old refusal: an `error` object whose own `code` or `type` is
-  /// `claude_code_version_too_old`, and the release in its `message`, "version X.Y.Z or newer is required". Nothing else in the
-  /// body counts, so a model id or other text the server echoes cannot name a version.
   fn required(body: &str) -> Option<Self> {
     let refusal: Value = serde_json::from_str(body).ok()?;
     let error = refusal.get("error")?;
@@ -57,7 +44,6 @@ impl Display for Version {
   }
 }
 
-/// The newest version a refusal required, shared by every request of the process.
 #[derive(Debug)]
 pub(super) struct Versions(Mutex<Option<Version>>);
 
@@ -66,14 +52,10 @@ impl Versions {
     Self(Mutex::new(None))
   }
 
-  /// The version requests claim now.
   pub(super) fn current(&self) -> Version {
     self.0.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(PINNED)
   }
 
-  /// Whether the request that claimed `sent` and was refused with `body` is sent again: only when the refusal requires a version
-  /// newer than `sent`, so a refusal at the same version cannot repeat. The required version is adopted unless a newer one already
-  /// was.
   pub(super) fn adopt(&self, body: &str, sent: Version) -> bool {
     let Some(required) = Version::required(body).filter(|required| *required > sent) else {
       return false;

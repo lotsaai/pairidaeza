@@ -68,7 +68,6 @@ jq = "latest"
 image = "docker.io/timescale/timescaledb-ha:pg18"
 # Telemetry off: its job runs in every database made from template1, test databases included, and holds one for seconds after
 # DROP DATABASE ... WITH (FORCE) tells it to stop, so the drop fails.
-# Each parallel test opens its own database with a pool, a keyring store and a listener; 100 is too few for one per core.
 command = ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.telemetry_level=off", "-c", "max_connections=400"]
 port = 5432
 proxy = false
@@ -77,7 +76,6 @@ volumes = ["pairidaeza_pgdata:/home/postgres/pgdata"]
 # Over TCP: the entrypoint's init-time server listens on the socket only, so the socket check passes before the real start.
 ready_cmd = "{{ runtime }} exec {{ container }} pg_isready -h 127.0.0.1 -U postgres"
 
-# Dev-mode OpenBao for the secrets provider: in memory, unsealed, KV v2 mounted at secret/.
 [daemons.openbao]
 image = "docker.io/openbao/openbao:latest"
 command = ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
@@ -148,16 +146,11 @@ test -n "$(adb -H 127.0.0.1 -P 17813 -s emulator-5680 logcat -b system -d -v raw
 [env]
 PAIRIDAEZA_ADDR = "127.0.0.1:17810"
 PAIRIDAEZA_API_URL = "http://127.0.0.1:17810"
-# The browser opens webui on PAIRIDAEZA_WEB_URL, the registered callback's origin. In dev:web it answers /auth and /api and sends
-# every other path to the NSH dev server; elsewhere it serves the packaged app.
 PAIRIDAEZA_WEB_ADDR = "127.0.0.1:17811"
 PAIRIDAEZA_WEB_URL = "http://127.0.0.1:17811"
 PAIRIDAEZA_WEB_ORIGIN = "http://127.0.0.1:17811"
 PAIRIDAEZA_DATABASE_URL = "postgres://postgres@localhost:5432/pairidaeza_dev"
-# Tests never touch the development database: they connect here only to create and drop a database of their own.
 PAIRIDAEZA_TEST_DATABASE_URL = "postgres://postgres@localhost:5432/postgres"
-# The model the tests talk to, and record their flows from: a provider the bot runtime serves, its address, its model, and the name
-# of the variable that holds its key. Nothing else names the vendor.
 PAIRIDAEZA_TEST_MODEL_PROVIDER = "ollama"
 PAIRIDAEZA_TEST_MODEL_BASE_URL = "https://ollama.com"
 PAIRIDAEZA_TEST_MODEL = "deepseek-v4.1-flash"
@@ -174,6 +167,4 @@ LINDERA_CACHE = "{{env.HOME}}/.cache/lindera"
 # BAO_DEV_ROOT_TOKEN_ID: mise renders templates in a daemon's `run` only, so `[daemons.openbao].env` cannot refer to this value.
 BAO_ADDR = "http://127.0.0.1:8200"
 BAO_TOKEN = "pairidaeza-dev-root"
-# pairidaezad reads its master keys from that store (secret/pairidaeza/master-key, created by `secrets:prepare`); the default
-# `local` key provider wraps data keys under them. `secrets:prepare` also creates the Transit key the `transit` key provider uses.
 PAIRIDAEZA_SECRETS__PROVIDER = "vault"

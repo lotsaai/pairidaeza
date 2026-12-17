@@ -1,5 +1,3 @@
-// A new space: a private place with its own bots, groups and sections.
-// Skipped: a second step choosing which skills and servers the space may use; no backend for those here.
 import { FailureNote } from "../../components/FailureNote";
 import { Field } from "../../components/Field";
 import { Icon } from "../../components/Icon";
@@ -12,12 +10,9 @@ import { Input } from "../../components/Input";
 import { newSpaceOpen } from "./dialogs";
 import { createSpace, SPACE_NAME_MAX_LENGTH, setCurrentSpace } from "./state";
 
-/** Whether the space is being created: the dialog stays and refuses to close until the server answers. */
 const creating = signal(false);
 const close = () => newSpaceOpen.set(false);
 
-/** The form: mounted only while the dialog is open, so the name starts empty each time. Once the space is saved it becomes the
- * current space and the dialog closes. */
 function NewSpaceForm() {
   const name = signal("");
   const error = signal<string | null>(null);

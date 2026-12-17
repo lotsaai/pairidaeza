@@ -1,6 +1,3 @@
-//! Authenticated HTTP access to where the caller's bots get computers: whether this deployment runs them, and the computers and
-//! phones the caller paired to their account. A device's token is answered once, when it pairs.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -20,7 +17,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for the caller's computers and devices.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(computer_setup))
@@ -30,7 +26,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct IdPath {
-  /// The device's identifier.
   id: String,
 }
 

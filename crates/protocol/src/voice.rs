@@ -1,6 +1,3 @@
-//! HTTP representations of a person's voice: the speech providers there are, their connections, the voice and speech model each copy
-//! of their voice chose, and the sample it speaks.
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;

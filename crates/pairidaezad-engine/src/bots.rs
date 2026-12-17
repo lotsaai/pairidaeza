@@ -1,5 +1,3 @@
-//! Bots: the actors of a space and their durable definitions.
-
 use deadpool_postgres::{GenericClient, Pool, Transaction};
 use pairidaezad_storage::{DeleteBot, GetBot, GetBotCreationLock, GetSpacePolicyModel, InsertBot, InsertDefaultBot, ListBots, UpdateBot};
 use protocol::{BotDefinition, CreateBot, SaveBot, StoredBot};
@@ -110,11 +108,6 @@ impl Bots {
     }
   }
 
-  /// Inserts, in `transaction`, a bot in a space the caller belongs to; its parent, when it has one, must be a bot of the same space.
-  ///
-  /// # Errors
-  /// Returns an invalid relationship for a space the caller is not in or a parent of another space, or a database or serialization
-  /// error.
   pub(crate) async fn insert(&self, transaction: &Transaction<'_>, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
     let space_id: Uuid = request.space_id.related()?;
     let parent_id: Option<Uuid> = request.parent_bot_id.as_deref().map(Named::related).transpose()?;
@@ -155,10 +148,6 @@ impl Bots {
     Ok(stored_bot!(row))
   }
 
-  /// Deletes, in `transaction`, a bot of the caller's that is not a default bot.
-  ///
-  /// # Errors
-  /// Returns a default-bot error for a space's default bot, not found for a bot the caller does not reach, or a database error.
   pub(crate) async fn delete(&self, transaction: &Transaction<'_>, caller: &Identity, id: Uuid) -> Result<()> {
     let deleted = DeleteBot::builder()
       .issuer(&caller.issuer)
@@ -176,7 +165,6 @@ impl Bots {
     }
   }
 
-  /// Inserts, in `transaction`, the bot every space starts with, returning its id.
   pub(crate) async fn insert_default(
     &self,
     transaction: &Transaction<'_>,
@@ -233,7 +221,6 @@ mod tests {
     database.engine.delete_bot(caller, id).await
   }
 
-  /// Signs `subject` in and returns their identity and the id of their default space.
   async fn sign_in(database: &Database, subject: &str) -> (Identity, String) {
     let identity = Identity {
       issuer: "issuer".into(),

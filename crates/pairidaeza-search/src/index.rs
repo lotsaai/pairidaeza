@@ -13,32 +13,24 @@ use uuid::Uuid;
 
 use crate::{ANALYZER_VERSION, Result, Term, TextAnalyzer};
 
-/// How many bits of its HMAC a search beacon keeps.
 const BEACON_BITS: BeaconBits = match BeaconBits::new(64) {
   Some(bits) => bits,
   None => panic!("64 bits are within a beacon's 1 to 256"),
 };
 
-/// The field whose beacons are a message's search tokens.
 static SEARCH_TERMS: FieldSpec =
   FieldSpec::new(EntityKind::from_static("messages"), FieldName::from_static("search_terms")).with_beacon_bits(BEACON_BITS);
 
-/// How many candidates a search decrypts and ranks: the newest that hold every query term.
 // shortcut: a fixed window of the 500 newest matches (5 pages of 100); older matches of a frequent term
-// are not ranked. Upgrade to paging by score once spaces outgrow it.
 const CANDIDATES: i64 = 500;
 
-/// BM25's term-frequency saturation.
 const K1: f64 = 1.2;
 
-/// BM25's length normalization.
 const B: f64 = 0.75;
 
-/// How many characters a snippet keeps before its match, and in all.
 const SNIPPET_LEAD: usize = 40;
 const SNIPPET_CHARS: usize = 120;
 
-/// How far into a snippet a word boundary may be to open it there.
 const WORD_START_REACH: usize = 15;
 
 /// A message's search tokens, and the analyzer that computed them.
@@ -153,7 +145,6 @@ impl SearchIndex {
         .matching;
       frequencies.push(matching);
     }
-    // A term no message holds leaves no candidate.
     let rarest = if frequencies.contains(&0) {
       None
     } else {
@@ -221,7 +212,6 @@ impl Ranking {
       .into_iter()
       .map(|(doc, text)| Ok((doc, self.analyzer.terms(&text)?, text)))
       .collect::<Result<Vec<_>>>()?;
-    // Lengths are not stored, so the average length is the candidates'.
     let words: usize = analyzed.iter().map(|(_, terms, _)| terms.len()).sum();
     let average = words as f64 / analyzed.len().max(1) as f64;
     let indexed = self.indexed as f64;
@@ -261,8 +251,6 @@ impl Ranking {
   }
 }
 
-/// The text around the match at byte `at`: from up to 40 characters before it, moved to the start of a word, at most 120
-/// characters, with `…` where it was cut.
 fn snippet(text: &str, at: usize) -> String {
   let chars: Vec<char> = text.chars().collect();
   let at = text.get(..at).map_or(0, |before| before.chars().count());
@@ -274,8 +262,6 @@ fn snippet(text: &str, at: usize) -> String {
   format!("{prefix}{words}{suffix}")
 }
 
-/// `start`, or the start of the next word when `start` is inside one and a word starts soon enough to keep the text before the
-/// match at `at`.
 fn word_start(chars: &[char], start: usize, at: usize) -> usize {
   let after_space = start
     .checked_sub(1)

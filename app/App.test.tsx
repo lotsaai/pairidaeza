@@ -18,7 +18,6 @@ import settingsDialog from "./testing/recordings/app-settings-dialog.recording.j
 import template from "./testing/recordings/app-template.recording.json";
 import { createBot, open, openChat, routineZone } from "./testing/test-app";
 
-// A bot's reply comes from the real test model, so waiting for it allows the model's time.
 const REPLY = { timeout: 30_000 };
 
 test("sending a message shows it, a reply arrives, and both are there in a fresh session", async () => {
@@ -61,7 +60,6 @@ test("a reaction shows under its message", async () => {
   await openChat(app, "Reacted");
   await app.hover("text:did the board deck go out?");
   await app.waitFor("role:button[React]");
-  // The pointer leaves the bubble for the actions beside it, and they stay.
   await app.hover("role:button[React]");
   await app.press("role:button[React]");
   await app.press("role:button[🎉]");
@@ -69,8 +67,6 @@ test("a reaction shows under its message", async () => {
   await app.waitFor("🎉");
 });
 
-// Each of these makes a bot, so its chat holds only its introduction and the messages the test sent. A reply arriving re-renders the
-// transcript and ends the hover, so each waits for the introduction and for the reply before hovering.
 test("in a new bot's chat, a reply is quoted above the message it sends", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 800, platform: "macos", recording: freshQuoter });
   const name = "Fresh quoter";
@@ -227,7 +223,6 @@ test("a template makes a bot with its prompt and opens its chat", async () => {
   await app.waitFor("text:It becomes the bot's instructions.");
   await app.press("role:button[Create bot]");
   await app.waitFor("text:Message Claude Proxy");
-  // Its introduction lands before the test ends, so no run of it reorders the activity list the next test presses in.
   await app.waitFor("id:bot-reply", REPLY);
 }, 60_000);
 

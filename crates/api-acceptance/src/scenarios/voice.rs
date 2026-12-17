@@ -1,7 +1,3 @@
-//! The journey of `app/src/features/voice/voice.test.tsx`: Settings > Voice against the voice routes. The test stack has no speech
-//! provider, so the journey connects a self-hosted server nobody answers at, which the server refuses; it turns automatic call
-//! language on and back off, so the test user keeps nothing of it.
-
 use protocol::{VoiceCatalogEntry, VoiceCredential, VoiceStatus};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -15,7 +11,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[Scenario {
   run: |api| Box::pin(settings(api)),
 }];
 
-/// The address the journey connects to: nothing listens there.
 const UNREACHABLE: &str = "http://127.0.0.1:9/v1";
 
 async fn settings(api: &mut Api) -> Result<()> {

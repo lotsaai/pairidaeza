@@ -1,7 +1,3 @@
-//! Accounts: what a person keeps for themselves across every space: the name they chose, their preferences, the sites they trust,
-//! their API keys, the MCP clients that act for them, the computers and phones they paired, and the one-time tokens that download
-//! their data.
-
 use base64::{Engine as _, prelude::BASE64_URL_SAFE_NO_PAD};
 use deadpool_postgres::Pool;
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
@@ -21,13 +17,9 @@ use uuid::Uuid;
 
 use crate::{Error, Identity, Result, ids::Named};
 
-/// What every API key starts with, so a leaked one is recognisable.
 const API_KEY_PREFIX: &str = "pdz_";
-/// How many random bytes an API key or an export token holds.
 const SECRET_BYTES: usize = 32;
-/// How many of a key's first characters its listing shows.
 const API_KEY_START_CHARS: usize = 10;
-/// How long an export or download token works.
 pub(crate) const EXPORT_TOKEN_LIFETIME: SignedDuration = SignedDuration::from_mins(5);
 
 /// Each person's own name, preferences, trusted sites, API keys, MCP clients, paired devices and export tokens.
@@ -36,30 +28,25 @@ pub struct Accounts {
   pool: Pool,
 }
 
-/// A value of a protocol enum as stored: its wire spelling.
 pub(crate) fn spelled(value: impl Serialize) -> Result<String> {
   Ok(serde_json::from_value(serde_json::to_value(value)?)?)
 }
 
-/// A protocol enum from its stored spelling.
 pub(crate) fn parsed<T: DeserializeOwned>(text: String) -> Result<T> {
   Ok(serde_json::from_value(Value::String(text))?)
 }
 
-/// `SECRET_BYTES` random bytes, written URL-safe.
 pub(crate) fn random_secret() -> Result<String> {
   let mut bytes = [0_u8; SECRET_BYTES];
   getrandom::fill(&mut bytes)?;
   Ok(BASE64_URL_SAFE_NO_PAD.encode(bytes))
 }
 
-/// What is stored of a key or token: its SHA-256.
 pub(crate) fn digest(secret: &str) -> Vec<u8> {
   Sha256::digest(secret.as_bytes()).to_vec()
 }
 
 impl Accounts {
-  /// Accounts in the database behind `pool`, without accessing it.
   pub(crate) fn new(pool: Pool) -> Self {
     Self { pool }
   }
@@ -479,10 +466,6 @@ impl Accounts {
     Ok(ExportToken { token })
   }
 
-  /// Uses the export token `token`, answering the user it was made for.
-  ///
-  /// # Errors
-  /// Returns not found for a token that expired, was used, or was never made, or a database error.
   pub(crate) async fn take_export_token(&self, token: &str) -> Result<Uuid> {
     let client = self.pool.get().await?;
     TakeExportToken::builder()

@@ -1,14 +1,11 @@
 import { Text } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
 
-/** One of a few options side by side, the chosen one raised; none is raised while `value` is null. `class` places it; with `w-full`
- * the options share the row. */
 export function Segmented<V extends string>(props: {
   options: { value: V; label: string }[];
   value: V | null;
   onChange: (value: V) => void;
   disabled?: boolean;
-  /** What screen readers call the group. */
   accessibilityLabel?: string;
   testID?: string;
   class?: string;

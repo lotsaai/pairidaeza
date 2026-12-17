@@ -1,4 +1,3 @@
-// A connected app's page: its accounts, adding another, its tools, and uninstalling it.
 import { signal, Text, View } from "nsh";
 
 import { Disclosure } from "../../../components/Disclosure";

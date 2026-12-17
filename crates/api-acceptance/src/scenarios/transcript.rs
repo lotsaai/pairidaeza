@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/conversations/transcript.test.tsx`.
-
 use protocol::MessagePage;
 use serde_json::Value;
 
@@ -28,8 +26,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// One device fills "Long history" with 120 notes (app/testing/transcript-app.tsx); another opens it and scrolls up through two older
-/// pages, each read from the cursor the page before it gave.
 async fn older_pages(api: &mut Api) -> Result<()> {
   let seeder = Session::open(api).await?;
   let chat = seeder.chat("Long history")?.id.clone();
@@ -48,7 +44,6 @@ async fn older_pages(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Two messages sent one after the other.
 async fn divider(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let chat = session.chat("Dated")?.id.clone();
@@ -59,7 +54,6 @@ async fn divider(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// A reaction to a seeded message, then a fresh session opens the chat.
 async fn reaction(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let chat = session.chat("Reaction keeper")?.id.clone();

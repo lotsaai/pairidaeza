@@ -1,6 +1,3 @@
-//! The journey of `app/src/features/usage/usage.test.tsx`: Settings > Usage reads the test user's breakdown for the last thirty days,
-//! then for the last seven when the date range changes.
-
 use protocol::UsageBreakdown;
 
 use super::{Scenario, settings_session};

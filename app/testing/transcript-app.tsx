@@ -1,5 +1,3 @@
-// Test entries only. The app, with a way for a test to fill a chat through the real API: the chat is named by its title and takes one
-// message per request, as a person's sends do. The last request, a read of the newest message, tells the test that every send was answered.
 import { host } from "nsh";
 import { send } from "../src/lib/auth";
 import { newId } from "../src/lib/id";

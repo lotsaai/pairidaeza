@@ -25,8 +25,6 @@ use crate::Result;
 /// indexed under another version is indexed again, because a release of any of them can change the forms a word yields.
 pub const ANALYZER_VERSION: &str = "charabia-0.10.0;snowball_stemmers_rs-1.1.0;lindera-7.4.0";
 
-/// Every language charabia knows. Charabia detects the language of Latin text only within an allow list
-/// (charabia-0.10.0 `src/detection/mod.rs`, `StrDetection::language`), so the analyzer allows them all.
 static LANGUAGES: [Language; 71] = [
   Language::Zho,
   Language::Epo,
@@ -101,9 +99,6 @@ static LANGUAGES: [Language; 71] = [
   Language::Cym,
 ];
 
-/// The Snowball stemmer of each language both charabia and snowball_stemmers_rs know, with the script charabia detects it in.
-/// Snowball's Basque, Irish and Sesotho have no charabia language; Porter, Lovins, Dutch Porter and Early Modern English are
-/// alternatives to languages listed here.
 const STEMMERS: [(Language, Script, Algorithm); 32] = [
   (Language::Ara, Script::Arabic, Algorithm::Arabic),
   (Language::Hye, Script::Armenian, Algorithm::Armenian),
@@ -139,7 +134,6 @@ const STEMMERS: [(Language, Script, Algorithm); 32] = [
   (Language::Yid, Script::Hebrew, Algorithm::Yiddish),
 ];
 
-/// The part-of-speech tags whose Japanese tokens are dropped, from lindera v7.4.0 `resources/config/lindera.yml`.
 const JAPANESE_STOP_TAGS: [&str; 25] = [
   "接続詞",
   "助詞",
@@ -168,14 +162,11 @@ const JAPANESE_STOP_TAGS: [&str; 25] = [
   "非言語音",
 ];
 
-/// The shortest katakana word whose final long sound mark is dropped, from lindera v7.4.0 `resources/config/lindera.yml`.
 const KATAKANA_STEM_MIN: NonZeroUsize = match NonZeroUsize::new(3) {
   Some(min) => min,
   None => panic!("3 is not zero"),
 };
 
-/// The part-of-speech tags whose Korean tokens are dropped, from lindera-analysis 7.4.0
-/// `src/token_filter/korean_stop_tags.rs` (its configuration example).
 const KOREAN_STOP_TAGS: [&str; 30] = [
   "EP", "EF", "EC", "ETN", "ETM", "IC", "JKS", "JKC", "JKG", "JKO", "JKB", "JKV", "JKQ", "JX", "JC", "MAG", "MAJ", "MM", "SP", "SSC",
   "SSO", "SC", "SE", "XPN", "XSA", "XSN", "XSV", "UNA", "NA", "VSV",
@@ -197,13 +188,9 @@ impl Term {
   }
 }
 
-/// Which stems a word gets.
 #[derive(Clone, Copy)]
 enum Stems {
-  /// The stem of the language charabia detects, for stored text, which is long enough to detect.
   Detected,
-  /// The stem of every Snowball language of the word's script, for a query, whose few words are too short to detect a language
-  /// in: a stored word matches when it shares any of them.
   Script,
 }
 
@@ -219,7 +206,6 @@ impl Stems {
   }
 }
 
-/// A script charabia cannot split into words without its dictionary features, which lindera splits instead.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Morphological {
   Japanese,
@@ -236,7 +222,6 @@ impl Morphological {
   }
 }
 
-/// A maximal run of Japanese or Korean tokens, as a byte span of the text.
 struct Run {
   kind: Morphological,
   start: usize,
@@ -358,8 +343,6 @@ impl TextAnalyzer {
     Ok(terms)
   }
 
-  /// The terms lindera finds in a Japanese or Korean run: each word's surface, normalized, and its form after lindera's filters
-  /// (the dictionary form of a Japanese verb or adjective, a katakana word without its final long sound mark).
   fn morphological_terms(&self, text: &str, run: &Run, terms: &mut Vec<Term>) -> Result<()> {
     let Some(span) = text.get(run.start..run.end) else {
       return Ok(());
@@ -387,7 +370,6 @@ impl TextAnalyzer {
     Ok(())
   }
 
-  /// A lindera form normalized as charabia normalizes words.
   fn normalize(&self, form: &str) -> String {
     self
       .words

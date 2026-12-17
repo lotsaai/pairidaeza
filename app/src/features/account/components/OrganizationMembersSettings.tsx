@@ -1,4 +1,3 @@
-// Settings > Organization > Members.
 import { Clipboard, type JSX, signal, Text, View } from "nsh";
 import { type OrganizationInvitation, OrganizationDecoder, type OrganizationMember, type OrganizationMembers } from "pairidaeza/native";
 import { accountDisplay } from "../accountDisplay";
@@ -19,15 +18,12 @@ import { toast } from "../../../components/Toast";
 import { answer, errorText } from "../../../lib/requests";
 import { refreshOrganizations } from "../organizations";
 
-/** A change a manager asks for. */
 type Change =
   | { kind: "role"; member: OrganizationMember; role: "admin" | "member" }
   | { kind: "remove"; member: OrganizationMember }
   | { kind: "cancel"; invitation: OrganizationInvitation };
 
-/** The organization's people; null while the first read is under way. */
 const members = signal<OrganizationMembers | null>(null);
-/** Why the list could not load (shown in place of "Loading…"). */
 const membersError = signal<string | null>(null);
 const email = signal("");
 const inviting = signal(false);
@@ -38,11 +34,8 @@ const removing = signal<OrganizationMember | null>(null);
 const domain = signal("");
 const domainsPending = signal(false);
 const domainsError = signal<string | null>(null);
-/** The last invite link the clipboard would not copy, offered to copy by hand until it is dismissed or a later copy works. */
 const manualLink = signal<string | null>(null);
-/** Counts copies and dismissals: only the newest copy may show its outcome. */
 let latestCopy = 0;
-/** Counts reads: only the newest may show, so a slower read of another organization never lands. */
 let latestRead = 0;
 
 const base = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}`;
@@ -70,7 +63,6 @@ async function load(organizationId: string) {
   }
 }
 
-/** Reads the people again with the organization list, whose member count they change. */
 function stale(organizationId: string) {
   void load(organizationId);
   refreshOrganizations();
@@ -85,7 +77,6 @@ async function invite(organizationId: string) {
     const sent = OrganizationDecoder.invitationLink(await answer(`${base(organizationId)}/invitations`, "POST", { email: address }));
     email.set("");
     stale(organizationId);
-    // No email is sent here, so the link is shared by hand.
     await copyLink(sent.url);
   } catch (error) {
     inviteError.set(errorText(error, "Could not invite"));
@@ -150,7 +141,6 @@ function RowMenu(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** Everyone in the organization; its owner and admins also invite, change roles, remove and limit the allowed domains. */
 export function OrganizationMembersSettings(props: { organizationId: string; onBack: () => void }) {
   members.set(null);
   membersError.set(null);

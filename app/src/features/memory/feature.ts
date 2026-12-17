@@ -1,7 +1,6 @@
 import type { SettingsSection } from "../settings";
 import { MemorySettings } from "./pages/Memory";
 
-/** The Memory page of settings. */
 export const memorySettings: SettingsSection = {
   id: "memory",
   order: 70,

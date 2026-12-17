@@ -1,7 +1,3 @@
-//! The schedule tools: a bot creates, lists, changes and cancels its routines from chat, and creates routines for the other bots of its
-//! space, as the person whose message the run answers. Each tool calls the runtime's routine operations as that person, so the
-//! routine is checked and authorized where every routine is. What the runtime refuses, the model reads in the runtime's words.
-
 use std::sync::Arc;
 
 use bot_runtime::{BotId, Error, Host, Routine, RoutineDraft, RoutineId, Routines, Schedule, ThreadId};
@@ -13,45 +9,31 @@ use serde_json::{Value, json};
 
 use crate::{run::Tools, runtime::RigRuntime};
 
-/// The name of the tool that creates one of the bot's routines.
 const SCHEDULE_CREATE: &str = "schedule_create";
 
-/// The name of the tool that lists the bot's routines.
 const SCHEDULE_LIST: &str = "schedule_list";
 
-/// The name of the tool that changes, pauses or resumes one of the bot's routines.
 const SCHEDULE_UPDATE: &str = "schedule_update";
 
-/// The name of the tool that cancels one of the bot's routines.
 const SCHEDULE_CANCEL: &str = "schedule_cancel";
 
-/// The name of the tool that creates a routine of another bot of the space.
 const CREATE_CHILD_ROUTINE: &str = "create_child_routine";
 
-/// How the tools describe a schedule's two forms, for the model.
 const WHEN: &str = "Give either `crons`, five-field cron patterns evaluated in `timezone`, or `at`, a local date and time \
   (YYYY-MM-DDTHH:MM) in `timezone` for a one-time reminder; never both.";
 
-/// Who the tools act for and where: the run's person, as the host verified them, and the bot and thread of the run.
 struct Scope<H: Host> {
-  /// The runtime whose routine operations the tools call.
   runtime: RigRuntime<H>,
-  /// The person the run works for.
   caller: H::Caller,
-  /// The bot that runs.
   bot: BotId,
-  /// The thread the run replies in.
   thread: ThreadId,
 }
 
-/// The schedule tools of one run.
 pub(crate) struct ScheduleTools<H: Host> {
-  /// Who they act for and where.
   scope: Arc<Scope<H>>,
 }
 
 impl<H: Host> ScheduleTools<H> {
-  /// The schedule tools of a run of `bot` in `thread`, acting as `caller`.
   pub(crate) fn new(runtime: RigRuntime<H>, caller: H::Caller, bot: BotId, thread: ThreadId) -> Self {
     Self {
       scope: Arc::new(Scope {
@@ -75,7 +57,6 @@ impl<H: Host> Tools for ScheduleTools<H> {
   }
 }
 
-/// What the runtime refused, in its words for the model; a host failure stays a failure.
 fn refused(error: Error) -> ToolExecutionError {
   match error {
     Error::Host(_) => ToolExecutionError::from_error(error),
@@ -83,7 +64,6 @@ fn refused(error: Error) -> ToolExecutionError {
   }
 }
 
-/// The schedule of `crons` or `at`, evaluated in `timezone`.
 fn schedule(crons: Option<Vec<String>>, at: Option<String>, timezone: &str) -> Result<Schedule, ToolExecutionError> {
   match (crons, at) {
     (Some(crons), None) => Schedule::new(crons, timezone).map_err(refused),
@@ -97,7 +77,6 @@ fn schedule(crons: Option<Vec<String>>, at: Option<String>, timezone: &str) -> R
   }
 }
 
-/// A routine as the model reads it, on one line.
 fn line(routine: &Routine) -> String {
   let crons: Vec<&str> = routine.schedule.crons().collect();
   let state = match (routine.active, routine.next_run_at) {
@@ -114,7 +93,6 @@ fn line(routine: &Routine) -> String {
   )
 }
 
-/// The JSON schema of a schedule's fields, shared by the tools that set one.
 fn schedule_properties() -> Value {
   json!({
     "crons": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
@@ -123,23 +101,16 @@ fn schedule_properties() -> Value {
   })
 }
 
-/// The arguments of `schedule_create`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {
-  /// The routine's name.
   name: String,
-  /// What the bot does on each run.
   instruction: String,
-  /// Its cron patterns.
   crons: Option<Vec<String>>,
-  /// Its one-time local date and time.
   at: Option<String>,
-  /// The zone both are read in.
   timezone: String,
 }
 
-/// `schedule_create`: creates a routine of the bot, replying in this chat.
 struct ScheduleCreate<H: Host>(Arc<Scope<H>>);
 
 impl<H: Host> Tool for ScheduleCreate<H> {
@@ -182,10 +153,8 @@ impl<H: Host> Tool for ScheduleCreate<H> {
   }
 }
 
-/// The arguments of `schedule_list`: none; whatever the model sends is ignored.
 type List = Value;
 
-/// `schedule_list`: the bot's routines.
 struct ScheduleList<H: Host>(Arc<Scope<H>>);
 
 impl<H: Host> Tool for ScheduleList<H> {
@@ -212,7 +181,6 @@ impl<H: Host> Tool for ScheduleList<H> {
   }
 }
 
-/// The bot's routine `id`, read as the run's person; another bot's routine is refused as not found.
 async fn own<H: Host>(scope: &Scope<H>, id: &str) -> Result<Routine, ToolExecutionError> {
   let id: RoutineId = id.parse().map_err(refused)?;
   let routine = scope.runtime.routine(&scope.caller, &id).await.map_err(refused)?;
@@ -222,27 +190,18 @@ async fn own<H: Host>(scope: &Scope<H>, id: &str) -> Result<Routine, ToolExecuti
   Ok(routine)
 }
 
-/// The arguments of `schedule_update`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Update {
-  /// The routine.
   routine_id: String,
-  /// Its new name.
   name: Option<String>,
-  /// Its new instruction.
   instruction: Option<String>,
-  /// Its new cron patterns.
   crons: Option<Vec<String>>,
-  /// Its new one-time local date and time.
   at: Option<String>,
-  /// The zone its new schedule is read in; its current zone when not given.
   timezone: Option<String>,
-  /// Whether it runs: `false` pauses it, `true` resumes it.
   active: Option<bool>,
 }
 
-/// `schedule_update`: changes, pauses or resumes one of the bot's routines.
 struct ScheduleUpdate<H: Host>(Arc<Scope<H>>);
 
 impl<H: Host> Tool for ScheduleUpdate<H> {
@@ -291,17 +250,13 @@ impl<H: Host> Tool for ScheduleUpdate<H> {
   }
 }
 
-/// The arguments of `schedule_cancel`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Cancel {
-  /// The routine.
   routine_id: Option<String>,
-  /// The routine's exact name.
   name: Option<String>,
 }
 
-/// `schedule_cancel`: deletes one of the bot's routines, by identifier or exact name.
 struct ScheduleCancel<H: Host>(Arc<Scope<H>>);
 
 impl<H: Host> Tool for ScheduleCancel<H> {
@@ -346,25 +301,17 @@ impl<H: Host> Tool for ScheduleCancel<H> {
   }
 }
 
-/// The arguments of `create_child_routine`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Child {
-  /// The other bot.
   bot_id: String,
-  /// The routine's name.
   name: String,
-  /// What that bot does on each run.
   instruction: String,
-  /// Its cron patterns.
   crons: Option<Vec<String>>,
-  /// Its one-time local date and time.
   at: Option<String>,
-  /// The zone both are read in.
   timezone: String,
 }
 
-/// `create_child_routine`: creates a routine of another bot of the space, replying in that bot's own chat.
 struct CreateChildRoutine<H: Host>(Arc<Scope<H>>);
 
 impl<H: Host> Tool for CreateChildRoutine<H> {

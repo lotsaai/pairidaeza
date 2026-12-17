@@ -1,5 +1,3 @@
-//! Authenticated user profile contract.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{ToResponse, ToSchema};
 use validator::Validate;

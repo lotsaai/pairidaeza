@@ -1,4 +1,3 @@
-// One row of a chat's transcript: a message with its speaker, reply line, hover actions and reactions, or a divider.
 import { Clipboard, computed, type JSX, locale, platform, type Signal, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Popover } from "../../../components/Popover";
@@ -41,13 +40,11 @@ import {
   spokenText,
 } from "../transcript";
 
-/** Colors of the user's messages: the bot's own in a one-bot chat, the neutral ones in a group. */
 export interface BubbleColors {
   background: string;
   foreground: string;
 }
 
-/** A flag per key. A list cell is reused for other messages, so message UI state is keyed by id and never lives in a cell. */
 type Flags = Signal<Record<string, boolean>>;
 
 const hovered: Flags = signal({});
@@ -55,10 +52,8 @@ const reactOpen: Flags = signal({});
 const moreOpen: Flags = signal({});
 const copied: Flags = signal({});
 const toolOpen: Flags = signal({});
-/** A pointer in a window wide enough to leave a gutter beside the bubbles: a message's actions float there while the pointer is over it. Anywhere else (touch, a narrow window) they sit under every message. */
 const beside = computed(() => platform.desktop && wide());
 
-/** Sets or clears one message's flag; nothing is written when it already has that value. */
 function setFlag(flags: Flags, id: string, on: boolean) {
   flags.update((current) => {
     if (!!current[id] === on) return current;
@@ -69,12 +64,10 @@ function setFlag(flags: Flags, id: string, on: boolean) {
   });
 }
 
-/** Reply, React and More beside a message while a mouse is over it, in a window with room for them; under it otherwise. */
 function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) {
   const align = computed(() => (props.mine ? "end" : "start"));
   const button = computed(() => `${platform.desktop ? "size-7" : "size-11"} items-center justify-center rounded-md hover:bg-accent`);
   const isCopied = computed(() => !!copied()[props.message.id]);
-  // A reply still being written is not on the server: there is nothing to reply to, react to or mark as unread, only to copy.
   const local = computed(() => isLive(props.chatId, props.message.id));
   const copy = () => {
     const key = props.message.id;
@@ -84,8 +77,6 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
   };
   return (
     <View
-      // Beside the bubble the rail sits outside its box, where the bubble's hover ends: the rail holds the hover itself, and touches the
-      // bubble (padding, not margin), so the pointer moves from one onto the other.
       onMouseEnter={() => setFlag(hovered, props.message.id, true)}
       onMouseLeave={() => setFlag(hovered, props.message.id, false)}
       class={
@@ -156,19 +147,14 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
   );
 }
 
-/** A message's box: the width bubbles stop at, and its actions. A group, so a screen reader (and a test) finds a message's actions by the
- * message they act on, named by its words. */
 function Frame(props: { chatId: string; message: ThreadMessage; mine?: boolean; card?: boolean; children: JSX.Element }) {
-  // Each Frame reruns this cheap lookup when any message's flag changes, but only a change of this message's result reaches its bindings.
   const shown = computed(() => {
     const id = props.message.id;
-    // A message that is on its way or was not sent takes no reaction, reply or unread mark: the server does not have it yet (not sent: Retry, Delete).
     if (deliveryOf(id) !== "sent") return false;
     return !beside() || !!hovered()[id] || !!reactOpen()[id] || !!moreOpen()[id] || !!copied()[id];
   });
   return (
     <View testID={`message-${props.message.id}`} role="group" class={`w-full flex-row ${props.mine ? "justify-end" : "justify-start"}`}>
-      {/* Bubbles stop at 39rem, or at most 84% / 88% of the column, whichever is less; cards at 36rem. */}
       <View
         testID={props.message.role === "bot" && !isLive(props.chatId, props.message.id) ? "bot-reply" : undefined}
         class={`flex-row ${props.card ? "w-full max-w-xl" : props.mine ? "max-w-[84%] justify-end" : "max-w-[88%]"}`}
@@ -188,7 +174,6 @@ function Frame(props: { chatId: string; message: ThreadMessage; mine?: boolean; 
   );
 }
 
-/** The bot a group chat's message is from. */
 function Speaker(props: { bot: Bot }) {
   return (
     <View class="mb-1.5 flex-row items-center gap-2">
@@ -200,7 +185,6 @@ function Speaker(props: { bot: Bot }) {
   );
 }
 
-/** Who a reply quotes, above the message. */
 function ReplyLine(props: { author: string; text: string; mine: boolean }) {
   return (
     <View class={`flex-row ${props.mine ? "justify-end" : ""}`}>
@@ -223,7 +207,6 @@ function Reactions(props: { reactions: ReactionCounts; mine: boolean }) {
   );
 }
 
-/** Marks where the messages the user marked as unread begin. */
 function UnreadDivider() {
   return (
     <View class="flex-row items-center gap-2.5 pt-3.5 pb-2">
@@ -238,7 +221,6 @@ type Of<K extends MessageBlock["kind"]> = Extract<MessageBlock, { kind: K }>;
 
 const isKind = <K extends MessageBlock["kind"]>(block: MessageBlock, kind: K): block is Of<K> => block.kind === kind;
 
-/** The work a bot did before it replied, folded to one line; it expands to each step. */
 function StepsActivity(props: { id: string; block: Of<"steps"> }) {
   const open = computed(() => !!toolOpen()[props.id]);
   const calls = () => props.block.steps.reduce((sum, step) => sum + step.count, 0);
@@ -280,7 +262,6 @@ function Speak(props: { message: ThreadMessage }) {
   );
 }
 
-/** Where the user's message is: on its way, or not sent with Retry and Delete. */
 function Delivery(props: { chatId: string; id: string }) {
   return (
     <View>
@@ -306,7 +287,6 @@ function Delivery(props: { chatId: string; id: string }) {
   );
 }
 
-/** A paragraph of text: the user's own in their bubble, a bot's as markdown, another person's plain. */
 function TextBubble(props: { message: ThreadMessage; text: string; mine: boolean; bubble?: BubbleColors }) {
   return (
     <If
@@ -331,7 +311,6 @@ function TextBubble(props: { message: ThreadMessage; text: string; mine: boolean
   );
 }
 
-/** The blocks of a message, in order. Blocks have no identity of their own, so a row is kept by position and takes the block it holds now. */
 function Blocks(props: { chatId: string; message: ThreadMessage; mine: boolean; showTools: boolean; bubble?: BubbleColors }) {
   return (
     <View class="gap-1.5">
@@ -358,7 +337,6 @@ function Blocks(props: { chatId: string; message: ThreadMessage; mine: boolean; 
   );
 }
 
-/** A message with its speaker, quote, actions, delivery state and reactions. */
 function Entry(props: {
   chatId: string;
   message: ThreadMessage;
@@ -369,7 +347,6 @@ function Entry(props: {
 }) {
   const mine = computed(() => isMine(props.message));
   const speaker = () => (props.group && props.message.role === "bot" && props.message.botId ? botById(props.message.botId) : undefined);
-  // Another person's name above their message; the user's own and bots' (named by `Speaker` in groups) need none.
   const person = () => (props.message.role === "user" && !mine() ? props.message.author?.name : undefined);
   const card = () => props.message.blocks.some((block) => block.kind === "ask");
   return (
@@ -402,7 +379,6 @@ function Entry(props: {
   );
 }
 
-/** A transcript row. A list cell is reused for other rows, so every read of `props.row` sits in JSX or a closure, and a branch is rebuilt only when the row's kind changes. */
 export function Row(props: { chatId: string; row: TranscriptRow; group: boolean; showTools: boolean; bubble?: BubbleColors }) {
   const divider = () => (props.row.kind === "date" ? props.row : undefined);
   const entry = () => (props.row.kind === "message" ? props.row : undefined);

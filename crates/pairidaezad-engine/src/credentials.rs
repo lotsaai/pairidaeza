@@ -1,6 +1,3 @@
-//! Credentials: a user's model connections, everything about each but its identity sealed at rest under the user's own keyring and
-//! opened only for the user, and the models each user runs for each purpose, across their account or in one space.
-
 use std::result::Result as StdResult;
 
 use bot_runtime::{ConnectionId, Credential, HeldModel, ProviderAccess, RunFailure};
@@ -30,60 +27,43 @@ use uuid::Uuid;
 
 use crate::{Error, Identity, Result, ids::Named};
 
-/// The provider of an endpoint the person runs at their own address.
 pub(crate) const OPENAI_COMPATIBLE: &str = "openai-compatible";
 
-/// One copy of a person's model roles: their account's, or their own for one space.
 #[derive(Clone, Copy, Debug)]
 enum RoleOwner {
-  /// The account's, by user.
   Account(Uuid),
-  /// A space's, by space and user.
   Space(Uuid, Uuid),
 }
 
-/// What a run starts on, as the person's settings select it.
 #[derive(Debug)]
 pub(crate) enum Start {
-  /// It calls `model`, then `backups` in order when a model fails before its reply says anything. `held` marks a pinned or locked
-  /// run, whose model the runtime checks it knows.
   Ready {
-    /// The model it starts on; boxed, as a refusal carries far less.
     model: Box<Resolved>,
-    /// The models that take over.
     backups: Vec<Resolved>,
-    /// The run is pinned or locked to its model.
     held: bool,
   },
-  /// Nothing it may call can start.
   Refused(RunFailure),
 }
 
-/// The sealed secret of a model connection, as the authenticated data names it.
 static SECRET: FieldSpec = FieldSpec::new(EntityKind::from_static("model_credential"), FieldName::from_static("secret"));
 
-/// The sealed key of an organization's shared connection, as the authenticated data names it.
 static SHARED_SECRET: FieldSpec = FieldSpec::new(
   EntityKind::from_static("organization_model_connection"),
   FieldName::from_static("secret"),
 );
 
-/// What an organization's shared connection keeps sealed: its key.
 #[derive(Debug, Deserialize, Serialize)]
 struct SharedSecret {
-  /// The key.
   #[serde(serialize_with = "exposed")]
   key: SecretString,
 }
 
-/// Where an organization connection's key is stored, which is what it is sealed to: the connection `id` of the organization.
 struct SharedRow {
   organization_id: String,
   id: String,
 }
 
 impl SharedRow {
-  /// The row of the connection `id` of `organization_id`, sealed under the organization's keyring.
   fn new(organization_id: Uuid, id: Uuid) -> Self {
     Self {
       organization_id: organization_id.to_string(),
@@ -91,7 +71,6 @@ impl SharedRow {
     }
   }
 
-  /// Where the connection's key is stored.
   fn secret(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Organization(&self.organization_id),
@@ -102,10 +81,8 @@ impl SharedRow {
   }
 }
 
-/// The sealed key of the deployment's default model, as the authenticated data names it.
 static DEPLOYMENT_SECRET: FieldSpec = FieldSpec::new(EntityKind::from_static("deployment_model"), FieldName::from_static("secret"));
 
-/// Where the deployment's default model's key is stored, which is what it is sealed to.
 fn deployment_row() -> Location<'static> {
   Location {
     keyring: Keyring::Deployment,
@@ -132,46 +109,33 @@ impl Admins {
   }
 }
 
-/// How many credentials one page of resealing reads.
 const PAGE: i64 = 500;
 
-/// What a connection keeps sealed: everything about it but its identity, by how it authenticates: a key, a sign-in, or a sign-in
-/// that must be made again, each with the connection's settings.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Secret {
-  /// An API key, with the connection's settings.
   ApiKey {
-    /// The key.
     #[serde(serialize_with = "exposed")]
     key: SecretString,
-    /// The connection's settings besides its provider, name and address.
     settings: ModelConnectionSettings,
   },
-  /// A sign-in to the provider, with the connection's settings.
   Oauth {
-    /// The sign-in as the bot runtime keeps it; nothing here reads it.
     #[serde(serialize_with = "exposed")]
     credential: SecretString,
-    /// The connection's settings besides its provider, name and address.
     settings: ModelConnectionSettings,
   },
-  /// A sign-in the provider no longer honours, which the person must make again, with the connection's settings.
   ReconnectRequired {
-    /// The connection's settings besides its provider, name and address.
     settings: ModelConnectionSettings,
   },
 }
 
 impl Secret {
-  /// The connection's settings, keeping nothing else.
   fn into_settings(self) -> ModelConnectionSettings {
     match self {
       Self::ApiKey { settings, .. } | Self::Oauth { settings, .. } | Self::ReconnectRequired { settings } => settings,
     }
   }
 
-  /// How a run reaches the provider of the connection `id`, with the connection's settings.
   fn into_credential(self, id: Uuid) -> (Credential, ModelConnectionSettings) {
     match self {
       Self::ApiKey { key, settings } => (Credential::ApiKey(key), settings),
@@ -180,8 +144,6 @@ impl Secret {
     }
   }
 
-  /// Whether the connection holds a key, and its settings as its owner reads them: how it authenticates and whether it must be
-  /// signed in again come from the secret. A key keeps the kind its owner saved, which tells an OpenAI-compatible endpoint apart.
   fn into_view(self) -> (bool, ModelConnectionSettings) {
     match self {
       Self::ApiKey { mut settings, .. } => {
@@ -202,7 +164,6 @@ impl Secret {
     }
   }
 
-  /// The same credential with `settings`.
   fn with_settings(self, settings: ModelConnectionSettings) -> Self {
     match self {
       Self::ApiKey { key, .. } => Self::ApiKey { key, settings },
@@ -212,23 +173,18 @@ impl Secret {
   }
 }
 
-/// A key or sign-in as its sealed JSON spells it; nothing else writes it out.
 fn exposed<S: Serializer>(key: &SecretString, serializer: S) -> StdResult<S::Ok, S::Error> {
   serializer.serialize_str(key.expose_secret())
 }
 
-/// A connection's secret as its sealed plaintext: its JSON.
 type SealedSecret = JsonEncoded<Secret>;
 
-/// Where the secret of a user's connection is stored, which is what it is sealed to: the connection `id` of the user `user_id`, each
-/// as its text.
 struct KeyRow {
   user_id: String,
   id: String,
 }
 
 impl KeyRow {
-  /// The row of the connection `id` of the user `user_id`, sealed under the user's keyring.
   fn new(user_id: Uuid, id: Uuid) -> Self {
     Self {
       user_id: user_id.to_string(),
@@ -236,7 +192,6 @@ impl KeyRow {
     }
   }
 
-  /// Where the connection's secret is stored.
   fn secret(&self) -> Location<'_> {
     Location {
       keyring: Keyring::User(&self.user_id),
@@ -247,7 +202,6 @@ impl KeyRow {
   }
 }
 
-/// A thinking level as stored.
 pub(crate) fn thinking_text(level: Option<ThinkingLevel>) -> Result<Option<String>> {
   level
     .map(|level| match serde_json::to_value(level)? {
@@ -257,19 +211,26 @@ pub(crate) fn thinking_text(level: Option<ThinkingLevel>) -> Result<Option<Strin
     .transpose()
 }
 
-/// A stored thinking level.
 pub(crate) fn thinking_level(text: Option<String>) -> Result<Option<ThinkingLevel>> {
   text.map(|text| Ok(serde_json::from_value(Value::String(text))?)).transpose()
 }
 
-/// One stored model choice: its role and position, then the choice.
+const PRIMARY_POSITION: i32 = 0;
+
+/// Backups start after the primary's position even without a primary, so none of them becomes the primary.
+fn positioned<'a>(primary: Option<&'a ModelChoice>, backups: &'a [ModelChoice]) -> impl Iterator<Item = (i32, &'a ModelChoice)> {
+  primary
+    .map(|choice| (PRIMARY_POSITION, choice))
+    .into_iter()
+    .chain((PRIMARY_POSITION + 1..).zip(backups))
+}
+
 struct StoredChoice {
   role: String,
   position: i32,
   choice: ModelChoice,
 }
 
-/// The choices of every role from their stored rows in position order: the row at position 0 runs first, the others take over.
 fn roles_of(rows: Vec<StoredChoice>) -> ModelRoles {
   let mut roles = ModelRoles::default();
   for row in rows {
@@ -277,7 +238,7 @@ fn roles_of(rows: Vec<StoredChoice>) -> ModelRoles {
       continue;
     };
     let choices = roles.get_mut(role);
-    if row.position == 0 {
+    if row.position == PRIMARY_POSITION {
       choices.primary = Some(row.choice);
     } else {
       choices.backups.push(row.choice);
@@ -286,44 +247,31 @@ fn roles_of(rows: Vec<StoredChoice>) -> ModelRoles {
   roles
 }
 
-/// The same model on the same connection.
 fn same_row(a: &ModelChoice, b: &ModelChoice) -> bool {
   a.provider == b.provider && a.model_id == b.model_id && a.credential_id == b.credential_id
 }
 
-/// The same model, on any connection.
 fn same_model(a: &ModelChoice, b: &ModelChoice) -> bool {
   a.provider == b.provider && a.model_id == b.model_id
 }
 
-/// A connection as a run uses it: what it reaches, with its credential and settings opened.
 #[derive(Clone, Debug)]
 pub(crate) struct Connection {
-  /// The person's connection it is; `None` for the deployment's default model and an organization's shared connection.
   pub(crate) id: Option<Uuid>,
-  /// Its provider.
   pub(crate) provider: String,
-  /// The address of its API, when it names one.
   pub(crate) base_url: Option<String>,
-  /// How a run reaches its provider.
   pub(crate) credential: Credential,
-  /// Its other settings.
   pub(crate) settings: ModelConnectionSettings,
 }
 
-/// A model a run may call: the connection that runs it, the model, and how hard it thinks.
 #[derive(Clone, Debug)]
 pub(crate) struct Resolved {
-  /// The connection.
   pub(crate) connection: Connection,
-  /// The provider's model identifier.
   pub(crate) model_id: String,
-  /// How hard it thinks, from the choice or else the connection's settings for the model.
   pub(crate) thinking: Option<ThinkingLevel>,
 }
 
 impl Resolved {
-  /// The model `model_id` on `connection`, thinking at `thinking` or else as the connection sets for the model.
   fn on(connection: Connection, model_id: &str, thinking: Option<ThinkingLevel>) -> Self {
     Self {
       thinking: thinking.or_else(|| connection.settings.for_model(model_id).thinking_level),
@@ -331,22 +279,20 @@ impl Resolved {
       connection,
     }
   }
+
+  fn same_run(&self, other: &Self) -> bool {
+    self.connection.provider == other.connection.provider && self.model_id == other.model_id && self.connection.id == other.connection.id
+  }
 }
 
-/// Which of a person's connections a choice runs on.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Serving {
-  /// Only this one.
   Exactly(Uuid),
-  /// This one while it exists, else as [`Serving::Any`].
   Preferred(Uuid),
-  /// The provider's connection that saved the model, else its newest; an OpenAI-compatible model only on a connection that turns it
-  /// on.
   Any,
 }
 
 impl Serving {
-  /// How a choice naming `credential_id`, or none, runs.
   pub(crate) fn exactly(credential_id: Option<&str>) -> Result<Self> {
     Ok(match credential_id {
       Some(id) => Self::Exactly(id.related()?),
@@ -355,22 +301,16 @@ impl Serving {
   }
 }
 
-/// A person's main model in a space, and the connection that serves it.
 #[derive(Clone, Debug)]
 pub(crate) enum MainModel {
-  /// The organization connection they chose in the space's organization, opened.
   Organization(Resolved),
-  /// The primary of their main role as it applies in the space, with their connection that serves it, when one does.
   Own {
-    /// The choice.
     choice: ModelChoice,
-    /// Their connection that serves it.
     connection: Option<Connection>,
   },
 }
 
 impl MainModel {
-  /// Its provider and model.
   fn model(&self) -> (&str, &str) {
     match self {
       Self::Organization(resolved) => (&resolved.connection.provider, &resolved.model_id),
@@ -378,7 +318,6 @@ impl MainModel {
     }
   }
 
-  /// Whether it can run: an organization connection, or a connection of the person's serves it.
   fn runnable(&self) -> bool {
     match self {
       Self::Organization(_) => true,
@@ -387,12 +326,62 @@ impl MainModel {
   }
 }
 
-/// What a run asks to run on before a space's lock: a provider and model when it names one, the connection it
-/// prefers, and how hard it thinks.
 struct OwnChoice<'a> {
   model: Option<(&'a str, &'a str)>,
   preferred: Option<Uuid>,
   thinking: Option<ThinkingLevel>,
+}
+
+enum Selected {
+  /// The bot's or pin's model on a connection that serves it; `preferred` when it is the connection the bot named.
+  Choice { on: (Connection, String), preferred: bool },
+  /// The organization model the person chose.
+  Organization((Connection, String)),
+  /// The person's own main model; `None` when it names a connection that no longer serves it.
+  Main(Option<(Connection, String)>),
+  /// The deployment's model.
+  Deployment(Option<(Connection, String)>),
+}
+
+impl Selected {
+  fn runs(&self) -> Option<(&Connection, &str)> {
+    match self {
+      Self::Choice { on, .. } | Self::Organization(on) | Self::Main(Some(on)) | Self::Deployment(Some(on)) => Some((&on.0, &on.1)),
+      Self::Main(None) | Self::Deployment(None) => None,
+    }
+  }
+
+  fn into_runs(self) -> Option<(Connection, String)> {
+    match self {
+      Self::Choice { on, .. } | Self::Organization(on) => Some(on),
+      Self::Main(on) | Self::Deployment(on) => on,
+    }
+  }
+
+  fn keeps_backups(&self) -> bool {
+    matches!(self, Self::Main(_) | Self::Deployment(_) | Self::Choice { preferred: false, .. })
+  }
+}
+
+/// A choice's thinking level belongs to its model: when another model runs, only the main model's own level may apply.
+fn thinking(choice: &OwnChoice<'_>, selected: &Selected, main: Option<&MainModel>) -> Option<ThinkingLevel> {
+  let runs = selected.runs();
+  let runs_choice = matches!(
+    (runs, choice.model),
+    (Some((connection, model)), Some((provider, chosen))) if connection.provider == provider && model == chosen
+  );
+  if choice.model.is_some() && !runs_choice {
+    return None;
+  }
+  let main_thinking = match (main, runs) {
+    (Some(MainModel::Own { choice: own, .. }), Some((connection, model)))
+      if own.provider == connection.provider && own.model_id == model =>
+    {
+      own.thinking_level
+    }
+    _ => None,
+  };
+  choice.thinking.or(main_thinking)
 }
 
 /// Each user's model connections, sealed under the user's keyring but for their identity, and the models each user runs for each
@@ -422,7 +411,6 @@ impl Credentials {
     )
   }
 
-  /// `secret`, sealed for the connection `id` of the user `user_id`.
   async fn seal(&self, user_id: Uuid, id: Uuid, secret: Secret) -> Result<Vec<u8>> {
     Ok(
       self
@@ -432,7 +420,6 @@ impl Credentials {
     )
   }
 
-  /// The secret `sealed` holds for the connection `id` of the user `user_id`.
   async fn open(&self, user_id: Uuid, id: Uuid, sealed: Vec<u8>) -> Result<Secret> {
     let opened: SealedSecret = self.cipher.open(&KeyRow::new(user_id, id).secret(), sealed).await?;
     Ok(opened.0)
@@ -457,7 +444,6 @@ impl Credentials {
     Ok(row.email_verified && admins.0.contains(&row.email.to_lowercase()))
   }
 
-  /// Refuses a caller who does not administer the deployment.
   async fn require_admin(&self, caller: &Identity, admins: &Admins) -> Result<()> {
     if self.is_admin(caller, admins).await? {
       Ok(())
@@ -486,21 +472,11 @@ impl Credentials {
     )
   }
 
-  /// The deployment's default model as an admin sees it, without its key; only admins may read it.
-  ///
-  /// # Errors
-  /// Returns forbidden for a caller who is not an admin, or the errors of [`Self::is_admin`].
   pub(crate) async fn admin_deployment_choice(&self, caller: &Identity, admins: &Admins) -> Result<Option<ModelChoice>> {
     self.require_admin(caller, admins).await?;
     self.deployment_choice().await
   }
 
-  /// Sets the deployment's default model to `model_id` of `provider` with `key`, or with the saved key when `key` is none, which
-  /// only the provider it was saved for can; only admins may. The engine has checked the provider and the model.
-  ///
-  /// # Errors
-  /// Returns forbidden for a caller who is not an admin, a missing-key error when no key of this provider is saved, a cipher error,
-  /// or a database error.
   pub(crate) async fn save_deployment_model(
     &self,
     caller: &Identity,
@@ -530,10 +506,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// Removes the deployment's default model and its key; only admins may. Removing none changes nothing.
-  ///
-  /// # Errors
-  /// Returns forbidden for a caller who is not an admin, or a database error.
   pub(crate) async fn clear_deployment_model(&self, caller: &Identity, admins: &Admins) -> Result<()> {
     self.require_admin(caller, admins).await?;
     let client = self.pool.get().await?;
@@ -541,7 +513,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// The deployment's default model, opened: what a run calls when the person chose no main model.
   async fn deployment_model(&self, client: &impl GenericClient) -> Result<Option<Resolved>> {
     let Some(row) = GetDeploymentModel::builder().build().query_opt(client).await? else {
       return Ok(None);
@@ -560,12 +531,6 @@ impl Credentials {
     }))
   }
 
-  /// Store the caller's connection `id`: with a key, replacing any stored before; without one, changing the stored connection's
-  /// settings and keeping its key, sealed again with them. The engine has checked that a model adapter serves the provider.
-  ///
-  /// # Errors
-  /// Returns not found when the caller has no user record, a missing-key error for a new connection without a key, a cipher error
-  /// when the secret does not open or seal, or a database or serialization error.
   pub(crate) async fn save(&self, caller: &Identity, id: &str, request: SaveModelCredential) -> Result<()> {
     let id: Uuid = id.named()?;
     let SaveModelCredential {
@@ -623,6 +588,7 @@ impl Credentials {
   }
 
   /// Delete the caller's connection `id` with its key, and the model choices it ran; deleting one that is not stored changes nothing.
+  /// The choices naming no connection go with its provider's last connection; those naming it go by foreign key.
   ///
   /// # Errors
   /// Returns a database error.
@@ -638,9 +604,8 @@ impl Credentials {
         .build()
         .query_many(&transaction)
         .await?;
-      // Choices naming no connection ran on the provider's last one, and go with it in the account and every space; choices naming
-      // this connection go with it by its foreign key.
-      if others.iter().all(|other| other.id == id) {
+      let last_of_provider = others.iter().all(|other| other.id == id);
+      if last_of_provider {
         DeleteUnnamedAccountChoices::builder()
           .user_id(user_id)
           .provider(&stored.provider)
@@ -848,7 +813,6 @@ impl Credentials {
     )
   }
 
-  /// The models a member runs in a space: the space's own when it overrides their account's models, else their account's.
   pub(crate) async fn applied_roles(&self, client: &impl GenericClient, user_id: Uuid, space_id: Uuid) -> Result<ModelRoles> {
     if self.overridden(client, space_id, user_id).await? {
       self.own_space_roles(client, space_id, user_id).await
@@ -857,7 +821,6 @@ impl Credentials {
     }
   }
 
-  /// The models of one copy of a person's roles.
   async fn owned_roles(&self, client: &impl GenericClient, owner: RoleOwner) -> Result<ModelRoles> {
     match owner {
       RoleOwner::Account(user_id) => self.account_roles(client, user_id).await,
@@ -865,10 +828,6 @@ impl Credentials {
     }
   }
 
-  /// Rewrites one role's list in one copy of a person's roles as `patch` changes it:
-  /// what it leaves out stays; a choice without a thinking level keeps the one saved for the same row, else for the same model; a
-  /// choice without a connection keeps the one its model ran on when only one did; a backup that repeats the primary or an earlier
-  /// backup is dropped.
   async fn write_role(&self, client: &impl GenericClient, owner: RoleOwner, role: ModelRole, patch: &ModelRolePatch) -> Result<()> {
     let current = self.owned_roles(client, owner).await?.get(role).clone();
     let saved: Vec<&ModelChoice> = current.primary.iter().chain(&current.backups).collect();
@@ -934,9 +893,7 @@ impl Credentials {
           .await?;
       }
     }
-    // The primary takes position 0; without one, the backups start at 1, so none of them becomes the primary.
-    let rows = primary.iter().map(|choice| (0, choice)).chain((1..).zip(&backups));
-    for (position, choice) in rows {
+    for (position, choice) in positioned(primary.as_ref(), &backups) {
       let thinking = thinking_text(choice.thinking_level)?;
       let credential_id: Option<Uuid> = choice.credential_id.as_deref().map(Named::related).transpose()?;
       match owner {
@@ -996,7 +953,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// Forgets the organization model a member chose in the organization of `space_id`.
   async fn forget_organization_model(&self, client: &impl GenericClient, space_id: Uuid, user_id: Uuid) -> Result<()> {
     DeleteSpaceOrganizationModelChoice::builder()
       .space_id(space_id)
@@ -1103,7 +1059,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// A user's stored connection `id`, sealed.
   async fn stored(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid) -> Result<Option<GetUserCredentialRow>> {
     Ok(
       GetUserCredential::builder()
@@ -1115,7 +1070,6 @@ impl Credentials {
     )
   }
 
-  /// A user's connection `id`, opened.
   pub(crate) async fn connection(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid) -> Result<Option<Connection>> {
     let Some(row) = self.stored(client, user_id, id).await? else {
       return Ok(None);
@@ -1130,7 +1084,6 @@ impl Credentials {
     }))
   }
 
-  /// A user's connections of `provider`, newest first, opened.
   pub(crate) async fn provider_connections(&self, client: &impl GenericClient, user_id: Uuid, provider: &str) -> Result<Vec<Connection>> {
     let rows = ListProviderConnections::builder()
       .user_id(user_id)
@@ -1152,8 +1105,6 @@ impl Credentials {
     Ok(connections)
   }
 
-  /// The user's connection a choice of `model_id` of `provider` runs on, as `serving` says: a named connection only when it is of the provider; otherwise the connection that saved the model,
-  /// else the newest; an OpenAI-compatible model only on a connection that turns it on.
   pub(crate) async fn serving(
     &self,
     client: &impl GenericClient,
@@ -1225,8 +1176,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// The sign-in of a user's connection `id`, the connection's row locked until `client`'s transaction ends. `None` when the
-  /// connection does not exist or holds no sign-in.
   pub(crate) async fn sign_in(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid) -> Result<Option<SecretString>> {
     let Some(row) = LockUserCredential::builder()
       .user_id(user_id)
@@ -1243,7 +1192,6 @@ impl Credentials {
     })
   }
 
-  /// Seal the user's connection `id` again with the secret `change` makes of its own, in place; nothing when it does not exist.
   async fn replace(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid, change: impl FnOnce(Secret) -> Secret) -> Result<()> {
     let Some(row) = LockUserCredential::builder()
       .user_id(user_id)
@@ -1269,7 +1217,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// Replace the sign-in of a user's connection `id` with `credential`, refreshed, keeping its settings.
   pub(crate) async fn keep_sign_in(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid, credential: &SecretString) -> Result<()> {
     let credential = credential.clone();
     self
@@ -1280,7 +1227,6 @@ impl Credentials {
       .await
   }
 
-  /// Forget the sign-in of a user's connection `id`, keeping its settings: the person must sign in again.
   pub(crate) async fn lose_sign_in(&self, client: &impl GenericClient, user_id: Uuid, id: Uuid) -> Result<()> {
     self
       .replace(client, user_id, id, |secret| Secret::ReconnectRequired {
@@ -1289,9 +1235,6 @@ impl Credentials {
       .await
   }
 
-  /// A person's main model in a space: the organization connection they
-  /// chose in the space's organization, else the primary of their main role as it applies in the space, with the connection of
-  /// theirs that serves it.
   pub(crate) async fn main_model(&self, client: &impl GenericClient, user_id: Uuid, space_id: Uuid) -> Result<Option<MainModel>> {
     if let Some(shared) = self.organization_model(client, user_id, space_id).await? {
       return Ok(Some(MainModel::Organization(shared)));
@@ -1305,8 +1248,6 @@ impl Credentials {
     Ok(Some(MainModel::Own { choice, connection }))
   }
 
-  /// The backups of a person's main role as it applies in a space that a connection of theirs runs, each at its own thinking level,
-  /// in order.
   async fn backups(&self, client: &impl GenericClient, user_id: Uuid, space_id: Uuid) -> Result<Vec<Resolved>> {
     let roles = self.applied_roles(client, user_id, space_id).await?;
     let mut backups = Vec::with_capacity(roles.main.backups.len());
@@ -1319,15 +1260,6 @@ impl Credentials {
     Ok(backups)
   }
 
-  /// What a person's run of a bot with `bot`'s settings starts on in a space.
-  ///
-  /// The run's own choice is the model it is pinned to, else its bot's. A space that runs every bot on one model replaces it,
-  /// keeping its thinking level only for that model. The choice runs on a connection of the person's that serves it; else their
-  /// main model, when it is an organization's, names a connection, or one of theirs serves it; else the deployment's default. A
-  /// pinned or locked run whose model has no connection of theirs fails instead. Thinking: none for a choice that cannot run; else
-  /// the choice's, else the main model's when the run is on that model. When the model cannot start, the first backup that can
-  /// starts instead; backups never stand in for a pinned or locked run, a bot's own connection or an organization's. A paused turn
-  /// that ran on a backup resumes on it, unless the space now runs every bot on another model.
   pub(crate) async fn start(
     &self,
     client: &impl GenericClient,
@@ -1400,74 +1332,55 @@ impl Credentials {
       return Ok(Start::Refused(RunFailure::ProviderRequired));
     }
     let main = self.main_model(client, user_id, space_id).await?;
-    // The bot's or pin's model when a connection serves it; else the main model when it can be tried; else the deployment's. A main
-    // model naming a connection that no longer serves it is tried and cannot start.
-    let (selected, fixed, organization) = match (choice.model, chosen) {
-      (Some((_, model)), Some(connection)) => {
-        let fixed = connection.id.is_some() && connection.id == choice.preferred;
-        (Some(Some((connection, model.to_owned()))), fixed, false)
-      }
-      _ => match &main {
-        Some(MainModel::Organization(shared)) => (Some(Some((shared.connection.clone(), shared.model_id.clone()))), false, true),
-        Some(MainModel::Own { choice, connection }) if choice.credential_id.is_some() || connection.is_some() => (
-          Some(connection.clone().map(|connection| (connection, choice.model_id.clone()))),
-          false,
-          false,
-        ),
-        _ => (
-          self
-            .deployment_model(client)
-            .await?
-            .map(|deployment| Some((deployment.connection, deployment.model_id))),
-          false,
-          false,
-        ),
-      },
-    };
-    let runs_choice = matches!(
-      (&selected, choice.model),
-      (Some(Some((connection, model))), Some((provider, chosen))) if connection.provider == provider && model == chosen
-    );
-    let thinking = if choice.model.is_some() && !runs_choice {
-      // The bot's own model cannot run, and its thinking level belongs to that model.
-      None
-    } else {
-      let main_thinking = match (&main, &selected) {
-        (Some(MainModel::Own { choice, .. }), Some(Some((connection, model))))
-          if choice.provider == connection.provider && choice.model_id == *model =>
-        {
-          choice.thinking_level
-        }
-        _ => None,
-      };
-      choice.thinking.or(main_thinking)
-    };
-    let model = selected
-      .flatten()
-      .map(|(connection, model)| Resolved::on(connection, &model, thinking));
-    let backups = if held_choice || fixed || organization {
+    let selected = self.select(client, &choice, chosen, main.as_ref()).await?;
+    let thinking = thinking(&choice, &selected, main.as_ref());
+    let backups = if held_choice || !selected.keeps_backups() {
       Vec::new()
     } else {
       self.backups(client, user_id, space_id).await?
     };
+    let model = selected
+      .into_runs()
+      .map(|(connection, model)| Resolved::on(connection, &model, thinking));
     Ok(Self::ready(model, backups, held_choice))
   }
 
-  /// The run's start: `model`, else the first of `backups`, with the backups after it that are not the model it runs; or a run that
-  /// needs a model when nothing can start.
+  /// The bot's or pin's model when a connection serves it; else the main model when it can be tried; else the deployment's. A main
+  /// model naming a connection that no longer serves it is tried and cannot start.
+  async fn select(
+    &self,
+    client: &impl GenericClient,
+    choice: &OwnChoice<'_>,
+    chosen: Option<Connection>,
+    main: Option<&MainModel>,
+  ) -> Result<Selected> {
+    if let (Some((_, model)), Some(connection)) = (choice.model, chosen) {
+      let preferred = connection.id.is_some() && connection.id == choice.preferred;
+      return Ok(Selected::Choice {
+        on: (connection, model.to_owned()),
+        preferred,
+      });
+    }
+    Ok(match main {
+      Some(MainModel::Organization(shared)) => Selected::Organization((shared.connection.clone(), shared.model_id.clone())),
+      Some(MainModel::Own { choice, connection }) if choice.credential_id.is_some() || connection.is_some() => {
+        Selected::Main(connection.clone().map(|connection| (connection, choice.model_id.clone())))
+      }
+      _ => Selected::Deployment(
+        self
+          .deployment_model(client)
+          .await?
+          .map(|deployment| (deployment.connection, deployment.model_id)),
+      ),
+    })
+  }
+
   fn ready(model: Option<Resolved>, backups: Vec<Resolved>, held: bool) -> Start {
     let mut backups = backups.into_iter();
     let Some(model) = model.or_else(|| backups.next()) else {
       return Start::Refused(RunFailure::ModelRequired);
     };
-    // The running model is not its own backup, unless another connection serves it.
-    let backups = backups
-      .filter(|backup| {
-        backup.connection.provider != model.connection.provider
-          || backup.model_id != model.model_id
-          || backup.connection.id != model.connection.id
-      })
-      .collect();
+    let backups = backups.filter(|backup| !backup.same_run(&model)).collect();
     Start::Ready {
       model: Box::new(model),
       backups,
@@ -1475,8 +1388,6 @@ impl Credentials {
     }
   }
 
-  /// Whether a person needs a model in a space: no main model of theirs can
-  /// run and the deployment has no default model.
   pub(crate) async fn needs_model(&self, client: &impl GenericClient, user_id: Uuid, space_id: Uuid) -> Result<bool> {
     let main = self.main_model(client, user_id, space_id).await?;
     if main.as_ref().is_some_and(MainModel::runnable) {
@@ -1485,7 +1396,6 @@ impl Credentials {
     Ok(GetDeploymentModel::builder().build().query_opt(client).await?.is_none())
   }
 
-  /// Whether a bot with `bot`'s settings runs its own model on a connection of the person's.
   pub(crate) async fn runs_own_model(&self, client: &impl GenericClient, user_id: Uuid, bot: &BotDefinition) -> Result<bool> {
     let Some(model) = &bot.model else {
       return Ok(false);
@@ -1527,7 +1437,6 @@ impl Credentials {
     })
   }
 
-  /// The organization connection a user chose as their main model in the organization `space_id` belongs to, opened.
   async fn organization_model(&self, client: &impl GenericClient, user_id: Uuid, space_id: Uuid) -> Result<Option<Resolved>> {
     let Some(row) = GetSpaceOrganizationModel::builder()
       .space_id(space_id)
@@ -1552,19 +1461,16 @@ impl Credentials {
     }))
   }
 
-  /// `key`, sealed for the organization connection `id` of `organization_id` under the organization's keyring.
   async fn seal_shared(&self, organization_id: Uuid, id: Uuid, key: SecretString) -> Result<Vec<u8>> {
     let row = SharedRow::new(organization_id, id);
     Ok(self.cipher.seal(&row.secret(), &JsonEncoded::new(SharedSecret { key })).await?)
   }
 
-  /// The key `sealed` holds for the organization connection `id` of `organization_id`.
   async fn open_shared(&self, organization_id: Uuid, id: Uuid, sealed: Vec<u8>) -> Result<SecretString> {
     let opened: JsonEncoded<SharedSecret> = self.cipher.open(&SharedRow::new(organization_id, id).secret(), sealed).await?;
     Ok(opened.0.key)
   }
 
-  /// The caller's user id and whether they manage `organization_id`: an owner or admin. Not found when they do not belong to it.
   async fn organization_member(&self, client: &impl GenericClient, caller: &Identity, organization_id: Uuid) -> Result<(Uuid, bool)> {
     let row = GetOrganizationMember::builder()
       .issuer(&caller.issuer)
@@ -1610,11 +1516,6 @@ impl Credentials {
     })
   }
 
-  /// Share a connection with an organization's members; only its owners and admins may. The engine has checked the provider.
-  ///
-  /// # Errors
-  /// Returns not found when the caller does not belong to the organization, forbidden when they do not manage it, a cipher error, or
-  /// a database error.
   pub(crate) async fn add_organization_model(&self, caller: &Identity, organization_id: &str, request: AddOrganizationModel) -> Result<()> {
     let organization_id: Uuid = organization_id.named()?;
     let client = self.pool.get().await?;
@@ -1695,7 +1596,6 @@ impl Credentials {
     Ok(())
   }
 
-  /// The caller's media model choices, by kind: the connection and the model.
   pub(crate) async fn media_choices(&self, caller: &Identity) -> Result<Vec<(String, MediaSelection)>> {
     let client = self.pool.get().await?;
     let user_id = self.user_id(&client, caller).await?;
@@ -1719,7 +1619,6 @@ impl Credentials {
     )
   }
 
-  /// Choose the model the caller makes `kind` of media with; the engine has checked that the connection makes it.
   pub(crate) async fn save_media(&self, caller: &Identity, kind: MediaKind, selection: &MediaSelection) -> Result<()> {
     let credential_id: Uuid = selection.credential_id.related()?;
     let client = self.pool.get().await?;
@@ -1736,7 +1635,7 @@ impl Credentials {
   }
 
   /// Seal again, under its user keyring's active data key version, every connection secret sealed under another. Answers how many
-  /// secrets were sealed again.
+  /// secrets were sealed again. A secret replaced since it was read is skipped: its writer sealed it under the active version.
   ///
   /// # Errors
   /// Returns a database error, or a cipher error when a secret does not open or seal.
@@ -1761,7 +1660,6 @@ impl Credentials {
         let Some(sealed) = self.cipher.reseal::<SealedSecret>(&stored.secret(), row.secret.clone()).await? else {
           continue;
         };
-        // A secret saved since it was read was sealed by its writer under the active version already.
         let replaced = ResealModelCredential::builder()
           .secret(&sealed)
           .user_id(row.user_id)
@@ -1798,7 +1696,6 @@ mod tests {
     }
   }
 
-  /// The model a run of a bot without a model of its own starts on for `user_id` in `space_id`; `None` when nothing can start.
   async fn starts_on(database: &Database, user_id: &str, space_id: &str) -> Option<Resolved> {
     let client = database.pool.get().await.expect("connection");
     let start = database
@@ -2005,7 +1902,6 @@ mod tests {
     assert!(offered.image.options.iter().any(|option| option.label != option.model_id));
   }
 
-  /// The connections the tests save.
   const OPENAI_1: &str = "019b0a00-0000-7000-8000-000000000401";
   const OPENAI_2: &str = "019b0a00-0000-7000-8000-000000000402";
 
@@ -2152,7 +2048,6 @@ mod tests {
     let ada = sign_in(database, "ada").await;
     save(database, &ada, OPENAI_1, "sk-ada").await;
     let client = database.pool.get().await.expect("connection");
-    // The user's bots name them as creator; their personal organization goes first, taking its bots with it.
     client
       .execute("DELETE FROM organizations WHERE personal_user_id = $1", &[&uuid(&ada.user_id)])
       .await
@@ -2196,10 +2091,8 @@ mod tests {
     );
   }
 
-  /// The connection the sign-in tests sign in.
   const SUBSCRIPTION: &str = "019b0a00-0000-7000-8000-000000000403";
 
-  /// Signs `person`'s connection [`SUBSCRIPTION`] in to `provider` with the sign-in `credential`.
   async fn sign_in_to(database: &Database, person: &Person, provider: SignInProvider, credential: &str) {
     let start = StartModelSignIn {
       provider,
@@ -2215,12 +2108,10 @@ mod tests {
       .expect("save sign-in");
   }
 
-  /// The person and connection the host's sign-in store names.
   fn held(person: &Person) -> (PersonId, ConnectionId) {
     (PersonId::from(uuid(&person.user_id)), ConnectionId::from(uuid(SUBSCRIPTION)))
   }
 
-  /// The sign-in of `person`'s connection, as a run reads it.
   async fn read_sign_in(database: &Database, person: &Person) -> Option<String> {
     let (person, connection) = held(person);
     let session = database.engine.host.session().await.expect("session");
@@ -2228,8 +2119,6 @@ mod tests {
     credential.map(|credential| credential.expose_secret().to_owned())
   }
 
-  /// Makes [`SUBSCRIPTION`] `person`'s main model on `provider`, says hello to their default bot and runs the run that starts:
-  /// answers whether a run ran, and the stored status and failure kind of the run.
   async fn run_on_subscription(database: &Database, person: &Person, provider: SignInProvider) -> (bool, String, Option<String>) {
     let main = ModelRolePatch {
       primary: Some(Some(ModelChoicePatch {
@@ -2260,7 +2149,6 @@ mod tests {
     (ran, run.get(0), run.get(1))
   }
 
-  /// How `person`'s connection lists: whether it has a key, its kind of credential and whether it must be signed in again.
   async fn listed_credential(database: &Database, person: &Person) -> (bool, Option<ModelAuthKind>, Option<bool>) {
     let connections = database
       .engine
@@ -2272,7 +2160,6 @@ mod tests {
     (listed.has_key, listed.settings.auth_kind, listed.settings.reconnect_required)
   }
 
-  /// How a connection whose sign-in must be made again lists.
   const RECONNECT_REQUIRED: (bool, Option<ModelAuthKind>, Option<bool>) = (false, Some(ModelAuthKind::Oauth), Some(true));
 
   #[test_context(Database)]
@@ -2355,8 +2242,6 @@ mod tests {
   #[tokio::test]
   async fn a_sign_in_lost_during_a_run_fails_that_run_as_needing_a_sign_in(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
-    // ChatGPT's record of a sign-in whose access token (a JWT naming no claim) expired and which holds no refresh token: Rig cannot
-    // renew it without the person, and finds that out without reaching the provider.
     let unsigned_jwt = "eyJhbGciOiJub25lIn0.e30.";
     let expired = serde_json::json!({ "access_token": unsigned_jwt, "expires_at": 1 });
     sign_in_to(database, &ada, SignInProvider::Chatgpt, &expired.to_string()).await;
@@ -2372,8 +2257,6 @@ mod tests {
   #[tokio::test]
   async fn a_claude_sign_in_saves_an_anthropic_connection_and_is_lost_when_it_expired_without_a_refresh_token(database: &mut Database) {
     let ada = sign_in(database, "ada").await;
-    // A Claude record whose access token expired and which holds no refresh token: it cannot be renewed without the person, and
-    // the runtime finds that out without reaching the provider.
     let expired = serde_json::json!({ "access": "sk-ant-oat01-expired", "expires_at": 1 });
     sign_in_to(database, &ada, SignInProvider::Claude, &expired.to_string()).await;
     let connections = database.engine.credentials.connections(&ada.identity).await.expect("connections");

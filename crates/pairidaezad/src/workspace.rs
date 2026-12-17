@@ -1,5 +1,3 @@
-//! Authenticated workspace bootstrap and fixture document transport.
-
 use crate::{
   Claims, Error, Result,
   api::{AccessClaims, Api},
@@ -23,9 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct Bootstrap {
-  /// The caller as their identity provider describes them, with the name they chose in place of the provider's.
   user: User,
-  /// The caller's preferences.
   preferences: Preferences,
   documents: MockSnapshot,
 }
@@ -34,7 +30,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new().routes(routes!(bootstrap)).routes(routes!(patch_document))
 }
 
-/// What the workspace document shows from durable state: the caller's profile, organizations, bots, chats and sections.
 struct Durable {
   user: User,
   organizations: Vec<Organization>,

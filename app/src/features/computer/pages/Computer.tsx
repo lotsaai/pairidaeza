@@ -1,7 +1,3 @@
-// Settings > Computers: the setup panel with its unavailable hint
-// and this account's devices. Phone access
-// needs the desktop app's phone bridge, and the cloud computer group's rows need a sandbox provider and plan
-// sizes: neither exists here, so neither shows.
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { IconButton } from "../../../components/IconButton";
 import { Notice } from "../../../components/Notice";
@@ -30,7 +26,6 @@ import {
 
 type Phase = "idle" | "loading" | "recovered" | "unavailable" | "failure";
 
-/** Shown while computers are off on this server, with Check again. */
 function ComputersUnavailableHint(props: {
   sandboxProvider: string | null;
   onRecovered: (provider: string) => void;
@@ -104,7 +99,6 @@ function ComputersUnavailableHint(props: {
   );
 }
 
-/** The setup panel: the unavailable hint, which stays once shown so a successful check can show its confirmation. */
 function ComputerSettingsPanel() {
   const hintShown = signal(computersAreUnavailable(sandboxProvider()));
   effect(() => {
@@ -124,7 +118,6 @@ function ComputerSettingsPanel() {
   );
 }
 
-/** The computers and phones paired to this account; devices belong to the person, not to a space. */
 function ComputerDeviceSettings() {
   const pending = signal(false);
   async function remove(id: string) {
@@ -155,7 +148,6 @@ function ComputerDeviceSettings() {
             </Notice>
           </View>
         </If>
-        {/* Only once the list has answered, so loading never looks like having none. */}
         <If when={devicesLoaded() && rows().length === 0}>
           <Text class="px-4 py-3 text-[13px] text-muted-foreground">Sign in to the desktop app on a computer to let your bots use it.</Text>
         </If>
@@ -182,7 +174,6 @@ function ComputerDeviceSettings() {
   );
 }
 
-/** Settings > Computers: the setup panel and this account's devices. Opening it reads the devices again. */
 export function ComputerSettings() {
   loadDevices();
   cleanup(releaseComputerRecovery);

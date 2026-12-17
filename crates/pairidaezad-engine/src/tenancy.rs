@@ -1,5 +1,3 @@
-//! Tenancy: users, organizations, spaces and the membership roles that decide who reaches what.
-
 use std::collections::HashMap;
 
 use deadpool_postgres::{GenericClient, Pool, Transaction};
@@ -17,7 +15,6 @@ use crate::{
   organizations::{AuditEntry, record},
 };
 
-/// Name of the space every organization starts with.
 const DEFAULT_SPACE_NAME: &str = "Personal";
 
 /// A verified identity: the access token's issuer and subject.
@@ -35,7 +32,6 @@ pub struct Tenancy {
   pool: Pool,
 }
 
-/// The default space of an organization just founded.
 #[derive(Debug)]
 pub(crate) struct DefaultSpace {
   pub(crate) organization_id: Uuid,
@@ -48,7 +44,6 @@ impl Tenancy {
     Self { pool }
   }
 
-  /// Records a verified identity's profile in `transaction`, returning the user's id.
   pub(crate) async fn upsert_user(&self, transaction: &Transaction<'_>, identity: &Identity, profile: &User) -> Result<Uuid> {
     Ok(
       UpsertUser::builder()
@@ -70,7 +65,6 @@ impl Tenancy {
     )
   }
 
-  /// Gives a user, in `transaction`, their personal organization with its default space, unless they already have one.
   pub(crate) async fn found_personal_organization(
     &self,
     transaction: &Transaction<'_>,
@@ -90,7 +84,6 @@ impl Tenancy {
     }
   }
 
-  /// Founds, in `transaction`, an organization owned by `user_id`, with its default space.
   pub(crate) async fn found_team_organization(&self, transaction: &Transaction<'_>, user_id: Uuid, name: &str) -> Result<DefaultSpace> {
     let organization_id = Uuid::now_v7();
     InsertOrganization::builder()
@@ -103,7 +96,6 @@ impl Tenancy {
     self.found_organization(transaction, organization_id, user_id).await
   }
 
-  /// Makes `organization_id`, just inserted, owned by `user_id` with its default space.
   async fn found_organization(&self, transaction: &Transaction<'_>, organization_id: Uuid, user_id: Uuid) -> Result<DefaultSpace> {
     InsertOrganizationMember::builder()
       .organization_id(organization_id)
@@ -118,7 +110,6 @@ impl Tenancy {
     Ok(DefaultSpace { organization_id, space_id })
   }
 
-  /// Adds a space to an organization in `transaction`, owned by `user_id`.
   pub(crate) async fn insert_space(
     &self,
     transaction: &Transaction<'_>,
@@ -206,7 +197,6 @@ impl Tenancy {
       .query_opt(&client)
       .await?
       .ok_or(Error::PersonalOrganization)?;
-    // The log outlives the organization: its events keep no foreign key to it.
     record(
       &client,
       AuditEntry {
@@ -289,7 +279,6 @@ impl Tenancy {
     Ok(())
   }
 
-  /// The stored user id of a verified identity.
   pub(crate) async fn user_id(&self, client: &impl GenericClient, identity: &Identity) -> Result<Uuid> {
     let row = GetUserId::builder()
       .issuer(&identity.issuer)
@@ -321,7 +310,6 @@ impl Tenancy {
     Ok(row.ok_or(Error::NotFound)?.role.parse()?)
   }
 
-  /// One of a user's organizations, with their spaces in it.
   pub(crate) async fn organization(&self, client: &impl GenericClient, user_id: Uuid, organization_id: Uuid) -> Result<Organization> {
     let id = organization_id.to_string();
     self

@@ -5,10 +5,8 @@ import { answer, errorText } from "../../../lib/requests";
 import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { TextButton } from "../../../components/TextButton";
 
-/** Events one read asks for. */
 const PAGE_SIZE = 50;
 
-/** Metadata keys that name what changed or what was decided. */
 const IDENTIFYING_KEYS = ["connectorId", "connectionId", "provider", "serverId", "id", "botId", "name", "decision"];
 
 function detailLabels(event: AuditEvent): string[] {
@@ -19,15 +17,12 @@ function detailLabels(event: AuditEvent): string[] {
   return [...new Set(labels)];
 }
 
-/** The events read so far, newest first; null until the first page answers. */
 const events = signal<AuditEvent[] | null>(null);
-/** The cursor of the next page, null on the last. */
 const nextCursor = signal<string | null>(null);
 const loadError = signal<string | null>(null);
 const loadingMore = signal(false);
 const exporting = signal(false);
 const exportError = signal<string | null>(null);
-/** Counts reads: only the newest may land. */
 let latestRead = 0;
 
 const logPath = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}/audit-events`;
@@ -46,7 +41,6 @@ async function readPage(organizationId: string, cursor: string | null) {
   }
 }
 
-/** A download in the browser, not a fetch, so the browser saves the file itself; the one-time token stands for the sign-in. */
 async function download(organizationId: string) {
   exporting.set(true);
   exportError.set(null);
@@ -55,19 +49,13 @@ async function download(organizationId: string) {
     await openUrl(apiUrl(`/api/v1/audit-events/export?token=${encodeURIComponent(token)}`));
   } catch (error) {
     exportError.set(errorText(error, "Could not export the log."));
-    // A refused export may mean access was removed: reading the log again tells that reader.
     void readPage(organizationId, null);
   } finally {
     exporting.set(false);
   }
 }
 
-/**
- * The organization's activity log, newest first, on its own page.
- * The server decides whose events it holds: everyone's for owners and admins, the reader's own for other members.
- */
 export function AuditLog(props: { organizationId: string; onBack: () => void }) {
-  // Events are not kept once the page closes, so a reader whose access was removed meanwhile stops seeing them.
   events.set(null);
   nextCursor.set(null);
   loadError.set(null);

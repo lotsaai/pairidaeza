@@ -1,5 +1,3 @@
-// The chats: the desktop sidebar and the phone's first page. Its list shows chats by space and section, or Activity: what the bots are
-// doing. It reads the space's runs while it shows: Activity lists them, and chat rows show their work line.
 import { batch, cleanup, computed, effect, keymap, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 
@@ -51,7 +49,6 @@ function Header() {
         onPress={() => {
           if (searchShown()) return closeSearch();
           if (rail()) expand();
-          // A phone's Activity has no search: Search looks for chats.
           if (!wide() && activityMode()) setActivityMode(false);
           searchOpen.set(true);
         }}

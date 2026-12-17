@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use protocol::RunState;
 
-use super::{BotRun, HostTypes};
+use super::{BotRun, HostTypes, LockedThread};
 use crate::{BotId, Fire, Routine, RoutineId, RoutineRun, RunFailure, RunId};
 
 /// The host's routines. A routine row is its own timer: a worker claims a due routine by its `next_run_at`, queues its run and writes
@@ -43,9 +43,14 @@ pub trait RoutineStore: HostTypes {
   /// Turns `routine` off after its fires kept failing, paused at `at`, with no next slot. `false` when the routine is gone.
   fn pause(&self, routine: &RoutineId, at: Timestamp) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
-  /// Stops every run of `routine` whose status is one of `statuses`, with their running attempts and their tasks, releasing their
-  /// leases and wake times, under no lease, in a unit of work that locked their thread. Answers the runs it stopped.
-  fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunState]) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
+  /// Stops every run of `routine` in its locked `thread` whose status is one of `statuses`, with their running attempts and their
+  /// tasks, releasing their leases and wake times, under no lease. Answers the runs it stopped.
+  fn cancel_runs(
+    &self,
+    thread: &LockedThread,
+    routine: &RoutineId,
+    statuses: &[RunState],
+  ) -> impl Future<Output = Result<Vec<BotRun>, Self::Error>> + Send;
 
   /// A page of the runs of `routine`, newest first: at most `limit`, those before the run `before` when it is given.
   fn history(

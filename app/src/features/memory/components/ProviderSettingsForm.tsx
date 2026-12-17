@@ -8,7 +8,6 @@ import { Switch } from "../../../components/Switch";
 import { TextButton } from "../../../components/TextButton";
 import type { MemorySettingsField } from "pairidaeza/native";
 
-/** One field of a provider's settings form (the server describes it). */
 export type SettingsField = MemorySettingsField;
 
 /** What a form sends: the visible fields that hold a value, secrets apart from settings. */

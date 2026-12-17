@@ -1,4 +1,3 @@
-// An organization's shared logins.
 import { signal, Text, View } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import { OrganizationDecoder, type SharedLogin, type SharedLoginAgent, type SharedLoginSettings } from "pairidaeza/native";
@@ -14,7 +13,6 @@ import { answer, errorText } from "../../../lib/requests";
 
 const failed = "Something went wrong. Try again.";
 
-/** The page as the server answers it; null until the first read. */
 const settings = signal<SharedLoginSettings | null>(null);
 const settingsError = signal<string | null>(null);
 const adding = signal(false);
@@ -23,7 +21,6 @@ const createError = signal<string | null>(null);
 const selected = signal<string | null>(null);
 const newName = signal("");
 const newOrigin = signal("");
-/** Counts reads: only the newest may land. */
 let latestRead = 0;
 
 const loginsPath = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}/shared-logins`;
@@ -57,7 +54,6 @@ async function createLogin(organizationId: string) {
   }
 }
 
-/** What one login lets you do: choose the agents that may use it, revoke its session, delete it. */
 function LoginActions(props: { organizationId: string; login: SharedLogin; agents: SharedLoginAgent[] }) {
   const editing = signal<"agents" | "revoke" | "remove" | null>(null);
   const picked = signal<string[]>(props.login.botIds);
@@ -157,7 +153,6 @@ function LoginActions(props: { organizationId: string; login: SharedLogin; agent
   );
 }
 
-/** The shared logins page: its logins, then the form or button that adds one. */
 export function OrganizationVaultSettings(props: { organizationId: string; onBack: () => void }) {
   settings.set(null);
   settingsError.set(null);

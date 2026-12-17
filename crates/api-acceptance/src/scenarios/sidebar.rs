@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/conversations/sidebar.test.tsx`.
-
 use std::time::Duration;
 
 use protocol::RunState;
@@ -101,7 +99,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// Opens "Keys lower", then Alt+Up moves it one bot row up within its group until it is the group's first (`moveRow`).
 async fn alt_up(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.open_chat(api, "Keys lower").await?;
@@ -121,7 +118,6 @@ async fn alt_up(api: &mut Api) -> Result<()> {
   }
 }
 
-/// Drags "Drag lower" onto "Drag upper" (`reorderChat`).
 async fn drag_reorder(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let lower = session.chat("Drag lower")?.id.clone();
@@ -129,39 +125,32 @@ async fn drag_reorder(api: &mut Api) -> Result<()> {
   session.reorder(api, &lower, &upper).await
 }
 
-/// Pins "Pin keeper"; a fresh session lists it under Pinned.
 async fn pin(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.set_chat(api, "Pin keeper", json!({ "pinned": true })).await?;
   Session::open(api).await.map(drop)
 }
 
-/// Moves "Sectioned" into a new section; a fresh session lists it there.
 async fn section(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.create_section_with(api, "Field notes", "Sectioned").await?;
   Session::open(api).await.map(drop)
 }
 
-/// A new group chat is listed in a fresh session.
 async fn group(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.create_group(api, "Night shift", &["Writer", "Researcher"]).await?;
   Session::open(api).await.map(drop)
 }
 
-/// A second space, then its deletion.
 async fn spaces(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let space = session.create_space(api, "Support").await?;
   session.delete_space(api, &space).await
 }
 
-/// The seeded bot whose running run `stop` stops (.mise/lib/seed-test-runs.sql).
 const STOPPER: &str = "Stopper";
 
-/// Opens "Stopper", whose run works, and presses Stop (`stopChat`): the space's change stream says its runs changed, and the app reads
-/// them again, the run now cancelled.
 async fn stop(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   session.open_chat(api, STOPPER).await?;

@@ -1,5 +1,3 @@
-//! HTTP representations of searching a space's messages.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::Validate;

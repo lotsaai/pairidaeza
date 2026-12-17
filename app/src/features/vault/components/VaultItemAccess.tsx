@@ -4,10 +4,8 @@ import { AgentAccessControl } from "./AgentAccessControl";
 import { Segmented } from "../../../components/Segmented";
 import { type AgentAccess, vaultAccessControls, type VaultKind, type VaultPolicy, vaultPolicyLabels } from "../vaultModel";
 
-// Bots come from the store's list: it holds no archived bots, so a choice of one is not shown and
 // the picker waits (`vaultAccessControls`) until every chosen bot is listed.
 
-/** The Bots row of an item's editor: its policy, which bots may use it, and the note under them. */
 export function VaultItemAccess(props: {
   kind: VaultKind;
   policy: VaultPolicy;

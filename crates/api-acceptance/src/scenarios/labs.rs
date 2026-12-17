@@ -1,6 +1,3 @@
-//! The journey of `app/src/features/preferences/labs.test.tsx`: Settings > Labs turns Mail on and back off, so the test user keeps
-//! no Labs feature.
-
 use protocol::{LabFeature, LabToggle, PreferencesPatch};
 use reqwest::Method;
 

@@ -1,10 +1,7 @@
-//! How protocol's run statuses, run triggers and message roles are spelled in the database, and back.
-
 use protocol::{MessageRole, RunState, RunTrigger};
 
 use crate::{Error, Result};
 
-/// A run status as stored.
 pub(super) fn status_text(status: RunState) -> &'static str {
   match status {
     RunState::Queued => "queued",
@@ -18,7 +15,6 @@ pub(super) fn status_text(status: RunState) -> &'static str {
   }
 }
 
-/// A stored run status.
 pub(super) fn parse_status(status: &str) -> Result<RunState> {
   Ok(match status {
     "queued" => RunState::Queued,
@@ -33,7 +29,6 @@ pub(super) fn parse_status(status: &str) -> Result<RunState> {
   })
 }
 
-/// A run trigger as stored.
 pub(super) fn trigger_text(trigger: RunTrigger) -> &'static str {
   match trigger {
     RunTrigger::User => "user",
@@ -44,7 +39,6 @@ pub(super) fn trigger_text(trigger: RunTrigger) -> &'static str {
   }
 }
 
-/// A stored run trigger.
 pub(super) fn parse_trigger(trigger: &str) -> Result<RunTrigger> {
   Ok(match trigger {
     "user" => RunTrigger::User,
@@ -60,7 +54,6 @@ pub(super) fn parse_trigger(trigger: &str) -> Result<RunTrigger> {
   })
 }
 
-/// A message role as stored.
 pub(crate) fn role_text(role: MessageRole) -> &'static str {
   match role {
     MessageRole::User => "user",
@@ -69,7 +62,6 @@ pub(crate) fn role_text(role: MessageRole) -> &'static str {
   }
 }
 
-/// A stored message role.
 pub(super) fn parse_role(role: &str) -> Result<MessageRole> {
   Ok(match role {
     "user" => MessageRole::User,

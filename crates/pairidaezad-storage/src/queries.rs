@@ -20,8 +20,7 @@ pub struct GetProfile<'a> {
   subject: &'a str,
 }
 impl<'a> GetProfile<'a> {
-  pub const QUERY: &'static str = r"
-SELECT COALESCE(display_name, name)::text AS name, email FROM users
+  pub const QUERY: &'static str = r"SELECT COALESCE(display_name, name)::text AS name, email FROM users
 WHERE issuer = $1 AND subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -3652,8 +3651,7 @@ pub struct GetApprovalsUser<'a> {
   subject: &'a str,
 }
 impl<'a> GetApprovalsUser<'a> {
-  pub const QUERY: &'static str = r"
-SELECT id FROM users WHERE issuer = $1 AND subject = $2";
+  pub const QUERY: &'static str = r"SELECT id FROM users WHERE issuer = $1 AND subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
@@ -5790,8 +5788,7 @@ pub struct ListBots<'a> {
   subject: &'a str,
 }
 impl<'a> ListBots<'a> {
-  pub const QUERY: &'static str = r"
-SELECT b.id, b.space_id, b.parent_bot_id, b.revision, b.created_at, b.updated_at, b.definition, b.is_default, b.organization_id, b.created_by FROM bots b
+  pub const QUERY: &'static str = r"SELECT b.id, b.space_id, b.parent_bot_id, b.revision, b.created_at, b.updated_at, b.definition, b.is_default, b.organization_id, b.created_by FROM bots b
 JOIN space_members m ON m.space_id = b.space_id
 JOIN users u ON u.id = m.user_id
 WHERE u.issuer = $1 AND u.subject = $2
@@ -6748,8 +6745,7 @@ pub struct UpsertModelCredential<'a> {
   subject: &'a str,
 }
 impl<'a> UpsertModelCredential<'a> {
-  pub const QUERY: &'static str = r"
-INSERT INTO model_credentials (user_id, id, provider, base_url, label, secret)
+  pub const QUERY: &'static str = r"INSERT INTO model_credentials (user_id, id, provider, base_url, label, secret)
 SELECT u.id, $1, $2, $3, $4, $5::bytea
 FROM users u
 WHERE u.issuer = $6 AND u.subject = $7
@@ -9776,8 +9772,7 @@ pub struct GetMemoryUser<'a> {
   subject: &'a str,
 }
 impl<'a> GetMemoryUser<'a> {
-  pub const QUERY: &'static str = r"
-SELECT id FROM users WHERE issuer = $1 AND subject = $2";
+  pub const QUERY: &'static str = r"SELECT id FROM users WHERE issuer = $1 AND subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
@@ -11684,8 +11679,7 @@ pub struct ListKeyringsAfter<'a> {
   page_limit: i64,
 }
 impl<'a> ListKeyringsAfter<'a> {
-  pub const QUERY: &'static str = r"
-SELECT id FROM kms_keyrings
+  pub const QUERY: &'static str = r"SELECT id FROM kms_keyrings
 WHERE $1::text IS NULL OR id > $1::text
 ORDER BY id
 LIMIT $2::bigint";
@@ -15015,8 +15009,7 @@ pub struct GetOrganizationMember<'a> {
   organization_id: uuid::Uuid,
 }
 impl<'a> GetOrganizationMember<'a> {
-  pub const QUERY: &'static str = r"
-SELECT u.id AS user_id, m.role FROM users u
+  pub const QUERY: &'static str = r"SELECT u.id AS user_id, m.role FROM users u
 JOIN organization_members m ON m.user_id = u.id
 WHERE u.issuer = $1 AND u.subject = $2 AND m.organization_id = $3";
   pub fn query_str(&self) -> &str {
@@ -16474,8 +16467,7 @@ pub struct LockOrganization {
   id: uuid::Uuid,
 }
 impl LockOrganization {
-  pub const QUERY: &'static str = r"
-SELECT allowed_domains FROM organizations WHERE id = $1 FOR UPDATE";
+  pub const QUERY: &'static str = r"SELECT allowed_domains FROM organizations WHERE id = $1 FOR UPDATE";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
@@ -19443,8 +19435,7 @@ pub struct InsertRoutine<'a> {
   space_id: uuid::Uuid,
 }
 impl<'a> InsertRoutine<'a> {
-  pub const QUERY: &'static str = r"
-INSERT INTO routines (id, organization_id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active,
+  pub const QUERY: &'static str = r"INSERT INTO routines (id, organization_id, space_id, bot_id, thread_id, created_by, name, instruction, crons, timezone, active,
   next_run_at, last_run_at, failures, paused_at, revision, model_provider, model_id, thinking_level)
 SELECT $1::uuid, s.organization_id, s.id, $2::uuid, $3::uuid, $4::uuid,
   $5, $6::bytea, $7::text[], $8, $9::boolean,
@@ -23882,8 +23873,7 @@ pub struct LockThread {
   thread_id: uuid::Uuid,
 }
 impl LockThread {
-  pub const QUERY: &'static str = r"
-SELECT id, organization_id, space_id, bot_id FROM threads WHERE id = $1 FOR UPDATE";
+  pub const QUERY: &'static str = r"SELECT id, organization_id, space_id, bot_id FROM threads WHERE id = $1 FOR UPDATE";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
@@ -30501,8 +30491,7 @@ pub struct GetSpaceCaller<'a> {
   space_id: uuid::Uuid,
 }
 impl<'a> GetSpaceCaller<'a> {
-  pub const QUERY: &'static str = r"
-SELECT u.id AS user_id, m.role, o.role AS organization_role, s.organization_id, s.name AS space_name, s.is_default
+  pub const QUERY: &'static str = r"SELECT u.id AS user_id, m.role, o.role AS organization_role, s.organization_id, s.name AS space_name, s.is_default
 FROM users u
 JOIN space_members m ON m.user_id = u.id
 JOIN spaces s ON s.id = m.space_id
@@ -34763,8 +34752,7 @@ pub struct InsertBotThread {
   space_id: uuid::Uuid,
 }
 impl InsertBotThread {
-  pub const QUERY: &'static str = r"
-INSERT INTO threads (id, organization_id, space_id, bot_id)
+  pub const QUERY: &'static str = r"INSERT INTO threads (id, organization_id, space_id, bot_id)
 SELECT $1::uuid, s.organization_id, s.id, $2::uuid FROM spaces s WHERE s.id = $3
 RETURNING id";
   pub fn query_str(&self) -> &str {
@@ -37317,8 +37305,7 @@ pub struct GetUsageUser<'a> {
   subject: &'a str,
 }
 impl<'a> GetUsageUser<'a> {
-  pub const QUERY: &'static str = r"
-SELECT u.id, p.timezone FROM users u LEFT JOIN user_preferences p ON p.user_id = u.id
+  pub const QUERY: &'static str = r"SELECT u.id, p.timezone FROM users u LEFT JOIN user_preferences p ON p.user_id = u.id
 WHERE u.issuer = $1 AND u.subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
@@ -37664,8 +37651,7 @@ pub struct GetVaultUser<'a> {
   subject: &'a str,
 }
 impl<'a> GetVaultUser<'a> {
-  pub const QUERY: &'static str = r"
-SELECT id FROM users WHERE issuer = $1 AND subject = $2";
+  pub const QUERY: &'static str = r"SELECT id FROM users WHERE issuer = $1 AND subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }
@@ -39915,8 +39901,7 @@ pub struct GetVoiceUser<'a> {
   subject: &'a str,
 }
 impl<'a> GetVoiceUser<'a> {
-  pub const QUERY: &'static str = r"
-SELECT id FROM users WHERE issuer = $1 AND subject = $2";
+  pub const QUERY: &'static str = r"SELECT id FROM users WHERE issuer = $1 AND subject = $2";
   pub fn query_str(&self) -> &str {
     Self::QUERY
   }

@@ -1,6 +1,3 @@
-//! The thread as the bot reads it, in Rig's messages: its own replies with their tool calls and the answers to them, and everyone
-//! else's words under their names. A typed answer reaches the model once, as its question's tool result.
-
 use std::collections::HashSet;
 
 use bot_runtime::BotId;
@@ -12,15 +9,11 @@ use crate::{
   turn::{Heard, RunInput, RunRequest},
 };
 
-/// What tells the model that a reply of its own was cut short.
 const PARTIAL_NOTE: &str = "(This reply was cut off before it was finished.)";
 
-/// What a run sends the model: the messages before the newest, oldest first, and the newest, which Rig sends as the prompt.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Transcript {
-  /// The messages before the newest, oldest first.
   pub(crate) history: Vec<RigMessage>,
-  /// The newest message.
   pub(crate) prompt: RigMessage,
 }
 
@@ -38,7 +31,6 @@ impl TryFrom<&RunRequest> for Transcript {
 }
 
 impl Transcript {
-  /// The thread's messages as `bot` reads them, oldest first.
   fn read(bot: &BotId, heard: &[Heard]) -> Result<Vec<RigMessage>> {
     let answers: HashSet<&str> = heard
       .iter()
@@ -49,73 +41,101 @@ impl Transcript {
       })
       .collect();
     let mut messages = Vec::with_capacity(heard.len());
-    // The bot's turns before anyone spoke open the thread (an introduction): their prompt is not in it, so their question goes to the
-    // model as words and its answer as the person's turn, never as a tool call the conversation does not show being asked for.
-    let mut opening = true;
-    for Heard { message, author, quoted } in heard {
-      let mut text = message
-        .blocks
-        .iter()
-        .filter_map(MessageBlock::spoken)
-        .collect::<Vec<_>>()
-        .join("\n\n");
-      if let Some(quoted) = quoted.as_deref().filter(|quoted| !quoted.is_empty()) {
-        text = format!("(replying to \"{quoted}\") {text}");
-      }
-      match message.role {
-        MessageRole::Bot if opening && message.bot_id.as_ref() == Some(bot) => {
-          if message.partial {
-            text = format!("{text}\n{PARTIAL_NOTE}");
-          }
-          if !text.is_empty() {
-            messages.push(RigMessage::from(vec![AssistantContent::text(text)]));
-          }
-          for result in message.tool_history.iter().filter_map(|exchange| exchange.result.as_ref()) {
-            messages.push(RigMessage::user(format!("The person answered: {result}")));
-          }
-        }
-        MessageRole::Bot if message.bot_id.as_ref() == Some(bot) => {
-          if message.partial {
-            text = format!("{text}\n{PARTIAL_NOTE}");
-          }
-          let mut content = Vec::with_capacity(message.tool_history.len().saturating_add(1));
-          if !text.is_empty() {
-            content.push(AssistantContent::text(text));
-          }
-          let mut results = Vec::new();
-          for exchange in &message.tool_history {
-            let name = ToolName::new(exchange.call.name.clone())?;
-            if let (Some(result), Some(id)) = (&exchange.result, ProviderCallId::new(exchange.call.id.clone())) {
-              results.push(RigMessage::tool_result(
-                CallId::from(id),
-                name.clone(),
-                format!("The person answered: {result}"),
-              ));
-            }
-            content.push(AssistantContent::tool_call(
-              exchange.call.id.clone(),
-              name,
-              exchange.call.arguments.clone(),
-            ));
-          }
-          if !content.is_empty() {
-            messages.push(RigMessage::from(content));
-          }
-          messages.extend(results);
-        }
-        MessageRole::Bot => {
-          opening = false;
-          messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Another bot"))));
-        }
-        MessageRole::User if answers.contains(message.id.to_string().as_str()) => {}
-        MessageRole::User => {
-          opening = false;
-          messages.push(RigMessage::user(format!("{}: {text}", author.as_deref().unwrap_or("Someone"))));
-        }
-        MessageRole::System => {}
-      }
+    let mut heard = heard.iter().peekable();
+    while let Some(said) = heard.next_if(|said| !Self::ends_opening(bot, &answers, said)) {
+      Self::opening_turn(&mut messages, said);
+    }
+    for said in heard {
+      Self::turn(&mut messages, bot, &answers, said)?;
     }
     Ok(messages)
+  }
+
+  fn ends_opening(bot: &BotId, answers: &HashSet<&str>, said: &Heard) -> bool {
+    match said.message.role {
+      MessageRole::Bot => said.message.bot_id.as_ref() != Some(bot),
+      MessageRole::User => !answers.contains(said.message.id.to_string().as_str()),
+      MessageRole::System => false,
+    }
+  }
+
+  fn spoken(said: &Heard) -> String {
+    let text = said
+      .message
+      .blocks
+      .iter()
+      .filter_map(MessageBlock::spoken)
+      .collect::<Vec<_>>()
+      .join("\n\n");
+    match said.quoted.as_deref().filter(|quoted| !quoted.is_empty()) {
+      Some(quoted) => format!("(replying to \"{quoted}\") {text}"),
+      None => text,
+    }
+  }
+
+  fn own_words(said: &Heard) -> String {
+    let text = Self::spoken(said);
+    if said.message.partial {
+      format!("{text}\n{PARTIAL_NOTE}")
+    } else {
+      text
+    }
+  }
+
+  fn opening_turn(messages: &mut Vec<RigMessage>, said: &Heard) {
+    if said.message.role != MessageRole::Bot {
+      return;
+    }
+    let text = Self::own_words(said);
+    if !text.is_empty() {
+      messages.push(RigMessage::from(vec![AssistantContent::text(text)]));
+    }
+    let results = said.message.tool_history.iter().filter_map(|exchange| exchange.result.as_ref());
+    messages.extend(results.map(|result| RigMessage::user(format!("The person answered: {result}"))));
+  }
+
+  fn turn(messages: &mut Vec<RigMessage>, bot: &BotId, answers: &HashSet<&str>, said: &Heard) -> Result<()> {
+    let message = &said.message;
+    match message.role {
+      MessageRole::Bot if message.bot_id.as_ref() == Some(bot) => {
+        let text = Self::own_words(said);
+        let mut content = Vec::with_capacity(message.tool_history.len().saturating_add(1));
+        if !text.is_empty() {
+          content.push(AssistantContent::text(text));
+        }
+        let mut results = Vec::new();
+        for exchange in &message.tool_history {
+          let name = ToolName::new(exchange.call.name.clone())?;
+          if let (Some(result), Some(id)) = (&exchange.result, ProviderCallId::new(exchange.call.id.clone())) {
+            results.push(RigMessage::tool_result(
+              CallId::from(id),
+              name.clone(),
+              format!("The person answered: {result}"),
+            ));
+          }
+          content.push(AssistantContent::tool_call(
+            exchange.call.id.clone(),
+            name,
+            exchange.call.arguments.clone(),
+          ));
+        }
+        if !content.is_empty() {
+          messages.push(RigMessage::from(content));
+        }
+        messages.extend(results);
+      }
+      MessageRole::Bot => {
+        let author = said.author.as_deref().unwrap_or("Another bot");
+        messages.push(RigMessage::user(format!("{author}: {}", Self::spoken(said))));
+      }
+      MessageRole::User if answers.contains(message.id.to_string().as_str()) => {}
+      MessageRole::User => {
+        let author = said.author.as_deref().unwrap_or("Someone");
+        messages.push(RigMessage::user(format!("{author}: {}", Self::spoken(said))));
+      }
+      MessageRole::System => {}
+    }
+    Ok(())
   }
 }
 
@@ -220,7 +240,6 @@ mod tests {
     )
   }
 
-  /// The person's first words, which make every bot turn after them part of the conversation, not its opening.
   fn spoken_first() -> Heard {
     heard(message(0, MessageRole::User, "Hello", None), Some("Ana"))
   }

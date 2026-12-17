@@ -16,20 +16,14 @@ use uuid::Uuid;
 use super::{PostgresStore, spelling};
 use crate::{Error, Result};
 
-/// The sealed blocks of a message, as the authenticated data names them.
 static BLOCKS: FieldSpec = FieldSpec::new(EntityKind::from_static("messages"), FieldName::from_static("blocks"));
 
-/// The sealed tool history of a bot's message, as the authenticated data names it.
 static TOOL_HISTORY: FieldSpec = FieldSpec::new(EntityKind::from_static("messages"), FieldName::from_static("tool_history"));
 
-/// A message's blocks as their sealed plaintext: their JSON.
 pub(crate) type SealedBlocks = JsonEncoded<Vec<MessageBlock>>;
 
-/// A bot message's tool history as its sealed plaintext: its JSON.
 pub(crate) type SealedTools = JsonEncoded<Vec<ToolExchange>>;
 
-/// Where a message's sealed fields are stored, which is what they are sealed to: the message `id` of `thread_id` in `space_id`, each
-/// as its text.
 pub(crate) struct MessageRow {
   space_id: String,
   id: String,
@@ -37,7 +31,6 @@ pub(crate) struct MessageRow {
 }
 
 impl MessageRow {
-  /// The row of the message `id` of `thread_id`, sealed under the keyring of `space_id`.
   pub(crate) fn new(space_id: Uuid, id: Uuid, thread_id: Uuid) -> Self {
     Self {
       space_id: space_id.to_string(),
@@ -46,7 +39,6 @@ impl MessageRow {
     }
   }
 
-  /// Where the message's blocks are stored.
   pub(crate) fn blocks(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Space(&self.space_id),
@@ -56,7 +48,6 @@ impl MessageRow {
     }
   }
 
-  /// Where a bot message's tool history is stored.
   pub(crate) fn tools(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Space(&self.space_id),
@@ -67,7 +58,6 @@ impl MessageRow {
   }
 }
 
-/// The words of a message's blocks that search finds it by: its text and its questions.
 pub(crate) struct Spoken(pub(crate) Vec<String>);
 
 impl From<&[MessageBlock]> for Spoken {
@@ -76,7 +66,6 @@ impl From<&[MessageBlock]> for Spoken {
   }
 }
 
-/// A message row with its author and the message it answers, whichever query read it.
 struct Joined {
   id: Uuid,
   thread_id: Uuid,
@@ -93,7 +82,6 @@ struct Joined {
   reply: Option<JoinedReply>,
 }
 
-/// The message a reply answers, as stored.
 struct JoinedReply {
   role: String,
   blocks: Vec<u8>,
@@ -136,14 +124,12 @@ joined_from!(ListMessagesRow);
 joined_from!(GetMessageRow);
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// The blocks a message's sealed bytes hold, read from the message `id` of `thread_id` in `space_id`.
   pub(super) async fn open_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, sealed: Vec<u8>) -> Result<Vec<MessageBlock>> {
     let row = MessageRow::new(space_id, id, thread_id);
     let blocks: SealedBlocks = self.cipher.open(&row.blocks(), sealed).await?;
     Ok(blocks.0)
   }
 
-  /// A bot message's tool history, opened from its sealed bytes, or none when it has none.
   async fn open_tools(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, sealed: Option<Vec<u8>>) -> Result<Vec<ToolExchange>> {
     let Some(sealed) = sealed else {
       return Ok(Vec::new());
@@ -153,13 +139,11 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     Ok(tools.0)
   }
 
-  /// `blocks` sealed under the active key version of `space_id` for the message `id` of `thread_id`.
   async fn seal_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, blocks: &[MessageBlock]) -> Result<Vec<u8>> {
     let plain = SealedBlocks::new(blocks.to_vec());
     Ok(self.cipher.seal(&MessageRow::new(space_id, id, thread_id).blocks(), &plain).await?)
   }
 
-  /// `tools` sealed for the message `id`, or nothing when there are none.
   async fn seal_tools(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, tools: &[ToolExchange]) -> Result<Option<Vec<u8>>> {
     if tools.is_empty() {
       return Ok(None);
@@ -170,7 +154,6 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     ))
   }
 
-  /// A stored message, opened.
   async fn open(&self, joined: Joined) -> Result<TranscriptEntry> {
     let blocks = self
       .open_blocks(joined.space_id, joined.id, joined.thread_id, joined.blocks)

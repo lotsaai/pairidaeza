@@ -1,7 +1,6 @@
 import { View } from "nsh";
 import { TextButton } from "../../../components/TextButton";
 
-/** The account's model connections a voice provider can use in place of a key. */
 export function VoiceModelConnectionActions(props: {
   choices: { id: string; label: string }[];
   linked: boolean;

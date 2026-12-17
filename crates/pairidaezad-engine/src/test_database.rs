@@ -1,6 +1,3 @@
-//! A migrated PostgreSQL database per test, dropped at teardown, with a content cipher over a fixed development master key and the
-//! database's keyrings, a search index over Lindera's installed dictionaries, and the people, spaces and bots tests start from.
-
 use std::{env, num::NonZeroU32, process::Command, sync::Arc, time::Duration};
 
 use bot_runtime::{BotId, Credential, ModelConnection, RoutineId, ThreadId};
@@ -22,14 +19,10 @@ use uuid::Uuid;
 
 use crate::{Engine, Identity, host::PostgresHost};
 
-/// The connection a test's person reaches their model through.
 const CONNECTION: &str = "019b0a00-0000-7000-8000-000000000301";
 
-/// The name of the secret that holds the test master key.
 const MASTER_KEY: &str = "master-key";
 
-/// A cipher over the keyrings of the database `database_url`, wrapped by a fixed development master key of 32 zero bytes. Two of
-/// them share no unwrapped keys, as two processes do not.
 pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
   let secrets = memory_secrets([(MASTER_KEY.to_owned(), SecretValue::from(format!("{}=", "A".repeat(43))))]);
   let master = MasterKeyVersion {
@@ -42,7 +35,6 @@ pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
   ContentCipher::new(keyring_store(database_url).expect("keyring store"), keys).expect("test cipher")
 }
 
-/// A search index over `cipher`'s keyrings, with the dictionaries `search:prepare` downloads.
 pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
   let analyzer = TextAnalyzer::new().expect("dictionaries");
   SearchIndex::new(cipher.clone(), Arc::new(analyzer))
@@ -111,7 +103,6 @@ impl AsyncTestContext for Database {
   }
 }
 
-/// A signed-in user with their personal organization's default space.
 pub(crate) struct Person {
   pub(crate) identity: Identity,
   pub(crate) user_id: String,
@@ -151,19 +142,16 @@ pub(crate) async fn sign_in(database: &Database, subject: &str) -> Person {
   }
 }
 
-/// [`sign_in`], then gives the person a main model on a connection of theirs that no test calls, so the messages they send are taken.
 pub(crate) async fn sign_in_with_model(database: &Database, subject: &str) -> Person {
   let person = sign_in(database, subject).await;
   database.set_model(&person.identity, &Recorded::uncalled()).await;
   person
 }
 
-/// The identifier `text` holds, for a test that binds it in SQL of its own.
 pub(crate) fn uuid(text: &str) -> Uuid {
   Uuid::parse_str(text).expect("a UUID")
 }
 
-/// Makes `guest` a member of `host`'s default space.
 pub(crate) async fn share(database: &Database, host: &Person, guest: &Person) {
   let client = database.pool.get().await.expect("connection");
   let (organization, space, user) = (uuid(&host.organization_id), uuid(&host.space_id), uuid(&guest.user_id));
@@ -183,7 +171,6 @@ pub(crate) async fn share(database: &Database, host: &Person, guest: &Person) {
     .expect("space member");
 }
 
-/// Creates a bot in `space_id` for `person`, with its own thread; returns the bot's identifier, which is its thread's too.
 pub(crate) async fn bot(database: &Database, person: &Person, space_id: &str, name: &str) -> String {
   let definition: BotDefinition = serde_json::from_value(serde_json::json!({"name": name, "color": "#123456"})).expect("definition");
   database
@@ -201,7 +188,6 @@ pub(crate) async fn bot(database: &Database, person: &Person, space_id: &str, na
     .id
 }
 
-/// Sends a text message from `person` to `thread_id`; returns the message's identifier.
 pub(crate) async fn say(database: &Database, person: &Person, thread_id: &str, text: &str) -> String {
   let request = SendMessage {
     id: Uuid::now_v7().to_string(),
@@ -218,14 +204,11 @@ pub(crate) async fn say(database: &Database, person: &Person, thread_id: &str, t
 }
 
 impl Database {
-  /// The engine over this database as another process would build it: sealing with `cipher`, which shares no unwrapped key with
-  /// the database's own engine.
   pub(crate) fn engine_with(&self, cipher: ContentCipher) -> Engine<RigRuntime<PostgresHost>> {
     let listener = listener(&self.url).expect("listener");
     Engine::new(self.pool.clone(), cipher, self.index.clone(), listener, RigRuntime::new)
   }
 
-  /// Sets `model` up as the only model `identity` chats with.
   async fn set_model(&self, identity: &Identity, model: &ModelConnection) {
     let Credential::ApiKey(key) = &model.credential else {
       panic!("a test model holds a key");

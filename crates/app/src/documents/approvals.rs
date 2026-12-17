@@ -1,6 +1,3 @@
-//! What the approvals routes answer: how much bots ask before acting, the rules that decide single actions, the tools a rule can name,
-//! and the spending limit with the payments that count against it.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_str};
@@ -173,7 +170,6 @@ pub struct ApprovalConnectionTool {
   pub path: String,
 }
 
-/// What a connection tool rule's value starts with.
 const CONNECTION_TOOL_PREFIX: &str = "connection-tool:";
 
 /// Decodes what the approvals routes answer, and the stored values of app and connection tool rules.

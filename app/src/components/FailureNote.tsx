@@ -1,7 +1,6 @@
 import { Text, View } from "nsh";
 import { RequestError } from "../lib/auth";
 import { TextButton } from "./TextButton";
-/** The line a control shows under itself when its save failed. */
 export function failureText<T>(error: T): string {
   if (!(error instanceof RequestError)) return "Couldn't save. Try again.";
   switch (error.code) {
@@ -16,14 +15,10 @@ export function failureText<T>(error: T): string {
   }
 }
 
-/** The recoverable error of a failed action, next to the control that started it. Renders nothing without a message. */
 export function FailureNote(props: {
-  /** What went wrong; nothing shows while it is null. */
   message: string | null | undefined;
   onDismiss: () => void;
-  /** Runs the action again; without it there is no Try again. */
   onRetry?: () => void;
-  /** The one action that fixes the failure elsewhere, offered before Try again. */
   action?: { label: string; onPress: () => void };
   class?: string;
 }) {

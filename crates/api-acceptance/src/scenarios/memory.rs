@@ -1,6 +1,3 @@
-//! The journeys of `app/src/features/memory/memory.test.tsx`: Settings > Memory against the shared memory and memory provider routes.
-//! Each puts back what it changed, so the test user's memory and connection are left as they were.
-
 use protocol::{ExportToken, MemoryConfig, MemoryDocument, MemoryProvider, Organization, SaveMemoryDocument};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -25,14 +22,10 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The account's memory provider.
 const PROVIDER: &str = "/api/v1/me/memory/provider";
 
-/// What the test seed's Chief of Staff remembered in the default space (`.mise/lib/seed-test-memory.json`).
 const SEEDED: &str = "# Memory\n\nThe team ships on Fridays.\n";
 
-/// Opening Settings at Memory reads each space's shared memory for its card (`SharedNotesSpaceRow`, one per space the person is in),
-/// the account's connection and the providers. Answers the default space.
 async fn open_memory(api: &mut Api) -> Result<String> {
   let session = settings_session(api).await?;
   let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
@@ -46,7 +39,6 @@ async fn open_memory(api: &mut Api) -> Result<String> {
   Ok(session.space)
 }
 
-/// Saves `content` over the document at `path` from `revision`.
 async fn save(api: &mut Api, path: &str, content: &str, revision: i64) -> Result<MemoryDocument> {
   let request = SaveMemoryDocument {
     content: content.to_owned(),
@@ -55,7 +47,6 @@ async fn save(api: &mut Api, path: &str, content: &str, revision: i64) -> Result
   decode(path, &api.write(Method::PUT, path, Some(&request)).await?)
 }
 
-/// Opens the default space's card and its main memory, saves a new text, downloads it, and saves the seed's text back.
 async fn shared(api: &mut Api) -> Result<()> {
   let space = open_memory(api).await?;
   let memory = format!("/api/v1/spaces/{space}/memory");
@@ -71,7 +62,6 @@ async fn shared(api: &mut Api) -> Result<()> {
   save(api, &path, SEEDED, saved.revision).await.map(drop)
 }
 
-/// Connects Supermemory Cloud with a key, makes new bots share memory, and disconnects from the confirmation.
 async fn provider(api: &mut Api) -> Result<()> {
   open_memory(api).await?;
   let connection = json!({

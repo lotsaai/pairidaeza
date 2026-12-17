@@ -1,6 +1,3 @@
-//! Routines as the application calls them: each operation names its bot, routine or run as the API's text, and the bot runtime the
-//! engine hosts does the work.
-
 use bot_runtime::{
   BotId, Error as RuntimeError, ModelPin, Routine, RoutineDraft, RoutineId, RoutineRun, Routines, RunFailure, RunId, Schedule, ThreadId,
 };
@@ -55,7 +52,6 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
       request.active,
       model,
     )?;
-    // A person's routines repeat: a single date is set from chat, by a bot; the person may still edit or pause it here.
     if draft.schedule.is_once() {
       return Err(RuntimeError::ScheduleOnce.into());
     }
@@ -137,7 +133,6 @@ impl<R: Routines<Host = PostgresHost>> Engine<R> {
   }
 }
 
-/// What a person set, with its schedule read once.
 fn draft(
   name: String,
   instruction: String,
@@ -155,8 +150,6 @@ fn draft(
   })
 }
 
-/// The model a routine runs after a change that sets, clears or keeps each of its provider, model and thinking level: provider and model both set or both cleared; a thinking level only with a model, reset when the model changes
-/// unless the change sets one.
 fn routine_model(
   current: Option<&ModelPin>,
   provider: Option<Option<String>>,
@@ -176,7 +169,6 @@ fn routine_model(
   Ok(Some(ModelPin { provider, model, thinking }))
 }
 
-/// A run identifier the client made: a UUIDv7.
 fn run(text: &str) -> Result<RunId> {
   let uuid = Uuid::try_parse(text).map_err(|source| Error::InvalidRunId {
     id: text.to_owned(),
@@ -218,7 +210,6 @@ fn entry(run: RoutineRun) -> WireRun {
   WireRun {
     id: run.run.to_string(),
     status: run.status,
-    // A routine's run is never offered again from the chat.
     error: (run.status == RunState::Failed).then(|| run.failure.unwrap_or(RunFailure::Internal).error(false)),
     slot_at: run.slot.map(instant),
     late: run.late,

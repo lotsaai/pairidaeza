@@ -11,7 +11,6 @@ import { openBotDetails, openChat, openChatAt, openChatId } from "./navigation";
 import { allChats, chatById } from "./state";
 import { foundMessages, messageSearchStatus, retryMessageSearch } from "./search";
 
-/** How the chat routes show; `home` is the chat list. */
 export const conversationsRoutes: RouteDefs = {
   home: {
     title: () => "Chats",
@@ -43,7 +42,6 @@ export const conversationsRoutes: RouteDefs = {
   },
 };
 
-/** Chats, bot settings, pages and found messages in the palette. */
 export const conversationsSearch: SearchSource = {
   order: 10,
   entries: () => [
@@ -59,7 +57,6 @@ export const conversationsSearch: SearchSource = {
       item: { id: `page:${page.botId}/${page.id}`, label: page.title, group: "Pages" },
       choose: () => openBotDetails(page.botId, "pages", page.id),
     })),
-    // A hit in a chat this device does not hold has nowhere to open.
     ...foundMessages().flatMap((hit) => {
       const chat = chatById(hit.threadId);
       return chat
@@ -78,5 +75,4 @@ export const conversationsSearch: SearchSource = {
   retry: retryMessageSearch,
 };
 
-/** The dialog chats draw above the shell. */
 export const conversationsLayers = [SectionDialog];

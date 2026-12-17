@@ -1,6 +1,3 @@
-//! Approvals: how much each person's bots ask before acting and the standing rules that decide single actions, in the person's account
-//! copy or in a space's own copy for them, and the person's spending limit with the payments that count against it.
-
 use deadpool_postgres::{GenericClient, Pool};
 use jiff::{Span, Timestamp, civil::Time, tz::TimeZone};
 use pairidaezad_storage::{
@@ -22,7 +19,6 @@ use crate::{
   ids::Named,
 };
 
-/// A copy's mode until the person sets one.
 const DEFAULT_MODE: ApprovalMode = ApprovalMode::Auto;
 
 /// Which copy of the caller's approvals a call reads or writes.
@@ -34,7 +30,6 @@ pub enum ApprovalsScope<'a> {
   Space(&'a str),
 }
 
-/// The person a copy belongs to, and the space of a space's copy.
 #[derive(Clone, Copy, Debug)]
 struct Owner {
   user_id: Uuid,
@@ -48,13 +43,10 @@ pub struct Approvals {
 }
 
 impl Approvals {
-  /// Approvals in the database behind `pool`, without accessing it.
   pub(crate) fn new(pool: Pool) -> Self {
     Self { pool }
   }
 
-  /// The copy `scope` names: the caller's account, or a space they belong to. Writes hold the caller's place in the space until their
-  /// transaction ends, so an override change never replaces the copy under them.
   async fn owner(client: &impl GenericClient, caller: &Identity, scope: ApprovalsScope<'_>, write: bool) -> Result<Owner> {
     match scope {
       ApprovalsScope::Account => {
@@ -99,7 +91,6 @@ impl Approvals {
     }
   }
 
-  /// The mode of `owner`'s copy and whether an approval model is set where it applies.
   async fn mode_of(client: &impl GenericClient, owner: Owner) -> Result<ApprovalModeSettings> {
     let stored = GetApprovalMode::builder()
       .user_id(owner.user_id)
@@ -150,7 +141,6 @@ impl Approvals {
     Ok(settings)
   }
 
-  /// A stored rule as answered, with the effects a person can switch it to.
   fn rule_of(id: Uuid, effect: String, match_kind: String, match_value: String, created_at: Timestamp) -> Result<ApprovalRule> {
     let match_kind = parsed(match_kind)?;
     Ok(ApprovalRule {
@@ -311,8 +301,6 @@ impl Approvals {
     Ok(())
   }
 
-  /// When the current period of a limit that resets each `period` began: midnight today, Monday's midnight or the first of the month in
-  /// `zone`, or `starts_at` for a limit that never resets.
   fn period_start(period: SpendingPeriod, starts_at: Timestamp, zone: &TimeZone, now: Timestamp) -> Result<Timestamp> {
     let today = zone.to_datetime(now).date();
     let first = match period {
@@ -449,7 +437,6 @@ mod tests {
   fn a_period_starts_at_midnight_in_the_persons_zone() {
     let auckland = TimeZone::get("Pacific/Auckland").unwrap();
     let set = at("2026-01-01T00:00:00Z");
-    // Thursday 2026-12-17 08:00 in Auckland.
     let now = at("2026-12-16T19:00:00Z");
     let start = |period| Approvals::period_start(period, set, &auckland, now).unwrap();
     assert_eq!(start(SpendingPeriod::Day), at("2026-12-16T11:00:00Z"));

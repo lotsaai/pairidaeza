@@ -1,5 +1,3 @@
-//! Real API routes and provider-backed account data.
-
 use crate::{
   Decoder, account, approvals, auth, bots, computers, credentials, memory, messages, mock_api::MockDocuments, organizations, routines,
   runs, search, sign_ins::SignIns, spaces, tenancy, threads, usage, vault, voice, workspace,
@@ -22,7 +20,6 @@ use utoipa::{
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
 
-/// The engine, hosting the bot runtime on Rig.
 pub(crate) type Engine = HostedEngine<RigRuntime<PostgresHost>>;
 
 #[derive(Clone, Deserialize)]
@@ -47,15 +44,10 @@ pub(crate) struct Api {
   pub(crate) userinfo: String,
   pub(crate) documents: MockDocuments,
   pub(crate) engine: Engine,
-  /// Who administers the deployment.
   pub(crate) admins: Admins,
-  /// Whether people see the deployment's computer settings.
   pub(crate) computer_settings_enabled: bool,
-  /// Where the web app is served, which invitation links open.
   pub(crate) web_url: String,
-  /// The sign-ins people started and have not finished reading.
   pub(crate) sign_ins: SignIns,
-  /// Cancelled when the server stops, which ends the event streams it serves.
   pub(crate) stop: CancellationToken,
 }
 
@@ -133,8 +125,6 @@ mod testing {
   use secret_vault_value::SecretValue;
   use std::{num::NonZeroU32, sync::Arc};
 
-  /// A cipher over the keyrings of the database `database_url`, wrapped by a fixed master key, for tests that build an `Api`
-  /// without a secrets provider.
   pub(crate) async fn test_cipher(database_url: &str) -> ContentCipher {
     let secrets = memory_secrets([("master-key".to_owned(), SecretValue::from(format!("{}=", "A".repeat(43))))]);
     let master = MasterKeyVersion {
@@ -147,7 +137,6 @@ mod testing {
     ContentCipher::new(keyring_store(database_url).unwrap(), keys).unwrap()
   }
 
-  /// A search index over `cipher`'s keyrings, with the dictionaries `search:prepare` downloads.
   pub(crate) fn test_index(cipher: &ContentCipher) -> SearchIndex {
     SearchIndex::new(cipher.clone(), Arc::new(TextAnalyzer::new().unwrap()))
   }

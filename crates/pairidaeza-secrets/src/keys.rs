@@ -149,7 +149,6 @@ mod tests {
   use kms_aead::providers::KmsKeyVersion;
   use secret_vault::MockSecretsSource;
 
-  /// 32 bytes of `byte`, as standard base64.
   fn key(byte: u8) -> SecretValue {
     let k: String = match byte {
       0 => format!("{}=", "A".repeat(43)),

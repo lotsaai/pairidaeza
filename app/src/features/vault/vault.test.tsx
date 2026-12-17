@@ -47,7 +47,6 @@ test("a login is saved under its site, shown on request, and removed", async () 
   await app.press("id:vault-item-show");
   await app.waitFor("id:vault-item-field >> text:correct horse");
 
-  // Removes it, so the test user's vault keeps nothing of this test.
   await app.press("role:button[Remove]");
   await app.waitFor("text:Remove login-journey.example.com? Bots will no longer be able to use it.");
   await app.press("role:button[Remove]");
@@ -75,7 +74,6 @@ test("a command variable is named as exported, keeps its value when its note cha
   await app.type("label:When to use", "For deploys");
   await app.press("role:button[Save]");
   await app.waitFor("id:vault-item-detail >> text:For deploys");
-  // The value field was left empty, so the save sends none and the saved value stays.
   expect(sent(app, "PUT", items)[1]).toEqual({
     destination: { name: "journey-token", origin: "", auth: { type: "command" } },
     note: "For deploys",

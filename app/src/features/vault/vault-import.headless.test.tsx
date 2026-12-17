@@ -32,7 +32,6 @@ test("a CSV export is reviewed on the device, its HTTPS logins imported, and the
   await app.press("role:button[Done]");
   await app.waitFor("role:button[Import journey]");
 
-  // Removes it, so the test user's vault keeps nothing of this test.
   await app.press("role:button[Import journey]");
   await app.press("role:button[Remove]");
   await app.press("role:button[Remove]");

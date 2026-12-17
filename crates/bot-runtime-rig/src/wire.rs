@@ -1,6 +1,3 @@
-//! The runtime's data as the application's API shows it: a message as one person reads it, a run as a chat shows it, and the short
-//! previews of what a message says.
-
 use std::{
   collections::HashMap,
   error::Error as StdError,
@@ -13,15 +10,11 @@ use protocol::{MessageAuthor, MessageBlock, MessageRole, ReplyPreview, RunActivi
 
 use crate::{rules, turn::Heard};
 
-/// How many characters a reply's preview of the message it answers keeps.
 const REPLY_PREVIEW_CHARS: usize = 200;
 
-/// How many characters Activity keeps of what a run was asked.
 const PROMPT_SNIPPET_CHARS: usize = 120;
 
-/// A host's answer, with its failure as the runtime's.
 pub(crate) trait Hosted<T> {
-  /// The answer, or the host's failure as [`Error::Host`].
   fn hosted(self) -> Result<T>;
 }
 
@@ -31,16 +24,12 @@ impl<T, E: StdError + Send + Sync + 'static> Hosted<T> for StdResult<T, E> {
   }
 }
 
-/// A stored message as one person reads it: whether it and the message it answers are theirs follows the reader.
 pub(crate) struct ReadBy<'a> {
-  /// The message.
   pub(crate) entry: TranscriptEntry,
-  /// The person who reads it.
   pub(crate) person: &'a PersonId,
 }
 
 impl ReadBy<'_> {
-  /// Whether a message is the reader's: a user's message that the reader wrote.
   fn is_mine(&self, role: MessageRole, author: Option<&PersonId>) -> bool {
     role == MessageRole::User && author == Some(self.person)
   }
@@ -83,7 +72,6 @@ impl TryFrom<ReadBy<'_>> for ThreadMessage {
   }
 }
 
-/// The first words a message says, on one line, cut to the length of a reply's preview.
 struct Snippet<'a>(&'a [MessageBlock]);
 
 impl Display for Snippet<'_> {
@@ -93,7 +81,6 @@ impl Display for Snippet<'_> {
   }
 }
 
-/// Words on one line, cut to `.1` characters with an ellipsis.
 struct Line<'a>(&'a str, usize);
 
 impl Display for Line<'_> {
@@ -108,7 +95,6 @@ impl Display for Line<'_> {
   }
 }
 
-/// A run as a space's Activity lists it.
 pub(crate) struct Listed(pub(crate) ActivityRun);
 
 impl From<Listed> for RunActivity {
@@ -129,12 +115,10 @@ impl From<Listed> for RunActivity {
   }
 }
 
-/// A message as a bot's turn reads it.
 #[derive(Clone, Debug)]
 pub(crate) struct Said(pub(crate) TranscriptEntry);
 
 impl Said {
-  /// The message as a run hears it: a person's under their name, another bot's under its name in `names`, by bot identifier.
   pub(crate) fn heard(self, names: &HashMap<BotId, String>) -> Heard {
     let TranscriptEntry {
       message,
@@ -154,18 +138,12 @@ impl Said {
   }
 }
 
-/// A run as a chat shows it: working, waiting on its person, or failed with what fixes it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shown {
-  /// The run.
   pub(crate) id: RunId,
-  /// Its bot.
   pub(crate) bot: BotId,
-  /// Its status.
   pub(crate) status: RunState,
-  /// What started it.
   pub(crate) trigger: RunTrigger,
-  /// Why it failed last, while it has failed.
   pub(crate) failure: Option<RunFailure>,
 }
 

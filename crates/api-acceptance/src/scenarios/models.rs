@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/models/models.test.tsx`.
-
 use protocol::{CreateRoutine, ListedModel, ModelRoleChoices, ModelSelection, Routine, ThinkingLevel};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -55,10 +53,8 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// A model the seeded main model's provider lists that offers no thinking level but off, so a bot on it shows no Thinking row.
 const NO_THINKING_MODEL: &str = "kimi-k2.6";
 
-/// `model` of the seeded main model's provider, as the bot model picker saves it: the provider's only connection is not named.
 fn selection(main: &ModelRoleChoices, model: &str) -> Result<ModelSelection> {
   let primary = main.primary.as_ref().ok_or_else(|| no_such("main model", "seeded"))?;
   Ok(ModelSelection {
@@ -68,8 +64,6 @@ fn selection(main: &ModelRoleChoices, model: &str) -> Result<ModelSelection> {
   })
 }
 
-/// In the bot panel: picks [`NO_THINKING_MODEL`], then [`THINKING_MODEL`], which starts on its own default level, then High from its
-/// Thinking row. Each pick saves the bot's model and thinking level.
 async fn bot_pick(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.open_chat(api, "Model picker").await?;
@@ -87,8 +81,6 @@ async fn bot_pick(api: &mut Api) -> Result<()> {
   session.edit_bot(api, &id, |d| d.thinking_level = Some(ThinkingLevel::High)).await
 }
 
-/// Turns on Model picker in chat (Settings > General), picks [`THINKING_MODEL`] beside Send in the bot's chat and High from the panel
-/// beside the list, then turns the preference off again so other tests start without it.
 async fn composer_pick(api: &mut Api) -> Result<()> {
   open_general(api).await?;
   let preferences = "/api/v1/me/preferences";
@@ -113,17 +105,12 @@ async fn composer_pick(api: &mut Api) -> Result<()> {
     .map(drop)
 }
 
-/// The main model's saves (`saveRole`).
 const MAIN: &str = "/api/v1/me/models/main";
 
-/// The probe of an OpenAI-compatible endpoint's models (`discoverModels`).
 const PROBE: &str = "/api/v1/models/probe";
 
-/// The Ollama Cloud endpoint the Add provider list offers.
 const OLLAMA: &str = "https://ollama.com/v1";
 
-/// Adds Ollama Cloud with a model id and a key (`connectKey`), opens it, then disconnects it. Choosing the endpoint looks for its
-/// models without a key, and opening the saved connection with its saved key (`discoverModels`); Ollama lists them either way.
 async fn ollama_cloud(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   api.write(Method::POST, PROBE, Some(&json!({ "baseUrl": OLLAMA }))).await?;
@@ -148,25 +135,19 @@ async fn ollama_cloud(api: &mut Api) -> Result<()> {
     },
   });
   api.write(Method::PUT, &path, Some(&connection)).await?;
-  // The save reads the account again before it confirms (`connectKey`, `refreshAccount`).
   session.refresh_account(api).await?;
   api
     .write(Method::POST, PROBE, Some(&json!({ "baseUrl": OLLAMA, "credentialId": id })))
     .await?;
-  // Disconnect first asks what the connection takes with it (`disconnect`).
   api
     .get::<Value>(&format!("/api/v1/me/models/disconnect-preview?credentialId={id}"))
     .await?;
   api.write::<Value>(Method::DELETE, &path, None).await?;
-  // Disconnecting reads the account again too (`disconnect`, `refreshAccount`).
   session.refresh_account(api).await.map(drop)
 }
 
-/// The model the models test adds as the main model's fallback, from what the seeded main model's provider lists: one that thinks at
-/// medium and high. The main model is the test model itself, so the fallback is another.
 const THINKING_MODEL: &str = "minimax-m3";
 
-/// What the seeded main model's provider lists (the model picker reads it), the seeded connection, and the main role.
 pub(super) async fn listed_models(api: &mut Api, session: &Session) -> Result<(Vec<ListedModel>, String, ModelRoleChoices)> {
   let main = session.account.roles.main.clone();
   let connection = main
@@ -178,7 +159,6 @@ pub(super) async fn listed_models(api: &mut Api, session: &Session) -> Result<(V
   Ok((listed, connection, main))
 }
 
-/// [`THINKING_MODEL`] as the seeded main model's provider lists it, the seeded connection, and the main role.
 async fn thinking_model(api: &mut Api, session: &Session) -> Result<(ListedModel, String, ModelRoleChoices)> {
   let (listed, connection, main) = listed_models(api, session).await?;
   let model = listed
@@ -195,14 +175,11 @@ async fn thinking_model(api: &mut Api, session: &Session) -> Result<(ListedModel
   Ok((model, connection, main))
 }
 
-/// The main model's own choice as the model picker sends it: provider, model and connection.
 pub(super) fn picked(main: &ModelRoleChoices) -> Result<Value> {
   let primary = main.primary.as_ref().ok_or_else(|| no_such("main model", "seeded"))?;
   Ok(json!({ "provider": primary.provider, "modelId": primary.model_id, "credentialId": primary.credential_id }))
 }
 
-/// Adds [`THINKING_MODEL`] as the main model's fallback and picks High from its thinking pill, makes the test model the approval model,
-/// then removes both. Each save sends only what changed (`saveRole`), naming the space the app is in.
 async fn thinking_pill(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let (model, connection, main) = thinking_model(api, &session).await?;
@@ -228,7 +205,6 @@ async fn thinking_pill(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Adds an organization model (Organization > Models), picks it as the main model, then removes it from the main model's list.
 async fn organization_row(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let path = format!("/api/v1/organizations/{}/models", session.org);
@@ -246,8 +222,6 @@ async fn organization_row(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Creates a routine of the routine model test's bot on [`THINKING_MODEL`] at High, picked under Advanced, opens it again and deletes it.
-/// Create sends the routine's model only because one was picked.
 async fn routine_pick(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   session.open_chat(api, "Routine model").await?;
@@ -279,27 +253,21 @@ async fn routine_pick(api: &mut Api) -> Result<()> {
   delete_routine(api, &created.id).await
 }
 
-/// The seeded space with its own models and none chosen (.mise/lib/seed-test-api.sql), where the onboarding step shows.
 const UNMODELLED: &str = "/api/v1/spaces/019b0a00-0000-7000-8000-000000000302";
 
-/// What the Models store reads again while it edits the space's own models (`refreshAccount` under `useSpaceModels`).
 async fn refresh_space(api: &mut Api, session: &Session) -> Result<()> {
   session.refresh_account(api).await?;
   api.get::<Value>(&format!("{UNMODELLED}/models")).await?;
   api.get::<Value>(&format!("{UNMODELLED}/model-setup")).await.map(drop)
 }
 
-/// The OpenAI-compatible server the onboarding journey connects: nobody answers there, so no outside provider is contacted.
 const UNREACHABLE: &str = "http://127.0.0.1:9/v1";
 
-/// /onboarding in the default space leads on (a main model runs there); in the seeded space it shows the step, where an
-/// OpenAI-compatible server with a typed model is connected and becomes that space's main model; its probe finds nobody. Then the connection is disconnected.
 async fn onboarding(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   api.get::<Value>(&format!("/api/v1/spaces/{}/model-setup", session.space)).await?;
   api.get::<Value>(&format!("{UNMODELLED}/model-setup")).await?;
   api.get::<Value>(&format!("{UNMODELLED}/model-setup")).await?;
-  // Whether the space has its own models (`spaceHasOwnModels`).
   api.get::<Value>(&format!("{UNMODELLED}/models")).await?;
   refresh_space(api, &session).await?;
   api
@@ -307,7 +275,6 @@ async fn onboarding(api: &mut Api) -> Result<()> {
     .await?;
   let id = Uuid::now_v7().to_string();
   let model = "local-model";
-  // Our server stores no new connection without a key, so the journey types one; nobody answers at the server it names.
   let connection = json!({
     "provider": "openai-compatible",
     "label": "OpenAI-compatible",
@@ -331,7 +298,6 @@ async fn onboarding(api: &mut Api) -> Result<()> {
   api.write(Method::PUT, &format!("{UNMODELLED}/models/main"), Some(&primary)).await?;
   refresh_space(api, &session).await?;
   super::general_lists(api).await?;
-  // Opening the saved connection looks for its server's models again with its saved key (`discoverModels`).
   api
     .refused_write(
       Method::POST,

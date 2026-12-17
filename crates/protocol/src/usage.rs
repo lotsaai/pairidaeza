@@ -1,5 +1,3 @@
-//! HTTP representations of a person's own model usage, broken down by space, bot, model, routine and day.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 

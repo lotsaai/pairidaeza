@@ -1,6 +1,5 @@
 import { cleanup, Clipboard, signal } from "nsh";
 
-/** Copies text and reports a short-lived "copied" flag for button feedback: it shows for two seconds. */
 export function useCopyText() {
   const copied = signal(false);
   let timer: number | undefined;

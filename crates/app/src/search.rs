@@ -1,5 +1,3 @@
-//! A space's message search as `/api/v1/spaces/{id}/search` answers.
-
 use nsh_core::prelude::*;
 use serde::Deserialize;
 

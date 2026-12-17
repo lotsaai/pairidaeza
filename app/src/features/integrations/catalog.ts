@@ -65,12 +65,10 @@ export function loadIntegrations(bootstrap: Bootstrap): void {
 
 export const apps = () => state().apps;
 
-/** The apps shown first, as a grid with no heading. */
 export const featuredIds = ["gmail", "google-calendar", "google-drive", "slack", "notion"];
 
 export const appById = (id: string) => apps().find((a) => a.id === id);
 
-/** "GMAIL_SEND_EMAIL" under Gmail reads as "Send email": the app is already the page title. */
 export function toolLabel(name: string, app: CatalogApp) {
   const prefix = `${app.slug}_`;
   const bare = name.toLowerCase().startsWith(prefix.toLowerCase()) ? name.slice(prefix.length) : name;
@@ -82,7 +80,6 @@ const previewFixture = () => state().previewFixture;
 
 export const plugins = () => state().plugins;
 
-/** Brands people look for first, in order. */
 const RECOMMENDED = [
   "github",
   "stripe",
@@ -121,7 +118,6 @@ const words = (text: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
-/** Every query word starts a word of the text, or the text with its separators removed. */
 export function matchesWordPrefixes(text: string, query: string) {
   const have = words(text);
   const compact = have.join("");
@@ -137,7 +133,6 @@ export const matchesPlugin = (p: CatalogPlugin, query: string) =>
 const previews = () => state().previews;
 export const pluginBySource = (source: string) => plugins().find((p) => p.source === source) ?? previews().find((p) => p.source === source);
 
-/** Previews the plugin at a repo and resolves with its source once saved: the marketplace's own plugins and its fixture repo resolve (a known plugin changes nothing and confirms at once); any other repo cannot be reached and is refused. */
 export async function previewPlugin(url: string): Promise<string> {
   const source = url.trim().replace(/\/$/u, "");
   const fixture = previewFixture();
@@ -151,7 +146,6 @@ export async function previewPlugin(url: string): Promise<string> {
   return source;
 }
 
-// Connected apps and their accounts.
 const connectedIds = () => state().connectedIds;
 const accounts = () => state().accounts;
 export const isConnected = (id: string) => connectedIds().includes(id);
@@ -193,7 +187,6 @@ export async function renameAccount(id: string, index: number, label: string): P
   }
 }
 
-/** Removing the last account uninstalls the app, in the same operation. */
 export async function removeAccount(id: string, index: number): Promise<void> {
   let changes: Partial<IntegrationsState>;
   await document.patch(() => {
@@ -222,7 +215,6 @@ export async function setPart(source: string, part: PluginPart, on: boolean): Pr
   state.update((s) => ({ ...s, installs: next }));
 }
 
-/** Signs in to servers of a plugin in one operation: the sign-in page is the server's, so it completes with the save. */
 export async function signInPlugin(source: string, servers: string[]): Promise<void> {
   let next: IntegrationsState["installs"];
   await document.patch(() => {
@@ -247,7 +239,6 @@ export const needsSignIn = (plugin: CatalogPlugin) => {
 };
 const readyInstalls = () => connectorInstalls().filter(({ plugin }) => plugin.servers.length > 0 && !needsSignIn(plugin));
 
-// Servers a bot can use in a chat.
 const assigned = () => state().assigned;
 export const isAssigned = (botId: string, source: string, server: string) => assigned().includes(`${botId}|${source}|${server}`);
 export async function assign(botId: string, source: string, server: string): Promise<void> {
@@ -281,10 +272,7 @@ export async function removeSource(id: string): Promise<void> {
   state.update((s) => ({ ...s, sources: next }));
 }
 
-/** Everything listed under "Your apps". */
 export const appCount = () => connectedIds().length + servers().length + sources().length + connectorInstalls().length;
-/** What the footer and the count button report: apps and sources in use, plugins once signed in. */
 export const connectedCount = () => connectedIds().length + servers().length + sources().length + readyInstalls().length;
-/** The first few connected apps, for the count button's marks. */
 export const connectedMarks = () =>
   [...connectedIds().map((id) => appById(id)?.name ?? id), ...readyInstalls().map((c) => c.plugin.displayName)].slice(0, 4);

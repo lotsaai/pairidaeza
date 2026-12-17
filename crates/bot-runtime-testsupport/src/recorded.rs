@@ -1,6 +1,3 @@
-//! Model flows recorded once from the provider the test configuration names, and replayed through Rig's own client. Every test run
-//! replays the recordings; `mise run record:model-flows` records the flows again from the provider.
-
 use std::{
   env,
   fmt::{self, Debug, Formatter},
@@ -11,12 +8,10 @@ use bot_runtime::{Credential, ModelConnection};
 use rig_cassette::http::{CassetteSpec, ProviderCassette, recorded_interaction_bodies};
 use secrecy::SecretString;
 
-/// The directory of the recordings, under a crate's fixtures.
 const FLOWS: &str = "flows";
 
 /// One recorded flow: the provider's own replies to the requests a scenario makes.
 pub struct Recorded {
-  /// The recording being replayed, or made.
   cassette: ProviderCassette,
 }
 
@@ -94,7 +89,6 @@ impl Recorded {
     self.cassette.finish().await;
   }
 
-  /// The configured model at `base_url`, reached with `key`.
   fn keyed(base_url: String, key: String) -> ModelConnection {
     ModelConnection {
       provider: Self::setting("PAIRIDAEZA_TEST_MODEL_PROVIDER"),
@@ -108,7 +102,6 @@ impl Recorded {
     }
   }
 
-  /// What the test configuration sets `name` to.
   fn setting(name: &str) -> String {
     env::var(name).unwrap_or_else(|error| panic!("{name}: {error}"))
   }

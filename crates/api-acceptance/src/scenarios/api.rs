@@ -1,7 +1,3 @@
-//! The journeys of `app/src/lib/api.test.tsx` and `app/src/lib/api-ui.test.tsx`: the client's saves through their test entry
-//! (app/testing/api-test-app.tsx: the `language` preference, a trusted site, the default space's `MEMORY.md`), and saves that outlive a
-//! session. Every journey puts back what it changed, as the entry's Reset does.
-
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -55,10 +51,8 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The site Add item trusts.
 const ADDED: &str = "added.example";
 
-/// What the test entry reads when it opens: the workspace load, the trusted sites, and the default space's `MEMORY.md`.
 struct Probe {
   space: String,
   note: Value,
@@ -91,7 +85,6 @@ impl Probe {
     Ok(format!("/api/v1/spaces/{}/memory/{id}", self.space))
   }
 
-  /// The note's save from the revision this entry read.
   fn noted(&self) -> Value {
     json!({ "content": format!("{}\nNoted.", self.note["content"].as_str().unwrap_or_default()), "expectedRevision": self.note["revision"] })
   }
@@ -104,7 +97,6 @@ async fn language(api: &mut Api, language: &str) -> Result<()> {
     .map(drop)
 }
 
-/// Reset: the language back to `en`, the added site gone, the note's text back.
 async fn reset(api: &mut Api, probe: &Probe, added: bool) -> Result<()> {
   language(api, "en").await?;
   if added {
@@ -128,14 +120,12 @@ async fn bootstrap(api: &mut Api) -> Result<()> {
   Probe::open(api).await.map(drop)
 }
 
-/// "Third" is saved, then the session signs out on the browser server before the save's answer arrives.
 async fn sign_out(api: &mut Api) -> Result<()> {
   Probe::open(api).await?;
   language(api, "es").await?;
   api.sign_out().await
 }
 
-/// Saves each language in turn, then a new session reads the last back and puts it back.
 async fn values(api: &mut Api, languages: &[&str]) -> Result<()> {
   Probe::open(api).await?;
   for each in languages {
@@ -153,7 +143,6 @@ async fn pessimistic(api: &mut Api) -> Result<()> {
   reset(api, &probe, true).await
 }
 
-/// Refresh reads the preferences again before the save of "second" goes out.
 async fn snapshot(api: &mut Api) -> Result<()> {
   let probe = Probe::open(api).await?;
   api.get::<Value>("/api/v1/me/preferences").await?;
@@ -161,7 +150,6 @@ async fn snapshot(api: &mut Api) -> Result<()> {
   reset(api, &probe, false).await
 }
 
-/// A created bot and an installed app are there in a fresh session.
 async fn fresh_session(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.create_bot(api, "Persistence probe").await?;
@@ -169,7 +157,6 @@ async fn fresh_session(api: &mut Api) -> Result<()> {
   Session::open(api).await.map(drop)
 }
 
-/// Two entries read the note; one saves it, and the other's save from the old revision is refused. The first puts it back.
 async fn conflict(api: &mut Api) -> Result<()> {
   let stale = Probe::open(api).await?;
   let other = Probe::open(api).await?;

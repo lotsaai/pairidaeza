@@ -1,5 +1,3 @@
-//! The journeys of `app/mobile.test.tsx`.
-
 use protocol::MessageBlock;
 use reqwest::Method;
 use serde_json::json;
@@ -72,9 +70,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// On the phone: creates a routine of "Pocket routines" (daily at 09:00, active), moves it to weekdays, pauses it and runs it now; its
-/// history reads again as the run is queued, replies and ends. The run's message opens in the chat, then the bot's details open
-/// again, read the routines and the routine's history, and the routine is deleted.
 async fn routines(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let mut opened = session.open_chat(api, "Pocket routines").await?;
@@ -102,8 +97,6 @@ async fn routines(api: &mut Api) -> Result<()> {
   delete_routine(api, &created.id).await
 }
 
-/// On the phone: opens "Overflow digest" of "Pocket crowd", which already has as many active routines as a bot may, and turns it on;
-/// the API refuses, in words the app shows.
 async fn routine_limit(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   session.open_chat(api, "Pocket crowd").await?;
@@ -114,7 +107,6 @@ async fn routine_limit(api: &mut Api) -> Result<()> {
   refused_routine_save(api, overflow, 422, |r| r.active = true).await
 }
 
-/// Sends a message, its reply arrives, then the chat is opened again from the list.
 async fn relay(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let mut opened = session.open_chat(api, "Pocket relay").await?;
@@ -123,14 +115,12 @@ async fn relay(api: &mut Api) -> Result<()> {
   session.open_chat(api, "Pocket relay").await.map(drop)
 }
 
-/// Answers the question's "Allow once".
 async fn approval(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let opened = session.open_chat(api, "Pocket approver").await?;
   answer(api, &opened, "Allow once").await
 }
 
-/// Answers the question on the page that offers `label` with that action (`answerAsk`).
 pub(super) async fn answer(api: &mut Api, opened: &Opened, label: &str) -> Result<()> {
   let (message, action) = opened
     .page
@@ -147,7 +137,6 @@ pub(super) async fn answer(api: &mut Api, opened: &Opened, label: &str) -> Resul
   api.write(Method::POST, &path, Some(&json!({ "actionId": action }))).await.map(drop)
 }
 
-/// Reacts to a seeded message, replies to it, then opens the chat again from the list.
 async fn actions(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let chat = session.chat("Pocket actions")?.id.clone();
@@ -158,8 +147,6 @@ async fn actions(api: &mut Api) -> Result<()> {
   session.open_chat_id(api, &chat).await.map(drop)
 }
 
-/// The same in a bot made on the phone: a message of its own to act on, sent once its introduction landed and acted on once its reply
-/// did.
 async fn fresh_actions(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let (bot, mut opened) = session.create_bot(api, "Pocket quoter").await?;
@@ -171,14 +158,12 @@ async fn fresh_actions(api: &mut Api) -> Result<()> {
   session.open_chat_id(api, &bot.id).await.map(drop)
 }
 
-/// A bot made on the phone is there in a fresh session.
 async fn bot_creation(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let (bot, _) = session.create_bot(api, "Pocket scout").await?;
   Session::open(api).await?.open_chat_id(api, &bot.id).await.map(drop)
 }
 
-/// Installs and removes Notion, then makes a bot from a template.
 async fn integrations(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   notion(&mut session, api, true).await?;

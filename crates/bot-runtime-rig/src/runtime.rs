@@ -1,7 +1,4 @@
-//! The bot runtime on Rig's agent, over the host it is given.
-
 use std::{
-  collections::VecDeque,
   fmt::{self, Debug, Formatter},
   sync::{Arc, Mutex},
 };
@@ -29,13 +26,10 @@ use crate::{
   wire::{Hosted, Shown},
 };
 
-/// How many workers a runtime runs.
 const WORKERS: usize = 4;
 
-/// How many thread signals wait for a slow follower before it is told it missed some.
 const SIGNALS: usize = 1024;
 
-/// The hidden prompt of a new bot's introduction: it greets its creator and asks what it is for.
 const INTRO_PROMPT: &str = "You were just created.\nCall ask_user right away, with no text before it. Its question greets them in a few \
 words and asks what they want you for, with two to four short, concrete task options grounded in what you know about them and \
 anything your profile already says — avoid vague slogans or stock lists. They can also type their own answer.\nIf your profile \
@@ -46,13 +40,9 @@ cannot start without it.";
 /// the model turn, for every provider Rig's registry reaches with a key, OpenAI-compatible endpoints at the address their connection
 /// names, and Ollama daemons.
 pub struct RigRuntime<H> {
-  /// The host whose data, settings and access checks the runtime works over.
   pub(crate) host: Arc<H>,
-  /// Wakes idle workers when a thread's log gained an event.
   pub(crate) wake: Arc<Notify>,
-  /// The threads whose logs gained an event, for this process's followers.
   pub(crate) signals: Sender<ThreadId>,
-  /// The earliest next slot of a routine this process knows of, which an idle worker wakes for when it comes before its poll.
   pub(crate) due: Arc<Mutex<Option<Timestamp>>>,
 }
 
@@ -133,7 +123,6 @@ impl<H: Host> Runtime for RigRuntime<H> {
   async fn send(&self, caller: &H::Caller, thread: &ThreadId, request: SendMessage) -> Result<Sent> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
-    // The reach check reads; the lock that orders the thread's writes comes before any of them.
     let reach = work.reach(caller, thread).await.hosted()?.ok_or(Error::NotFound)?;
     let thread = work.lock_thread(thread).await.hosted()?.ok_or(Error::NotFound)?;
     let stop = request.is_stop();
@@ -181,7 +170,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
     }
     let answered = Self::answer_question(&work, &reach, &thread.id, message, Answer::Action(request.action_id)).await?;
     Self::log(&work, &thread.id, None, &ThreadEvent::Message { message }).await?;
-    Self::resume_answered(&work, &thread.id, message, &reach.person).await?;
+    Self::resume_answered(&work, &thread, message, &reach.person).await?;
     work.commit().await.hosted()?;
     Ok(answered)
   }
@@ -199,8 +188,8 @@ impl<H: Host> Runtime for RigRuntime<H> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
     let reach = work.reach(caller, thread).await.hosted()?.ok_or(Error::NotFound)?;
-    work.lock_thread(thread).await.hosted()?.ok_or(Error::NotFound)?;
-    Self::cancel_thread(&work, thread).await?;
+    let locked = work.lock_thread(thread).await.hosted()?.ok_or(Error::NotFound)?;
+    Self::cancel_thread(&work, &locked).await?;
     work.clear(thread, &reach.person).await.hosted()?;
     Self::log(&work, thread, None, &ThreadEvent::Cleared).await?;
     work.commit().await.hosted()
@@ -275,20 +264,10 @@ impl<H: Host> Runtime for RigRuntime<H> {
     thread: &ThreadId,
     after: i64,
   ) -> Result<impl Stream<Item = Result<ChatEvent>> + Send + 'static + use<H>> {
-    // Subscribe before the first read, so an event committed in between is signalled.
-    let signals = self.signals.subscribe();
     let session = self.host.session().await.hosted()?;
     let reach = session.reach(caller, thread).await.hosted()?.ok_or(Error::NotFound)?;
     drop(session);
-    let following = Following {
-      runtime: self.clone(),
-      caller: caller.clone(),
-      person: reach.person,
-      thread: *thread,
-      cursor: after,
-      ready: VecDeque::new(),
-      signals,
-    };
+    let following = Following::new(self.clone(), caller.clone(), reach.person, *thread, after);
     Ok(stream::try_unfold(following, |mut following| async move {
       Ok(following.next().await?.map(|event| (event, following)))
     }))
@@ -305,13 +284,7 @@ impl<H: Host> Runtime for RigRuntime<H> {
     space: &SpaceId,
   ) -> Result<impl Stream<Item = Result<SpaceChange>> + Send + 'static + use<H>> {
     self.member(caller, space).await?;
-    let signals = self.signals.subscribe();
-    let watching = Watching {
-      runtime: self.clone(),
-      space: *space,
-      seen: self.seen(space).await?,
-      signals,
-    };
+    let watching = Watching::new(self.clone(), *space).await?;
     Ok(stream::try_unfold(watching, |mut watching| async move {
       let change = watching.next().await?;
       Ok(Some((change, watching)))
@@ -378,13 +351,12 @@ impl<H: Host> Runtime for RigRuntime<H> {
       return Ok(());
     };
     let person = work.reach_space(caller, space).await.hosted()?.ok_or(Error::NotFound)?;
-    // No introduction runs while the person needs a model, even for a bot with a model of its own.
     if work.needs_model(&person, space).await.hosted()? {
       return Ok(());
     }
     let thread = work.lock_thread(&ThreadId::from(bot.id)).await.hosted()?.ok_or(Error::NotFound)?;
     let intro = NewRun {
-      run: Run::new(RunId::from(Uuid::now_v7()), thread.id, bot.id),
+      run: Run::new(RunId::from(Uuid::now_v7()), &thread, bot.id),
       person: &person,
       trigger: RunTrigger::Created,
       source: None,
@@ -399,9 +371,8 @@ impl<H: Host> Runtime for RigRuntime<H> {
   }
 
   async fn end_bot(&self, work: &mut <H::Session as Session>::Work<'_>, bot: &BotId) -> Result<()> {
-    // Threads before the runs the deletion cascades to, the order every writer of a thread locks in.
-    work.lock_bot_threads(bot).await.hosted()?;
-    work.delete_groups_left_small(bot).await.hosted()
+    let locked = work.lock_bot_threads(bot).await.hosted()?;
+    work.delete_groups_left_small(&locked).await.hosted()
   }
 
   async fn work(&self) {

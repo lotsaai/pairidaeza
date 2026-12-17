@@ -3,7 +3,6 @@ import { AccountDecoder, type User } from "pairidaeza/native";
 import { sessionUser } from "../../lib/auth";
 import { answer } from "../../lib/requests";
 
-/** The name the person saved in Settings during this sign-in, with the signed-in user it belongs to. */
 const savedName = signal<{ owner: User; name: string } | null>(null);
 
 export const currentAccount = () => {
@@ -16,14 +15,12 @@ export const currentAccount = () => {
   };
 };
 
-/** Saves the name the person chose; the shell shows it once the server holds it. */
 export async function renameAccount(name: string): Promise<void> {
   const owner = sessionUser();
   const profile = AccountDecoder.profile(await answer("/api/v1/me/profile", "PUT", { name }));
   if (owner && sessionUser() === owner) savedName.set({ owner, name: profile.name });
 }
 
-/** The user's invite link: a friend who signs up with it gets a longer trial (placeholder URL). */
 export const referral = { url: "https://pairidaeza.example/sign-up?ref=ALEX42", trialWeeks: 2 };
 export const mobileAppUrls = {
   ios: "https://apps.apple.com/app/pairidaeza/id0000000000",

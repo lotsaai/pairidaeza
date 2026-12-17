@@ -12,10 +12,8 @@ import { ModelError } from "./ModelError";
 import { OrganizationFormField } from "./OrganizationFormField";
 import { allProviders, loadOrganizationModels, OPENAI_COMPATIBLE, organizationModels, saveOrganization } from "../state";
 
-/** The shortest key an organization model accepts. */
 const API_KEY_MIN_LENGTH = 8;
 
-/** Organization > Models: the models everyone in the organization may use, added and removed by its admins. */
 export function OrganizationModelsSettings(props: { organizationId: string; onBack: () => void }) {
   const organization = () => organizationModels(props.organizationId);
   const adding = signal(false);

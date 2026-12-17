@@ -1,5 +1,3 @@
-// Settings: one dialog on every width. Wide windows: the sections
-// down a sidebar beside the one shown. Narrow ones: the sections in a strip that scrolls sideways between Previous and Next buttons.
 import { effect, type JSX, Scroll, type ScrollRef, signal, Text, View, type ViewRef, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Modal } from "../../components/Modal";
@@ -10,51 +8,36 @@ import type { IconName } from "../../components/icons";
 
 import { createOverlay, wide } from "../shell";
 
-/** A page of settings a feature adds. */
 export interface SettingsSection {
   id: string;
-  /** Where it sits in the list: lower first. */
   order: number;
   label: string;
   icon: IconName;
-  /** The line under its title, where the name alone doesn't say what it is for. */
   description?: string;
-  /** More words the palette finds it by. */
   keywords?: string[];
-  /** Whether this deployment offers it now; it is hidden while it does not. Always offered without it. */
   available?: () => boolean;
-  /** The close button's name while it shows; "Close user settings" otherwise. */
   closeLabel?: string;
-  /** Takes the full width instead of the settings column. */
   fullWidth?: boolean;
-  /** Beside the close button in the dialog's header while the section shows. */
   headerAction?: () => JSX.Element;
-  /** A page under the section: its title in place of the section's, with Back to the section, which stays marked in the nav. */
   subpage?: () => { title: string; back: () => void } | null;
   page: () => JSX.Element;
 }
 
 export const settingsOverlay = createOverlay();
 
-/** The section asked for; General shows while it is not offered. */
 const requested = signal("general");
-/** A section's work that settings must not be left or switched during. */
 const busy = signal(false);
 
-/** Opens settings at section `id`, General by default. */
 export function openSettings(id = "general") {
   requested.set(id);
   settingsOverlay.open();
 }
 
-/** A section's page says whether its work is running: while it is, settings can't be closed or switched. */
 export const setSettingsBusy = (value: boolean) => busy.set(value);
 
-/** The sections offered now, in nav order. */
 export const offeredSections = (sections: readonly SettingsSection[]) =>
   sections.filter((section) => section.available?.() ?? true).sort((a, b) => a.order - b.order);
 
-/** The section shown for `id`: General while `id` is not offered. */
 export const sectionFor = (offered: readonly SettingsSection[], id: string) =>
   offered.find((section) => section.id === id) ?? offered.find((section) => section.id === "general");
 
@@ -65,7 +48,6 @@ const close = () => {
   if (!busy()) settingsOverlay.close();
 };
 
-/** The dialog's size: at most 936 × 760, a margin of 1rem around it, 2.5rem above and below from `sm`. */
 const dialogSize = () => {
   const { width, height } = windowSize();
   return { width: Math.min(936, width - 32), height: Math.min(760, height - (width >= 640 ? 80 : 32)) };
@@ -80,13 +62,11 @@ function Body(props: { section: SettingsSection }) {
   );
 }
 
-/** Settings over the window. `sections` are what the features add; the app's entry composes them once. */
 export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
   const offered = () => offeredSections(props.sections);
   const shown = () => sectionFor(offered(), requested());
   const closeLabel = () => shown()?.closeLabel ?? "Close user settings";
 
-  // The strip's scroll position, for its Previous and Next buttons.
   let strip: ScrollRef | undefined;
   const offset = signal(0);
   const viewport = signal(0);
@@ -96,7 +76,6 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
   const scrollSections = (direction: number) =>
     strip?.scrollTo({ x: Math.max(0, Math.min(content() - viewport(), offset() + viewport() * 0.75 * direction)), animated: true });
 
-  // The shown section's button scrolls into view when it changes or the window does.
   const buttons = new Map<string, ViewRef>();
   effect(() => {
     windowSize();
@@ -127,7 +106,6 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
     </Each>
   );
 
-  /** Narrow windows: the sections in a strip, the arrows kept in place (invisible) so showing them moves nothing. */
   const Strip = () => (
     <View class="flex-row items-center gap-1 border-b border-border px-3">
       <View class={previous() || next() ? "" : "invisible"}>
@@ -170,7 +148,6 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
     </View>
   );
 
-  /** Wide windows: the sections down the side. */
   const Sidebar = () => (
     <Scroll
       class="w-[216px] shrink-0 border-e border-border bg-sidebar"

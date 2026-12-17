@@ -4,7 +4,6 @@
 const TEXT_CONTRAST = 4.5;
 const WHITE = "#FFFFFF";
 
-/** The `#RRGGBB` of a bot's stored color: `#rgb` or `#rrggbb`, with an optional `::shape_N` suffix; anything else falls back to indigo. */
 export function avatarColor(value: string): string {
   const match = value.match(/^(#\p{AHex}{3}|#\p{AHex}{6})(?:::shape_\d+)?$/iu);
   if (!match) return "#6A6BF5";

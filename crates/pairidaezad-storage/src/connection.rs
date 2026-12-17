@@ -49,7 +49,6 @@ pub fn keyring_store(conninfo: &str) -> Result<KeyringRecords> {
   Ok(PostgresKeyringStore::new(config, tls))
 }
 
-/// The driver settings and TLS a connection string selects.
 pub(crate) fn parse(conninfo: &str) -> Result<(Config, MakeRustlsConnect)> {
   let mut config = parser::parse(conninfo)?;
   let tls = MakeRustlsConnect::new(config.tls()?);

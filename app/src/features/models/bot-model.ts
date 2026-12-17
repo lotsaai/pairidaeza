@@ -1,5 +1,3 @@
-// A bot's model as the chat pickers show and save it.
-// Without credit offerings on this server no catalog entry is deployment-managed, so only connected models are listed.
 import type {
   ModelConnection as Connection,
   ModelRoleModel as RoleModel,
@@ -16,9 +14,7 @@ import {
   withConnectionName,
 } from "./state";
 
-/** One row of a model picker. */
 export type ChatModelChoice = {
-  /** The one connection this row runs on, when its provider has several. */
   credentialId?: string;
   preserveModelOrder?: boolean;
   key: string;
@@ -28,17 +24,14 @@ export type ChatModelChoice = {
   providerLabel?: string;
   modelLabel?: string;
   title?: string;
-  /** Whether the model reads images; unknown for free-form ids. */
   images?: boolean | null;
 };
 type ConnectedModelChoice = ChatModelChoice & { provider: string; modelId: string };
 
-/** A model's picker key; with `credentialId`, the model on that one connection. */
 export function modelOptionKey(provider: string, modelId: string, credentialId?: string | null): string {
   return `${provider}${credentialId ? `@${credentialId}` : ""}::${modelId}`;
 }
 
-/** A picker key back as its model and connection. */
 export function parseModelOptionKey(key: string): { provider: string; modelId: string; credentialId?: string } | null {
   const separator = key.indexOf("::");
   if (separator <= 0) return null;
@@ -46,7 +39,6 @@ export function parseModelOptionKey(key: string): { provider: string; modelId: s
   return { provider, modelId: key.slice(separator + 2), ...(credentialId ? { credentialId } : {}) };
 }
 
-/** Display forms the DeepSeek API rejects, by their letters and digits. */
 const DEEPSEEK_DISPLAY_MODEL_IDS: Record<string, string> = { deepseekv41flash: "deepseek-flash", deepseekv4pro: "deepseek-v4-pro" };
 const modelToken = (value: string) =>
   value
@@ -54,7 +46,6 @@ const modelToken = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, "");
 
-/** The model id safe to submit: catalog ids pass through, a display label the catalog names resolves to its id, anything else stays. */
 export function resolveSelectableModelId(catalog: readonly RoleModel[], provider: string, modelId: string): string {
   const trimmed = modelId.trim();
   if (!trimmed) return "";
@@ -70,7 +61,6 @@ export function resolveSelectableModelId(catalog: readonly RoleModel[], provider
   return trimmed;
 }
 
-/** A typed model id as a choice. */
 const freeFormChoice = (credential: Connection, modelId: string): ConnectedModelChoice => ({
   key: modelOptionKey(credential.provider, modelId),
   provider: credential.provider,
@@ -80,7 +70,6 @@ const freeFormChoice = (credential: Connection, modelId: string): ConnectedModel
   modelLabel: modelId,
 });
 
-/** The catalog's models as choices. */
 function catalogChoices(providerModels: readonly RoleModel[]): ConnectedModelChoice[] {
   return providerModels.map((entry) => {
     const modelId = resolveSelectableModelId(providerModels, entry.provider, entry.id);
@@ -97,7 +86,6 @@ function catalogChoices(providerModels: readonly RoleModel[]): ConnectedModelCho
   });
 }
 
-/** Whether an OpenAI-compatible connection runs `modelId`: its default, a model it turns on, or any while it lists none. */
 function compatibleCredential(preferred: Connection, candidates: readonly Connection[], modelId: string): Connection | undefined {
   if (preferred.modelId === modelId || preferred.enabledModelIds?.includes(modelId)) return preferred;
   return (
@@ -105,7 +93,6 @@ function compatibleCredential(preferred: Connection, candidates: readonly Connec
   );
 }
 
-/** The connected credential that runs `modelId`: an enabled id or the connection default. */
 export function credentialForModel(
   credentials: readonly Connection[],
   provider: string | null | undefined,
@@ -119,7 +106,6 @@ export function credentialForModel(
   return selected && compatibleCredential(selected, candidates, modelId);
 }
 
-/** The connection a model row runs on, in the order runs choose it. */
 function connectionForModelChoice(
   credentials: readonly Connection[],
   choice: { provider: string; modelId: string; credentialId?: string | null },
@@ -131,11 +117,6 @@ function connectionForModelChoice(
   return compatibleCredential(selected, owners, choice.modelId) ?? selected;
 }
 
-/**
- * Models a connected provider can run: a provider's catalog models, a connection's own
- * free-form model, or the ids a connection turns on. With `byConnection`, a provider with several connections lists its models once per
- * connection, as a bot can pin one.
- */
 export function connectedModelChoices(
   credentials: readonly Connection[],
   catalog: readonly RoleModel[],
@@ -146,7 +127,6 @@ export function connectedModelChoices(
   for (const entry of catalog) modelsByProvider.set(entry.provider, [...(modelsByProvider.get(entry.provider) ?? []), entry]);
   const connectionCount = new Map<string, number>();
   for (const credential of credentials) connectionCount.set(credential.provider, (connectionCount.get(credential.provider) ?? 0) + 1);
-  // Several connections of one provider each list their models, so a pick names the connection.
   const ownRows = (credential: Connection) =>
     options.byConnection === true && credential.provider !== OPENAI_COMPATIBLE && (connectionCount.get(credential.provider) ?? 0) > 1;
   for (const credential of credentials) {
@@ -156,7 +136,6 @@ export function connectedModelChoices(
     );
     const raw = credential.modelId?.trim() ?? "";
     const resolved = raw ? resolveSelectableModelId(allProviderModels, credential.provider, raw) : "";
-    // A catalog model another connection serves is not this connection's own free-form model.
     const resolvedInCatalog = allProviderModels.some(
       (entry) => resolveSelectableModelId(allProviderModels, entry.provider, entry.id) === resolved,
     );
@@ -195,8 +174,6 @@ export function connectedModelChoices(
     });
 }
 
-/** A chat's model picker: the model in use when no connection offers it any more (named by `missing`, else its id), then every connected
- * model. */
 export function chatModelChoices(
   connected: readonly ChatModelChoice[],
   selectedKey: string,
@@ -215,14 +192,12 @@ export function chatModelChoices(
   return choices.concat(connected);
 }
 
-/** What a model search matches: label, model id, provider id, and the provider's name for a model that names its provider. */
 export const modelChoiceSearchText = (choice: ChatModelChoice) =>
   [choice.label, choice.modelId, choice.provider, choice.provider ? choice.providerLabel : undefined].filter(
     (part): part is string => part !== undefined,
   );
 
 const MODEL_VERSION = /\d+(?:[.-]\d{1,2}(?![\da-z]))*/iu;
-/** Newer models first. */
 function newestFirst<T>(models: readonly T[], id: (model: T) => string): T[] {
   const version = (model: T) => {
     const match = MODEL_VERSION.exec(id(model));
@@ -231,12 +206,9 @@ function newestFirst<T>(models: readonly T[], id: (model: T) => string): T[] {
   return [...models].sort((left, right) => compareNumbers(version(right), version(left)));
 }
 
-/** Choices in sections by the connection that runs them, each section's models newest first;
- * a choice with no connection named leads, unheaded. */
 export function groupModelChoices(choices: readonly ChatModelChoice[]) {
   const sections: { key: string; heading?: string; data: ChatModelChoice[] }[] = [];
   for (const choice of choices) {
-    // The catalog has no vendor field. Its display convention is "Vendor: Model".
     const vendor = choice.modelLabel?.match(/^([^:]+): (.+)$/u);
     const heading = choice.providerLabel
       ? vendor?.[1]
@@ -268,10 +240,8 @@ type ModelRelease = { family: string; version: number[]; tagged: boolean; date: 
 const RELEASE_TAGS: Record<string, true> = { latest: true, preview: true, exp: true };
 const isYear = (part: number) => part >= 1990 && part <= 2099;
 
-/** A model id as its vendor path, words, sizes, a version, a date and a local tag. */
 function modelRelease(choice: ChatModelChoice): ModelRelease {
   const id = (choice.modelId ?? "").toLowerCase();
-  // A vendor path (`anthropic/`) and a local tag (`:8b-instruct-q4_0`) name different models rather than releases.
   const vendor = id.slice(0, id.lastIndexOf("/") + 1);
   const [name = "", tag] = id.slice(vendor.length).split(/:(.*)/su);
   const words: string[] = [];
@@ -299,7 +269,6 @@ function modelRelease(choice: ChatModelChoice): ModelRelease {
     family: `${choice.provider ?? ""}:${choice.providerLabel ?? ""}:${vendor}${words.join("-")}:${tag ?? ""}`,
     version,
     tagged,
-    // A year leads, so `12-2023` sorts before `08-2024`.
     date: [...date.filter(isYear), ...date.filter((part) => !isYear(part))],
   };
 }
@@ -312,14 +281,12 @@ function compareNumbers(left: readonly number[], right: readonly number[]): numb
   return 0;
 }
 
-/** Higher versions first; within one version a stable id beats a preview, and an undated id beats snapshots. */
 const compareReleases = (left: ModelRelease, right: ModelRelease) =>
   compareNumbers(left.version, right.version) ||
   Number(right.tagged) - Number(left.tagged) ||
   Number(!left.date.length) - Number(!right.date.length) ||
   compareNumbers(left.date, right.date);
 
-/** A section's newest model of each family and the older ones behind it; the selected model stays in view. */
 function latestModelChoices(choices: readonly ChatModelChoice[], selectedKey: string) {
   const releases = new Map(choices.map((choice) => [choice, choice.preserveModelOrder || !choice.modelId ? null : modelRelease(choice)]));
   const newest = new Map<string, { choice: ChatModelChoice; release: ModelRelease }>();
@@ -335,7 +302,6 @@ function latestModelChoices(choices: readonly ChatModelChoice[], selectedKey: st
   return { latest, older };
 }
 
-/** Sections with each model's older versions held back unless the section's key is in `expanded`; `collapsed` says it has more to show. */
 export function collapseOlderModels(
   sections: readonly { key: string; heading?: string; data: ChatModelChoice[] }[],
   selectedKey: string,
@@ -348,17 +314,11 @@ export function collapseOlderModels(
   });
 }
 
-/** The picker key of a bot's own model, with the connection it was pinned to; "" when it has none. */
 export const botModelKey = (model: { provider: string; id: string; credentialId?: string | null } | null | undefined) =>
   model ? modelOptionKey(model.provider, model.id, model.credentialId) : "";
 
-/** A catalog label without its "Vendor: " prefix, as the model lists title their rows. */
 const shortModelName = (label: string | undefined) => label?.match(/^[^:]+: (.+)$/u)?.[1] ?? label;
 
-/**
- * The row a saved model shows as: where a provider lists a row per connection, a model saved without one, or on a connection this
- * person does not have, shows on the connection that would run it.
- */
 function connectionRowKey(
   connected: readonly ConnectedModelChoice[],
   credentials: readonly Connection[],
@@ -375,11 +335,6 @@ function connectionRowKey(
   return connected.find((choice) => choice.provider === provider && choice.modelId === modelId)?.key ?? plain;
 }
 
-/**
- * A bot's model as its pickers show it: the models it can switch to, its own model as the catalog names it
- * today (`modelKey` is "" while it follows the space default), the model in effect (`shownKey`), the short name a compact picker shows,
- * and the thinking levels it offers.
- */
 export function botModelState(args: {
   credentials: readonly Connection[];
   catalog: readonly RoleModel[];
@@ -396,7 +351,6 @@ export function botModelState(args: {
         credentialId: stored.credentialId ?? null,
       }
     : null;
-  // What the bot saved, which a pick is compared with, so choosing the row it shows on saves.
   const selectedModelKey = selectedModel ? modelOptionKey(selectedModel.provider, selectedModel.modelId, selectedModel.credentialId) : "";
   const selectedRowKey = selectedModel
     ? connectionRowKey(connected, credentials, selectedModel.provider, selectedModel.modelId, stored?.credentialId)
@@ -415,16 +369,13 @@ export function botModelState(args: {
           me.defaultCredentialId,
         )
       : "";
-  // The model in effect: the bot's, or the space default's while it follows it.
   const shownKey = selectedRowKey || defaultModelKey;
-  // The space default's model is always listed, so a pinned bot can go back to following it.
   const choices = chatModelChoices(connected, defaultModelKey, {
     ...(defaultEntry ? { label: shortModelName(defaultEntry.label) } : {}),
     ...(defaultEntry?.images === undefined ? {} : { images: defaultEntry.images }),
   });
   if (!choices.some((choice) => choice.key === shownKey)) choices.unshift(...chatModelChoices([], shownKey));
   const shown = choices.find((choice) => choice.key === shownKey);
-  // Its maker's mark, and its own name without its connection or the product word the mark stands for.
   const selectedMark = modelMark(shown ?? { provider: me?.defaultProvider, modelId: me?.defaultModel, modelLabel: defaultEntry?.label });
   const fullName =
     shortModelName(shown?.modelLabel ?? shown?.label) ??
@@ -442,7 +393,6 @@ export function botModelState(args: {
   const credential = pinned ? credentials.find((item) => item.id === pinned) : credentialForModel(credentials, provider, modelId);
   const onLevels = modelId ? modelThinkingLevels(credential, entry?.thinkingLevels, modelId) : [];
   const defaultThinkingLevel = modelId ? modelDefaultThinking(credential, modelId, onLevels) : "medium";
-  // Off is listed only when it is the model's default, so the level in use can always be picked.
   const thinkingLevels: ThinkingLevel[] = onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
 
   const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
@@ -455,25 +405,20 @@ export function botModelState(args: {
     selectedModel,
     shownKey,
     choices,
-    /** The model key to save for a pick: "" for the space default's, so the bot keeps following it; undefined for no change (re-picking
-     * an explicit pin, or the model already saved). */
     pickedModelKey: (key: string): string | undefined => {
       if (key === pinnedRowKey) return undefined;
       const saved = savedModelKey(key);
       return saved !== selectedModelKey ? saved : undefined;
     },
-    /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
     selectedName,
     selectedMark,
     thinkingLevels,
     defaultThinkingLevel,
-    /** The level to save for a pick: none for the model's default, so the bot keeps following it. */
     savedThinkingLevel: (level: ThinkingLevel): ThinkingLevel | null => (level === defaultThinkingLevel ? null : level),
   };
 }
 
-/** A picked key as the bot's model: none for "" (the space default). */
 export function botModelOf(key: string): { provider: string; id: string; credentialId?: string } | null {
   const model = key ? parseModelOptionKey(key) : null;
   return model

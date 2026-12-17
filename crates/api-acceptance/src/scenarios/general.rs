@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/preferences/general.test.tsx`: Settings > General against the account routes.
-
 use protocol::{ApiKey, McpClient, Preferences, Profile};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -34,13 +32,10 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The name the account test gives the test user, and gives back.
 const CHOSEN_NAME: &str = "Settings Name Tester";
 
-/// The key the API key test makes and deletes.
 const KEY_NAME: &str = "General key journey";
 
-/// Opening Settings at General reads the lists its groups show, in the order the page draws them.
 pub(super) async fn open_general(api: &mut Api) -> Result<Vec<ApiKey>> {
   Session::open(api).await?;
   api.get::<Vec<String>>("/api/v1/me/trusted-sites").await?;
@@ -49,7 +44,6 @@ pub(super) async fn open_general(api: &mut Api) -> Result<Vec<ApiKey>> {
   Ok(keys)
 }
 
-/// Edit, a new name, Save; then the name it had, so other tests see the test user as before.
 async fn account_name(api: &mut Api) -> Result<()> {
   open_general(api).await?;
   let before: Profile = api.get("/api/v1/me/profile").await?;
@@ -66,8 +60,6 @@ async fn account_name(api: &mut Api) -> Result<()> {
     .map(drop)
 }
 
-/// Language (Deutsch), Load web images automatically and Stream replies are changed, then each is set back as the test does it,
-/// one save per control.
 async fn preferences(api: &mut Api) -> Result<()> {
   open_general(api).await?;
   let before: Preferences = api.get("/api/v1/me/preferences").await?;
@@ -84,7 +76,6 @@ async fn preferences(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Create key with a name, then Delete it from its row's confirmation.
 async fn api_key(api: &mut Api) -> Result<()> {
   open_general(api).await?;
   api
@@ -100,7 +91,6 @@ async fn api_key(api: &mut Api) -> Result<()> {
   api.get::<Vec<ApiKey>>("/api/v1/me/api-keys").await.map(drop)
 }
 
-/// Export asks for a one-time token; the browser downloads the archive with it, outside the app's requests.
 async fn export(api: &mut Api) -> Result<()> {
   open_general(api).await?;
   api.write::<Value>(Method::POST, "/api/v1/me/export-token", None).await.map(drop)

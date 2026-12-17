@@ -1,5 +1,3 @@
-//! UI state the app keeps in its storage across launches, decoded from what was saved.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

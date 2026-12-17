@@ -16,7 +16,6 @@ import {
   type VaultImportRow,
 } from "../vaultImport";
 
-/** The review of a CSV export read on this device, then what the import saved. */
 export function VaultImportPage(props: {
   csv: VaultCsv;
   saved: readonly VaultItem[];

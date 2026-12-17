@@ -1,4 +1,3 @@
-// The review of a CSV export read on this device: the file is parsed and planned here, never uploaded.
 import type { VaultImportReason, VaultImportResult, VaultImportSkipped } from "pairidaeza/native";
 import { loginSecret, originProblem, VAULT_ITEM_LIMIT, type VaultItem } from "./vaultModel";
 
@@ -295,7 +294,6 @@ export function vaultImportCounts(
   return counts.filter(([, count], index) => index === 0 || count > 0);
 }
 
-/** Sends `rows` a batch at a time and answers as one request for all of them would. */
 export async function sendVaultImport(
   rows: readonly VaultImportRow[],
   send: (rows: VaultImportRow[]) => Promise<VaultImportResult>,
@@ -316,8 +314,6 @@ export async function sendVaultImport(
   }
   return merged;
 }
-
-// --- Copy ---
 
 export const vaultImportLabels: Record<VaultImportCount, string> = {
   added: "Added",

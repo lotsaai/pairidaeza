@@ -206,7 +206,6 @@ function Body(props: { plugin: Plugin }) {
       assigning.set(null);
     }
   };
-  // The bot of the chat on screen, when it is a bot's own chat.
   const botId = () => {
     const main = mainRoute();
     return main?.name === "chat" ? botById(main.id)?.id : undefined;

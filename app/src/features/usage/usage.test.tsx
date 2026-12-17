@@ -5,8 +5,6 @@ import { open } from "../../../testing/test-app";
 const usageRead = (range: string) => (request: { method: string; url: string }) =>
   request.method === "GET" && request.url.endsWith(`/api/v1/me/usage?range=${range}`);
 
-// The test user's usage depends on the runs earlier tests made, so the journey checks what the page reads and shows, not its numbers
-// (crates/api-acceptance/src/scenarios/usage.rs).
 test("usage reads the server's breakdown for thirty days, then for the date range picked", async () => {
   const app = await open("../../../App.tsx", { width: 1280, height: 800, recording: settingsRecording });
   await app.press("role:button[Account]");

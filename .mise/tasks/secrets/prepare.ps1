@@ -25,7 +25,6 @@ if ($LASTEXITCODE -ne 0) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# The transit key provider's key.
 if (-not $mounts.PSObject.Properties['transit/']) {
   bao secrets enable transit
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

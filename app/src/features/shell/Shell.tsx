@@ -1,5 +1,3 @@
-// The shell: the Workspace row on wide windows, a navigation stack on phones; both render one navigation record (nav.ts)
-// through the routes features define.
 import { type JSX, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { type Bootstrap, Workspace } from "pairidaeza/native";
@@ -23,13 +21,11 @@ import {
   wide,
 } from "./nav";
 
-/** A route as wide windows show it: in the main column or the panel. */
 function WideView(props: { route: Route }) {
   const def = defOf(props.route);
   return def?.wide?.(props.route) ?? def?.page(props.route);
 }
 
-/** One slot of the wide row: rebuilt when its route changes, so each route starts fresh. */
 function Slot(props: { route: Route | null }) {
   return (
     <Each of={props.route ? [props.route] : []} key={(route) => JSON.stringify(route)}>
@@ -38,7 +34,6 @@ function Slot(props: { route: Route | null }) {
   );
 }
 
-/** The signed-in window. `layers` are the dialogs and overlays the features draw above it, bottom first. */
 export function Shell(props: { bootstrap: Bootstrap; layers: readonly (() => JSX.Element)[] }) {
   useOrganizations(props.bootstrap);
   useSpaces(props.bootstrap);

@@ -24,13 +24,11 @@ import {
 } from "../state";
 
 const panelAt = (at: string) => (connectionAt() === at ? <PanelFrame /> : null);
-// The model members' bots follow in this space: the main choice, else what runs for them.
 const mainKey = () => {
   const choice = mainChoice();
   return `${currentSpaceId()}:${choice ? choiceKey(choice) : `${modelSetup()?.defaultProvider ?? ""}:${modelSetup()?.defaultModel ?? ""}`}`;
 };
 
-/** The lists; `space` edits that space's own roles. */
 export function ModelsLists(props: { space?: boolean } = {}) {
   const first = () => isFirstConnection(props.space);
   return (
@@ -46,11 +44,9 @@ export function ModelsLists(props: { space?: boolean } = {}) {
         onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
         panel={panelAt("main")}
         thinking
-        // Waits for what runs for the person, so its first key is what was already saved.
         headerAction={modelSetup() && !needsModel() ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
         primaryMenuItems={showComputer() ? undefined : <MenuRow label="Computer-use model…" onSelect={() => computerOpened.set(true)} />}
       />
-      {/* The approval model only judges actions in Auto. */}
       <If when={!first() && approvalMode() === "auto"}>
         <ModelRoleSettings
           modelRole="approval"
@@ -73,7 +69,6 @@ export function ModelsLists(props: { space?: boolean } = {}) {
           panel={panelAt("computer")}
         />
       </If>
-      {/* No space has media models of its own here; Providers are the account's. */}
       <If when={!first() && !props.space}>
         <MediaModelSettings />
       </If>

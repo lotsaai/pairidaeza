@@ -1,6 +1,3 @@
-//! Model choices as the engine checks them against the runtime's catalog and the person's connections before saving them, and the views that say which models each role may run and
-//! whether the main model reads images.
-
 use std::{
   collections::HashMap,
   hash::{DefaultHasher, Hash, Hasher},
@@ -24,19 +21,14 @@ use crate::{
   ids::Named,
 };
 
-/// How long a connection's listing of its provider's models is kept, and a failed or untrusted one.
 const LISTING_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const FAILED_LISTING_TTL: Duration = Duration::from_secs(10 * 60);
 
-/// Each connection's listing of its provider's models, by the connection and what reaches the provider (its address and key, hashed), so role lists and checks ask the provider at most once per
-/// [`LISTING_TTL`]; `None` is a listing that failed or was not trusted.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ModelListings(Arc<Mutex<HashMap<(Uuid, u64), Listing>>>);
 
-/// When a connection's listing was read, and what it listed (`None`: failed or not trusted).
 type Listing = (Instant, Option<Vec<ListedModel>>);
 
-/// Whether `id` names a chat model, not one of the tools and media endpoints a models list mixes in.
 fn is_chat_model_id(id: &str) -> bool {
   const PARTS: [&str; 19] = [
     "embed",
@@ -67,8 +59,6 @@ fn is_chat_model_id(id: &str) -> bool {
     && !lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| WORDS.contains(&word))
 }
 
-/// Whether a provider's listing can be believed: it lists something, and
-/// at least a quarter of the catalog's models of the provider.
 fn trusted(catalog: &[ListedModel], listed: &[ListedModel]) -> bool {
   !listed.is_empty()
     && catalog
@@ -78,8 +68,6 @@ fn trusted(catalog: &[ListedModel], listed: &[ListedModel]) -> bool {
       >= catalog.len().div_ceil(4)
 }
 
-/// The thinking levels an OpenAI-compatible model that reasons takes. An Anthropic Messages endpoint takes neither `xhigh` nor
-/// `max`.
 const REASONING_LEVELS: [ThinkingLevel; 7] = [
   ThinkingLevel::Off,
   ThinkingLevel::Minimal,
@@ -91,8 +79,6 @@ const REASONING_LEVELS: [ThinkingLevel; 7] = [
 ];
 
 impl<R: Runtime<Host = PostgresHost>> Engine<R> {
-  /// Whether `connection` runs `model_id`: an OpenAI-compatible connection the models it turns
-  /// on; any other the catalog's models of its provider, and the models it saved or turned on itself.
   fn runs_model(&self, connection: &Connection, model_id: &str) -> bool {
     if connection.provider == OPENAI_COMPATIBLE {
       return connection.settings.runs(model_id);
@@ -102,8 +88,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       || connection.settings.enabled_model_ids.iter().flatten().any(|id| id == model_id)
   }
 
-  /// The chat models the provider of `connection` lists for its key, kept in [`ModelListings`]; `None` for an OpenAI-compatible connection, one without a key, a provider that does not answer, or
-  /// a listing that is not trusted.
   async fn live_models(&self, caller: &Identity, connection: &Connection) -> Option<Vec<ListedModel>> {
     let id = connection.id.filter(|_| connection.provider != OPENAI_COMPATIBLE)?;
     let access = self.credentials.access(caller, &id.to_string()).await.ok()?;
@@ -129,8 +113,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     listed
   }
 
-  /// Whether the provider of `connection` lists `model_id` for its key:
-  /// a model the catalog does not know that the account serves.
   async fn lists_model(&self, caller: &Identity, connection: &Connection, model_id: &str) -> bool {
     self
       .live_models(caller, connection)
@@ -138,8 +120,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
       .is_some_and(|models| models.iter().any(|model| model.id == model_id))
   }
 
-  /// Whether `model_id` of `provider` reads images: as the catalog knows it, else as the
-  /// connection that runs it marks it.
   fn sees_images(&self, provider: &str, model_id: &str, connection: Option<&Connection>) -> bool {
     match self.runtime.model_facts(provider, model_id) {
       Some(facts) => facts.images,
@@ -147,9 +127,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     }
   }
 
-  /// The thinking levels `model_id` of `provider` takes: the catalog's, or none to check
-  /// when it does not say; for an OpenAI-compatible model, its connection's when it turns the model on and marks it as reasoning,
-  /// else only `off`.
   fn thinking_levels(&self, provider: &str, model_id: &str, connection: Option<&Connection>) -> Option<Vec<ThinkingLevel>> {
     if provider != OPENAI_COMPATIBLE {
       return self.runtime.model_facts(provider, model_id)?.thinking_levels;
@@ -168,7 +145,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     })
   }
 
-  /// Refuses `level` when the model takes other levels.
   fn check_thinking(&self, provider: &str, model_id: &str, connection: Option<&Connection>, level: ThinkingLevel) -> Result<()> {
     match self.thinking_levels(provider, model_id, connection) {
       Some(allowed) if !allowed.contains(&level) => Err(Error::ThinkingLevel { allowed }),
@@ -176,10 +152,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     }
   }
 
-  /// Refuses a role choice that cannot run as chosen: its provider must
-  /// have a connection of the person's that serves it, unless it is the deployment's default model outside computer use; a named
-  /// connection must run it; computer use needs a model that reads images; its thinking level must be one the model takes; and a
-  /// model the catalog does not know must be one its connection saved or turned on.
   async fn check_role_choice(
     &self,
     caller: &Identity,
@@ -221,7 +193,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(())
   }
 
-  /// Refuses a change to one role's models that names a choice that cannot run as chosen.
   async fn check_role_patch(&self, caller: &Identity, role: ModelRole, patch: &ModelRolePatch) -> Result<()> {
     let choices: Vec<&ModelChoicePatch> = patch.primary.iter().flatten().chain(patch.backups.iter().flatten()).collect();
     if choices.is_empty() {
@@ -260,8 +231,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.credentials.save_space_role(caller, space_id, role, patch).await
   }
 
-  /// Whether the main model `choice` reads images on the connection runs use; the deployment's default runs on no connection of the
-  /// person's.
   async fn main_sees_images(&self, client: &impl GenericClient, user_id: Uuid, choice: &ModelChoice, own: bool) -> Result<bool> {
     let connection = if own {
       let serving = Serving::exactly(choice.credential_id.as_deref())?;
@@ -321,6 +290,16 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     })
   }
 
+  /// The provider's own list, kept for [`LISTING_TTL`], for the first of `connections` with an id whose provider answers for it.
+  async fn live_listing(&self, caller: &Identity, connections: &[Connection]) -> Option<(Uuid, Vec<ListedModel>)> {
+    for connection in connections {
+      if let (Some(id), Some(models)) = (connection.id, self.live_models(caller, connection).await) {
+        return Some((id, models));
+      }
+    }
+    None
+  }
+
   /// The models the caller may choose for `role`: of each provider they connected, the models it lists for
   /// one of their keys now, else the catalog's, and the ones a connection saved or
   /// turned on (an OpenAI-compatible connection's only those), each with the connections that run it when only some of the provider's
@@ -341,15 +320,7 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     let mut models = Vec::new();
     for provider in providers {
       let connections = self.credentials.provider_connections(client, user_id, &provider).await?;
-      // The provider's own list for the first of the caller's keys it answers and is trusted for, kept for six hours; else the
-      // catalog's.
-      let mut live: Option<(Uuid, Vec<ListedModel>)> = None;
-      for connection in &connections {
-        if let (Some(id), Some(models)) = (connection.id, self.live_models(caller, connection).await) {
-          live = Some((id, models));
-          break;
-        }
-      }
+      let live = self.live_listing(caller, &connections).await;
       let lister = live.as_ref().map(|(id, _)| *id);
       let live_ids: Vec<String> = live
         .iter()
@@ -374,7 +345,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
         .map(|model| (model.id, model.name, model.facts))
         .chain(extra.into_iter().map(|id| (id.clone(), id, None)));
       for (id, label, facts) in entries {
-        // The connection whose key listed a model runs it, though the catalog does not know it.
         let serving: Vec<&Connection> = connections
           .iter()
           .filter(|connection| self.runs_model(connection, &id) || (live_ids.contains(&id) && connection.id == lister))
@@ -403,9 +373,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(models)
   }
 
-  /// Refuses a bot's model change that cannot run as chosen: a new model
-  /// needs a connection of the person's that serves it and runs it; a thinking level must be one the bot's model takes, or the
-  /// person's main model in the space when the bot runs none of its own.
   async fn check_bot_model(&self, caller: &Identity, space_id: Uuid, current: Option<&ModelSelection>, next: &BotDefinition) -> Result<()> {
     let changing = next.model.as_ref() != current;
     let checks_model = changing && next.model.is_some();
@@ -473,8 +440,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.bots.save(caller, id, request).await
   }
 
-  /// Refuses a routine's model the caller cannot run: its provider needs a connection of theirs that
-  /// serves and runs it.
   pub(crate) async fn check_routine_model(&self, caller: &Identity, model: &ModelPin) -> Result<()> {
     let session = self.host.session().await?;
     let client = session.client();

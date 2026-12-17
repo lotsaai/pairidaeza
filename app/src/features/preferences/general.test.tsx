@@ -25,7 +25,6 @@ test("the account name saves through the server and the row shows it", async () 
   await app.press("role:button[Save]");
   await app.waitFor("text:Settings Name Tester");
   expect(app.shows("label:Name")).toBe(false);
-  // Gives the shared test user their name back.
   await app.press("role:button[Edit]");
   await app.clear("label:Name");
   await app.type("label:Name", original);
@@ -55,7 +54,6 @@ test("the language and chat switches save, one save per control", async () => {
   await app.waitUntil(() => checked(app, "Load web images automatically") === !images);
   const streaming = checked(app, "Stream replies");
   await app.press("label:Stream replies");
-  // Stream replies waits for the server before it shows the change.
   await app.waitUntil(() => checked(app, "Stream replies") === !streaming);
   await app.press("label:Language");
   await app.press("text:English");
@@ -64,10 +62,8 @@ test("the language and chat switches save, one save per control", async () => {
   await app.waitUntil(() => checked(app, "Load web images automatically") === images);
   await app.press("label:Stream replies");
   await app.waitUntil(() => checked(app, "Stream replies") === streaming);
-  // The 21 app languages are offered, each named in itself.
   await app.press("label:Language");
   for (const language of ["العربية", "Bahasa Indonesia", "Italiano"]) await app.waitFor(`text:${language}`);
-  // The menu draws the rows in view; the last ones show once it scrolls to its end.
   await app.scroll("text:Italiano", 2_000);
   for (const language of ["Українська", "Tiếng Việt"]) await app.waitFor(`text:${language}`);
 });
@@ -77,7 +73,6 @@ test("a new API key shows once with Copy, lists by its start, and Delete asks fi
   await openGeneral(app);
   await app.press("role:button[Create key]");
   await app.type("label:Key name", "General key journey");
-  // The sidebar's Create shares the button's name; the field's return key creates the key as its button does.
   await app.submit("label:Key name");
   await app.waitFor("id:api-key-created");
   await app.waitFor("text:Copy it now. It won't be shown again.");
@@ -95,7 +90,6 @@ test("MCP clients show only once one acts for the person", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: exportData });
   await openGeneral(app);
   await app.waitFor("text:API keys");
-  // The test user connected no MCP client, so the group is hidden.
   expect(app.shows("text:MCP clients")).toBe(false);
 });
 

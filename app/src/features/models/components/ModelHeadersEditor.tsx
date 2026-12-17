@@ -5,7 +5,6 @@ import { TextButton } from "../../../components/TextButton";
 
 export type HeaderRow = { name: string; value: string };
 
-/** The custom headers an OpenAI-compatible request carries. */
 export function ModelHeadersEditor(props: {
   rows: HeaderRow[] | null;
   savedNames?: string[];

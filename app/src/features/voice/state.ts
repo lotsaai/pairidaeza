@@ -10,7 +10,6 @@ import {
   type VoiceStatus,
 } from "pairidaeza/native";
 
-/** The account's voice, or a space's own for the caller while `voiceSpace` names it. Disconnecting is the account's: a space has no disconnect route. */
 export const voiceSpace = signal<string | null>(null);
 const ME = "/api/v1/me/voice";
 const base = () => {
@@ -28,7 +27,6 @@ export const readStatus = async (abort?: AbortSignal): Promise<VoiceStatus> =>
 export const readVoices = async (id: string): Promise<VoiceInfo[]> => VoiceDecoder.voices(await answer(`${provider(id)}/voices`));
 export const readModels = async (id: string): Promise<VoiceModelInfo[]> => VoiceDecoder.models(await answer(`${provider(id)}/models`));
 
-/** What a connect sends: the key or model connection, and the self-hosted server's fields. */
 export type ConnectRequest = {
   apiKey: string;
   modelCredentialId?: string;
@@ -52,7 +50,6 @@ export const setVoice = async (voiceId: string, providerId?: string): Promise<Vo
 export const setSpeechModel = async (id: string, speechModel: string): Promise<VoiceCredential> =>
   VoiceDecoder.credential(await answer(`${provider(id)}/speech-model`, "PUT", { speechModel }));
 
-/** Speaks `text` with the voice: the audio, and the voice the server spoke with when it used another. */
 export async function speak(text: string): Promise<{ audio: Uint8Array; servedVoice: string | null }> {
   let response: Response;
   try {

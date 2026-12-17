@@ -1,5 +1,3 @@
-//! The workspace load: the signed-in user and every namespace's document, decoded in one piece.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

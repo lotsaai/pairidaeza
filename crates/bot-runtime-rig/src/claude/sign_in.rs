@@ -1,6 +1,3 @@
-//! The Claude sign-in (OMP `rules/auth/anthropic.kdl`): claude.ai's page, the code exchange at api.anthropic.com, the refresh at
-//! platform.claude.com as Claude Code's axios sends it, and the one refusal that ends a grant.
-
 use bot_runtime::PendingSignIn;
 use http::{
   Method, Request, StatusCode,
@@ -20,13 +17,10 @@ use crate::{
   sign_in::{Authorize, Change, post},
 };
 
-/// Claude Code's public OAuth client.
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 
-/// The redirect address claude.ai sends the browser to; the person pastes it, or the code the page shows, back.
 const REDIRECT_URI: &str = "http://localhost:54545/callback";
 
-/// claude.ai's sign-in page, with the login scopes; `code=true` makes the page show the code to paste.
 pub(crate) const AUTHORIZE: Authorize = Authorize {
   url: "https://claude.ai/oauth/authorize",
   client_id: CLIENT_ID,
@@ -42,37 +36,25 @@ pub(crate) const AUTHORIZE: Authorize = Authorize {
   extra: &[("code", "true")],
 };
 
-/// Where a code is exchanged.
 const EXCHANGE_URL: &str = "https://api.anthropic.com/v1/oauth/token";
 
-/// Where a sign-in is refreshed: Claude Code renews every login at this one address.
 const REFRESH_URL: &str = "https://platform.claude.com/v1/oauth/token";
 
-/// Claude Code's refresh scopes; `org:create_api_key` is login-only.
 const REFRESH_SCOPE: &str = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins";
 
-/// The `Accept` axios sends, as Claude Code's refresh does.
 const REFRESH_ACCEPT: &str = "application/json, text/plain, */*";
 
-/// The `User-Agent` of the axios Claude Code 2.1.336 bundles.
 const REFRESH_USER_AGENT: &str = "axios/1.15.2";
 
-/// How long before its expiry an access token is renewed, in seconds, as Claude Code renews it.
 const WINDOW: i64 = 5 * 60;
 
-/// What Rig is told when a sign-in can no longer be renewed.
 const ENDED: &str = "the Claude sign-in ended; sign in again";
 
-/// A Claude sign-in as it is kept, sealed in the person's connection. The organization is fixed at sign-in; a refresh never
-/// changes it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct Record {
-  /// The access token.
   access: String,
-  /// The refresh token, when the provider gave one.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   refresh: Option<String>,
-  /// When the access token expires, in Unix seconds.
   expires_at: i64,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   account_id: Option<String>,
@@ -86,7 +68,6 @@ struct Record {
   scope: Option<String>,
 }
 
-/// The token endpoint's answer.
 #[derive(Debug, Deserialize)]
 struct Tokens {
   access_token: String,
@@ -110,7 +91,6 @@ struct Organization {
 }
 
 impl Record {
-  /// The sign-in `tokens` answered at `now`.
   fn signed_in(tokens: Tokens, now: i64) -> Self {
     let (account_id, email) = tokens.account.map_or((None, None), |account| (account.uuid, account.email_address));
     let (organization_id, organization_name) = tokens
@@ -128,8 +108,6 @@ impl Record {
     }
   }
 
-  /// This sign-in renewed by `tokens` at `now`: a refresh token the answer leaves out keeps the previous one, and the account and
-  /// email it leaves out stay; the organization and scopes are the sign-in's.
   fn refreshed(self, tokens: Tokens, now: i64) -> Self {
     let (account_id, email) = tokens.account.map_or((None, None), |account| (account.uuid, account.email_address));
     Self {
@@ -142,7 +120,6 @@ impl Record {
     }
   }
 
-  /// The credential a request is sent with.
   fn context(&self) -> AuthContext {
     AuthContext {
       api_key: self.access.clone().into(),
@@ -152,7 +129,6 @@ impl Record {
   }
 }
 
-/// The code exchange's body, in OMP's order (`registry/engine/oauth-code.ts:226-239`).
 #[derive(Serialize)]
 struct Exchange<'a> {
   grant_type: &'static str,
@@ -163,7 +139,6 @@ struct Exchange<'a> {
   state: &'a str,
 }
 
-/// The refresh's body (`registry/engine/refresh.ts:90-104`).
 #[derive(Serialize)]
 struct Renewal<'a> {
   grant_type: &'static str,
@@ -173,12 +148,10 @@ struct Renewal<'a> {
   scope: Option<&'static str>,
 }
 
-/// The current time in Unix seconds.
 fn now() -> i64 {
   Timestamp::now().as_second()
 }
 
-/// A JSON `POST` of `body` to `url`, with `headers`.
 fn json_request(url: &str, headers: &[(&str, &str)], body: &impl Serialize) -> Result<Request<Bytes>, AuthError> {
   let body = serde_json::to_vec(body)?;
   let mut request = Request::builder().method(Method::POST).uri(url);
@@ -193,7 +166,6 @@ fn json_request(url: &str, headers: &[(&str, &str)], body: &impl Serialize) -> R
   )
 }
 
-/// The exchange of `code`, which came back with `state`, for the browser sign-in `pending`.
 fn exchange_request(pending: &PendingSignIn, code: &str, state: &str) -> Result<Request<Bytes>, AuthError> {
   let body = Exchange {
     grant_type: "authorization_code",
@@ -206,7 +178,6 @@ fn exchange_request(pending: &PendingSignIn, code: &str, state: &str) -> Result<
   json_request(EXCHANGE_URL, &[], &body)
 }
 
-/// The refresh of `refresh`, asking for `scope` when given.
 fn refresh_request(refresh: &str, scope: Option<&'static str>) -> Result<Request<Bytes>, AuthError> {
   let body = Renewal {
     grant_type: "refresh_token",
@@ -218,10 +189,6 @@ fn refresh_request(refresh: &str, scope: Option<&'static str>) -> Result<Request
   json_request(REFRESH_URL, &headers, &body)
 }
 
-/// Exchanges `code`, which came back with `state`, for the browser sign-in `pending`: answers the sign-in's record.
-///
-/// # Errors
-/// Returns a sign-in error when the provider refused the exchange or its answer does not read.
 pub(crate) async fn exchange(http: &DynHttpClient, pending: &PendingSignIn, code: &str, state: &str) -> Result<SecretString> {
   let signed_in = async {
     let tokens: Tokens = serde_json::from_slice(&post(http, exchange_request(pending, code, state)?).await?)?;
@@ -233,8 +200,6 @@ pub(crate) async fn exchange(http: &DynHttpClient, pending: &PendingSignIn, code
     .map_err(|error| Error::SignIn(Box::new(error)))
 }
 
-/// What a token endpoint's refusal says (RFC 6749 §5.2): its `error`, which some servers nest as `error.type`, and its
-/// `error_description`.
 fn refusal(body: &str) -> (Option<String>, Option<String>) {
   let Ok(Value::Object(body)) = serde_json::from_str::<Value>(body) else {
     return (None, None);
@@ -248,7 +213,6 @@ fn refusal(body: &str) -> (Option<String>, Option<String>) {
   (code, description)
 }
 
-/// The refusal of a failed token request, with its status, when the endpoint answered.
 fn refused(error: &AuthError) -> Option<(StatusCode, Option<String>, Option<String>)> {
   let AuthError::Http(error) = error else {
     return None;
@@ -257,8 +221,6 @@ fn refused(error: &AuthError) -> Option<(StatusCode, Option<String>, Option<Stri
   Some((error.non_success_status()?, code, description))
 }
 
-/// Whether a failed refresh proves the grant dead: only a 400 or 401 naming `invalid_grant`, unless it says the account is on hold,
-/// which its owner can appeal (OMP `registry/engine/common.ts:236-243`, `anthropic.kdl:58`). Any other failure keeps the sign-in.
 fn is_dead(error: &AuthError) -> bool {
   refused(error).is_some_and(|(status, code, description)| {
     matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED)
@@ -267,8 +229,6 @@ fn is_dead(error: &AuthError) -> bool {
   })
 }
 
-/// Renews `refresh` at the refresh endpoint: with Claude Code's scopes, then once more without any when a grant from before one
-/// of them refuses them (`registry/engine/refresh.ts:105-115`).
 async fn renew(http: &DynHttpClient, refresh: &str) -> Result<Tokens, AuthError> {
   let answer = match post(http, refresh_request(refresh, Some(REFRESH_SCOPE))?).await {
     Err(error) => {
@@ -285,9 +245,6 @@ async fn renew(http: &DynHttpClient, refresh: &str) -> Result<Tokens, AuthError>
   Ok(serde_json::from_slice(&answer)?)
 }
 
-/// The credential of the Claude sign-in `record`, renewed through `http` within five minutes of its expiry, and what that did to
-/// the record. A sign-in without a refresh token, or whose grant the provider ended, is lost once it must be renewed; a refresh that
-/// fails otherwise keeps the sign-in, and its access token while it lasts.
 pub(crate) async fn refresh(record: &str, http: &DynHttpClient) -> (Result<AuthContext, AuthError>, Change) {
   let record: Record = match serde_json::from_str(record) {
     Ok(record) => record,
@@ -331,7 +288,6 @@ pub(crate) async fn refresh(record: &str, http: &DynHttpClient) -> (Result<AuthC
   }
 }
 
-/// Logs why a refresh failed: the refusal's status and OAuth error code, which carry no token, or that no reply came.
 fn report(error: &AuthError, what: &'static str) {
   match refused(error) {
     Some((status, code, _)) => tracing::warn!(status = status.as_u16(), error = code.as_deref().unwrap_or("none"), "{what}"),
@@ -417,7 +373,6 @@ mod tests {
     assert_eq!(body(&bare).get("scope"), None);
   }
 
-  /// A refusal from the token endpoint with `status` and `body`.
   fn refusal_of(status: StatusCode, body: &Value) -> AuthError {
     AuthError::Http(HttpError::non_success_with_details(status, HeaderMap::new(), body.to_string()))
   }
@@ -486,7 +441,6 @@ mod tests {
     );
   }
 
-  /// A record of `access` with `refresh`, expiring `in_seconds` from now.
   fn record(refresh: Option<&str>, in_seconds: i64) -> String {
     json!({ "access": "access-1", "refresh": refresh, "expires_at": now() + in_seconds }).to_string()
   }

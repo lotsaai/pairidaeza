@@ -1,5 +1,3 @@
-//! What the memory routes answer: the memory providers, the account's provider connection, and a space's shared memory documents.
-
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;

@@ -1,5 +1,3 @@
-//! The provider a model connection names, how Rig reaches it, and the models it lists.
-
 use std::{
   str::FromStr,
   sync::{Arc, Mutex, PoisonError},
@@ -37,25 +35,18 @@ use crate::{
   sign_in::{self, Lapse, SignedIn},
 };
 
-/// The provider of an endpoint the person runs at their own address.
-pub(crate) const OPENAI_COMPATIBLE: &str = "openai-compatible";
+const OPENAI_COMPATIBLE: &str = "openai-compatible";
 
-/// The vendor Ollama daemons are filed under in Rig's catalog.
 const OLLAMA: &str = "ollama";
 
-/// Where OpenRouter publishes the models it makes images and videos with, without a key.
 const OPENROUTER_MEDIA: &str = "https://openrouter.ai/api/v1";
 
-/// How long a read of OpenRouter's media models is kept; a failed read is not kept.
 const MEDIA_FRESH: Duration = Duration::from_secs(60 * 60);
 
-/// The length a video is asked for, so a video model is offered only when it makes one that long.
 const VIDEO_SECONDS: u32 = 4;
 
-/// OpenRouter's media models as last read, with when.
 static MEDIA_READS: Mutex<MediaReads> = Mutex::new(MediaReads { image: None, video: None });
 
-/// A kept read of OpenRouter's image and video models.
 struct MediaReads {
   image: Option<(Instant, Vec<ListedModel>)>,
   video: Option<(Instant, Vec<ListedModel>)>,
@@ -70,7 +61,6 @@ impl MediaReads {
   }
 }
 
-/// One model of OpenRouter's media catalog, as far as choosing it needs.
 #[derive(Deserialize)]
 struct MediaEntry {
   id: String,
@@ -81,7 +71,6 @@ struct MediaEntry {
   supported_durations: Option<Vec<u32>>,
 }
 
-/// What an image model takes and makes.
 #[derive(Deserialize)]
 struct Modalities {
   input_modalities: Vec<String>,
@@ -89,7 +78,6 @@ struct Modalities {
 }
 
 impl MediaEntry {
-  /// Whether the model makes `kind` from a prompt alone, as generation asks for it.
   fn makes_from_prompt(&self, kind: MediaKind) -> bool {
     let has = |list: &[String], wanted: &str| list.iter().any(|entry| entry == wanted);
     match kind {
@@ -105,30 +93,23 @@ impl MediaEntry {
   }
 }
 
-/// OpenRouter's catalog of `kind` models: an object holding them in `data`.
 #[derive(Deserialize)]
 struct MediaCatalog {
   data: Vec<Value>,
 }
 
-/// Providers a connection names otherwise than Rig's registry does: the connection's identifier, then Rig's vendor name.
 const ALIASES: [(&str, &str); 3] = [("google", "gcp.gemini"), ("moonshotai", "moonshot"), ("xiaomi", "xiaomimimo")];
 
-/// A provider the Models page offers, as Rig reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Provider {
-  /// A vendor of Rig's registry, by its vendor name there.
   Vendor(&'static str),
-  /// An Ollama daemon, at the connection's address or the local one.
   Ollama,
-  /// An endpoint the person runs, speaking OpenAI's chat protocol.
   Compatible,
 }
 
 impl FromStr for Provider {
   type Err = Error;
 
-  /// The provider a connection names, when Rig reaches it with a key.
   fn from_str(provider: &str) -> Result<Self> {
     match provider {
       OLLAMA => return Ok(Self::Ollama),
@@ -149,7 +130,6 @@ impl FromStr for Provider {
 }
 
 impl Provider {
-  /// The model `connection` names, reached with `key`.
   pub(crate) fn connect(self, connection: &ModelConnection, key: &SecretString) -> Result<DynModel<Completion>> {
     let key = key.expose_secret().to_owned();
     match self {
@@ -183,8 +163,6 @@ impl Provider {
     }
   }
 
-  /// The models `access`'s provider lists with its key, each with what Rig's catalog knows of it. An OpenAI-compatible endpoint
-  /// serves models of any vendor, so the catalog adds nothing to its list.
   pub(crate) async fn models(self, access: &ProviderAccess) -> Result<Vec<ListedModel>> {
     let key = access.api_key.expose_secret().to_owned();
     let (listed, filed) = match self {
@@ -224,7 +202,6 @@ impl Provider {
     Ok(listed?.into_iter().map(|model| Self::listed(model, filed)).collect())
   }
 
-  /// The models the provider `config` configures lists, by its protocol family's client.
   async fn list(config: ProviderConfig) -> Result<ModelList> {
     match config {
       ProviderConfig::OpenAi(config) => config.client().list_models().await,
@@ -234,7 +211,6 @@ impl Provider {
     .map_err(|error| Error::Listing(Box::new(error)))
   }
 
-  /// The Ollama daemon at `base_url`, or the local one.
   fn ollama(base_url: Option<&str>) -> OllamaConfig {
     match base_url {
       Some(base_url) => OllamaConfig::new().with_base_url(base_url),
@@ -242,7 +218,6 @@ impl Provider {
     }
   }
 
-  /// The vendor Rig's catalog files the provider's models under; none for an endpoint the person runs, which serves models of any.
   fn filed(self) -> Option<ProviderId> {
     match self {
       Self::Vendor(vendor) => ProviderId::catalog(vendor),
@@ -251,7 +226,6 @@ impl Provider {
     }
   }
 
-  /// `model` as listed, with what Rig's catalog knows of it under `filed`, the vendor the catalog files the provider's models under.
   fn listed(model: ModelInfo, filed: Option<ProviderId>) -> ListedModel {
     let spec = filed
       .and_then(|vendor| Catalog::builtin().get(vendor, &model.id))
@@ -267,7 +241,6 @@ impl Provider {
     }
   }
 
-  /// What Rig's catalog entry `spec` says of a model.
   fn facts(spec: &ModelSpec) -> ModelFacts {
     let reasoning = &spec.reasoning;
     let off = (reasoning.can_disable() == Some(true)).then_some(ThinkingLevel::Off);
@@ -290,18 +263,14 @@ impl Provider {
   }
 }
 
-/// Every provider Rig reaches.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Providers;
 
 impl Providers {
-  /// Whether Rig reaches models of `provider`.
   pub(crate) fn serves(provider: &str) -> bool {
     provider.parse::<Provider>().is_ok()
   }
 
-  /// Every provider [`Self::serves`] accepts, by the identifier a connection names it with, sorted: each vendor Rig's registry
-  /// configures, an Ollama daemon and an OpenAI-compatible endpoint. Rig names no provider for people, so these are identifiers.
   pub(crate) fn served() -> Vec<String> {
     let mut served: Vec<String> = ProviderId::all()
       .map(|id| {
@@ -319,13 +288,10 @@ impl Providers {
     served
   }
 
-  /// The models `access`'s provider lists with its key.
   pub(crate) async fn models(access: &ProviderAccess) -> Result<Vec<ListedModel>> {
     access.provider.parse::<Provider>()?.models(access).await
   }
 
-  /// Every model Rig's catalog files under `provider`'s vendor that it does not mark deprecated, with what it knows of each; none for
-  /// a provider Rig does not reach or whose models it does not file.
   pub(crate) fn catalog(provider: &str) -> Vec<ListedModel> {
     let Some(vendor) = provider.parse::<Provider>().ok().and_then(Provider::filed) else {
       return Vec::new();
@@ -341,14 +307,15 @@ impl Providers {
       .collect()
   }
 
-  /// What Rig's catalog knows of `model` of `provider`; `None` when it does not list it.
   pub(crate) fn facts(provider: &str, model: &str) -> Option<ModelFacts> {
     let vendor = provider.parse::<Provider>().ok()?.filed()?;
     Catalog::builtin().get(vendor, model).map(|resolved| Provider::facts(resolved.spec))
   }
 
-  /// The models `provider` makes `kind` of media with: OpenRouter's read from its public catalog, kept for an hour; the rest as Rig's
-  /// provider modules name them: Rig 0.47.2 generates images through OpenAI, Gemini, xAI, MiniMax and Venice, and no provider's videos.
+  pub(crate) fn knows(model: &ModelConnection) -> bool {
+    model.provider == OPENAI_COMPATIBLE || model.own_model || Self::facts(&model.provider, &model.model).is_some()
+  }
+
   pub(crate) async fn media_models(provider: &str, kind: MediaKind) -> Result<Vec<ListedModel>> {
     let models: &[&str] = match (kind, provider) {
       (_, "openrouter") => return Self::openrouter_media(kind).await,
@@ -386,7 +353,6 @@ impl Providers {
     )
   }
 
-  /// OpenRouter's `kind` models that make it from a prompt alone, from the last read within the hour or a new one.
   async fn openrouter_media(kind: MediaKind) -> Result<Vec<ListedModel>> {
     if let Some((at, models)) = MEDIA_READS.lock().unwrap_or_else(PoisonError::into_inner).of(kind)
       && at.elapsed() < MEDIA_FRESH
@@ -421,14 +387,9 @@ impl Providers {
   }
 }
 
-/// The connector of a person's runs a worker makes: a key connection reached with its key, a signed-in one served through Rig's
-/// `SignedInModel` with the sign-in the host keeps for the person.
 pub(crate) struct Connections<H> {
-  /// The host that keeps the person's sign-ins.
   pub(crate) host: Arc<H>,
-  /// The person the run works for.
   pub(crate) person: PersonId,
-  /// Why the last signed-in model's call had no credential, shared with the signed-in models it connects.
   pub(crate) lapse: Lapse,
 }
 
@@ -458,8 +419,8 @@ impl<H: Host> Connect for Connections<H> {
     }
   }
 
-  fn lapse(&mut self) -> Option<Error> {
-    self.lapse.take()
+  fn cause(&mut self, reported: Error) -> Error {
+    self.lapse.take().unwrap_or(reported)
   }
 }
 

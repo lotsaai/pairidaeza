@@ -4,6 +4,7 @@ import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { TextButton } from "../../../components/TextButton";
 import { dismissToast, toast } from "../../../components/Toast";
+import { errorText } from "../../../lib/requests";
 import { refreshBots } from "../../bots";
 import { botsWithOwnModel, useMainModelForBots } from "../state";
 
@@ -17,27 +18,26 @@ export function SpaceBotsModelButton(props: { mainModelKey: string }) {
   const open = signal(false);
   const pinned = () => botsWithOwnModel();
   const pending = signal(false);
-  // Each bot saves on its own; any that fail are named and stay listed to retry.
-  const switchAll = () => {
+  const switchAll = async () => {
     if (pending()) return;
     pending.set(true);
-    void useMainModelForBots()
-      .then(async (failed) => {
-        open.set(false);
-        if (failed.length > 0) toast(`Could not switch ${failed.join(", ")}. Try again.`);
-        await refreshBots();
-      })
-      .catch(() => {})
-      .finally(() => pending.set(false));
+    try {
+      const failed = await useMainModelForBots();
+      open.set(false);
+      if (failed.length > 0) toast(`Could not switch ${failed.join(", ")}. Try again.`);
+      await refreshBots();
+    } catch (error) {
+      toast(errorText(error, "Could not switch the bots"));
+    } finally {
+      pending.set(false);
+    }
   };
-  // The first read is what was already there; later ones follow a main model change. Each reads the bots again first.
   let shownKey: string | null = null;
   effect(() => {
     const key = props.mainModelKey;
     untracked(() => {
       const changed = shownKey !== null && shownKey !== key;
       shownKey = key;
-      // A failed read leaves the list as it was and raises nothing.
       void Promise.resolve(refreshBots()).then(
         () => {
           const stay = pinned();
@@ -45,10 +45,10 @@ export function SpaceBotsModelButton(props: { mainModelKey: string }) {
           const names = stay.map((bot) => bot.name).join(", ");
           toast(stay.length === 1 ? `${names} keeps its own model` : `${names} keep their own model`, {
             id: TOAST_ID,
-            action: { label: "Use main model", onAction: switchAll },
+            action: { label: "Use main model", onAction: () => void switchAll() },
           });
         },
-        () => {},
+        (error) => toast(errorText(error, "Could not load the bots")),
       );
     });
   });
@@ -79,7 +79,7 @@ export function SpaceBotsModelButton(props: { mainModelKey: string }) {
             {(bot) => <Text class="truncate px-1 py-1 text-[13px] text-foreground">{bot().name}</Text>}
           </Each>
           <View class="flex-row">
-            <TextButton label="Use main model" busyLabel="Switching…" loading={pending()} onPress={switchAll} />
+            <TextButton label="Use main model" busyLabel="Switching…" loading={pending()} onPress={() => void switchAll()} />
           </View>
         </View>
       </Popover>

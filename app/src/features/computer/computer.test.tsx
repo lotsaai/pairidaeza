@@ -4,7 +4,6 @@ import { open } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 
-// The test stack shows computer settings and runs no sandbox provider (crates/api-acceptance/src/scenarios/computers.rs).
 test("computers say they are off on this server, check again, and say how to add a device", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: settingsRecording });
   await app.press("role:button[Account]");

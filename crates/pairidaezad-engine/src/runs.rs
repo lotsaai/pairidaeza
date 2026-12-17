@@ -1,6 +1,3 @@
-//! Runs: the task prompts people's runs read and the instructions of routines, sealed at rest under their space's data key. The bot
-//! runtime decides everything else about tasks, runs and routines, through the host.
-
 use deadpool_postgres::Pool;
 use pairidaeza_cipher::ContentCipher;
 use pairidaezad_storage::{ListSealedRoutineInstructions, ListSealedTaskPrompts, ResealRoutineInstruction, ResealTaskPrompt};
@@ -10,7 +7,6 @@ use crate::{
   host::{RoutineRow, SealedText, TaskRow},
 };
 
-/// How many task prompts or routine instructions one page of resealing reads.
 const PAGE: i64 = 500;
 
 /// The sealed task prompts and routine instructions of every space.
@@ -21,7 +17,6 @@ pub struct Runs {
 }
 
 impl Runs {
-  /// Task prompts in the database behind `pool`, sealed with `cipher`, without accessing either.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher) -> Self {
     Self { pool, cipher }
   }
@@ -37,7 +32,6 @@ impl Runs {
     Ok(prompts.saturating_add(instructions))
   }
 
-  /// Seal again every task prompt sealed under another than its keyring's active data key version.
   async fn reseal_prompts(&self) -> Result<u64> {
     let client = self.pool.get().await?;
     let mut resealed = 0_u64;
@@ -75,7 +69,6 @@ impl Runs {
     }
   }
 
-  /// Seal again every routine instruction sealed under another than its keyring's active data key version.
   async fn reseal_instructions(&self) -> Result<u64> {
     let client = self.pool.get().await?;
     let mut resealed = 0_u64;

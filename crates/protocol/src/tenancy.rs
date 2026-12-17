@@ -1,5 +1,3 @@
-//! HTTP representations of the organizations and spaces a user belongs to.
-
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};

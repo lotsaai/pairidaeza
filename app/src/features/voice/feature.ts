@@ -1,7 +1,6 @@
 import type { SettingsSection } from "../settings";
 import { VoiceSettings } from "./pages/Voice";
 
-/** The Voice page of settings. */
 export const voiceSettings: SettingsSection = {
   id: "voice",
   order: 80,

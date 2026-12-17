@@ -3,8 +3,6 @@ import conflict from "../../testing/recordings/api-ui-conflict.recording.json";
 import freshSession from "../../testing/recordings/api-ui-fresh-session.recording.json";
 import { createBot, open, start } from "../../testing/test-app";
 
-// Two apps at once, as two devices of one user: the desktops and the web run them side by side, a phone runs one.
-
 test("a UI-created bot and connected app survive a fresh UI session", async () => {
   const app = await open("../../App.tsx", { width: 1280, height: 800, recording: freshSession });
   const name = "Persistence probe";

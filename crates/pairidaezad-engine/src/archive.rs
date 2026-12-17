@@ -1,8 +1,3 @@
-//! A person's data as one zip, to move between Pairidaeza servers: `manifest.json` first, with the
-//! format, version, person and the spaces exported, then `spaces/<space id>/records.jsonl` for each space, one record per line. A
-//! record refers only to records before it in its file. Content is opened; an import gives every record a new identifier and rewrites
-//! the references. Model connections, runs and keys stay with the server they belong to.
-
 use std::{
   collections::HashMap,
   io::{BufRead, BufReader, Cursor, Write},
@@ -21,16 +16,11 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{Engine, Error, Identity, Result, host::PostgresHost, ids::Named, transcripts::RestoredMessage};
 
-/// What `manifest.json` says the archive is.
 const FORMAT: &str = "pairidaeza-account-export";
-/// The version of the format this server writes and reads.
 const VERSION: u32 = 1;
-/// Where the manifest is.
 const MANIFEST: &str = "manifest.json";
-/// How many messages one page of an export reads.
 const PAGE: u32 = 100;
 
-/// The archive's first file.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Manifest {
@@ -41,7 +31,6 @@ struct Manifest {
   spaces: Vec<ManifestSpace>,
 }
 
-/// Who exported the archive.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ManifestUser {
@@ -50,7 +39,6 @@ struct ManifestUser {
   timezone: Option<String>,
 }
 
-/// A space of the archive.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ManifestSpace {
@@ -58,20 +46,20 @@ struct ManifestSpace {
   name: String,
 }
 
-/// One line of a space's `records.jsonl`.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 enum Record {
-  /// A bot of the space; its own chat has its identifier.
   Bot {
     id: String,
     parent_bot_id: Option<String>,
     definition: BotDefinition,
     created_at: String,
   },
-  /// A group chat of the space's bots.
-  ChatGroup { id: String, name: String, bot_ids: Vec<String> },
-  /// A message of a bot's own chat or of a group chat.
+  ChatGroup {
+    id: String,
+    name: String,
+    bot_ids: Vec<String>,
+  },
   Message {
     id: String,
     thread_id: String,
@@ -83,7 +71,6 @@ enum Record {
   },
 }
 
-/// The path of a space's records in the archive.
 fn records_path(space_id: &str) -> String {
   format!("spaces/{space_id}/records.jsonl")
 }
@@ -179,7 +166,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(zip.finish()?.into_inner())
   }
 
-  /// Every message of a chat the caller reaches, oldest first.
   pub(crate) async fn transcript(&self, caller: &Identity, chat_id: &str) -> Result<Vec<ThreadMessage>> {
     let thread: ThreadId = chat_id.parse().map_err(Error::UnknownId)?;
     let mut messages = Vec::new();
@@ -251,7 +237,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(ImportResult { spaces: imported })
   }
 
-  /// Brings one space's records into the space `space_id` just made for them.
   async fn import_records(&self, caller: &Identity, user_id: Uuid, space_id: &str, records: Vec<Record>) -> Result<()> {
     let space: SpaceId = space_id.named()?;
     let mut ids: HashMap<String, String> = HashMap::new();

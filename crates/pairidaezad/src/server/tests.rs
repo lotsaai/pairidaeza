@@ -71,7 +71,6 @@ fn rsa_signature_is_verified_with_api_algorithm_policy() {
   ));
 }
 
-/// A migrated PostgreSQL database per test, dropped at teardown.
 struct Database {
   admin: Pool,
   name: String,
@@ -129,7 +128,6 @@ fn token(subject: &str) -> String {
   .unwrap()
 }
 
-/// A request through the router; the body is JSON when the answer is, else null.
 async fn call(app: &Router, method: &str, path: &str, subject: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
   let mut request = Request::builder().method(method).uri(path);
   if let Some(subject) = subject {
@@ -148,7 +146,6 @@ async fn call(app: &Router, method: &str, path: &str, subject: Option<&str>, bod
   (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
-/// Signs `subject` in and gives them a main model on a connection of theirs, so their messages are taken. Answers their first space.
 async fn sign_in(api: &Api, subject: &str) -> String {
   let space = sign_in_without_model(api, subject).await;
   let identity = Identity::from(AccessClaims {
@@ -462,7 +459,6 @@ async fn chat_routes_refuse_bad_requests_and_other_users_resources(database: &mu
   assert_eq!(chats[0]["sectionId"], Value::Null);
 }
 
-/// A UUIDv7 made `seconds` from now.
 fn made_in(seconds: i64) -> String {
   let unix = u64::try_from(jiff::Timestamp::now().as_second() + seconds).unwrap();
   Uuid::new_v7(Timestamp::from_unix(NoContext, unix, 0)).to_string()
@@ -683,7 +679,6 @@ async fn search_route_refuses_bad_queries_strangers_and_finds_inflected_words(da
   );
 }
 
-/// The router of an API where `ada` has signed in.
 async fn ada_app(database: &Database) -> Router {
   let api = api(database).await;
   sign_in(&api, "ada").await;
@@ -835,8 +830,6 @@ async fn a_message_from_someone_with_no_model_is_refused(database: &mut Database
   assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// Ada, signed in with a model, and her first chat with a message sent to it, whose run is queued. Answers the router, her space and
-/// the chat.
 async fn waiting_chat(database: &Database) -> (Router, String, String) {
   let api = api(database).await;
   let space = sign_in(&api, "ada").await;
@@ -887,7 +880,6 @@ async fn retrying_a_run_the_chat_does_not_have_is_not_found(database: &mut Datab
   assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// Sends `text` to `chat` as Ada, then stops the chat, so its run settles as cancelled.
 async fn send_and_stop(app: &Router, chat: &str, text: &str) {
   let message = json!({ "id": Uuid::now_v7().to_string(), "blocks": [{ "kind": "text", "text": text }] });
   let sent = call(app, "POST", &format!("/api/v1/chats/{chat}/messages"), Some("ada"), Some(message)).await;
@@ -896,7 +888,6 @@ async fn send_and_stop(app: &Router, chat: &str, text: &str) {
   assert_eq!(stopped.0, StatusCode::NO_CONTENT);
 }
 
-/// The threads of a runs list, in its order.
 fn listed_threads(runs: &Value) -> Vec<String> {
   runs
     .as_array()
@@ -906,7 +897,6 @@ fn listed_threads(runs: &Value) -> Vec<String> {
     .collect()
 }
 
-/// Ada's router, space and two chats of hers: the default bot's, and a second bot's.
 async fn ada_two_chats(database: &Database) -> (Router, String, String, String) {
   let api = api(database).await;
   let space = sign_in(&api, "ada").await;
@@ -1162,7 +1152,6 @@ async fn a_space_starts_its_own_models_from_the_accounts_and_forgets_them_when_t
   );
 }
 
-/// A request through the router the API refuses: its status and the message it answers.
 async fn refusal(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode, String) {
   let request = Request::builder()
     .method(method)
@@ -1346,10 +1335,8 @@ async fn another_spaces_models_are_not_found(database: &mut Database) {
   assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// The connection the model route tests save.
 const SEALED: &str = "019b0a00-0000-7000-8000-000000000501";
 
-/// A connection with a key and settings, as a person saves it.
 fn sealed_connection() -> Value {
   json!({
     "provider": "openai-compatible",
@@ -1528,8 +1515,6 @@ async fn a_signed_in_caller_reads_the_catalog_of_providers_the_server_calls(data
   assert!(!catalog["presets"].as_array().unwrap().is_empty());
 }
 
-/// An OpenAI-compatible endpoint on a local port listing `model-a` and `model-b` when asked with the key `sk-probe`; answers its
-/// base URL.
 async fn compatible_endpoint() -> String {
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
   let address = listener.local_addr().unwrap();
@@ -1592,7 +1577,6 @@ async fn a_probe_lists_an_endpoints_models_with_the_key_given_or_a_saved_connect
   );
 }
 
-/// The caller's personal organization's id.
 async fn organization_of(api: &Api, subject: &str) -> String {
   let claims = AccessClaims {
     iss: "issuer".into(),
@@ -1768,10 +1752,8 @@ async fn the_media_models_offered_are_what_the_callers_connections_make(database
   );
 }
 
-/// The connection the sign-in route tests sign in.
 const SUBSCRIPTION: &str = "019b0a00-0000-7000-8000-000000000601";
 
-/// A request to sign in to `provider` for the connection [`SUBSCRIPTION`].
 fn sign_in_body(provider: &str) -> Value {
   json!({ "provider": provider, "credentialId": SUBSCRIPTION, "label": "Subscription" })
 }
@@ -1804,8 +1786,6 @@ async fn a_sign_in_in_a_way_its_provider_does_not_offer_is_a_bad_request(databas
   assert_eq!(statuses, [StatusCode::BAD_REQUEST; 2]);
 }
 
-/// Starts a browser sign-in to `provider` as `ada` in an API where `bob` has signed in too: answers the router, the started
-/// sign-in and the query of its authorize page.
 async fn browser_sign_in(database: &Database, provider: &str) -> (Router, Value, Vec<(String, String)>) {
   let api = api(database).await;
   sign_in_without_model(&api, "ada").await;
@@ -1820,7 +1800,6 @@ async fn browser_sign_in(database: &Database, provider: &str) -> (Router, Value,
   (app, started, query)
 }
 
-/// `query`'s value of `name`.
 fn query_param<'a>(query: &'a [(String, String)], name: &str) -> &'a str {
   query
     .iter()
@@ -1939,7 +1918,6 @@ async fn a_chatgpt_sign_in_by_pasted_address_answers_its_page_and_refuses_anothe
   assert_eq!(status, StatusCode::CONFLICT);
 }
 
-/// A routine's settings as a request sends them, at `revision` when it is a save.
 fn routine_body(name: &str, crons: &[&str], timezone: &str, revision: Option<u64>) -> Value {
   let mut body = json!({ "name": name, "instruction": "Summarize the news", "crons": crons, "timezone": timezone, "active": true });
   if let Some(revision) = revision {
@@ -1948,7 +1926,6 @@ fn routine_body(name: &str, crons: &[&str], timezone: &str, revision: Option<u64
   body
 }
 
-/// Ada, signed in with a model, and her default bot. Answers the router and the bot's routines path.
 async fn ada_routines(database: &Database) -> (Router, String) {
   let app = ada_app(database).await;
   let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
@@ -1956,7 +1933,6 @@ async fn ada_routines(database: &Database) -> (Router, String) {
   (app, format!("/api/v1/bots/{bot}/routines"))
 }
 
-/// Ada's router and the path of a routine she created on her default bot.
 async fn ada_routine(database: &Database) -> (Router, String) {
   let (app, routines) = ada_routines(database).await;
   let (status, routine) = call(
@@ -2097,7 +2073,6 @@ async fn a_routines_history_pages_newest_first_before_a_run(database: &mut Datab
   );
 }
 
-/// A request whose body and answer are bytes, such as an account archive.
 async fn call_bytes(app: &Router, method: &str, path: &str, subject: Option<&str>, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
   let mut request = Request::builder()
     .method(method)
@@ -2162,7 +2137,6 @@ async fn a_chosen_name_replaces_the_providers_until_renamed(database: &mut Datab
   )
   .await;
   assert_eq!((status, renamed["name"].clone()), (StatusCode::OK, json!("Ada Lovelace")));
-  // Signing in again refreshes the provider's profile, and the chosen name stays.
   sign_in_without_model(&api, "ada").await;
   assert_eq!(
     call(&app, "GET", "/api/v1/me/profile", Some("ada"), None).await.1["name"],
@@ -2513,7 +2487,6 @@ async fn an_mcp_client_is_disconnected_only_by_the_person_it_acts_for(database: 
   sign_in_without_model(&api, "ada").await;
   sign_in_without_model(&api, "bob").await;
   let app = api.router();
-  // No route connects a client yet: the person's consent to an MCP client writes this row.
   let client = Uuid::now_v7();
   database
     .pool
@@ -2884,7 +2857,6 @@ async fn the_spending_limit_shows_once_set_or_paid_and_counts_its_periods_paymen
     (StatusCode::OK, json!({ "limit": total["limit"], "spent": 0, "shown": true }))
   );
 
-  // No route records a payment yet: a bot's approved purchase writes these rows.
   let client = database.pool.get().await.unwrap();
   let bot: Uuid = client
     .query_one("SELECT id FROM bots WHERE space_id = $1", &[&Uuid::parse_str(&space).unwrap()])
@@ -3063,7 +3035,6 @@ async fn vault_items_are_sealed_named_from_their_title_and_only_their_owner_reac
   assert_eq!(revealed["fields"][1]["value"], "hunter2-secret");
   assert_eq!(revealed["otp"], "JBSWY3DPEHPK3PXP");
 
-  // A login saved again without its key keeps the saved one; only the title and note change without a value.
   let mut changed = login("https://www.example.com", "ada@example.com", "new-password");
   changed["destination"]["name"] = json!("example-com");
   call(&app, "PUT", items, Some("ada"), Some(changed)).await;
@@ -3398,7 +3369,6 @@ async fn memory_routes_need_a_bearer_token(database: &mut Database) {
   }
 }
 
-/// The text and status `GET path` answers, without a bearer token.
 async fn fetch_text(app: &Router, path: &str) -> (StatusCode, String) {
   let response = app
     .clone()
@@ -3637,8 +3607,6 @@ async fn a_memory_provider_connects_keeps_its_secrets_and_disconnects_per_copy(d
   );
 }
 
-/// A self-hosted speech server on a local port: it checks the key `sk-speech`, lists two Kokoro voices and speaks a fixed MP3 frame.
-/// Answers its base URL.
 async fn speech_server() -> String {
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
   let address = listener.local_addr().unwrap();
@@ -3762,19 +3730,16 @@ async fn a_voice_connects_through_its_provider_speaks_a_sample_and_stays_its_own
   assert_eq!(status_after["configured"], json!(false));
 }
 
-/// A team organization `subject` founds through the API; answers its id.
 async fn team(app: &Router, subject: &str) -> String {
   let (status, organization) = call(app, "POST", "/api/v1/orgs", Some(subject), Some(json!({ "name": "Team" }))).await;
   assert_eq!(status, StatusCode::CREATED);
   organization["id"].as_str().unwrap().to_owned()
 }
 
-/// The token an invitation link carries.
 fn invitation_token(url: &Value) -> String {
   url.as_str().unwrap().rsplit('/').next().unwrap().to_owned()
 }
 
-/// The organizations `subject` belongs to, as `GET /orgs` answers them, read without the identity provider's profile endpoint.
 async fn organizations_json(api: &Api, subject: &str) -> Value {
   let claims = AccessClaims {
     iss: "issuer".into(),
@@ -3996,7 +3961,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
   let members = format!("/api/v1/spaces/{space}/members");
   let invites = format!("/api/v1/spaces/{space}/invites");
 
-  // Bob joins the organization, so he can be added to the space directly.
   let (_, link) = call(
     &app,
     "POST",
@@ -4045,7 +4009,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
     StatusCode::FORBIDDEN
   );
 
-  // Carol comes in from outside the organization by a link, as a guest of this space alone.
   let (status, invite) = call(&app, "POST", &invites, Some("ada"), Some(json!({}))).await;
   assert_eq!(status, StatusCode::CREATED);
   assert!(invite["url"].as_str().unwrap().starts_with("http://web.test/invite/"));
@@ -4089,7 +4052,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
     "a cancelled link stops working"
   );
 
-  // The policy: members read it, only the owner saves it, and a member may no longer create bots.
   let policy = format!("/api/v1/spaces/{space}/policy");
   let (_, read) = call(&app, "GET", &policy, Some("bob"), None).await;
   assert_eq!(
@@ -4132,7 +4094,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
     StatusCode::CREATED
   );
 
-  // A space's own voice starts and ends for its member.
   let voice = format!("/api/v1/spaces/{space}/voice");
   assert_eq!(call(&app, "GET", &voice, Some("bob"), None).await.1, json!({ "overridden": false }));
   assert_eq!(
@@ -4147,7 +4108,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
   );
   assert_eq!(call(&app, "GET", &voice, Some("dan"), None).await.0, StatusCode::NOT_FOUND);
 
-  // The space's bots download once as a zip.
   let (_, bots) = call(&app, "GET", "/api/v1/bots", Some("ada"), None).await;
   let ids: Vec<Value> = bots
     .as_array()
@@ -4191,7 +4151,6 @@ async fn a_space_owner_adds_invites_and_removes_people_sets_its_policy_and_expor
     "the token works once"
   );
 
-  // A member leaves and lands in a space of their own; the owner cannot leave, and removes the guest.
   let (status, left) = call(&app, "POST", &format!("/api/v1/spaces/{space}/leave"), Some("bob"), None).await;
   assert_eq!(status, StatusCode::OK);
   assert_ne!(left["activeSpaceId"], json!(space));
@@ -4516,7 +4475,6 @@ async fn usage_adds_up_a_persons_own_model_calls_by_range_bot_and_model(database
     .unwrap()
     .get(0);
   let gone = Uuid::now_v7();
-  // A run's worker writes these rows as each model call ends (`InsertRunUsage`); no route makes a run call a model here.
   let (first, second, old) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
   for (run, bot, provider, model, tokens, cost, days_ago) in [
     (first, bot, "ollama", "m1", Some((100_i64, 20_i64, 64_i64)), None, 0_i32),

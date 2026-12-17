@@ -1,5 +1,3 @@
-//! The `templates` namespace document: the bot template listings, decoded from the server's JSON.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

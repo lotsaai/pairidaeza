@@ -1,7 +1,6 @@
 import { TimeField } from "nsh/base";
 import { fieldTriggerClass } from "./SelectField";
 
-/** A time of day on a 24-hour clock (`"HH:MM"`), edited a segment at a time, in the look of the app's form fields. `class` places it. */
 export function TimeInput(props: { label: string; value: string; onChange: (value: string) => void; class?: string }) {
   return (
     <TimeField

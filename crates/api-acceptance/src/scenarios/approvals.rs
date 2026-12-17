@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/approvals/approvals.test.tsx`: Settings > Approvals against the approvals routes.
-
 use protocol::{ApprovalRule, SpendingStatus};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -29,20 +27,14 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The account's approval rules.
 const RULES: &str = "/api/v1/me/approvals/rules";
 
-/// The account's approval mode.
 const MODE: &str = "/api/v1/me/approvals/mode";
 
-/// The account's spending limit.
 const LIMIT: &str = "/api/v1/me/spending-limit";
 
-/// The approval model's saves (`saveRole`), naming the space the app is in.
 const APPROVAL_MODEL: &str = "/api/v1/me/models/approval?spaceId=";
 
-/// Opening Settings at Approvals reads the mode again, the rules, the tools a rule can name and the spending limit, then the payments
-/// once the limit shows.
 async fn open_approvals(api: &mut Api) -> Result<()> {
   api.get::<Value>(MODE).await?;
   api.get::<Vec<ApprovalRule>>(RULES).await?;
@@ -54,8 +46,6 @@ async fn open_approvals(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Makes the test model the approval model (Models), so Approvals offers Auto; picks Never ask, then Auto; then removes the approval
-/// model, so other tests find the account as it was.
 async fn mode(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let (_, _, main) = listed_models(api, &session).await?;
@@ -77,7 +67,6 @@ async fn mode(api: &mut Api) -> Result<()> {
     .map(drop)
 }
 
-/// Adds a rule for Send email (Always ask), blocks it, adds one for Set child instructions, which offers no Allow, then removes both.
 async fn rules(api: &mut Api) -> Result<()> {
   settings_session(api).await?;
   open_approvals(api).await?;
@@ -96,7 +85,6 @@ async fn rules(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Sets a monthly limit of $50, then removes it from its form, as the seeded payment shows the setting.
 async fn spending(api: &mut Api) -> Result<()> {
   settings_session(api).await?;
   open_approvals(api).await?;

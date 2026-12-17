@@ -3,7 +3,6 @@ import { TextButton } from "../../../components/TextButton";
 import { ConnectionNameField } from "./ConnectionNameField";
 import { busy, confirmDisconnect, connected, credential, pendingKind } from "../state";
 
-/** Always the last thing on a connection's page: Disconnect alone at the start, rename at the end. */
 export function ConnectionFooter() {
   return (
     <If when={connected() ? credential() : undefined}>

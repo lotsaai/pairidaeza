@@ -1,7 +1,3 @@
-//! Authenticated HTTP storage of the caller's model connections and of the models they run for each purpose, sign-ins to the
-//! providers people reach with a subscription, the models each connection's provider lists, and the providers the server calls. A
-//! stored key or sign-in is never answered back.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -24,8 +20,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for the caller's model connections and model roles, their sign-ins, the models a connection's
-/// provider lists and the providers the server calls.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(save_credential, delete_credential))

@@ -42,7 +42,6 @@ test("a link to a section opens it, and to a section this app does not offer ope
   app.host.send("open-settings", "usage");
   await app.waitFor("role:header[Usage]");
   await app.press("role:button[Close user settings]");
-  // Only the desktop app updates itself.
   app.host.send("open-settings", "updates");
   await app.waitFor("text:Send with Enter");
   expect(app.shows("label:Settings >> role:button[Updates]")).toBe(false);

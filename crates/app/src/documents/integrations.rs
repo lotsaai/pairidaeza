@@ -1,5 +1,3 @@
-//! The `integrations` namespace document: apps, plugins, sources and what the user connected, decoded from the server's JSON.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

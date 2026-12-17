@@ -1,6 +1,3 @@
-//! The `workspace` namespace document (chats, spaces, bots and the rest) and the answers of the bot, routine and space runs
-//! endpoints, decoded from the server's JSON.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -576,7 +573,6 @@ impl ChatDecoder {
   }
 }
 
-/// A space member as the organization and space endpoints answer.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MemberAnswer {
@@ -588,7 +584,6 @@ struct MemberAnswer {
   role: MemberRole,
 }
 
-/// A space as the organization and space endpoints answer.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SpaceAnswer {
@@ -601,7 +596,6 @@ struct SpaceAnswer {
   members: Vec<MemberAnswer>,
 }
 
-/// An organization as the organization endpoints answer.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OrganizationAnswer {
@@ -713,7 +707,6 @@ mod tests {
     })
   }
 
-  /// A chat as the API serves it, with the optional fields it has set.
   fn chat_json(id: &str) -> Value {
     json!({
       "id": id, "botIds": [id], "title": "Chief of Staff", "preview": "", "time": "", "spaceId": "personal",
@@ -722,7 +715,6 @@ mod tests {
     })
   }
 
-  /// The fixture as the server serves it: its own bots and `account` replace the fixture's, and the keys of other namespaces go.
   fn served() -> Value {
     let mut state: Value = serde_json::from_str(FIXTURE).unwrap();
     let object = state.as_object_mut().unwrap();

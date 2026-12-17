@@ -1,8 +1,3 @@
-//! The workers that run due runs. A worker claims a due run under a new fence and a lease. Every later write of the run's turn first
-//! renews the lease under that fence, in the unit of work of the write, and a heartbeat renews it while the model works, so a worker
-//! whose lease another worker took over, or whose run a person stopped, writes nothing. The status a write sets comes from the run's
-//! typestate transition.
-
 use std::{
   collections::HashMap,
   mem,
@@ -12,8 +7,8 @@ use std::{
 
 use bot_runtime::{
   Access, BotId, BotMessage, Claimed, ConnectionId, Error, EventKind, HeldModel, Host, LockedThread, MessageId, MessageStore, ModelStart,
-  ModelUsage, NewRun, Page, Result, Run, RunFailure, RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, ThreadId,
-  TranscriptEntry, Work, WorkerId,
+  ModelUsage, NewRun, Page, Result, Run, RunFailure, RunId, RunStore, Session, Settings, SteeringStore, ThreadEvent, TranscriptEntry, Work,
+  WorkerId,
 };
 use futures_util::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
@@ -22,7 +17,7 @@ use uuid::Uuid;
 
 use crate::{
   conversations::StoreOf,
-  provider::{Connections, OPENAI_COMPATIBLE, Providers},
+  provider::{Connections, Providers},
   rules,
   run::Run as ModelRun,
   runtime::RigRuntime,
@@ -32,7 +27,6 @@ use crate::{
   wire::{Hosted, Said},
 };
 
-/// A model a turn is about to call, as its run announced it.
 struct Calling {
   provider: String,
   model: String,
@@ -41,48 +35,32 @@ struct Calling {
   backup: bool,
 }
 
-/// How long a claim holds a run before another worker may take it over; the turn's heartbeat and every write renew it.
 const LEASE: Duration = Duration::from_secs(300);
 
-/// How many messages of its thread a run reads, newest first.
 const HISTORY_LIMIT: u32 = 50;
 
-/// How often a turn renews its run's lease while the model works.
 const HEARTBEAT: Duration = Duration::from_secs(60);
 
-/// How long an idle worker waits for a wake before it looks for due runs and routines again; a signal lost meanwhile only delays it
-/// this long.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// How long a worker waits after a failure to claim before trying again.
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
-/// The events that belong to their run and go when it settles.
 const TRANSIENT_EVENTS: [EventKind; 2] = [EventKind::Progress, EventKind::Thinking];
 
-/// How often, at most, a reply's growth is sent to its chat.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
-/// How many times a run that failed in a passing way is tried again before it fails for good.
 const RETRIES_MAX: u64 = 8;
 
-/// The longest pause before a passing failure is tried again.
 const RETRY_PAUSE_MAX: Duration = Duration::from_secs(60);
 
-/// How a claimed run's turn ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Settle {
-  /// The reply is whole.
   Completed,
-  /// The reply asked its person a question.
   WaitingInput,
-  /// The turn failed for good.
   Failed(RunFailure),
-  /// The turn failed in a way worth trying again after `wake_at`.
   Retry(RunFailure, Timestamp),
 }
 
-/// A run's reply as its chat sees it grow: the text not yet sent, and when the last growth was sent.
 struct Progress<'a, H: Host> {
   runtime: &'a RigRuntime<H>,
   run: &'a Claimed,
@@ -91,7 +69,6 @@ struct Progress<'a, H: Host> {
 }
 
 impl<H: Host> Progress<'_, H> {
-  /// Adds `text` to the reply, and sends what was not yet sent when `PROGRESS_INTERVAL` passed since the last send.
   async fn grow(&mut self, text: &str) -> Result<()> {
     self.unsent.push_str(text);
     if self.sent.elapsed() >= PROGRESS_INTERVAL {
@@ -100,7 +77,6 @@ impl<H: Host> Progress<'_, H> {
     Ok(())
   }
 
-  /// Sends what the reply gained since it was last sent as a progress event, renewing the run's lease.
   async fn send(&mut self) -> Result<()> {
     if self.unsent.is_empty() {
       return Ok(());
@@ -124,13 +100,10 @@ impl<H: Host> Progress<'_, H> {
 }
 
 impl<H: Host> RigRuntime<H> {
-  /// Locks a claimed run's thread before the run's writes, as every writer of a thread does, thread first and its runs after; a
-  /// thread deleted meanwhile took the run with it.
   async fn lock_run_thread<S: StoreOf<H>>(store: &S, run: &Claimed) -> Result<LockedThread> {
     store.lock_thread(run.run.thread()).await.hosted()?.ok_or(Error::LeaseLost)
   }
 
-  /// Renews a claimed run's lease; refuses with a lost lease when another worker took the run over or a person stopped it.
   async fn renew<S: StoreOf<H>>(store: &S, run: &Claimed) -> Result<()> {
     if store.renew(&run.run, LEASE).await.hosted()? {
       Ok(())
@@ -139,9 +112,7 @@ impl<H: Host> RigRuntime<H> {
     }
   }
 
-  /// Waits until a thread's log gained an event, which a queued run does, or `timeout` passes.
   async fn woken(&self, timeout: Duration) {
-    // A timeout only ends the wait early; the worker looks for due runs either way.
     tokio::time::timeout(timeout, self.wake.notified()).await.unwrap_or_default();
   }
 
@@ -154,7 +125,6 @@ impl<H: Host> RigRuntime<H> {
     self.claim_for(WorkerId::from(Uuid::now_v7())).await
   }
 
-  /// [`Self::claim`], for the worker `owner`.
   async fn claim_for(&self, owner: WorkerId) -> Result<Option<Claimed>> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
@@ -183,14 +153,11 @@ impl<H: Host> RigRuntime<H> {
     Ok(Some(run))
   }
 
-  /// Renews a claimed run's lease on its own session, for the turn's heartbeat.
   async fn heartbeat(&self, run: &Claimed) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     Self::renew(&session, run).await
   }
 
-  /// Records, under the run's fence, the model its turn calls, how hard it thinks, the person's connection it calls it on and whether
-  /// the turn moved to it from the model it started on; a resumed turn runs on the backup it had moved to.
   async fn record_model(&self, run: &Claimed, calling: Calling) -> Result<()> {
     let backup = calling.backup || matches!(run.model, Some(HeldModel::Resumed { .. }));
     let session = self.host.session().await.hosted()?;
@@ -212,7 +179,6 @@ impl<H: Host> RigRuntime<H> {
     }
   }
 
-  /// Records, under the run's fence, what a call of its model used.
   async fn record_usage(&self, run: &Claimed, usage: &ModelUsage) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     if session.record_usage(&run.run, usage).await.hosted()? {
@@ -222,7 +188,6 @@ impl<H: Host> RigRuntime<H> {
     }
   }
 
-  /// Tells a run's chat that its model is thinking.
   async fn thinking(&self, run: &Claimed) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     let thinking = ThreadEvent::Thinking {
@@ -232,8 +197,6 @@ impl<H: Host> RigRuntime<H> {
     Self::log(&session, run.run.thread(), Some(run.run.id()), &thinking).await
   }
 
-  /// How a run that failed with `failure` settles: a passing failure is tried again after a pause that grows with each try, up to
-  /// `RETRIES_MAX` times; any other fails the run for good. A routine's run follows its routine's rule, unless the server failed.
   async fn settle_failure<S: StoreOf<H>>(store: &S, run: &Claimed, failure: RunFailure) -> Result<Settle> {
     tracing::warn!(run = %run.run.id(), failure = failure.as_ref(), "a run failed");
     if let Some(routine) = &run.routine
@@ -250,15 +213,13 @@ impl<H: Host> RigRuntime<H> {
     Ok(Settle::Retry(failure, Timestamp::now() + pause))
   }
 
-  /// Fails a claimed run whose turn could not finish, as [`Self::settle_failure`] says; a run another worker took over or a person
-  /// stopped is left as it is.
   async fn fail(&self, run: &Claimed, failure: RunFailure) -> Result<()> {
     let mut session = self.host.session().await.hosted()?;
     let settle = Self::settle_failure(&session, run, failure).await?;
     let work = session.begin().await.hosted()?;
     let settled = async {
-      Self::lock_run_thread(&work, run).await?;
-      Self::settle(&work, run, settle).await
+      let locked = Self::lock_run_thread(&work, run).await?;
+      Self::settle(&work, &locked, run, settle).await
     };
     match settled.await {
       Ok(()) => {}
@@ -268,10 +229,7 @@ impl<H: Host> RigRuntime<H> {
     work.commit().await.hosted()
   }
 
-  /// Settles a claimed run as `settle` says, with its attempt, its task when the run ended, its transient events and its steering;
-  /// refuses with a lost lease when another worker took the run over or a person stopped it. A completed or failed run then starts the
-  /// run that answers the messages held for its bot. The status written is the one the run's transition reaches.
-  async fn settle<S: StoreOf<H>>(store: &S, run: &Claimed, settle: Settle) -> Result<()> {
+  async fn settle<S: StoreOf<H>>(store: &S, locked: &LockedThread, run: &Claimed, settle: Settle) -> Result<()> {
     let lease = *run.run.lease();
     let running = run.run.clone();
     let (settled, status, failure) = match settle {
@@ -316,24 +274,21 @@ impl<H: Host> RigRuntime<H> {
     }
     match settle {
       Settle::Completed => store.forget_answered(id).await.hosted()?,
-      // The messages the failed run took after its own go back to the run that follows.
       Settle::Failed(_) => store.release_held(id, run.source).await.hosted()?,
       Settle::WaitingInput | Settle::Retry(..) => return Ok(()),
     }
-    Self::continue_held(store, thread, bot).await
+    Self::continue_held(store, locked, bot).await
   }
 
-  /// Starts the run that answers the messages held for a thread's bot, one sender's at a time, oldest first, unless the bot is busy.
-  pub(crate) async fn continue_held<S: StoreOf<H>>(store: &S, thread: &ThreadId, bot: &BotId) -> Result<()> {
-    if store.busy(thread, bot, &Self::statuses(rules::holds_queue)).await.hosted()? {
+  pub(crate) async fn continue_held<S: StoreOf<H>>(store: &S, thread: &LockedThread, bot: &BotId) -> Result<()> {
+    if store.busy(&thread.id, bot, &Self::statuses(rules::holds_queue)).await.hosted()? {
       return Ok(());
     }
-    let Some(held) = store.oldest_held(thread, bot).await.hosted()? else {
+    let Some(held) = store.oldest_held(&thread.id, bot).await.hosted()? else {
       return Ok(());
     };
-    let locked = store.lock_thread(thread).await.hosted()?.ok_or(Error::NotFound)?;
     let next = NewRun {
-      run: Run::new(RunId::from(Uuid::now_v7()), locked.id, *bot),
+      run: Run::new(RunId::from(Uuid::now_v7()), thread, *bot),
       person: &held.person,
       trigger: RunTrigger::Resume,
       source: Some(held.message),
@@ -344,12 +299,11 @@ impl<H: Host> RigRuntime<H> {
       pin: None,
     };
     if Self::queue(store, &next).await? {
-      store.assign_held(next.run.id(), thread, bot, &held.person).await.hosted()?;
+      store.assign_held(next.run.id(), &thread.id, bot, &held.person).await.hosted()?;
     }
     Ok(())
   }
 
-  /// Stops a claimed run before its turn starts, because its person can no longer reach its thread.
   async fn cancel_claimed(&self, run: &Claimed) -> Result<()> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
@@ -369,7 +323,6 @@ impl<H: Host> RigRuntime<H> {
     work.commit().await.hosted()
   }
 
-  /// Fires due routines and runs due runs as one worker, until the future is dropped.
   pub(crate) async fn worker(&self) {
     let owner = WorkerId::from(Uuid::now_v7());
     loop {
@@ -393,7 +346,6 @@ impl<H: Host> RigRuntime<H> {
     self.work_once(WorkerId::from(Uuid::now_v7())).await
   }
 
-  /// Fires one due routine, then claims one due run for the worker `owner` and runs its turn. Answers whether there was either.
   async fn work_once(&self, owner: WorkerId) -> Result<bool> {
     let fired = self.fire_due().await?;
     let Some(run) = self.claim_for(owner).await? else {
@@ -413,9 +365,6 @@ impl<H: Host> RigRuntime<H> {
     Ok(true)
   }
 
-  /// Runs a claimed run's turn: rechecks that its person still reaches the thread, gathers what the bot reads and the model its
-  /// person's settings select for it, with the models that take over when it fails, runs the bot, and passes what happens on to its
-  /// chat, keeping the lease alive meanwhile. A run nothing it may call can start on fails before its turn.
   async fn turn(&self, run: &Claimed) -> Result<()> {
     let session = self.host.session().await.hosted()?;
     let caller = session.caller(&run.person).await.hosted()?.ok_or(Error::NotFound)?;
@@ -427,9 +376,7 @@ impl<H: Host> RigRuntime<H> {
     let bot = session.bot(&caller, run.run.bot()).await.hosted()?.ok_or(Error::NotFound)?;
     let models = match session.models(&run.person, &run.space, &bot, run.model.as_ref()).await.hosted()? {
       ModelStart::Ready { model, backups, held } => {
-        // A pinned or locked model must be one the catalog knows or its connection saved;
-        // an OpenAI-compatible connection's own list decides for it.
-        if held && model.provider != OPENAI_COMPATIBLE && !model.own_model && Providers::facts(&model.provider, &model.model).is_none() {
+        if held && !Providers::knows(&model) {
           drop(session);
           return self.fail(run, RunFailure::UnknownModel).await;
         }
@@ -440,13 +387,11 @@ impl<H: Host> RigRuntime<H> {
         return self.fail(run, failure).await;
       }
     };
-    // A routine's turn takes no message held for its bot; those wait for a run of their own.
     if run.trigger != RunTrigger::Routine {
       session.take_held(&run.run).await.hosted()?;
     }
     let members = session.members(thread).await.hosted()?;
     let group = !members.is_empty();
-    // A conversational turn reads its thread; a routine's or an introduction's reads only its own prompt.
     let prompt = if rules::is_conversational(run.trigger) {
       None
     } else {
@@ -479,9 +424,7 @@ impl<H: Host> RigRuntime<H> {
       lapse: Lapse::default(),
     };
     let model_run = ModelRun::new(request, connections);
-    // A conversational turn may schedule work; a routine's run does not schedule itself again, and an introduction first learns
-    // what the bot is for.
-    let model_run = if rules::is_conversational(run.trigger) {
+    let model_run = if rules::schedules_work(run.trigger) {
       model_run.with_tools(ScheduleTools::new(self.clone(), caller, *run.run.bot(), *thread))
     } else {
       model_run
@@ -489,8 +432,6 @@ impl<H: Host> RigRuntime<H> {
     self.pass_on(run, model_run.stream()).await
   }
 
-  /// Passes what happens in a run on to its chat until the run ends, then finishes it, renewing the lease while the model works;
-  /// stops reading, which stops the run, when the lease is lost.
   async fn pass_on(&self, run: &Claimed, mut events: RunStream) -> Result<()> {
     let mut progress = Progress {
       runtime: self,
@@ -561,7 +502,7 @@ impl<H: Host> RigRuntime<H> {
       RunEnd::Failed { failure, reply } => (reply, true, Self::settle_failure(&session, run, failure).await?),
     };
     let work = session.begin().await.hosted()?;
-    Self::lock_run_thread(&work, run).await?;
+    let locked = Self::lock_run_thread(&work, run).await?;
     Self::renew(&work, run).await?;
     if !reply.blocks.is_empty() {
       let written = BotMessage {
@@ -579,7 +520,7 @@ impl<H: Host> RigRuntime<H> {
       }
       Self::log(&work, run.run.thread(), Some(run.run.id()), &ThreadEvent::Message { message: id }).await?;
     }
-    Self::settle(&work, run, settle).await?;
+    Self::settle(&work, &locked, run, settle).await?;
     work.commit().await.hosted()
   }
 }

@@ -1,7 +1,6 @@
 import { type JSX, signal, Text, View } from "nsh";
 import { Disclosure } from "../../../components/Disclosure";
 
-/** A hosted endpoint needs its key, so the field shows; elsewhere it stays tucked away. */
 export function CompatibleKeyField(props: { keyRequired: boolean; children: JSX.Element }) {
   const open = signal(false);
   return (

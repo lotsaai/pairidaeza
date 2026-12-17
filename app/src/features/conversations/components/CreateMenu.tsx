@@ -21,19 +21,16 @@ import { openSpaceChat } from "../sidebar";
 const open = signal(false);
 const text = signal("");
 
-/** A row and what choosing it does: a create action, or a bot of the space to open. */
 interface Row {
   item: CommandItem;
   icon?: IconName;
   bot?: Bot;
-  /** Explains the row while it is highlighted. */
   hint?: string;
   choose(): void;
 }
 
 const rows = (): Row[] => {
   const needle = text().trim().toLowerCase();
-  // New bot stays while the text is part of its name, or every word is.
   const showNewBot = !needle || "new bot".includes(needle) || needle.split(/\s+/u).every((part) => "new bot".includes(part));
   return [
     ...(showNewBot

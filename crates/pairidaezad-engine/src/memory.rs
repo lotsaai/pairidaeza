@@ -1,7 +1,3 @@
-//! Memory: each space's shared memory documents, which every bot in the space reads and keeps up to date, sealed under the space's
-//! keyring; and each person's memory provider connection, in their account, which every space they belong to uses unless it has its
-//! own for them, or in a space's own copy, its secrets sealed under the user's keyring in the account's and the space's in a space's.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use deadpool_postgres::{GenericClient, Pool};
@@ -26,19 +22,14 @@ use crate::{
   ids::Named,
 };
 
-/// A document's sealed content, as the authenticated data names it.
 static CONTENT: FieldSpec = FieldSpec::new(EntityKind::from_static("memory_document"), FieldName::from_static("content"));
 
-/// A connection's sealed secrets, as the authenticated data names them.
 static CREDENTIALS: FieldSpec = FieldSpec::new(EntityKind::from_static("memory_provider"), FieldName::from_static("credentials"));
 
-/// A document's content as its sealed plaintext.
 type SealedContent = JsonEncoded<String>;
 
-/// A connection's secrets as their sealed plaintext.
 type SealedCredentials = JsonEncoded<BTreeMap<String, String>>;
 
-/// How many values one page of resealing reads.
 const PAGE: i64 = 500;
 
 /// Which copy of the caller's memory provider a call reads or writes.
@@ -50,14 +41,12 @@ pub enum MemoryCopy<'a> {
   Space(&'a str),
 }
 
-/// The person a connection belongs to, and the space of a space's own.
 #[derive(Clone, Copy, Debug)]
 struct Owner {
   user_id: Uuid,
   space_id: Option<Uuid>,
 }
 
-/// What a sealed value is bound to, each as its text: the row `id`, owned by `owner`, under `keyring`.
 struct Row {
   keyring: String,
   space: bool,
@@ -66,7 +55,6 @@ struct Row {
 }
 
 impl Row {
-  /// A shared document `id` of `space`, which the space owns.
   fn document(space: Uuid, id: Uuid) -> Self {
     let space = space.to_string();
     Self {
@@ -77,7 +65,6 @@ impl Row {
     }
   }
 
-  /// The connection `id` of `owner`.
   fn connection(owner: Owner, id: Uuid) -> Self {
     Self {
       keyring: owner.space_id.unwrap_or(owner.user_id).to_string(),
@@ -87,7 +74,6 @@ impl Row {
     }
   }
 
-  /// Where the value is stored.
   fn location<'a>(&'a self, field: &'a FieldSpec) -> Location<'a> {
     Location {
       keyring: if self.space {
@@ -112,8 +98,6 @@ pub fn memory_providers() -> Vec<MemoryProvider> {
   serde_json::from_str(include_str!("memory_providers.json")).expect("the memory provider list parses")
 }
 
-/// A field's value as the form reads it: a select's or toggle's only when it is one of its choices, else its default; a list's items
-/// trimmed; anything else trimmed.
 fn field_value(field: &MemorySettingsField, values: &BTreeMap<String, String>) -> String {
   let raw = values.get(&field.key).map_or("", String::as_str);
   match field.kind {
@@ -136,12 +120,10 @@ fn field_value(field: &MemorySettingsField, values: &BTreeMap<String, String>) -
   }
 }
 
-/// The non-empty, trimmed items of a comma-separated list.
 fn list_items(value: &str) -> impl Iterator<Item = &str> {
   value.split(',').map(str::trim).filter(|item| !item.is_empty())
 }
 
-/// Whether the form shows `field` for `values`.
 fn shown(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &BTreeMap<String, String>) -> bool {
   let Some(when) = &field.visible_when else {
     return true;
@@ -153,7 +135,6 @@ fn shown(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &B
   when.equals.as_ref().map_or(!value.is_empty(), |equals| value == *equals)
 }
 
-/// What a field that decides where the secrets go names, as the server compares it.
 fn scope_value(field: &MemorySettingsField, fields: &[MemorySettingsField], values: &BTreeMap<String, String>) -> String {
   if !shown(field, fields, values) {
     return String::new();
@@ -170,7 +151,6 @@ fn scope_value(field: &MemorySettingsField, fields: &[MemorySettingsField], valu
   }
 }
 
-/// Whether secrets saved with `saved` still reach what `values` names.
 fn keeps_secrets(fields: &[MemorySettingsField], values: &BTreeMap<String, String>, saved: &BTreeMap<String, String>) -> bool {
   fields
     .iter()
@@ -178,7 +158,6 @@ fn keeps_secrets(fields: &[MemorySettingsField], values: &BTreeMap<String, Strin
     .all(|field| scope_value(field, fields, values) == scope_value(field, fields, saved))
 }
 
-/// The provider `id` describes.
 fn provider(id: &str) -> Result<MemoryProvider> {
   memory_providers()
     .into_iter()
@@ -186,9 +165,6 @@ fn provider(id: &str) -> Result<MemoryProvider> {
     .ok_or(Error::InvalidMemorySettings)
 }
 
-/// The settings and secrets of a connection to `provider`, each field the form shows with its value as the form sends it: refused when a
-/// key is no field of the provider's, a secret is given as a setting or a setting as a secret, a choice is none of the field's, or a
-/// shown field is missing or the wrong length. `keeps` lets a secret left empty keep the stored one.
 fn checked(
   provider: &MemoryProvider,
   settings: &BTreeMap<String, String>,
@@ -248,7 +224,6 @@ fn checked(
   Ok((kept_settings, kept_credentials))
 }
 
-/// One line naming a connection: where it goes and, for Serenity, whether bots may write.
 fn connection_label(provider: &str, settings: &BTreeMap<String, String>) -> String {
   let setting = |key: &str| settings.get(key).map(String::as_str);
   let self_hosted = || format!("Self-hosted ({})", setting("baseUrl").unwrap_or_default());
@@ -282,7 +257,6 @@ fn connection_label(provider: &str, settings: &BTreeMap<String, String>) -> Stri
   }
 }
 
-/// A stored connection as its owner sees it.
 fn config(provider: String, settings: BTreeMap<String, String>, scope: MemoryScope, updated_at: Timestamp) -> MemoryConfig {
   MemoryConfig {
     connection_label: connection_label(&provider, &settings),
@@ -301,12 +275,10 @@ pub struct Memory {
 }
 
 impl Memory {
-  /// Memory in the database behind `pool`, sealed with `cipher`, without accessing either.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher) -> Self {
     Self { pool, cipher }
   }
 
-  /// The caller's user id and the space's identifier and organization, when the caller belongs to the space.
   async fn member(client: &impl GenericClient, caller: &Identity, space: &str) -> Result<(Uuid, Uuid, Uuid)> {
     let space_id: Uuid = space.named()?;
     let row = GetMemoryMember::builder()
@@ -320,7 +292,6 @@ impl Memory {
     Ok((row.user_id, space_id, row.organization_id))
   }
 
-  /// A document as its readers see it.
   async fn document(
     &self,
     space: Uuid,
@@ -539,7 +510,6 @@ impl Memory {
     Ok((name, opened.0))
   }
 
-  /// The connection `copy` names: the caller's account's, or their own in a space they belong to.
   async fn owner(client: &impl GenericClient, caller: &Identity, copy: MemoryCopy<'_>) -> Result<Owner> {
     match copy {
       MemoryCopy::Account => {
@@ -565,7 +535,6 @@ impl Memory {
     }
   }
 
-  /// The stored connection of `owner`, held until the transaction ends.
   async fn stored(client: &impl GenericClient, owner: Owner) -> Result<Option<GetMemoryProviderRow>> {
     Ok(
       GetMemoryProvider::builder()
@@ -595,7 +564,6 @@ impl Memory {
     )))
   }
 
-  /// Saves a connection to `provider` in `owner`'s copy, its secrets sealed, replacing the one there.
   async fn save(
     &self,
     client: &impl GenericClient,
@@ -732,7 +700,6 @@ impl Memory {
     Ok(documents.saturating_add(providers))
   }
 
-  /// Seal again every document sealed under another than its keyring's active data key version.
   async fn reseal_documents(&self) -> Result<u64> {
     let client = self.pool.get().await?;
     let mut resealed = 0_u64;
@@ -771,7 +738,6 @@ impl Memory {
     }
   }
 
-  /// Seal again every connection's secrets sealed under another than its keyring's active data key version.
   async fn reseal_providers(&self) -> Result<u64> {
     let client = self.pool.get().await?;
     let mut resealed = 0_u64;

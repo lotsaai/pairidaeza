@@ -1,4 +1,6 @@
-use bot_runtime::{BotId, BotRun, Fire, ModelPin, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, Schedule};
+use bot_runtime::{
+  BotId, BotRun, Fire, LockedThread, ModelPin, PersonId, Routine, RoutineId, RoutineRun, RoutineStore, RunFailure, RunId, Schedule,
+};
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, Keyring, Location};
@@ -15,11 +17,8 @@ use crate::{
   credentials::{thinking_level, thinking_text},
 };
 
-/// A routine's instruction, sealed under its space's keyring.
 static INSTRUCTION: FieldSpec = FieldSpec::new(EntityKind::from_static("routines"), FieldName::from_static("instruction"));
 
-/// Where a routine's instruction is stored, which is what it is sealed to: the routine `routine_id` of `thread_id` in `space_id`, each
-/// as its text.
 pub(crate) struct RoutineRow {
   space_id: String,
   routine_id: String,
@@ -27,7 +26,6 @@ pub(crate) struct RoutineRow {
 }
 
 impl RoutineRow {
-  /// The row of the routine `routine_id` replying in `thread_id`, sealed under the keyring of `space_id`.
   pub(crate) fn new(space_id: Uuid, routine_id: Uuid, thread_id: Uuid) -> Self {
     Self {
       space_id: space_id.to_string(),
@@ -36,7 +34,6 @@ impl RoutineRow {
     }
   }
 
-  /// Where the routine's instruction is stored.
   pub(crate) fn instruction(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Space(&self.space_id),
@@ -47,7 +44,6 @@ impl RoutineRow {
   }
 }
 
-/// A routine as its row stores it, its instruction still sealed.
 struct StoredRoutine {
   id: Uuid,
   space_id: Uuid,
@@ -69,7 +65,6 @@ struct StoredRoutine {
   thinking_level: Option<String>,
 }
 
-/// Builds a [`StoredRoutine`] from a generated row type with the routine columns.
 macro_rules! stored_routine {
   ($row:expr) => {{
     let row = $row;
@@ -97,7 +92,6 @@ macro_rules! stored_routine {
 }
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// Seals a routine's instruction to its row.
   async fn seal_instruction(&self, routine: &Routine) -> Result<Vec<u8>> {
     let row = RoutineRow::new(*routine.space.as_ref(), *routine.id.as_ref(), *routine.thread.as_ref());
     Ok(
@@ -108,7 +102,6 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     )
   }
 
-  /// A stored routine, its instruction opened and its schedule parsed.
   async fn open_routine(&self, stored: StoredRoutine) -> Result<Routine> {
     let row = RoutineRow::new(stored.space_id, stored.id, stored.thread_id);
     let instruction: SealedText = self.cipher.open(&row.instruction(), stored.instruction).await?;
@@ -280,7 +273,7 @@ impl<C: GenericClient + Send + Sync> RoutineStore for PostgresStore<C> {
     Ok(paused.is_some())
   }
 
-  async fn cancel_runs(&self, routine: &RoutineId, statuses: &[RunState]) -> Result<Vec<BotRun>> {
+  async fn cancel_runs(&self, _thread: &LockedThread, routine: &RoutineId, statuses: &[RunState]) -> Result<Vec<BotRun>> {
     let statuses = Texts::from(statuses);
     let cancelled = CancelRoutineRuns::builder()
       .routine_id(*routine.as_ref())

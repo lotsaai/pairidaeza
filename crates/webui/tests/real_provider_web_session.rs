@@ -9,23 +9,19 @@ use fantoccini::{Client, ClientBuilder, Locator};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// The browser session cookie `tower-sessions` sets.
 const SESSION_COOKIE: &str = "id";
 
-/// The Chrome binary and its arguments (`goog:chromeOptions`).
 #[derive(Serialize)]
 struct ChromeOptions {
   binary: String,
   args: [&'static str; 1],
 }
 
-/// The part of the workspace load this journey checks.
 #[derive(Deserialize)]
 struct Bootstrap {
   user: BootstrapUser,
 }
 
-/// The signed-in user, as the workspace load answers.
 #[derive(Deserialize)]
 struct BootstrapUser {
   email: String,
@@ -66,7 +62,6 @@ async fn journey(client: &Client, origin: &Url, user: &str, email: &str, passwor
     .click()
     .await
     .wrap_err("submit password")?;
-  // The callback signs the session in and returns to the origin's page.
   client
     .wait()
     .for_url(&origin.join("/")?)
@@ -95,7 +90,6 @@ async fn journey(client: &Client, origin: &Url, user: &str, email: &str, passwor
   Ok(session)
 }
 
-/// One sign-in in a browser of its own, so nothing the identity provider remembers carries over from the other sign-in.
 async fn sign_in(chrome: &str, origin: &Url, user: &str, email: &str, password: &str) -> String {
   let mut caps = serde_json::Map::new();
   caps.insert(

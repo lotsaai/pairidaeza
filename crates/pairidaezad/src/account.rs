@@ -1,6 +1,3 @@
-//! Authenticated HTTP access to the caller's own account: the name they chose, their preferences, the sites they trust, their API
-//! keys, the MCP clients that act for them, and the export and import of their data. A key is answered once, when it is made.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -28,10 +25,8 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// The largest archive an import takes.
 const IMPORT_MAX_BYTES: usize = 512 * 1024 * 1024;
 
-/// Routes and OpenAPI descriptions for the caller's own account.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(profile, rename))
@@ -53,7 +48,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct IdPath {
-  /// The identifier.
   id: String,
 }
 

@@ -1,5 +1,3 @@
-//! Authenticated HTTP search of a space's messages.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -16,7 +14,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for searching a space.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new().routes(routes!(search_space))
 }

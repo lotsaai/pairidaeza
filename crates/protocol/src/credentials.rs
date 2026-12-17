@@ -1,6 +1,3 @@
-//! HTTP representations of a user's model connections and the models they run for each purpose. A key goes in and never comes back
-//! out.
-
 use std::{
   collections::{BTreeMap, HashSet},
   fmt::{Debug, Formatter, Result as FmtResult},
@@ -19,10 +16,8 @@ pub const API_KEY_MAX: usize = 8192;
 /// A role holds at most this many backups after its primary.
 pub const MODEL_BACKUPS_MAX: usize = 10;
 
-/// A model connection identifier: a UUID in its hyphenated form.
 static CREDENTIAL_ID: Lazy<Regex> = lazy_regex!(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
-/// An absolute `http` or `https` URL.
 static HTTP_URL: Lazy<Regex> = lazy_regex!(r"^[hH][tT][tT][pP][sS]?://");
 
 /// The model connection a stored key belongs to, as the request path names it.
@@ -228,7 +223,6 @@ impl SaveModelCredential {
   }
 }
 
-/// Checks the key's length without the derived validators, which copy the checked value into their error.
 fn api_key_length(request: &SaveModelCredential) -> Result<(), ValidationError> {
   match &request.api_key {
     Some(key) if !(1..=API_KEY_MAX).contains(&key.chars().count()) => Err(ValidationError::new("api_key_length")),
@@ -302,7 +296,6 @@ impl SignInProvider {
 }
 
 impl AsRef<str> for SignInProvider {
-  /// The provider id of the connection a sign-in saves: a Claude sign-in saves an `anthropic` connection.
   fn as_ref(&self) -> &str {
     match self {
       Self::Chatgpt => "chatgpt",
@@ -351,7 +344,6 @@ impl StartModelSignIn {
   }
 }
 
-/// Refuses a way of signing in its provider does not offer.
 fn offered_mode(start: &StartModelSignIn) -> Result<(), ValidationError> {
   if start.provider.offers(start.mode()) {
     Ok(())
@@ -450,7 +442,6 @@ impl ModelRole {
 }
 
 impl AsRef<str> for ModelRole {
-  /// The role as stored.
   fn as_ref(&self) -> &str {
     match self {
       Self::Main => "main",
@@ -609,7 +600,6 @@ pub struct ModelChoicePatch {
   pub thinking_level: Option<Option<ThinkingLevel>>,
 }
 
-/// Refuses a list that names the same model on the same connection twice.
 fn distinct_backups(backups: &[ModelChoicePatch]) -> Result<(), ValidationError> {
   let mut seen = HashSet::with_capacity(backups.len());
   if backups

@@ -9,16 +9,12 @@ import sending from "../../testing/recordings/async-sending.recording.json";
 import type { Recording } from "../../testing/replay";
 import { hold, open, openChat, release, showChat, showChatsTop } from "../../testing/test-app";
 
-// Every test acts on a bot of its own: one the seed gives it, or the one it creates.
-
 const wide = { width: 1280, height: 800 };
-/** How many workspace document saves the app sent. */
 const saves = (app: App) =>
   app.requests().filter(({ method, url }) => method === "PATCH" && url.endsWith("/data/documents/workspace")).length;
 
 const opened = (recording: Recording) => open("../../testing/gated-app.tsx", { ...wide, recording });
 
-/** Whether `title`'s row is listed between the headers `from` and `to`, whichever way the list's texts run. */
 function listedBetween(app: App, title: string, from: string, to: string) {
   const texts = app.texts();
   const [a, b] = [texts.indexOf(from), texts.indexOf(to)].sort((x, y) => x - y);
@@ -36,13 +32,10 @@ test("typing a bot name writes only the bot, and its chat shows the new name", a
   await app.waitFor("role:tab[Settings]");
   const before = saves(app);
   await hold(app);
-  // The panel's first input is the bot's name.
   await app.type("role:region[Side panel]", " Pro");
-  // The bot's PUT is held: its chat already shows the new name.
   await app.waitFor(`role:button[${name} Pro]`);
   await release(app, "PUT");
   expect(saves(app)).toBe(before);
-  // The letters typed while the first PUT was held ride a second one: the account menu says Saving… until it is answered.
   await app.press("role:button[Account]");
   await app.waitFor("text:Saving…", { state: "gone" });
   const fresh = await opened(rename);
@@ -133,7 +126,6 @@ test("a message shows Sending… until saved, and the reply arrives after the sa
   expect(app.shows("id:bot-reply")).toBe(false);
   await release(app);
   await app.waitFor("text:Sending…", { state: "gone" });
-  // The reply comes from the real test model.
   await app.waitFor("id:bot-reply", { timeout: 30_000 });
 }, 60_000);
 
@@ -149,7 +141,6 @@ test("Log out waits while a save is pending", async () => {
   expect(app.enabled("text:Log out")).toBe(false);
   await expect(app.press("text:Log out")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
   expect(app.requests().some((r) => r.method === "POST" && r.url.endsWith("/auth/logout"))).toBe(false);
-  // The open menu follows the ledger: once the save is answered Log out is available again.
   await release(app);
   await app.waitFor("text:Saving…", { state: "gone" });
   expect(app.enabled("text:Log out")).toBe(true);

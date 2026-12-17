@@ -1,7 +1,6 @@
 import type { SettingsSection } from "../settings";
 import { VaultSettings } from "./pages/Vault";
 
-/** The Vault page of settings. */
 export const vaultSettings: SettingsSection = {
   id: "vault",
   order: 40,

@@ -1,6 +1,3 @@
-//! HTTP representations of a person's vault: the logins, cards, contacts, API keys and command variables their bots can use, saved in
-//! their account's vault or in a space's own vault for them, and the import of logins read from a password manager's export.
-
 use std::{
   collections::HashSet,
   net::{Ipv4Addr, Ipv6Addr},
@@ -20,40 +17,24 @@ pub const VAULT_ALSO_ON_LIMIT: usize = 10;
 pub const VAULT_IMPORT_BATCH_LIMIT: u64 = 100;
 /// The most fields a login has.
 pub const LOGIN_FIELD_LIMIT: usize = 8;
-/// The longest a value is, in UTF-16 units as the apps count them.
 const VALUE_MAX: usize = 16_384;
-/// The longest an authenticator key is.
 const AUTHENTICATOR_KEY_MAX: usize = 1_024;
-/// The longest a title is.
 const TITLE_MAX: usize = 80;
-/// The longest a note is.
 const NOTE_MAX: usize = 200;
-/// The longest a site is.
 const ORIGIN_MAX: usize = 2_048;
-/// The most bots an item is chosen for in one save.
 const BOTS_MAX: u64 = 1_000;
 
-/// An item's handle: what bots name it by.
 static ITEM_NAME: Lazy<Regex> = lazy_regex!(r"^[a-z][a-z0-9_-]{0,63}$");
-/// A header a credential can be sent in.
 static HEADER_NAME: Lazy<Regex> = lazy_regex!(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,120}$");
-/// Headers the request itself sets, which no credential replaces.
 static RESERVED_HEADER: Lazy<Regex> = lazy_regex!(
   r"(?i)^(host|connection|content-length|content-type|transfer-encoding|te|trailer|upgrade|cookie|origin|referer|accept|proxy-.*|sec-.*|.*forwarded.*)$"
 );
-/// A basic-authentication user name: no colon and no line break.
 static BASIC_USERNAME: Lazy<Regex> = lazy_regex!(r"^[^:\r\n]+$");
-/// An environment variable a command credential can be exported as.
 static VARIABLE: Lazy<Regex> = lazy_regex!(r"^[A-Z_][A-Z0-9_]{0,63}$");
-/// A base32 authenticator secret.
 static BASE32_SECRET: Lazy<Regex> = lazy_regex!(r"^[A-Z2-7]{16,256}$");
-/// A card security code, or none.
 static CVC: Lazy<Regex> = lazy_regex!(r"^(\d{3,4})?$");
-/// Four parts of digits, as an IPv4 address is written.
 static DOTTED_NUMBER: Lazy<Regex> = lazy_regex!(r"^(\d+\.){3}\d+$");
 
-/// Names that change how shells and common runtimes start, load code or reach the network: a command variable never overrides them
-///.
 const RESERVED_VARIABLES: [&str; 59] = [
   "PATH",
   "HOME",
@@ -116,20 +97,16 @@ const RESERVED_VARIABLES: [&str; 59] = [
   "SSH_ASKPASS_REQUIRE",
 ];
 
-/// Whole families of names a command variable never takes.
 const RESERVED_VARIABLE_PREFIXES: [&str; 5] = ["LD_", "DYLD_", "PAIRIDAEZA_", "GIT_CONFIG_", "NPM_CONFIG_"];
 
-/// Cloud metadata services, which no site is.
 const METADATA_NAMES: [&str; 2] = ["metadata.google.internal", "metadata.goog"];
 const METADATA_IPV4: [Ipv4Addr; 3] = [
   Ipv4Addr::new(169, 254, 169, 254),
   Ipv4Addr::new(169, 254, 170, 2),
   Ipv4Addr::new(100, 100, 100, 200),
 ];
-/// AWS's metadata service over IPv6.
 const AWS_METADATA_IPV6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
 
-/// Text's length as the apps count it: in UTF-16 units.
 fn utf16_len(text: &str) -> usize {
   text.encode_utf16().count()
 }
@@ -179,7 +156,6 @@ impl VaultAuth {
     }
   }
 
-  /// Whether `value` is a value of this kind.
   fn holds(&self, value: &VaultValue) -> bool {
     matches!(
       (self, value),
@@ -328,13 +304,11 @@ pub enum VaultValue {
   Text(VaultText),
 }
 
-/// `text` trimmed, or none when that leaves nothing.
 fn trimmed(text: Option<&String>) -> Option<String> {
   text.map(|text| text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
 impl ContactFields {
-  /// Each field trimmed, an empty one left out.
   fn normalize(&mut self) {
     for field in [
       &mut self.name,
@@ -351,7 +325,6 @@ impl ContactFields {
     }
   }
 
-  /// Whether a field holds something and none is too long.
   fn valid(&self) -> bool {
     let limits = [
       (&self.name, 200),
@@ -371,7 +344,6 @@ impl ContactFields {
   }
 }
 
-/// Whether a card number passes the Luhn check every issuer's numbers do.
 fn luhn_valid(digits: &str) -> bool {
   let mut sum = 0_u32;
   for (index, digit) in digits.chars().rev().enumerate() {
@@ -390,14 +362,12 @@ fn luhn_valid(digits: &str) -> bool {
 }
 
 impl CardValue {
-  /// The number as digits, its texts trimmed and empty ones left out.
   fn normalize(&mut self) {
     self.number.retain(|c| !c.is_whitespace() && c != '-');
     self.cvc = trimmed(self.cvc.as_ref());
     self.name = trimmed(self.name.as_ref());
   }
 
-  /// Whether it is a card that can be saved.
   fn valid(&self) -> bool {
     let length = self.number.len();
     (12..=19).contains(&length)
@@ -504,7 +474,6 @@ pub fn authenticator_key_valid(text: &str) -> bool {
 }
 
 impl VaultLogin {
-  /// Labels and the key trimmed, a visible value trimmed; a hidden value is kept as typed.
   fn normalize(&mut self) {
     for field in &mut self.fields {
       field.label = field.label.trim().to_owned();
@@ -517,7 +486,6 @@ impl VaultLogin {
     }
   }
 
-  /// Whether every field has a label and a value, each label is its own, and the key can be read.
   fn valid(&self) -> bool {
     let mut labels = HashSet::new();
     (1..=LOGIN_FIELD_LIMIT).contains(&self.fields.len())
@@ -547,8 +515,6 @@ impl VaultLogin {
   }
 }
 
-/// Whether `value` can be sent in an HTTP header as it is: Latin-1 only, no line break or NUL, and no space at either end a client
-/// would drop.
 fn header_value(value: &str) -> bool {
   value.chars().all(|c| u32::from(c) <= 0xff && !matches!(c, '\r' | '\n' | '\0'))
     && !value.starts_with([' ', '\t'])
@@ -556,7 +522,6 @@ fn header_value(value: &str) -> bool {
 }
 
 impl VaultValue {
-  /// The value in the one form every reader gets: texts trimmed where they are not secret.
   fn normalize(&mut self) {
     match self {
       Self::Login(login) => login.normalize(),
@@ -566,7 +531,6 @@ impl VaultValue {
     }
   }
 
-  /// Whether it is a value an item of kind `auth` can save.
   fn valid_for(&self, auth: &VaultAuth) -> bool {
     if !auth.holds(self) {
       return false;
@@ -588,7 +552,6 @@ impl VaultValue {
   }
 }
 
-/// Whether `host` is a cloud metadata service.
 fn metadata_host(host: &Host<&str>) -> bool {
   match host {
     Host::Domain(name) => METADATA_NAMES.contains(&name.trim_end_matches('.')),
@@ -629,7 +592,6 @@ pub fn vault_origin(origin: &str) -> Option<String> {
   .then(|| url.origin().ascii_serialization())
 }
 
-/// The site a pasted page address is saved under: the origin of an http or https URL without a user name or password.
 fn page_origin(value: &str) -> Option<String> {
   if utf16_len(value) > ORIGIN_MAX {
     return None;
@@ -772,8 +734,6 @@ impl SaveVaultItem {
   }
 }
 
-/// A new item has a value; a value is of its kind; the destination can be saved; a policy suits the kind; other sites are a login's,
-/// each a site a login can be saved for.
 fn save_target(request: &SaveVaultItem) -> Result<(), ValidationError> {
   let destination = &request.destination;
   check_vault_destination(
@@ -901,7 +861,6 @@ pub struct VaultImportRow {
   pub password: String,
 }
 
-/// A row's texts fit what an item holds.
 fn import_row(row: &VaultImportRow) -> Result<(), ValidationError> {
   if utf16_len(&row.title) > TITLE_MAX
     || utf16_len(&row.origin) > ORIGIN_MAX

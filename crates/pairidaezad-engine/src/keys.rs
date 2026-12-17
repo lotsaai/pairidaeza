@@ -1,12 +1,9 @@
-//! Key management: proving the master key is available, and rotating and rewrapping the data keys of every keyring.
-
 use deadpool_postgres::Pool;
 use pairidaeza_cipher::ContentCipher;
 use pairidaezad_storage::ListKeyringsAfter;
 
 use crate::Result;
 
-/// How many keyrings one maintenance page reads.
 const PAGE: i64 = 500;
 
 /// The keyrings of every space and every user: whether the configured master key opens them, and their data key versions.
@@ -91,7 +88,6 @@ impl KeyManagement {
     self.cipher.shutdown().await;
   }
 
-  /// Visit the identifier of every keyring, one page after another.
   async fn each_keyring(&self, mut visit: impl AsyncFnMut(&str) -> Result<()>) -> Result<()> {
     let client = self.pool.get().await?;
     let mut after: Option<String> = None;
@@ -129,8 +125,6 @@ mod tests {
   use std::num::NonZeroU32;
   use test_context::test_context;
 
-  /// A cipher over the keyrings of `database_url`, under the KEK id `kek_id` with the master key `versions`: version 1 holds the 32
-  /// zero bytes of the test cipher's master key, and version 2 holds 32 bytes of 7.
   async fn cipher(database_url: &str, kek_id: &str, versions: &[u32]) -> ContentCipher {
     let secrets = memory_secrets([
       ("v1".to_owned(), SecretValue::from(format!("{}=", "A".repeat(43)))),

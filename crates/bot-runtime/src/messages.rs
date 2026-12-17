@@ -36,7 +36,6 @@ impl MessageId {
 }
 
 impl From<Uuid> for MessageId {
-  /// Wraps a UUID the storage layer holds as a UUIDv7.
   fn from(uuid: Uuid) -> Self {
     Self(uuid)
   }

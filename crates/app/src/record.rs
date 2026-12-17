@@ -1,5 +1,3 @@
-//! Objects keyed by string across the native boundary.
-
 use std::collections::BTreeMap;
 
 use nsh_core::{

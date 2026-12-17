@@ -1,4 +1,3 @@
-// `/invite/<token>`: the invite page with the space's shared rules. Reached by its address, as `/join` is, so only the browser opens it.
 import { platform, signal, Text, View } from "nsh";
 import { type SpaceInvitePreview, SpaceDecoder } from "pairidaeza/native";
 import { Icon } from "../../../components/Icon";
@@ -11,7 +10,6 @@ import { refreshSpaces, setCurrentSpace } from "../state";
 
 declare module "../../shell/nav" {
   interface Routes {
-    /** `/invite/<token>`: a space's invite link. */
     invite: { name: "invite"; token: string };
   }
 }
@@ -20,12 +18,10 @@ const failed = "Something went wrong. Try again.";
 const offline = "Could not reach the server";
 const loading = signal(true);
 const preview = signal<SpaceInvitePreview | null>(null);
-/** Why the page shows no invite: the server's refusal (null words for a gone link), or a failed read. */
 const problem = signal<{ refused: boolean; message: string | null } | null>(null);
 const joining = signal(false);
 const joinError = signal<string | null>(null);
 
-/** A refusal is not a failure to retry: only "not found" means the link is gone; any other says why. */
 async function refusal(response: Response): Promise<string | null | undefined> {
   if (response.status < 400 || response.status >= 500) return undefined;
   return response.status === 404 ? null : response.text();
@@ -33,7 +29,6 @@ async function refusal(response: Response): Promise<string | null | undefined> {
 
 const invitePath = (token: string) => `/api/v1/space-invites/${encodeURIComponent(token)}`;
 
-/** Shows the space joined. */
 function openSpace(spaceId: string, organizationId?: string) {
   if (organizationId) switchOrganization(organizationId);
   setCurrentSpace(spaceId);
@@ -140,19 +135,16 @@ function InvitePage(props: { token: string }) {
   );
 }
 
-/** How the invite route shows. */
 export const inviteRoutes: RouteDefs = {
   invite: { title: () => "Join", page: (route) => <InvitePage token={route.token} /> },
 };
 
-/** Opens the invite page `path` names; any other path changes nothing. */
 export function openInviteAt(path: string) {
   const token = /^\/invite\/([^/]+)$/u.exec(path)?.[1];
   if (token) go([{ name: "home" }, { name: "invite", token: decodeURIComponent(token) }]);
 }
 
 let addressRead = false;
-/** In the browser, opens the invite page its address names, once per page load. */
 export function openInviteFromAddress() {
   if (addressRead || platform.os !== "web") return;
   addressRead = true;

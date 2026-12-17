@@ -146,7 +146,6 @@ export function SubscriptionSignInSteps(props: {
       },
     ];
   };
-  // Built once per change, so the steps on screen are the ones whose buttons are live: a rebuild disposes the previous steps' handlers.
   const built = computed(() => steps(props.oauth));
   return (
     <If when={props.oauth || props.setup} else={start()}>

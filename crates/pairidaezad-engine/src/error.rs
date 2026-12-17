@@ -373,7 +373,6 @@ pub enum Error {
 /// Application operation result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// The levels as the wire spells them, comma separated.
 fn thinking_levels(levels: &[ThinkingLevel]) -> String {
   levels
     .iter()
@@ -391,14 +390,12 @@ fn thinking_levels(levels: &[ThinkingLevel]) -> String {
 }
 
 impl From<ZipError> for Error {
-  /// Boxed: a zip error is larger than every other failure, and each result carries the largest.
   fn from(error: ZipError) -> Self {
     Self::Archive(Box::new(error))
   }
 }
 
 impl From<RuntimeError> for Error {
-  /// The runtime's refusal as the engine's of the same name, and the engine's own failure back out of the runtime that carried it.
   fn from(error: RuntimeError) -> Self {
     match error {
       RuntimeError::NotFound => Self::NotFound,

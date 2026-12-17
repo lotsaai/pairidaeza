@@ -3,8 +3,6 @@ import { Icon } from "../../../components/Icon";
 import type { Bot } from "../definition";
 import { avatarColor } from "../colors";
 
-/** A bot's round face in its identity color, or its uploaded image (a data URL color). A working bot's face turns a ring around it;
- * with reduced motion the ring holds still. */
 export function BotFace(props: { bot: Pick<Bot, "name" | "color">; size?: number; working?: boolean }) {
   const size = () => props.size ?? 40;
   return (

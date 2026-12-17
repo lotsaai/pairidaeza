@@ -1,8 +1,3 @@
-//! Signing people in to the providers they reach with a subscription: by device code through Rig's authenticators, or by the
-//! redirect address the person pastes back from the provider's page, and a signed-in connection's credential as a run's model reads
-//! it on each call: from the connection's row, held by a unit of work for the call, so a refresh is sealed again in place and a
-//! sign-in the provider no longer honours is lost.
-
 use std::{
   borrow::Cow,
   fmt::{self, Debug, Formatter, Write},
@@ -43,28 +38,20 @@ use url::{Url, form_urlencoded};
 
 use crate::{Error, Result, chatgpt, claude};
 
-/// The key a run's signed-in model is registered under in its agent's handler table.
 const SIGNED_IN: &str = "model:signed-in";
 
-/// The owner of the keys a run's agent registers its own handlers under.
 const OWNER: &str = "bot";
 
-/// What Rig is told when a call's credential cannot be had: the sign-in is gone or the host failed. Rig reports it as the provider's
-/// failure, so the run that made the call fails from what its [`Lapse`] holds instead.
 const NO_CREDENTIAL: &str = "the connection gave no credential";
 
-/// How many random bytes a PKCE verifier is made of (OMP `registry/oauth/pkce.ts:7`).
 const VERIFIER_BYTES: u32 = 96;
 
-/// How many random bytes a sign-in's state is made of, written as hex (OMP `registry/oauth/callback-server.ts:250`).
 const STATE_BYTES: u32 = 16;
 
-/// The HTTP client Rig shares across the process.
 pub(crate) fn http() -> Result<DynHttpClient> {
   Transport::default().shared().ok_or(Error::NoHttpClient)
 }
 
-/// A sign-in error for `provider`, from Rig's own `error`.
 fn failed(provider: SignInProvider) -> impl Fn(Error) -> RuntimeError + Copy {
   move |error| RuntimeError::SignIn {
     provider,
@@ -72,11 +59,6 @@ fn failed(provider: SignInProvider) -> impl Fn(Error) -> RuntimeError + Copy {
   }
 }
 
-/// Starts signing a person in to `provider` in `mode`: by device code, answering once the provider gave the code with the rest of
-/// the sign-in; or by pasted redirect address, answering the provider's page.
-///
-/// # Errors
-/// Returns a sign-in error when the provider gives no code or does not offer `mode`.
 pub(crate) async fn start(provider: SignInProvider, mode: SignInMode) -> Result<SignIn, RuntimeError> {
   match (mode, provider) {
     (SignInMode::DeviceCode, _) => device(provider).await.map(SignIn::Device),
@@ -86,8 +68,6 @@ pub(crate) async fn start(provider: SignInProvider, mode: SignInMode) -> Result<
   }
 }
 
-/// Starts signing a person in to `provider` with a device code: answers once the provider gave the code, with the rest of the
-/// sign-in, which ends with Rig's record of it.
 async fn device(provider: SignInProvider) -> Result<DeviceSignIn, RuntimeError> {
   let failed = failed(provider);
   let http = http().map_err(&failed)?;
@@ -95,7 +75,6 @@ async fn device(provider: SignInProvider) -> Result<DeviceSignIn, RuntimeError> 
   let shown = Mutex::new(Some(shown));
   let handler = DeviceCodeHandler::new(move |prompt| {
     if let Some(shown) = shown.lock().unwrap_or_else(PoisonError::into_inner).take() {
-      // Nobody waits for the code once the sign-in was dropped.
       let _ = shown.send(prompt);
     }
   });
@@ -116,8 +95,6 @@ async fn device(provider: SignInProvider) -> Result<DeviceSignIn, RuntimeError> 
   }
 }
 
-/// The device flow of `provider`, showing its code to `handler`: waits for the person, then answers the record Rig kept of the
-/// sign-in under the provider's name.
 async fn device_flow(provider: SignInProvider, handler: DeviceCodeHandler, http: DynHttpClient) -> Result<SecretString> {
   let store = Arc::new(MemoryTokenStore::default());
   let key = match provider {
@@ -142,23 +119,15 @@ async fn device_flow(provider: SignInProvider, handler: DeviceCodeHandler, http:
   Ok(SecretString::from(record))
 }
 
-/// A provider's sign-in page for a sign-in the person pastes back, and what its code is exchanged for.
 #[derive(Debug)]
 pub(crate) struct Authorize {
-  /// The page.
   pub(crate) url: &'static str,
-  /// The public client the provider knows the sign-in by.
   pub(crate) client_id: &'static str,
-  /// The loopback address the provider sends the browser to; nothing listens there, the person pastes it back.
   pub(crate) redirect_uri: &'static str,
-  /// The scopes asked for.
   pub(crate) scopes: &'static [&'static str],
-  /// The provider's own parameters.
   pub(crate) extra: &'static [(&'static str, &'static str)],
 }
 
-/// Starts a sign-in the person completes on `provider`'s page `authorize` and pastes back: the page with a fresh state and PKCE
-/// challenge, and what finishing it needs.
 fn browser(provider: SignInProvider, authorize: &Authorize) -> Result<BrowserSignIn, RuntimeError> {
   let failed = failed(provider);
   let page = AuthUrl::new(authorize.url.to_owned()).map_err(|error| failed(Error::AuthorizeUrl(error)))?;
@@ -187,7 +156,6 @@ fn browser(provider: SignInProvider, authorize: &Authorize) -> Result<BrowserSig
   })
 }
 
-/// A fresh sign-in state: random bytes as lowercase hex, drawn from `oauth2`'s generator.
 fn state() -> Result<String> {
   let random = CsrfToken::new_random_len(STATE_BYTES);
   let bytes = BASE64_URL_SAFE_NO_PAD.decode(random.secret()).map_err(Error::RandomState)?;
@@ -197,7 +165,6 @@ fn state() -> Result<String> {
   }))
 }
 
-/// What a pasted value holds: a code, the state it came back with, and the error the provider's page sent instead of a code.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Pasted {
   code: Option<String>,
@@ -206,8 +173,6 @@ struct Pasted {
 }
 
 impl Pasted {
-  /// Reads what the person pasted (OMP `registry/oauth/callback-server.ts:755-777`): an absolute URL's query; else a query with
-  /// `code=` or `error=`; else `code#state`; else a bare code. Empty parts count as absent.
   fn read(pasted: &str) -> Self {
     let value = pasted.trim();
     if value.is_empty() {
@@ -228,7 +193,6 @@ impl Pasted {
     }
   }
 
-  /// The first `code`, `state` and `error` of a query's `pairs`.
   fn of<'a>(pairs: impl Iterator<Item = (Cow<'a, str>, Cow<'a, str>)>) -> Self {
     let mut read = Self::default();
     for (name, value) in pairs {
@@ -249,9 +213,6 @@ impl Pasted {
     (!part.is_empty()).then(|| part.to_owned())
   }
 
-  /// The code to exchange and the state it goes with, for the sign-in waiting with `state`: an error the page sent back with this
-  /// state ends the sign-in; a value with no code, or with another state, is one to paste again. A code without a state goes with
-  /// this one.
   fn code(self, provider: SignInProvider, state: &str) -> Result<(String, String), RuntimeError> {
     if let Some(error) = self.error
       && self.state.as_deref() == Some(state)
@@ -266,12 +227,6 @@ impl Pasted {
   }
 }
 
-/// Finishes the browser sign-in `pending` with the value the person `pasted`: exchanges its code and answers the provider's record
-/// of the sign-in.
-///
-/// # Errors
-/// Returns a no-code or another-state error for a value to paste again, and a sign-in error when the provider refused the sign-in
-/// or the exchange.
 pub(crate) async fn finish(pending: &PendingSignIn, pasted: &str) -> Result<SecretString, RuntimeError> {
   let (code, state) = Pasted::read(pasted).code(pending.provider, &pending.state)?;
   let failed = failed(pending.provider);
@@ -284,8 +239,6 @@ pub(crate) async fn finish(pending: &PendingSignIn, pasted: &str) -> Result<Secr
   .map_err(failed)
 }
 
-/// Sends a token request through `http` and answers its body; a reply that is not a success is the status-bearing HTTP error Rig's
-/// transports report for one.
 pub(crate) async fn post(http: &DynHttpClient, request: Request<Bytes>) -> Result<Bytes, HttpError> {
   let (parts, body) = http.send(request).await?.into_parts();
   let body = body.await?;
@@ -300,7 +253,6 @@ pub(crate) async fn post(http: &DynHttpClient, request: Request<Bytes>) -> Resul
   }
 }
 
-/// The claims of a JWT, `Null` when it holds none that read.
 pub(crate) fn claims(token: &str) -> Value {
   token
     .split('.')
@@ -310,18 +262,13 @@ pub(crate) fn claims(token: &str) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// What a call through Rig did to a sign-in's record.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Change {
-  /// Nothing: the credential it held was still good, or a refresh failed without ending the sign-in.
   Unchanged,
-  /// It was refreshed and this record kept.
   Refreshed(String),
-  /// No credential can be had without the person: the provider ended the grant, or rejected the GitHub token.
   Lost,
 }
 
-/// The credential for `provider`'s sign-in `record`, refreshed through `http` when it expired, and what that did to the record.
 pub(crate) async fn refresh(provider: SignInProvider, record: String, http: &DynHttpClient) -> (Result<AuthContext, AuthError>, Change) {
   match provider {
     SignInProvider::Claude => claude::refresh(&record, http).await,
@@ -329,8 +276,6 @@ pub(crate) async fn refresh(provider: SignInProvider, record: String, http: &Dyn
   }
 }
 
-/// [`refresh`] by Rig's own authenticator of `provider`. Rig signs in again only when allowed to, and here it is not: the person is
-/// not there.
 async fn refresh_through_rig(provider: SignInProvider, record: String, http: &DynHttpClient) -> (Result<AuthContext, AuthError>, Change) {
   let store = Arc::new(Held::new(record));
   let answer = if provider == SignInProvider::Chatgpt {
@@ -350,10 +295,8 @@ async fn refresh_through_rig(provider: SignInProvider, record: String, http: &Dy
   (answer, change)
 }
 
-/// A sign-in's record as Rig reads and saves it during one call, read from the connection's row that the call's unit of work holds.
 struct Held(Mutex<Kept>);
 
-/// The record Rig reads, and whether it saved it.
 struct Kept {
   record: Option<String>,
   saved: bool,
@@ -371,7 +314,6 @@ impl Held {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  /// The record Rig saved during the call, when it saved one.
   fn saved(&self) -> Option<String> {
     let kept = self.kept();
     kept.record.clone().filter(|_| kept.saved)
@@ -384,7 +326,6 @@ impl Debug for Held {
   }
 }
 
-/// One record whatever the key: Rig keeps one provider's sign-in in a store, under the provider's name.
 impl TokenStore for Held {
   fn load<'a>(&'a self, _key: &'a str) -> WasmBoxedFuture<'a, Result<Option<String>, BoxError>> {
     let record = self.kept().record.clone();
@@ -408,8 +349,6 @@ impl TokenStore for Held {
   }
 }
 
-/// Why a signed-in model's call had no credential, for the run that made the call to fail with: a run's connector and the signed-in
-/// models it connects share it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Lapse(Arc<Mutex<Option<Error>>>);
 
@@ -418,30 +357,20 @@ impl Lapse {
     *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
   }
 
-  /// Why the last call had no credential, when one had none since this was last read.
   pub(crate) fn take(&self) -> Option<Error> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
   }
 }
 
-/// A person's signed-in connection, as a run's model reads its credential on each call.
 pub(crate) struct SignedIn<H> {
-  /// The host that keeps the sign-in.
   pub(crate) host: Arc<H>,
-  /// The person whose connection it is.
   pub(crate) person: PersonId,
-  /// The connection.
   pub(crate) connection: ConnectionId,
-  /// The provider it is signed in to.
   pub(crate) provider: SignInProvider,
-  /// Where a call that gets no credential says why.
   pub(crate) lapse: Lapse,
 }
 
 impl<H: Host> SignedIn<H> {
-  /// The start of a run's agent on `model` of the provider, served through Rig's `SignedInModel` with this sign-in, over the HTTP
-  /// client the provider's subscription needs: Claude's requests rewritten as Claude Code sends them, ChatGPT's with the Codex
-  /// client version.
   pub(crate) fn agent(self, model: &str) -> Result<AgentBuilder> {
     let vendor = ProviderId::catalog(self.provider.as_ref()).ok_or_else(|| Error::UnsupportedProvider {
       provider: self.provider.as_ref().to_owned(),
@@ -464,10 +393,6 @@ impl<H: Host> SignedIn<H> {
     Ok(AgentBuilder::over_handlers(handlers, OWNER, HandlerKey::from(SIGNED_IN)))
   }
 
-  /// Holds the connection's row for the call: reads the sign-in, refreshes it when it expired, seals the refreshed record in place,
-  /// and loses a sign-in that cannot be renewed without the person. Answers the credential, or fails when the sign-in is gone or the
-  /// host failed. Runs as a task of its own: a provider that rotated the refresh token has spent the old one, so a run dropped while
-  /// it waits must not drop the save of the new one with it.
   async fn renew(&self, http: &DynHttpClient) -> Result<Result<AuthContext, AuthError>> {
     let renewal = Renewal {
       host: Arc::clone(&self.host),
@@ -479,7 +404,6 @@ impl<H: Host> SignedIn<H> {
   }
 }
 
-/// One renewal of a signed-in connection's credential, owning what it needs so it outlives the call that asked for it.
 struct Renewal<H> {
   host: Arc<H>,
   person: PersonId,
@@ -488,7 +412,6 @@ struct Renewal<H> {
 }
 
 impl<H: Host> Renewal<H> {
-  /// [`SignedIn::renew`]'s work, through `http`.
   async fn run(self, http: DynHttpClient) -> Result<Result<AuthContext, AuthError>> {
     let stored = |error: H::Error| Error::Store(Box::new(error));
     let mut session = self.host.session().await.map_err(stored)?;
@@ -522,7 +445,6 @@ impl<H: Host> Renewal<H> {
 }
 
 impl<H: Host> CredentialSource for SignedIn<H> {
-  /// The sign-in's credential for the call; a call that gets none records why in the run's [`Lapse`].
   async fn auth_context(&self, http: &DynHttpClient) -> Result<AuthContext, AuthError> {
     self.renew(http).await.unwrap_or_else(|lapse| {
       self.lapse.record(lapse);
@@ -538,10 +460,8 @@ mod tests {
 
   use super::*;
 
-  /// A JWT that names no claim Rig reads; Rig reads a ChatGPT token's expiry from the record, and its account from the claims.
   const TOKEN: &str = "eyJhbGciOiJub25lIn0.e30.";
 
-  /// A time far ahead, in Unix seconds.
   const LATER: i64 = 4_102_444_800;
 
   async fn refreshed(provider: SignInProvider, record: serde_json::Value) -> (Result<AuthContext, AuthError>, Change) {
@@ -581,7 +501,6 @@ mod tests {
     assert_eq!(change, Change::Lost);
   }
 
-  /// The sign-in a pasted value is checked against.
   const STATE: &str = "0123456789abcdef0123456789abcdef";
 
   fn code_of(pasted: &str) -> Result<(String, String), RuntimeError> {
@@ -637,7 +556,6 @@ mod tests {
     assert!(matches!(source.downcast_ref::<Error>(), Some(Error::Refused { error }) if error == "access_denied"));
   }
 
-  /// The query of `url`, by name.
   fn query(url: &str) -> Vec<(String, String)> {
     Url::parse(url).expect("url").query_pairs().into_owned().collect()
   }
@@ -673,7 +591,6 @@ mod tests {
     );
   }
 
-  /// The page a browser sign-in to `provider` opens, and its query.
   fn page(provider: SignInProvider, authorize: &Authorize) -> (String, Vec<(String, String)>) {
     let url = browser(provider, authorize).expect("started").authorize_url;
     let query = query(&url);

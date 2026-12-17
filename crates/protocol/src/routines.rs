@@ -1,5 +1,3 @@
-//! HTTP representations of a bot's routines: an instruction the bot runs on a schedule, and the history of its runs.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::Validate;

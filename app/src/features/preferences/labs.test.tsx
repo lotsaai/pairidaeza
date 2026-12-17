@@ -26,7 +26,6 @@ test("labs lists its features and turns one on and back off", async () => {
     await app.waitFor(`text:${description}`);
   }
 
-  // On, then back off, so the test user keeps none.
   await app.press("label:Mail");
   await app.waitUntil(() => sent(app).length === 1);
   await app.waitUntil(() => app.accessibility("label:Mail")?.checked === "true");

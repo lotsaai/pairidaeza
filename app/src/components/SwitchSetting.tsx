@@ -1,7 +1,6 @@
 import { SettingsRow } from "./SettingsRow";
 import { Switch } from "./Switch";
 
-/** A setting that takes effect at once: its row's label names the switch. */
 export function SwitchSetting(props: {
   label: string;
   detail?: string;
@@ -9,9 +8,7 @@ export function SwitchSetting(props: {
   onChange: (checked: boolean) => void;
   first?: boolean;
   disabled?: boolean;
-  /** The switch's save is one the screen waits for: the row dims and the switch is disabled. */
   loading?: boolean;
-  /** Why the last save failed: the row shows it after the switch went back. */
   error?: string | null;
   onDismiss?: () => void;
   onRetry?: () => void;

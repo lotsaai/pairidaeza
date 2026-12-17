@@ -1,5 +1,3 @@
-//! Authenticated HTTP access to durable bot definitions.
-
 use axum::{
   Json,
   extract::{Path, State, rejection::JsonRejection},
@@ -16,7 +14,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for authenticated bot operations.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(list_bots, create_bot))

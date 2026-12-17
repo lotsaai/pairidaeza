@@ -31,7 +31,10 @@
         "PAIRIDAEZA_TEST_TOKENS",
         "PAIRIDAEZA_TEST_EXPIRED_TOKENS",
         "PAIRIDAEZA_TEST_REPLAY",
-        "TEST_USER_EMAIL"
+        "TEST_USER_EMAIL",
+        "TEST_USER",
+        "TEST_PASSWORD",
+        "PAIRIDAEZA_TEST_CHROME"
       ]
     },
     "audio": true,

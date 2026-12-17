@@ -6,22 +6,17 @@ import instructions from "../../../testing/recordings/bots-instructions.recordin
 import { createBot, hold, open, openChat, release } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
-/** The app with answers a test can hold: the first key's save is held, so the rest of the typed text rides a second save, whatever the
- * keys' timing. */
 const gated = "../../../testing/gated-app.tsx";
 
-/** Opens the bot `name`'s details and unfolds its Settings, which start folded. */
 async function openSettings(app: App, name: string) {
   await app.press(`role:button[${name} details]`);
   await app.press("id:bot-settings-advanced >> role:button[Settings]");
 }
 
-/** Types `text` into the open bot's instructions and waits until every save is answered. */
 async function typeInstructions(app: App, text: string) {
   await hold(app);
   await app.type("label:Bot instructions", text);
   await release(app, "PUT");
-  // The account menu says Saving… until every save is answered.
   await app.press("role:button[Account]");
   await app.waitFor("text:Saving…", { state: "gone" });
 }

@@ -1,6 +1,3 @@
-//! Bot conversations as the application calls them: each operation names its thread, message, run or space as the API's text, and the
-//! bot runtime the engine hosts does the work.
-
 use bot_runtime::{MessageId, RunId, Runtime, Sent, SpaceId, ThreadId};
 use futures_util::{Stream, TryStreamExt};
 use protocol::{

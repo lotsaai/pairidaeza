@@ -1,4 +1,3 @@
-// A chat's composer: the reply being quoted, attachments, the text, Send, and Stop beside it while a bot works (wide windows only).
 import { Picker, platform, safeAreaInsets, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Input } from "../../../components/Input";
@@ -16,7 +15,6 @@ import { wide } from "../../shell";
 import type { BubbleColors } from "./message";
 import { attachmentsOf, draftOf, replyOf, sendDraft, setAttachments, setDraft, setReply } from "../composer-state";
 
-/** What the server answers a message nothing could run. */
 const MODEL_REQUIRED = "Connect a model to start a run.";
 
 export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
@@ -28,7 +26,6 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
   const draft = () => draftOf(props.chatId);
   const canSend = () => draft().trim().length > 0 || attachments().length > 0;
   const working = () => wide() && chatRunning(props.chatId);
-  // The chat's model beside Send, for people who turned it on; a group's members each keep their own.
   const pickerBot = () => {
     const bots = chatById(props.chatId)?.botIds ?? [];
     return currentPreferences().composerModelPicker && bots.length === 1 ? botById(bots[0] ?? "") : undefined;
@@ -75,7 +72,6 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
           </View>
         )}
       </If>
-      {/* The server's words for a refused message; with no model to run it, they open the model connections. */}
       <If when={sendErrorOf(props.chatId)}>
         {(error) => (
           <View

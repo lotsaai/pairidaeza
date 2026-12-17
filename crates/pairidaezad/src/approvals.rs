@@ -1,6 +1,3 @@
-//! Authenticated HTTP access to how much the caller's bots ask before acting and the rules that decide single actions, in the caller's
-//! account or in a space that has its own for them, and to their spending limit and payments.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -23,7 +20,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for approvals and spending.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(tools))
@@ -40,25 +36,20 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct RulePath {
-  /// The rule's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpacePath {
-  /// The space's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpaceRulePath {
-  /// The space's identifier.
   id: String,
-  /// The rule's identifier.
   rule: String,
 }
 
-/// A rule request, parsed, normalized and validated once.
 fn rule_request(request: StdResult<Json<SaveApprovalRule>, JsonRejection>) -> Result<SaveApprovalRule> {
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.normalize();

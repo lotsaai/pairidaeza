@@ -38,12 +38,10 @@ const DEFAULT_TTS_MODEL = "mlx-community/Kokoro-82M-bf16";
 const DEFAULT_STT_MODEL = "mlx-community/whisper-large-v3-turbo-asr-fp16";
 const MIN_KEY_LENGTH = 8;
 const SAMPLE = "Hi, this is how I'll sound when I read replies out loud.";
-// The Speech model picker's "Default" item stands for the empty model; the picker ignores an empty item value.
 const DEFAULT_MODEL = "default";
 
 type Pending = "connect" | "disconnect" | "voice" | "test" | null;
 
-/** The base URL as the server stores it, or null while it is not one yet. */
 function normalized(raw: string): string | null {
   try {
     const url = new URL(raw.trim());
@@ -56,8 +54,6 @@ function normalized(raw: string): string | null {
   }
 }
 
-/** Settings > Voice, or a space's own voice with `spaceId`, embedded in that space's settings;
- * embedded, its busy state goes to `onBusyChange` instead of settings. */
 export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
   const inSpace = props.spaceId !== undefined;
   voiceSpace.set(props.spaceId ?? null);
@@ -74,14 +70,12 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   const baseUrl = signal("");
   const ttsModel = signal("");
   const sttModel = signal("");
-  // Undefined shows the saved vocabulary of the server that receives the recording.
   const vocabulary = signal<string | undefined>(undefined);
   const sttBaseUrl = signal("");
   const sttApiKey = signal("");
   const loading = signal(true);
   const pending = signal<Pending>(null);
   const error = signal<string | null>(null);
-  // With a model connection on offer, the key form stays folded until asked for.
   const keyShownFor = signal<string | null>(null);
   let voicesRequest = 0;
   cleanup(() => {
@@ -100,7 +94,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   const speechModelChoices = () => (models().provider === provider() ? models().models : []);
   const selfHosted = () => selected()?.id === SELF_HOSTED;
   const keyless = () => Boolean(selected()?.keyless);
-  // A provider that lists its models lists each model's voices, so typing is the way out only when a model names none.
   const typedVoice = () => Boolean(selected()?.freeformVoice) && (!selected()?.speechModels || providerVoices().length === 0);
   const hiddenSelfHosted = () =>
     !catalog().some((entry) => entry.id === SELF_HOSTED) && credentials().some((entry) => entry.provider === SELF_HOSTED);
@@ -111,7 +104,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
         title: voice.description ? `${voice.label} (${voice.description})` : voice.label,
       }),
     );
-  // Offers a Models connection and omits the one already serving voice.
   const choices = () => selected()?.modelConnections ?? [];
   const linked = () => {
     const bound = credential()?.modelCredentialId;
@@ -134,7 +126,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     return normalized(sttBaseUrl().trim() || baseUrl()) === (saved.sttEndpoint || saved.endpoint) ? saved.transcriptionVocabulary : "";
   };
 
-  /** Fills the form from the provider's saved connection; voices load without blocking the form. */
   async function showProvider(next: string, saved: VoiceCredential[]) {
     const request = ++voicesRequest;
     const cred = saved.find((entry) => entry.provider === next);
@@ -160,7 +151,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     if (!cred.voiceId && listed[0]) voiceId.set(listed[0].id);
   }
 
-  /** Reads the catalog, connections and status again, keeping the provider on screen. */
   async function refresh(next?: string) {
     const [nextCatalog, nextCredentials, nextStatus] = await Promise.all([readCatalog(), readCredentials(), readStatus()]);
     catalog.set(nextCatalog);
@@ -180,7 +170,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     sttApiKey.set("");
     error.set(null);
     const cred = credentials().find((entry) => entry.provider === next);
-    // A keyless option has nothing to connect; choosing it turns voice on.
     if (catalog().find((entry) => entry.id === next)?.keyless && cred?.voiceId && status()?.provider !== next) {
       markPending("voice");
       try {
@@ -195,7 +184,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     await showProvider(next, credentials()).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
   }
 
-  /** Connects with the key form, or through the account's model connection when given one. */
   async function connect(modelCredentialId?: string) {
     const entry = selected();
     if (!entry || (!modelCredentialId && !canConnect())) return;
@@ -227,7 +215,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
       apiKey.set("");
       sttApiKey.set("");
       toast(`Connected ${entry.name}`);
-      // The connect is saved; a failed read after it only leaves the form behind.
       await refresh(entry.id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
     } finally {
       markPending(null);
@@ -282,7 +269,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     try {
       const updated = await saveSpeechModelRequest(entry.id, next);
       speechModel.set(updated.speechModel);
-      // The server moved the voice to one the new model has.
       voiceId.set(updated.voiceId);
       credentials.update((all) => all.map((item) => (item.id === updated.id ? updated : item)));
     } catch (failure) {
@@ -347,7 +333,6 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
                     }))}
                     onChange={(next) => void chooseProvider(next)}
                   />
-                  {/* A space's own copy picks among the account's connections; only the account connects or disconnects (:368, :609). */}
                   <If when={credential() && !inSpace}>
                     <TextButton
                       variant="secondary"

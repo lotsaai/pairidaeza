@@ -1,4 +1,3 @@
-// One chat: its header floating over the transcript, and the composer.
 import { computed, effect, type ListRef, List, platform, reduceMotion, signal, Text, untracked, type ViewRef, View } from "nsh";
 import { Button } from "nsh/base";
 import { userBubbleColors } from "../../bots";
@@ -29,7 +28,6 @@ import { Row } from "../components/message";
 import { buildRows } from "../transcript";
 
 let detailsButton: ViewRef | undefined;
-/** Moves the keyboard focus to the open chat's details button in its header. */
 export function focusDetailsButton() {
   detailsButton?.focus();
 }
@@ -60,7 +58,6 @@ function ChatHeader(props: { chatId: string }) {
   );
 }
 
-/** Above the first message: a spinner while an earlier page is read, and a note when reading one failed. */
 function Earlier(props: { chatId: string }) {
   return (
     <View class="items-center pb-2">
@@ -76,7 +73,6 @@ function Earlier(props: { chatId: string }) {
   );
 }
 
-/** Where the messages will be while the newest page is read, and a note when reading it failed. */
 function Loading(props: { chatId: string }) {
   return (
     <View class="items-center py-6">
@@ -97,13 +93,11 @@ export function ChatView(props: { chatId: string }) {
   const atEnd = signal(true);
   const chat = computed(() => chatById(props.chatId));
   const group = computed(() => (chat()?.botIds.length ?? 0) > 1);
-  // A one-bot chat's user messages wear the bot's color; a group's stay neutral.
   const bubble = computed(() => {
     const current = chat();
     const bot = current?.botIds.length === 1 ? botById(current.botIds[0]) : undefined;
     return bot ? userBubbleColors(bot.color) : undefined;
   });
-  // An open chat reads its newest page and follows its events, so bots' replies show as they are written; it stops when the chat closes.
   effect(() => {
     const id = props.chatId;
     return untracked(() => followTranscript(id));
@@ -111,7 +105,6 @@ export function ChatView(props: { chatId: string }) {
   const failedRun = computed(() => failedRunOf(props.chatId));
   const showTools = () => currentPreferences().showToolActivity;
   const rows = computed(() => buildRows(messagesOf(props.chatId), showTools()));
-  // Opened at a message (a routine's run): once its row is held, the list brings it to the middle of the view.
   effect(() => {
     const target = messageTargetOf(props.chatId);
     const index = target ? rows().findIndex((row) => row.id === target) : -1;
@@ -152,8 +145,6 @@ export function ChatView(props: { chatId: string }) {
       <FailureNote
         class={wide() ? "px-7 pb-2" : "px-4 pb-2"}
         message={failedRun()?.error?.summary}
-        // The one action that fixes the run: another model for the bot that ran it, or the model
-        // connections, to connect one or replace a rejected key.
         action={(() => {
           const run = failedRun();
           const recovery = run?.error?.recovery;

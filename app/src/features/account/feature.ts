@@ -4,7 +4,6 @@ import { OrganizationOptionsMenu, OrganizationSettings } from "./pages/Organizat
 
 export { SignedOut } from "./pages/SignedOut";
 
-/** The Organization page of settings. */
 export const accountSettings: SettingsSection = {
   id: "organization",
   order: 60,
@@ -13,5 +12,4 @@ export const accountSettings: SettingsSection = {
   page: OrganizationSettings,
   headerAction: OrganizationOptionsMenu,
 };
-/** The dialogs the account draws above the shell. */
 export const accountLayers = [InviteDialog, MobileAppDialog];

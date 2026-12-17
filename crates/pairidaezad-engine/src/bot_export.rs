@@ -1,6 +1,3 @@
-//! Some of a space's bots as one zip, each bot's Export file in it: its setup, routines and
-//! its own chat's history. A one-time token downloads it, as the account export does.
-
 use std::io::{Cursor, Write};
 
 use bot_runtime::{Host, Routines, Runtime};
@@ -18,17 +15,14 @@ use crate::{
   ids::Named,
 };
 
-/// A bot's Export file.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
   version: u32,
   exported_at: String,
   bot: ManifestBot,
-  /// The bot's memory documents: none here.
   memory: Vec<()>,
   routines: Vec<ManifestRoutine>,
-  /// The bot's workspace files: none here.
   files: Vec<()>,
   history: Vec<ThreadMessage>,
 }

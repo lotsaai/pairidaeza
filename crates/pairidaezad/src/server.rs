@@ -27,7 +27,6 @@ fn access_token_validation(issuer: &str, audience: &str) -> Validation {
   validation
 }
 
-/// The engine over the configured database, content cipher and search index, answering as bots through Rig.
 async fn engine(config: &Config) -> Result<Engine> {
   let cipher = config.cipher().await?;
   let index = config.search_index(&cipher)?;
@@ -48,15 +47,11 @@ pub async fn import_transcript(config: &Config, path: &Path) -> Result<()> {
   Ok(imported?)
 }
 
-/// A document a bot wrote to its space's shared memory, as a memory file holds it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RememberedDocument {
-  /// The bot that wrote it.
   bot: String,
-  /// Where it is kept.
   path: String,
-  /// Its text.
   content: String,
 }
 
@@ -175,7 +170,6 @@ impl Background {
   }
 }
 
-/// Indexes again, until `stop` is cancelled, every message indexed under another analyzer version, and logs how many.
 fn spawn_reindex(transcripts: Transcripts, stop: CancellationToken) -> JoinHandle<()> {
   tokio::spawn(async move {
     tokio::select! {

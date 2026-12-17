@@ -1,10 +1,6 @@
 import { split, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandProps } from "nsh/base";
 
-/**
- * A search line over a list of commands the keys move through, in the app's popup look; `emptyLabel` shows when nothing matches.
- * With `detail`, a row shows the line it gives for the item's id under the label.
- */
 export function CommandMenu(props: CommandProps & { emptyLabel: string; detail?: (id: string) => string | undefined }) {
   const [own, rest] = split(props, ["emptyLabel", "detail"]);
   return (

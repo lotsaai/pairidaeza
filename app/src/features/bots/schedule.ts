@@ -1,21 +1,13 @@
-// A routine's schedule as the editor offers it: a preset, written to and read from one cron pattern by the table below. A routine
-// whose patterns match no preset (several patterns, or one the app did not write) has no preset and shows its patterns as they are.
-
-/** A time of day on a 24-hour clock, as `TimeField` writes it: `"HH:MM"`. */
 export type TimeOfDay = string;
 
-/** A day of the week as cron numbers it: 0 for Sunday to 6 for Saturday. */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-/** Minutes between runs that divide the hour, so every run is the same distance from the last. */
 export const MINUTE_STEPS = [1, 2, 5, 10, 15, 20, 30] as const;
 export type MinuteStep = (typeof MINUTE_STEPS)[number];
 
-/** Hours between runs that divide the day. */
 export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
 export type HourStep = (typeof HOUR_STEPS)[number];
 
-/** A schedule the editor offers. */
 export type Schedule =
   | { kind: "everyMinutes"; n: MinuteStep }
   | { kind: "everyHours"; n: HourStep }
@@ -26,7 +18,6 @@ export type Schedule =
 
 export type ScheduleKind = Schedule["kind"];
 
-/** Weekdays in the order a week reads in the editor, Monday first, with their short names. */
 export const WEEKDAYS: readonly { day: Weekday; label: string }[] = [
   { day: 1, label: "Mon" },
   { day: 2, label: "Tue" },
@@ -37,7 +28,6 @@ export const WEEKDAYS: readonly { day: Weekday; label: string }[] = [
   { day: 0, label: "Sun" },
 ];
 
-/** A cron number field: digits only, within `min` and `max`. */
 function number(field: string, min: number, max: number): number | null {
   if (!/^\d{1,2}$/u.test(field)) return null;
   const value = Number(field);
@@ -46,36 +36,28 @@ function number(field: string, min: number, max: number): number | null {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** The minute and hour fields of a time of day. */
 function cronTime(time: TimeOfDay): string {
   const [hour = "0", minute = "0"] = time.split(":");
   return `${Number(minute)} ${Number(hour)}`;
 }
 
-/** The time of day of a pattern's minute and hour fields, or null when they are not one time. */
 function timeOf(minute: string, hour: string): TimeOfDay | null {
   const m = number(minute, 0, 59);
   const h = number(hour, 0, 23);
   return m === null || h === null ? null : `${pad(h)}:${pad(m)}`;
 }
 
-/** The step of a `*` or `*\/n` field, or null when the field is anything else. */
 function step(field: string): number | null {
   if (field === "*") return 1;
   const n = /^\*\/(\d{1,2})$/u.exec(field)?.[1];
   return n === undefined ? null : Number(n);
 }
 
-/** Whether `n` is a step the Every few minutes preset offers. */
 export const isMinuteStep = (n: number | null): n is MinuteStep => MINUTE_STEPS.some((s) => s === n);
-/** Whether `n` is a step the Every few hours preset offers. */
 export const isHourStep = (n: number | null): n is HourStep => HOUR_STEPS.some((s) => s === n);
 
-/** The five fields of a cron pattern. */
 type Fields = readonly [minute: string, hour: string, day: string, month: string, weekday: string];
 
-/** Each preset: its label in the editor, its pattern, the preset a pattern means (null when it means another), and how a list
- * reads it. */
 const presets: {
   [K in ScheduleKind]: {
     label: string;
@@ -129,7 +111,6 @@ const presets: {
       const valid = days.filter((d): d is Weekday => d !== null);
       if (!time || day !== "*" || month !== "*" || valid.length !== days.length) return null;
       const sorted = valid.filter((d, i) => valid.indexOf(d) === i).sort((a, b) => a - b);
-      // The pattern this preset writes, and no other spelling of the same days.
       return sorted.join(",") === weekday ? { kind: "weekly", days: sorted, time } : null;
     },
     describe: (s) =>
@@ -149,23 +130,37 @@ const presets: {
   },
 };
 
-/** The presets in the order the editor lists them. */
 const KINDS: readonly ScheduleKind[] = ["everyMinutes", "everyHours", "daily", "weekdays", "weekly", "monthly"];
 
-/** The presets as the editor's picker lists them. */
 export const SCHEDULE_KINDS: readonly { value: ScheduleKind; title: string }[] = KINDS.map((value) => ({
   value,
   title: presets[value].label,
 }));
 
-/** The cron pattern of a schedule. */
-export function toCron(schedule: Schedule): string {
-  // Each entry takes the schedule of its own kind; TypeScript cannot follow the pairing through the index.
-  const preset = presets[schedule.kind] as { cron: (s: Schedule) => string };
-  return preset.cron(schedule);
+const applied = <S>(preset: { cron: (s: S) => string; describe: (s: S) => string }, schedule: S) => ({
+  cron: () => preset.cron(schedule),
+  describe: () => preset.describe(schedule),
+});
+
+function presetOf(schedule: Schedule) {
+  switch (schedule.kind) {
+    case "everyMinutes":
+      return applied(presets.everyMinutes, schedule);
+    case "everyHours":
+      return applied(presets.everyHours, schedule);
+    case "daily":
+      return applied(presets.daily, schedule);
+    case "weekdays":
+      return applied(presets.weekdays, schedule);
+    case "weekly":
+      return applied(presets.weekly, schedule);
+    case "monthly":
+      return applied(presets.monthly, schedule);
+  }
 }
 
-/** The preset a routine's patterns mean, or null when they are not one pattern any preset writes. */
+export const toCron = (schedule: Schedule): string => presetOf(schedule).cron();
+
 export function fromCrons(crons: readonly string[]): Schedule | null {
   const [only, ...rest] = crons;
   if (only === undefined || rest.length > 0) return null;
@@ -180,19 +175,13 @@ export function fromCrons(crons: readonly string[]): Schedule | null {
   return null;
 }
 
-/** How a list reads a schedule. */
-export function describeSchedule(schedule: Schedule): string {
-  const preset = presets[schedule.kind] as { describe: (s: Schedule) => string };
-  return preset.describe(schedule);
-}
+export const describeSchedule = (schedule: Schedule): string => presetOf(schedule).describe();
 
-/** How a list reads a routine's patterns: its preset, or the patterns as they are. */
 export const describeCrons = (crons: readonly string[]): string => {
   const schedule = fromCrons(crons);
   return schedule ? describeSchedule(schedule) : crons.join(", ");
 };
 
-/** The schedule a preset starts from when the editor switches to it, keeping the time of day the schedule had. */
 export function switchKind(from: Schedule, kind: ScheduleKind): Schedule {
   const time = "time" in from ? from.time : "09:00";
   switch (kind) {

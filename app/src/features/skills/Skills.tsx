@@ -51,7 +51,6 @@ function PluginBadge() {
 
 function Editor(props: { skill: Skill }) {
   const readOnly = () => props.skill.source === "plugin";
-  /** Which of the editor's saves runs, and why the last one failed. */
   const running = signal<"save" | "delete" | null>(null);
   const error = signal<string | null>(null);
   const pending = () => running() !== null;
@@ -122,7 +121,6 @@ function Editor(props: { skill: Skill }) {
 function SkillList() {
   const creating = signal(false);
   const error = signal<string | null>(null);
-  /** A new skill opens in the editor once it is saved. */
   const create = async () => {
     creating.set(true);
     error.set(null);

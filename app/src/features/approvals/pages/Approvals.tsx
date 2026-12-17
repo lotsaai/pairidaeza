@@ -23,11 +23,8 @@ type Change =
   | { kind: "rule"; rule: { effect: ApprovalEffect; matchKind: ApprovalMatchKind; matchValue: string }; replaces?: ApprovalRule }
   | { kind: "remove"; rule: ApprovalRule };
 
-/** The order rule lists group by: what goes through, what asks, what is refused. */
 const EFFECTS: ApprovalEffect[] = ["always_allow", "require_approval", "deny"];
-/** A site rule with this value covers every site. */
 const ANY_SITE_RULE_VALUE = "*";
-/** The prefix of an app tool's rule. */
 const APP_TOOL_RULE_PREFIX = "app-tool/";
 
 const failures: Record<Change["kind"], string> = {
@@ -38,7 +35,6 @@ const failures: Record<Change["kind"], string> = {
 const groupTitles: Record<ApprovalEffect, string> = { always_allow: "Always allow", require_approval: "Always ask", deny: "Blocked" };
 const effectLabels: Record<ApprovalEffect, string> = { always_allow: "Allow", require_approval: "Ask", deny: "Block" };
 
-/** A tool's name as words. */
 const humanizeToolName = (name: string) => {
   const spaced = name.replace(/_/gu, " ").trim();
   if (!spaced) return name;
@@ -46,7 +42,6 @@ const humanizeToolName = (name: string) => {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 
-/** A connection tool's path as words. */
 const connectionToolActionLabel = (path: string) =>
   humanizeToolName(
     path
@@ -55,7 +50,6 @@ const connectionToolActionLabel = (path: string) =>
       .replace(/[.[\]"'-]+/gu, " "),
   );
 
-/** A saved rule's name: every site, a connection's action with the connection, a site as itself, a tool or app by its name. */
 function ruleTitle(rule: ApprovalRule): string {
   if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return "Every site";
   if (rule.matchKind === "connection_tool") {
@@ -70,14 +64,11 @@ function ruleTitle(rule: ApprovalRule): string {
   return humanizeToolName(rule.matchValue);
 }
 
-/** A connection action's path, under its name. */
 const rulePath = (rule: ApprovalRule) =>
   rule.matchKind === "connection_tool" ? ApprovalsDecoder.connectionTool(rule.matchValue)?.path : undefined;
 
-/** Never ask honours only blocks. */
 const ruleApplies = (mode: ApprovalMode | undefined, effect: ApprovalEffect) => mode !== "never" || effect === "deny";
 
-/** Every built-in tool that has no rule yet, by name; apps are left out. */
 function ruleChoices(tools: readonly string[], rules: readonly ApprovalRule[]): ApprovalRuleChoice[] {
   const taken = new Set(rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()));
   return tools
@@ -86,7 +77,6 @@ function ruleChoices(tools: readonly string[], rules: readonly ApprovalRule[]): 
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** What the mode does; nothing until the mode is read. */
 function modeDetail(mode: ApprovalMode | undefined, checkerAvailable: boolean): string | null {
   if (mode === "auto" && !checkerAvailable) return "Add a model in Settings to use this.";
   if (mode === "auto") return "A model approves routine actions and asks you about the rest.";
@@ -95,7 +85,6 @@ function modeDetail(mode: ApprovalMode | undefined, checkerAvailable: boolean): 
   return null;
 }
 
-/** The effects a rule can take, side by side, then remove. */
 function RuleControls(props: { rule: ApprovalRule; disabled: boolean; onEffect: (effect: ApprovalEffect) => void; onRemove: () => void }) {
   return (
     <>
@@ -115,14 +104,11 @@ function RuleControls(props: { rule: ApprovalRule; disabled: boolean; onEffect: 
   );
 }
 
-/** Approvals for the account, or a space's own for the caller with `spaceId`. */
 export function ApprovalsSettings(props: { spaceId?: string } = {}) {
   const base = props.spaceId ? `/api/v1/spaces/${encodeURIComponent(props.spaceId)}/approvals` : "/api/v1/me/approvals";
-  // The account's mode is shared with the Models page; a space's own is read here.
   const spaceMode = props.spaceId
     ? resource(async ({ signal: abort }) => ApprovalsDecoder.mode(await answer(`${base}/mode`, "GET", undefined, abort)))
     : null;
-  // The page reads the account's mode again as it opens: an approval model set meanwhile offers Auto.
   if (!spaceMode) loadApprovals();
   const approvalSettings = () => (spaceMode ? (spaceMode() ?? null) : accountSettings());
   const rules = resource(async ({ signal: abort }) => ApprovalsDecoder.rules(await answer(`${base}/rules`, "GET", undefined, abort)));
@@ -152,7 +138,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
     }
     if (next.kind === "rule") {
       const saved = ApprovalsDecoder.rule(await answer(`${base}/rules`, "PUT", next.rule));
-      // The saved rule takes the place of the rule it changed.
       rules.mutate([...(rules() ?? []).filter((other) => other.id !== saved.id && other.id !== next.replaces?.id), saved]);
       return;
     }
@@ -184,7 +169,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
               testID="approval-mode"
               options={[
                 { value: "never" as ApprovalMode, label: "Never ask" },
-                // Auto needs an approval model; it stays listed while chosen so the choice is visible.
                 ...(approvalSettings()?.checkerAvailable || mode() === "auto" ? [{ value: "auto" as ApprovalMode, label: "Auto" }] : []),
                 { value: "ask" as ApprovalMode, label: "Ask" },
               ]}
@@ -201,7 +185,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
           </If>
         </SettingsRow>
       </SettingsGroup>
-      {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       <If when={!props.spaceId}>
         <SpendingLimitSettings />
       </If>
@@ -211,7 +194,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
           <AddRulePicker
             choices={ruleChoices(tools() ?? [], rules() ?? [])}
             disabled={loading() || loadFailed() !== null || saving()}
-            // An app or tool that already has a rule is not offered, so a pick always adds one.
             onPick={({ matchKind, matchValue }) =>
               void change({ kind: "rule", rule: { effect: "require_approval", matchKind, matchValue } })
             }
@@ -221,7 +203,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
           <Each of={EFFECTS} key={(effect) => effect}>
             {(effect) => (
               <If when={(rules() ?? []).some((rule) => rule.effect === effect())}>
-                {/* Never ask runs everything a block does not stop, so these rules wait for another mode. */}
                 <View testID={`approval-rules-${effect()}`} class={ruleApplies(mode(), effect()) ? "" : "opacity-50"}>
                   <SettingsGroup title={groupTitles[effect()]}>
                     <Each of={(rules() ?? []).filter((rule) => rule.effect === effect())} key={(rule) => rule.id}>

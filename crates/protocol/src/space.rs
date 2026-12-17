@@ -1,5 +1,3 @@
-//! HTTP representations of one space's members, invite links, policy, voice override and bots export.
-
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -211,7 +209,6 @@ pub struct ExportBots {
   pub bot_ids: Vec<String>,
 }
 
-/// Each key is `app:`, `mcp:` or `capability:` then an id without spaces, at most 240 characters.
 fn tool_keys(keys: &[String]) -> Result<(), ValidationError> {
   let valid = |key: &String| {
     key.len() <= 240

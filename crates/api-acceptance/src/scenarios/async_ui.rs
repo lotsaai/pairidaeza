@@ -1,5 +1,3 @@
-//! The journeys of `app/src/lib/async-ui.test.tsx` (app/testing/gated-app.tsx: the app, with answers a test holds).
-
 use protocol::MessageBlock;
 use serde_json::json;
 
@@ -48,7 +46,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// " Pro" typed after the bot's name: the first key's save is held, the rest ride a second one; a fresh session lists the new name.
 async fn rename(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.open_chat(api, "Renamed").await?;
@@ -58,7 +55,6 @@ async fn rename(api: &mut Api) -> Result<()> {
   Session::open(api).await.map(drop)
 }
 
-/// Pins `title`; with `fresh`, a new session lists it under Pinned.
 async fn pin(api: &mut Api, title: &str, fresh: bool) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.set_chat(api, title, json!({ "pinned": true })).await?;
@@ -73,14 +69,12 @@ async fn create_bot(api: &mut Api) -> Result<()> {
   session.create_bot(api, "Gated analyst").await.map(drop)
 }
 
-/// Deletes "Dimmed"; a fresh session lists it no more.
 async fn delete_bot(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.delete_bot(api, "Dimmed").await?;
   Session::open(api).await.map(drop)
 }
 
-/// Applies the card's proposed instructions: the answer, then the bot's new instructions.
 async fn apply_answer(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let opened = session.open_chat(api, "Card holder").await?;
@@ -99,7 +93,6 @@ async fn apply_answer(api: &mut Api) -> Result<()> {
   session.edit_bot(api, &id, |d| d.instructions = after).await
 }
 
-/// Sends a message; its reply arrives once the send is answered.
 async fn sending(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let mut opened = session.open_chat(api, "Listener").await?;

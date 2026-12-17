@@ -1,6 +1,3 @@
-//! Authenticated HTTP access to one space's members, invite links, policy and voice override, and the export of its bots. Its owner
-//! manages members, links and the policy; a member who asks gets 403, and someone who does not belong to it 404.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -27,7 +24,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for spaces' members, invite links, policy, voice override and bots export.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(members, add_member))
@@ -44,21 +40,17 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpacePath {
-  /// The space's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct MemberPath {
-  /// The space's identifier.
   id: String,
-  /// The member's user identifier.
   user: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct TokenPath {
-  /// The token an invite link carries.
   token: String,
 }
 

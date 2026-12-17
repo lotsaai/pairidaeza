@@ -25,12 +25,9 @@ pub struct Schedule {
   zone_name: String,
 }
 
-/// What a schedule fires on.
 #[derive(Clone, Debug)]
 enum When {
-  /// Every slot of any of these patterns.
   Recurring(Vec<Cron>),
-  /// This local date and time, once; the pattern that stores it.
   Once(DateTime, String),
 }
 
@@ -107,8 +104,6 @@ impl Schedule {
     })
   }
 
-  /// The local date and time a one-shot pattern names: its minute, hour, day and month as numbers, `*` for the day of the week, and a
-  /// year. `None` for any other pattern.
   fn dated(text: &str) -> Option<DateTime> {
     let fields: Vec<&str> = text.split_whitespace().collect();
     let [minute, hour, day, month, "*", year] = fields.as_slice() else {

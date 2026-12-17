@@ -17,7 +17,6 @@ async function openSettings(app: App, section: string) {
   await app.press(`label:Settings >> role:button[${section}]`);
 }
 
-/** What the app last saved of a bot's model and thinking level, and how many saves it sent. */
 function savedModel(app: App) {
   const saves = app.requests().filter(({ method, url }) => method === "PUT" && /\/api\/v1\/bots\/[^/]+$/u.test(url));
   const body = JSON.parse(saves.at(-1)?.body ?? "null") as {
@@ -30,7 +29,6 @@ test("a bot's model is picked in its panel, and only a model with thinking level
   const app = await open("../../../App.tsx", { ...wide, recording: botPick });
   await openChat(app, "Model picker");
   await app.press("role:button[Model picker details]");
-  // The bot's settings start folded, the model row among them.
   const settings = "id:bot-settings-advanced >> role:button[Settings]";
   expect(app.accessibility(settings)?.expanded).toBe(false);
   expect(app.shows("id:bot-model")).toBe(false);
@@ -42,7 +40,6 @@ test("a bot's model is picked in its panel, and only a model with thinking level
     await app.waitFor(`label:Model options >> text:${model}`);
     await app.press(`label:Model options >> text:${model}`);
     await app.waitFor("label:Model options", { state: "gone" });
-    // A new model starts on its own default level.
     expect(savedModel(app)).toMatchObject({ model, thinking: null });
     if (model === "kimi-k2.6") expect(app.shows("label:Thinking")).toBe(false);
   }
@@ -57,7 +54,6 @@ test("Choose a model on a failed run opens the bot's folded settings with the mo
   await app.press("role:button[Choose a model]");
   await app.waitFor("id:bot-model");
   expect(app.accessibility("id:bot-settings-advanced >> role:button[Settings]")?.expanded).toBe(true);
-  // The focus is on the model row, so Enter opens its list.
   await app.keyboard.press("enter");
   await app.waitFor("label:Model options");
   await app.keyboard.press("escape");
@@ -73,10 +69,8 @@ test("a routine's model and thinking level are picked under Advanced, saved, and
   await app.type("label:Routine name", "Model digest");
   await app.type("label:Routine instruction", "List what changed today.");
   await app.press("role:button[Advanced]");
-  // A routine follows its bot's model until one is picked; only a model with levels offers Thinking.
   expect(app.shows("label:Thinking")).toBe(false);
   await app.press("label:Model");
-  // The list draws the rows near the ones in view: scroll it, as a person does, until the model shows. Its rows name the provider too.
   for (let step = 0; step < 40 && !app.shows("text:minimax-m3 (Ollama)"); step += 1) await app.scroll("role:listbox", 300);
   await app.press("text:minimax-m3 (Ollama)");
   await app.press("label:Thinking");
@@ -99,43 +93,59 @@ test("a routine's model and thinking level are picked under Advanced, saved, and
 
 test("the onboarding step shows only while a model is needed, and leads on to the app once one is connected", async () => {
   const app = await open("../../../testing/onboarding-app.tsx", { ...wide, recording: onboarding });
-  // The account's main model runs here, so /onboarding leads straight on.
   await app.host.send("open-onboarding", "/onboarding");
   expect(app.shows("role:header[Connect a model]")).toBe(false);
-  // A space with its own models and none chosen: nothing runs a bot there.
   await showInChats(app, "role:button[Open Unmodelled]");
   await app.press("role:button[Open Unmodelled]");
   await app.host.send("open-onboarding", "/onboarding");
   await app.waitFor("role:header[Connect a model]");
-  // The sign-in's steps open the provider's pages from the onboarding step too.
   await app.press("text:ChatGPT subscription");
   await app.press("role:button[Open settings]");
   expect(app.openedUrls()).toEqual(["https://chatgpt.com/#settings/Security"]);
-  // An OpenAI-compatible server nobody answers at, so no outside provider is contacted; its model is typed.
   await app.press("role:button[More providers]");
   await app.press("label:Provider");
   await app.type("label:Search providers", "OpenAI-compatible");
   await app.press("role:listbox >> text:OpenAI-compatible");
   await app.paste("label:OpenAI-compatible server URL", { text: "http://127.0.0.1:9/v1" });
   await app.waitFor("text:Could not reach this model server");
-  // Our server stores no new connection without a key; one typed here goes nowhere.
-  // A local server's key is optional, so it stays folded until opened.
   await app.press("role:button[API key]");
   await app.type("label:API key", "fake-local-key");
   await app.type("label:Model id", "local-model");
-  // Continue waits until the app has read whether the space has its own models.
   await app.waitUntil(() => app.enabled("role:button[Continue]"));
   await app.press("role:button[Continue]");
   await app.waitFor("role:header[Connect a model]", { state: "gone" });
-  // The connection became the space's main model.
   expect(app.requests().some(({ method, url }) => method === "PUT" && /\/api\/v1\/spaces\/[^/]+\/models\/main$/u.test(url))).toBe(true);
 
-  // The files after this one run without the connection.
   await openSettings(app, "Models");
   await app.press("role:button[OpenAI-compatible]");
   app.onDialog(() => "Disconnect");
   await app.press("role:button[Disconnect]");
   await app.waitFor("role:button[OpenAI-compatible]", { state: "gone" });
+});
+
+async function signInWithChatGpt(app: App) {
+  await app.press("role:button[Sign in with ChatGPT]");
+  await app.waitFor("text:WXYZ-2345");
+  await app.waitFor("text:Enter this code at auth.openai.com/codex/device");
+  expect(app.shows("role:button[Copy code and open]")).toBe(true);
+  expect(app.shows("text:/^Couldn't save/")).toBe(false);
+}
+
+test("a ChatGPT subscription sign-in started from Settings shows its code", async () => {
+  const app = await open("../../../testing/subscription-sign-in-app.tsx", { ...wide, recording: onboarding });
+  await openSettings(app, "Models");
+  await app.press("role:button[Add provider]");
+  await app.type("text:Search", "ChatGPT");
+  await app.press("label:Add provider >> text:/^ChatGPT/");
+  await signInWithChatGpt(app);
+});
+
+test("a ChatGPT subscription sign-in started from onboarding shows its code, as from Settings", async () => {
+  const app = await open("../../../testing/subscription-sign-in-app.tsx", { ...wide, recording: onboarding });
+  await app.host.send("open-onboarding", "/onboarding/model");
+  await app.waitFor("role:header[Connect a model]");
+  await app.press("text:ChatGPT subscription");
+  await signInWithChatGpt(app);
 });
 
 test("the model beside Send shows with its preference on in a one-bot chat, and a pick there saves the bot", async () => {
@@ -149,11 +159,9 @@ test("the model beside Send shows with its preference on in a one-bot chat, and 
   await app.type("label:Search models", "minimax-m3");
   await app.waitFor("label:Model options >> text:minimax-m3");
   await app.press("label:Model options >> text:minimax-m3");
-  // A model with thinking levels keeps the panel open beside the list, so its level is picked next.
   await app.press("role:button[High]");
   await app.waitFor("label:Model options", { state: "gone" });
   expect(savedModel(app)).toEqual({ model: "minimax-m3", thinking: "high", saves: 2 });
-  // A group's members each keep their own model, so its chat shows none.
   await openChat(app, "Launch team");
   expect(app.shows("id:composer-model")).toBe(false);
   await openSettings(app, "General");
@@ -170,7 +178,6 @@ test("a connected Ollama Cloud key shows as connected and Disconnect removes it"
   await app.type("label:Model id", "model-a");
   await app.type("id:model-connection >> label:API key", "fake-ollama-key");
   await app.press("id:model-connection >> role:button[Save]");
-  // The save confirms with a toast once the account is read again, and the toast goes away by itself.
   await app.waitFor("text:Saved");
   await app.waitFor("text:Saved", { state: "gone" });
   await app.press("role:button[Ollama Cloud]");
@@ -186,10 +193,7 @@ test("a connected Ollama Cloud key shows as connected and Disconnect removes it"
 test("a model that thinks shows its effort as a pill, and the pill picks another", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: thinkingPill });
   await openSettings(app, "Models");
-  // The seeded connection's provider lists its models live; main already runs on the test model, deepseek-v4.1-flash, so
-  // its fallback is minimax-m3, which thinks at off through max.
   await app.press("id:model-role-main >> role:button[Add fallback]");
-  // The provider lists many models live; the picker draws the rows in view, so search finds the one this test picks.
   await app.type("label:Search models", "minimax-m3");
   await app.waitFor("label:Model options >> text:minimax-m3", { timeout: 30_000 });
   await app.press("label:Model options >> text:minimax-m3");
@@ -204,7 +208,6 @@ test("a model that thinks shows its effort as a pill, and the pill picks another
   const saved = app.requests().filter(({ method, url }) => method === "PUT" && url.includes("/api/v1/me/models/main?spaceId="));
   expect(JSON.parse(saved.at(-1)?.body ?? "null")?.backups?.[0]?.thinkingLevel).toBe("high");
 
-  // The files after this one run on the seeded models and connections.
   for (const [role, model] of [
     ["main", "minimax-m3"],
     ["approval", "deepseek-v4.1-flash"],
@@ -230,7 +233,6 @@ test("an organization model chosen as the main model shows as its first row, and
 
   await app.press("label:Settings >> role:button[Models]");
   await app.press("id:model-role-main >> role:button[Change deepseek-v4.1-flash]");
-  // The picker draws the rows in view, from the current model's; search finds the organization's.
   await app.type("label:Search models", "Team Sonnet");
   await app.press("label:Model options >> text:Team Sonnet");
   await app.waitFor("id:model-role-organization >> text:Organization");

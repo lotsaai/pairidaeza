@@ -1,6 +1,4 @@
--- Every thread query reaches threads only through the caller's space memberships; state and sections are the caller's own.
 
--- Starts a bot's own thread, whose identifier is the bot's, in the bot's space and that space's organization.
 -- name: InsertBotThread :one
 INSERT INTO threads (id, organization_id, space_id, bot_id)
 SELECT sqlc.arg(id)::uuid, s.organization_id, s.id, sqlc.narg(bot_id)::uuid FROM spaces s WHERE s.id = sqlc.arg(space_id)
@@ -39,7 +37,6 @@ FROM space_members m JOIN users u ON u.id = m.user_id
 WHERE u.issuer = sqlc.arg(issuer) AND u.subject = sqlc.arg(subject) AND m.space_id = sqlc.arg(space_id)
 RETURNING id;
 
--- Adds the bots that are in the group's space, in the order given; fewer rows than bots means some bot is elsewhere.
 -- name: InsertGroupBots :many
 INSERT INTO thread_bots (thread_id, space_id, bot_id, position)
 SELECT t.id, t.space_id, b.id, (o.position - 1)::int
@@ -49,7 +46,6 @@ JOIN bots b ON b.id = o.bot_id AND b.space_id = t.space_id
 WHERE t.id = sqlc.arg(thread_id)
 RETURNING bot_id;
 
--- Locks a group the caller reaches, so concurrent joins cannot pass the size limit.
 -- name: LockGroup :one
 SELECT t.id, t.space_id FROM threads t
 JOIN space_members m ON m.space_id = t.space_id
@@ -71,7 +67,6 @@ WHERE m.space_id = t.space_id AND u.issuer = sqlc.arg(issuer) AND u.subject = sq
   AND t.id = sqlc.arg(id) AND t.name IS NOT NULL
 RETURNING t.id;
 
--- Deletes the groups that hold a bot and fewer than three bots: the groups its leaving would leave with fewer than two.
 -- name: DeleteGroupsLeftSmall :many
 DELETE FROM threads t
 WHERE t.name IS NOT NULL
@@ -79,7 +74,6 @@ WHERE t.name IS NOT NULL
   AND (SELECT count(*) FROM thread_bots g WHERE g.thread_id = t.id) < 3
 RETURNING t.id;
 
--- Changes only the supplied fields; a section must be the caller's own in the thread's space, and a marker a message of the thread.
 -- name: UpsertThreadState :one
 INSERT INTO thread_states (thread_id, user_id, space_id, pinned, archived, unread, unread_marker, snoozed_until, section_id)
 SELECT t.id, m.user_id, t.space_id, COALESCE(sqlc.narg(pinned), false) AS pinned, COALESCE(sqlc.narg(archived), false) AS archived,
@@ -101,7 +95,6 @@ ON CONFLICT (thread_id, user_id) DO UPDATE SET
   section_id = CASE WHEN sqlc.arg(set_section_id)::boolean THEN EXCLUDED.section_id ELSE thread_states.section_id END
 RETURNING thread_id;
 
--- Gives each listed thread the caller reaches the position of its place in the list; fewer rows than ids means some id is not theirs.
 -- name: SetThreadPositions :many
 INSERT INTO thread_states (thread_id, user_id, space_id, position)
 SELECT t.id, m.user_id, t.space_id, o.position

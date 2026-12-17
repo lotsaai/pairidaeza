@@ -1,5 +1,3 @@
-//! The journeys of `app/src/features/search/search.test.tsx`.
-
 use protocol::SearchResults;
 
 use super::Scenario;
@@ -22,12 +20,10 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// Searches the space for `query` as the search box does once typing stops.
 async fn search(api: &mut Api, session: &Session, query: &str) -> Result<SearchResults> {
   api.get(&format!("/api/v1/spaces/{}/search?q={query}", session.space)).await
 }
 
-/// "confused" finds the Launch team chat's "Seat math confuses people", which opens.
 async fn word_form(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let results = search(api, &session, "confused").await?;

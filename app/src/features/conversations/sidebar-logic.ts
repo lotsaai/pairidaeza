@@ -50,9 +50,6 @@ export function activityAttention(run: Timed, unread = false, now = Date.now()):
   return run.status === "failed" ? "needs_attention" : "unread";
 }
 
-/** Activity's sections: one run speaks for each chat (a question first, then live work, then the latest outcome), split into what
- * needs the person, what is running, unread chats (groups first) and the rest. A snoozed chat stays out until it wakes. `chats` are
- * the chats the view lists. */
 export function activitySections(input: {
   active: readonly RunActivity[];
   recent: readonly RunActivity[];
@@ -78,7 +75,6 @@ export function activitySections(input: {
     attention,
     working: workingRuns,
     unread: [...unread.filter((c) => c.botIds.length > 1), ...unread.filter((c) => c.botIds.length <= 1)],
-    /** Each quiet chat's latest run, unread ones included, for a view that hides the Unread section. */
     settled,
     recent: settled.filter((run) => !unreadOf(run)),
   };
@@ -108,16 +104,12 @@ export function appliedFilters(f: ActivityFilters): ActivityFilters {
   };
 }
 
-/** How many filters apply, the search included (the argument is `appliedFilters`). */
 export const filterCount = (f: ActivityFilters) => [f.query !== "", f.status !== "all", f.from !== "", f.to !== ""].filter(Boolean).length;
 
-/** Whether the filter fields narrow the runs: a status or a date; the search shows in its own field. */
 export const filtersSet = (f: ActivityFilters) => f.status !== "all" || f.from !== "" || f.to !== "";
 
-/** Text as a search compares it: composed, then lowercase (which can make new composed sequences). */
 const searchable = (text: string) => text.normalize("NFC").toLowerCase().normalize("NFC");
 
-/** What a search looks in: the bot, the group, both together, and the preview. */
 export function searchText(run: Pick<RunActivity, "botName" | "groupName">, preview: string): string {
   const parts = [run.botName];
   if (run.groupName) parts.push(run.groupName, `${run.botName} ${run.groupName}`);
@@ -125,8 +117,6 @@ export function searchText(run: Pick<RunActivity, "botName" | "groupName">, prev
   return searchable(parts.join(" "));
 }
 
-/** Whether a run passes the filters (the argument is `appliedFilters`); `haystack` is `searchText`. A From after To reads as the days
- * between the two. */
 export function runMatches(run: Timed, haystack: string, f: ActivityFilters): boolean {
   if (f.query && !haystack.includes(searchable(f.query))) return false;
   if (f.status !== "all" && run.status !== f.status) return false;
@@ -145,8 +135,6 @@ export function clearFilter(f: ActivityFilters, field: "query" | "status" | "fro
   return { ...f, [field]: field === "status" ? "all" : "" };
 }
 
-/** When a run last changed, as Activity says it: "just now", minutes, hours or days ago for a week, then the month and day, with the
- * year when it is not this year. */
 export function activityTime(iso: string, locale: string, now = Date.now()): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return "";

@@ -1,6 +1,3 @@
-//! A self-hosted, OpenAI-compatible speech server: what its connection form becomes, the
-//! addresses it may be reached at, and how its answers read.
-
 use std::{mem::take, net::IpAddr};
 
 use lazy_regex::{Lazy, Regex, lazy_regex};
@@ -11,76 +8,53 @@ use url::Url;
 
 use crate::{Error, Result};
 
-/// The speech model a server uses when none is given.
 pub(crate) const DEFAULT_TTS_MODEL: &str = "mlx-community/Kokoro-82M-bf16";
 
-/// The transcription model a server uses when none is given.
 pub(crate) const DEFAULT_STT_MODEL: &str = "mlx-community/whisper-large-v3-turbo-asr-fp16";
 
-/// The longest model id.
 const MODEL_ID_MAX: usize = 200;
 
-/// The most voices a listing keeps.
 const LISTED_VOICES_MAX: usize = 500;
 
-/// The longest voice label kept.
 const VOICE_LABEL_MAX: usize = 120;
 
-/// The most voices a refusal's hint offers back.
 const SUGGESTED_VOICES_MAX: usize = 8;
 
-/// A model id a server takes.
 static MODEL_ID: Lazy<Regex> = lazy_regex!(r"^[\w.:/@+-]+$");
 
-/// A request path people paste from provider docs in place of the base URL.
 static PASTED_ENDPOINT: Lazy<Regex> = lazy_regex!(r"(?i)/(?:chat/completions|completions|responses|models|embeddings)$");
 
-/// A path segment that is an API version.
 static VERSION_SEGMENT: Lazy<Regex> = lazy_regex!(r"^v\d+[a-z]*$");
 
-/// A Kokoro voice id: its language, its gender, its name (`af_heart`).
 static KOKORO_ID: Lazy<Regex> = lazy_regex!(r"^([abefhijpz])([fm])_([a-z]+)$");
 
-/// "supported voice(s):", "try using a supported voice:", "valid voices are:".
 static VOICE_HINT: Lazy<Regex> = lazy_regex!(
   r"(?i)\b(?:supported|valid|available|allowed)\s+voices?|\btry\s+(?:using\s+)?(?:one\s+of\s+)?(?:the\s+|a\s+)?(?:supported\s+|valid\s+)?voices?"
 );
 
-/// A voice id a refusal may name.
 static SUGGESTED_VOICE: Lazy<Regex> = lazy_regex!(r"^[\w.-]{1,64}$");
 
-/// The words of a refusal that name a field the server does not take.
 static UNRECOGNIZED_KEY: Lazy<Regex> = lazy_regex!(r"(?i)unrecognized|unrecognised|unknown|unexpected|unsupported|not allowed|extra");
 
-/// What the sealed secret of a self-hosted connection holds.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Server {
-  /// The server's address, normalized.
   pub(crate) base_url: String,
-  /// A separate transcription server; none when the main one transcribes.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) stt_base_url: Option<String>,
-  /// The key sent to the main server.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) api_key: Option<String>,
-  /// The key sent only to the transcription server.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) stt_api_key: Option<String>,
-  /// The speech model.
   pub(crate) tts_model: String,
-  /// The transcription model.
   pub(crate) stt_model: String,
-  /// Names and terms the transcription server is told to expect.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) transcription_vocabulary: Option<String>,
 }
 
-/// The connection form of a self-hosted server.
 #[derive(Debug, Default)]
 pub(crate) struct ServerForm<'a> {
   pub(crate) base_url: &'a str,
-  /// Left out keeps the saved transcription server; empty means the main server transcribes.
   pub(crate) stt_base_url: Option<&'a str>,
   pub(crate) api_key: &'a str,
   pub(crate) stt_api_key: Option<&'a str>,
@@ -93,8 +67,6 @@ fn setup(message: impl Into<String>) -> Error {
   Error::VoiceSetup { message: message.into() }
 }
 
-/// The address the server stores: trailing slashes and a pasted request path dropped, `/v1`
-/// added when no path segment is a version.
 pub(crate) fn normalize_base_url(raw: &str) -> Result<String> {
   let url = Url::parse(raw.trim()).map_err(|_cause| setup("Base URL must be an absolute HTTP(S) URL"))?;
   if url.scheme() != "http" && url.scheme() != "https" {
@@ -111,7 +83,6 @@ pub(crate) fn normalize_base_url(raw: &str) -> Result<String> {
   Ok(format!("{}{path}", url.origin().ascii_serialization()))
 }
 
-/// Whether the host is this machine or a private network's.
 fn private_host(url: &Url) -> bool {
   match url.host_str() {
     Some("localhost") => true,
@@ -127,7 +98,6 @@ fn private_host(url: &Url) -> bool {
   }
 }
 
-/// Refuses a cloud metadata or link-local host, and a public `http://` address a key would cross in the clear.
 fn checked_url(normalized: &str, key: Option<&str>) -> Result<()> {
   let url = Url::parse(normalized).map_err(|_cause| setup("Model server URL must be an absolute HTTP(S) URL"))?;
   let blocked = match url
@@ -151,7 +121,6 @@ fn checked_url(normalized: &str, key: Option<&str>) -> Result<()> {
   Ok(())
 }
 
-/// A model id, or `fallback` when none is given.
 fn model_or(value: Option<&str>, fallback: &str, label: &str) -> Result<String> {
   let trimmed = value.map_or("", str::trim);
   if trimmed.is_empty() {
@@ -163,7 +132,6 @@ fn model_or(value: Option<&str>, fallback: &str, label: &str) -> Result<String> 
   Ok(trimmed.to_owned())
 }
 
-/// A key holds visible ASCII only, so it never breaks the Authorization header.
 fn checked_key(key: Option<&str>) -> Result<()> {
   if key.is_some_and(|key| !key.bytes().all(|byte| (0x21..=0x7e).contains(&byte))) {
     return Err(setup("That API key has characters a key cannot contain."));
@@ -171,8 +139,6 @@ fn checked_key(key: Option<&str>) -> Result<()> {
   Ok(())
 }
 
-/// The secret to store for `form`. Blank fields keep the previous keys and models, but
-/// only for the same server, so a key is never carried to a new address.
 pub(crate) fn server_secret(form: &ServerForm<'_>, previous: Option<&Server>) -> Result<Server> {
   let base_url = normalize_base_url(form.base_url)?;
   let same = previous.filter(|saved| saved.base_url == base_url);
@@ -239,12 +205,10 @@ pub(crate) fn server_secret(form: &ServerForm<'_>, previous: Option<&Server>) ->
   })
 }
 
-/// Another server or speech model has its own voices, so saved voice choices cannot carry over.
 pub(crate) fn choices_changed(previous: Option<&Server>, next: &Server) -> bool {
   previous.is_some_and(|saved| saved.base_url != next.base_url || saved.tts_model != next.tts_model)
 }
 
-/// A voice as a listing shows it: a Kokoro id read as its name, language and gender; another named by the server, its label cleaned.
 fn voice_info(id: &str, name: Option<&str>) -> VoiceInfo {
   let Some(parts) = KOKORO_ID.captures(id) else {
     let label: String = name
@@ -286,13 +250,10 @@ fn voice_info(id: &str, name: Option<&str>) -> VoiceInfo {
   }
 }
 
-/// Kokoro's language code: the voice id's first letter (`af_heart` → `a`).
 pub(crate) fn kokoro_lang_code(voice: &str) -> Option<&str> {
   KOKORO_ID.captures(voice).and_then(|parts| parts.get(1)).map(|part| part.as_str())
 }
 
-/// The voices of a server that lists none: Kokoro's when the model is Kokoro, `af_heart` first so it becomes the default, else the
-/// standard OpenAI names.
 pub(crate) fn fallback_voices(tts_model: &str, openai: &[VoiceInfo]) -> Vec<VoiceInfo> {
   if tts_model.to_lowercase().contains("kokoro") {
     [
@@ -313,8 +274,6 @@ pub(crate) fn fallback_voices(tts_model: &str, openai: &[VoiceInfo]) -> Vec<Voic
   }
 }
 
-/// A server's voice list in any of its shapes: `{ data: [{ id, name }] }`, `{ voices: [{ id, name }] }`, `{ voices: ["af_heart"] }`
-/// or a bare array.
 pub(crate) fn parse_voice_list(body: &Value) -> Vec<VoiceInfo> {
   let entries = body
     .as_array()
@@ -341,8 +300,6 @@ pub(crate) fn parse_voice_list(body: &Value) -> Vec<VoiceInfo> {
   voices
 }
 
-/// The voices a strict server's refusal names as the ones the model takes ("Try using a supported voice: Vivian, Serena, ...")
-///.
 pub(crate) fn suggested_voices(body: &Value) -> Vec<String> {
   let text = body.to_string();
   let Some(phrase) = VOICE_HINT.find(&text) else {
@@ -388,7 +345,6 @@ pub(crate) fn suggested_voices(body: &Value) -> Vec<String> {
   voices
 }
 
-/// Whether a strict server's refusal names `key` as a field it does not take.
 pub(crate) fn rejects_key(body: &Value, key: &str) -> bool {
   let text = body.to_string();
   let named = text.match_indices(key).any(|(at, _)| {

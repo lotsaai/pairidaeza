@@ -1,5 +1,3 @@
-//! Messages: a thread's transcript, sealed at rest under its space's data key and indexed for search.
-
 use std::time::Duration;
 
 use bot_runtime::MessageId;
@@ -19,13 +17,10 @@ use crate::{
   ids::Named,
 };
 
-/// How many characters a chat's preview keeps.
 pub(crate) const CHAT_PREVIEW_CHARS: usize = 120;
 
-/// How many messages one page of resealing or re-indexing reads.
 const PAGE: i64 = 500;
 
-/// The first words a message says, on one line, cut to `max` characters.
 pub(crate) fn snippet(blocks: &[MessageBlock], max: usize) -> String {
   let words = blocks.iter().find_map(MessageBlock::spoken).unwrap_or_default();
   let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -60,38 +55,26 @@ pub struct ImportedMessage {
   pub minutes_ago: u32,
 }
 
-/// A message an account import brings into a thread it made, under a new identifier, with the time it was first written.
 #[derive(Debug, Clone)]
 pub(crate) struct RestoredMessage {
-  /// Its new UUIDv7 identifier.
   pub(crate) id: Uuid,
-  /// The space of its thread.
   pub(crate) space_id: Uuid,
-  /// The thread it belongs to.
   pub(crate) thread_id: Uuid,
-  /// Who wrote it.
   pub(crate) role: MessageRole,
-  /// The bot that wrote it, for a bot's message.
   pub(crate) bot_id: Option<Uuid>,
-  /// The person that wrote it, for a person's message: the one importing.
   pub(crate) author_user_id: Option<Uuid>,
-  /// What it says.
   pub(crate) blocks: Vec<MessageBlock>,
-  /// The message of the same thread it answers, already restored.
   pub(crate) reply_to_message_id: Option<Uuid>,
-  /// When it was first written.
   pub(crate) created_at: Timestamp,
 }
 
 impl Transcripts {
-  /// The blocks a message's sealed bytes hold, read from the message `id` of `thread_id` in `space_id`.
   pub(super) async fn open_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, sealed: Vec<u8>) -> Result<Vec<MessageBlock>> {
     let row = MessageRow::new(space_id, id, thread_id);
     let blocks: SealedBlocks = self.cipher.open(&row.blocks(), sealed).await?;
     Ok(blocks.0)
   }
 
-  /// `blocks` sealed under the active key version of `space_id` for the message `id` of `thread_id`.
   async fn seal_blocks(&self, space_id: Uuid, id: Uuid, thread_id: Uuid, blocks: &[MessageBlock]) -> Result<Vec<u8>> {
     let plain = SealedBlocks::new(blocks.to_vec());
     Ok(self.cipher.seal(&MessageRow::new(space_id, id, thread_id).blocks(), &plain).await?)
@@ -149,11 +132,6 @@ impl Transcripts {
     Ok(())
   }
 
-  /// Store a message an account import brings, sealed and indexed like a sent one.
-  ///
-  /// # Errors
-  /// Returns an invalid relationship when the thread is gone or the reply names no message of it, or a database, encryption or
-  /// analysis error.
   pub(crate) async fn restore(&self, message: &RestoredMessage) -> Result<()> {
     let client = self.pool.get().await?;
     let sealed = self
@@ -187,7 +165,7 @@ impl Transcripts {
   }
 
   /// Seal again, under its space's active data key version, every message sealed under another. Answers how many messages were
-  /// sealed again.
+  /// sealed again. A message replaced since it was read is skipped: its writer sealed it under the active version.
   ///
   /// # Errors
   /// Returns a database error, or a cipher error when a message does not open or seal.
@@ -217,7 +195,6 @@ impl Transcripts {
           continue;
         }
         let tool_history = tools.or_else(|| row.tool_history.clone());
-        // A message changed since it was read was sealed by its writer under the active version already.
         let replaced = ResealMessageBlocks::builder()
           .blocks(blocks.as_ref().unwrap_or(&row.blocks))
           .tool_history(tool_history.as_deref())
@@ -235,7 +212,8 @@ impl Transcripts {
   }
 
   /// Index again, under the current analyzer, every message indexed under another or not at all, so that a new analyzer version
-  /// finds stored messages by the forms it computes. Answers how many messages were indexed.
+  /// finds stored messages by the forms it computes. Answers how many messages were indexed. A message whose blocks changed since
+  /// they were read keeps its tokens until the next run reads it again.
   ///
   /// # Errors
   /// Returns a database error, a cipher error when a message does not open or a beacon cannot be computed, or an analysis error.
@@ -258,7 +236,6 @@ impl Transcripts {
       for row in rows {
         let blocks = self.open_blocks(row.space_id, row.id, row.thread_id, row.blocks.clone()).await?;
         let tokens = self.index.tokens(row.space_id, Spoken::from(blocks.as_slice()).0).await?;
-        // A message whose blocks changed since they were read keeps its tokens; the next run reads it again.
         let updated = UpdateMessageSearchTokens::builder()
           .search_tokens(&tokens.tokens)
           .analyzer_version(tokens.version)
@@ -307,7 +284,6 @@ mod tests {
       .message
   }
 
-  /// A UUIDv7 made `seconds` from now.
   fn made_in(seconds: i64) -> String {
     let unix = u64::try_from(Timestamp::now().as_second() + seconds).expect("a time after the epoch");
     Uuid::new_v7(UuidTimestamp::from_unix(NoContext, unix, 0)).to_string()
@@ -332,7 +308,6 @@ mod tests {
       .get(0)
   }
 
-  /// The spaces' keyrings, leaving out the people's, which seal their model credentials.
   const SPACE_KEYRINGS: &str = "kms_keyrings WHERE id LIKE 'space.%'";
 
   #[test_context(Database)]
@@ -751,7 +726,6 @@ mod tests {
       .message;
     assert!(resent.mine, "a resend answers for the caller too");
 
-    // The same page, read by each member: the flag follows the reader, not the message.
     for (reader, person, mine_ids) in [("ada", &ada, [from_ada.message.id.as_str()]), ("bob", &bob, [from_bob.id.as_str()])] {
       let page = database
         .engine

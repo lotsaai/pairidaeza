@@ -215,7 +215,6 @@ impl IntoResponse for Error {
         .into_response(),
       Error::Engine(EngineError::NoKey) => (StatusCode::CONFLICT, "The connection holds no key").into_response(),
       Error::Engine(EngineError::Schedule(schedule)) => {
-        // The runtime's own words name the pattern or zone the caller sent, and nothing of the server.
         let message = schedule.to_string();
         (StatusCode::BAD_REQUEST, message).into_response()
       }
@@ -253,7 +252,6 @@ impl IntoResponse for Error {
         | EngineError::VoiceRefused { .. }
         | EngineError::VoiceNotConfigured { .. }),
       ) => {
-        // The provider's own words, kept safe to show: they name the key's problem, never the key.
         let message = error.to_string();
         (StatusCode::BAD_REQUEST, message).into_response()
       }

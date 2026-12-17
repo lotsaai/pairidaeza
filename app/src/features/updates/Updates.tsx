@@ -1,10 +1,8 @@
-// Settings > Updates.
 import { platform, signal, Text, View } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart } from "nsh/updater";
 import { TextButton } from "../../components/TextButton";
 import { appVersion } from "./version";
 
-/** Where an update stands. */
 type Phase = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 
 const phase = signal<Phase>("idle");
@@ -19,7 +17,6 @@ const checkedAt = signal<string | null>(null);
 const ready = () => phase() === "ready";
 const downloading = () => phase() === "available" || phase() === "downloading";
 
-/** Checks for an update and downloads the one it finds, or installs the downloaded one. */
 async function act(action: "check" | "install") {
   if (busy()) return;
   busy.set(true);
@@ -55,7 +52,6 @@ async function act(action: "check" | "install") {
   }
 }
 
-/** The desktop app's version and the button that updates it. */
 export function UpdatesSettings() {
   return (
     <If when={platform.desktop}>

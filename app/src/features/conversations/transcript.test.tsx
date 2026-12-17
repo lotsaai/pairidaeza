@@ -8,17 +8,14 @@ import { buildRows, dividerLabel } from "./transcript";
 
 const wide = { width: 1280, height: 800 };
 
-/** The open chat's messages. The sidebar's rows are other views: each previews its chat's newest message, so a count or a wait on a message's words must stay inside the transcript. */
 const transcript = "id:chat-messages";
 
-/** The message reads the app sent, as URLs, in order. */
 const reads = (app: App) =>
   app
     .requests()
     .filter((r) => r.method === "GET" && r.url.includes("/messages?"))
     .map((r) => r.url);
 
-/** Scrolls the transcript up until `selector` shows, giving each older page time to arrive. */
 async function scrollUpTo(app: App, selector: string) {
   for (let step = 0; step < 12 && !app.shows(selector); step += 1) {
     await app.scroll("id:chat-messages", -2500);
@@ -28,22 +25,18 @@ async function scrollUpTo(app: App, selector: string) {
 }
 
 test("older messages load as the reader scrolls up, one page at a time", async () => {
-  // One device fills a chat; another opens it, as a second device of the same user would.
   const seeder = await open("../../../testing/transcript-app.tsx", { ...wide, recording: olderPages });
   const name = "Long history";
   await seeder.host.send("seed", { title: name, count: 120, label: "Note" });
   await seeder.waitUntil(() => seeder.requests().some((r) => r.url.endsWith("/messages?limit=1")), { timeout: 60_000 });
 
   const reader = await open("../../../App.tsx", { ...wide, recording: olderPages });
-  // When this chat is the one the app opened by itself, its newest page is read before the press, which then changes nothing.
   await openChat(reader, name);
-  // The sidebar's preview already reads "Note 120": wait for the transcript itself.
   await reader.waitFor(`${transcript} >> text:Note 120`);
   const older = () => reads(reader).filter((url) => url.includes("before="));
   expect(reads(reader).some((url) => url.includes("limit=50") && !url.includes("before="))).toBe(true);
   expect(older()).toEqual([]);
   await scrollUpTo(reader, `${transcript} >> text:Note 001`);
-  // 120 messages are the newest page of 50 and two older ones, each read once, from the cursor the page before it gave.
   expect(older()).toHaveLength(2);
   expect(new Set(older()).size).toBe(2);
 });
@@ -72,18 +65,15 @@ test("a reaction shows under its message, not as a message of its own, and survi
   await app.press("role:button[🎉]");
   await app.waitFor("role:button[🎉]", { state: "gone" });
   await app.waitFor(`${transcript} >> text:🎉`);
-  // A reaction that was a bubble too would show its emoji twice in the transcript.
   expect(app.count(`${transcript} >> text:🎉`)).toBe(1);
 
   const fresh = await open("../../../App.tsx", { ...mac, recording: reaction });
   await openChat(fresh, name);
   await fresh.waitFor(`${transcript} >> text:${words}`);
   await fresh.waitFor(`${transcript} >> text:🎉`);
-  // The chat's own row in the sidebar now previews its newest message, the reaction: that is not the transcript.
   expect(fresh.count(`${transcript} >> text:🎉`)).toBe(1);
 });
 
-// A message as the server answers it, for the pure rules the transcript draws by.
 const at = (day: number, hour = 0, minute = 0) => new Date(2026, 9, day, hour, minute).toISOString();
 const say = (id: string, createdAt: string, text: string, more: Partial<ThreadMessage> = {}): ThreadMessage => ({
   id,
@@ -132,12 +122,9 @@ test("reactions fold under the message they answer", () => {
 test("an emoji reply stays a message when it is not a reaction the transcript can fold", () => {
   const ids = (messages: ThreadMessage[]) => buildRows(messages, true).flatMap((row) => (row.kind === "message" ? [row.id] : []));
   const parent = say("a", at(8, 12), "hello", { role: "bot", botId: "x" });
-  // Its target is not held: an older page may bring it.
   expect(ids([say("e", at(8, 12, 1), "🎉", { replyToMessageId: "missing" })])).toEqual(["e"]);
-  // Its target is itself a reaction.
   const reaction = say("b", at(8, 12, 1), "🎉", { replyToMessageId: "a" });
   expect(ids([parent, reaction, say("f", at(8, 12, 2), "👍", { replyToMessageId: "b" })])).toEqual(["a", "f"]);
-  // Not one of the six emoji, not alone, and not a reply.
   expect(ids([parent, say("g", at(8, 12, 1), "🔥", { replyToMessageId: "a" })])).toEqual(["a", "g"]);
   expect(ids([parent, say("h", at(8, 12, 1), "well done 🎉", { replyToMessageId: "a" })])).toEqual(["a", "h"]);
   expect(ids([parent, say("i", at(8, 12, 1), "🎉")])).toEqual(["a", "i"]);

@@ -1,4 +1,3 @@
-/** Complete tokens only, never substrings of prose or short handles. */
 function isOpaqueName(name: string): boolean {
   return (
     /^__[A-Za-z0-9_-]+__$/u.test(name) ||
@@ -14,13 +13,11 @@ function isOpaqueName(name: string): boolean {
   );
 }
 
-/** The name as written, or `fallback` for an empty, symbol-only or opaque one. */
 export function displayName(name: string | null | undefined, fallback: string): string {
   const trimmed = name?.trim() ?? "";
   return trimmed && /[\p{L}\p{N}]/u.test(trimmed) && !isOpaqueName(trimmed) ? trimmed : fallback;
 }
 
-/** What names the account: its name unless that is its email's, with its initial and picture. */
 export function accountDisplay(
   account: { name?: string | null; email?: string | null; image?: string | null },
   fallback: string,

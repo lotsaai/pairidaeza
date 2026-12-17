@@ -48,7 +48,6 @@ struct App {
 pub(crate) async fn router(config: &Config, pool: Pool) -> eyre::Result<Router> {
   let origin = security::web_origin(&config.origin).ok_or_else(|| eyre::eyre!("invalid web origin"))?;
   let redirect = Url::parse(&config.auth.redirect_uri)?;
-  // The callback is the browser's address for this server, which a forwarding development server may give a different origin.
   if !matches!(redirect.scheme(), "http" | "https")
     || !redirect.username().is_empty()
     || redirect.password().is_some()
@@ -264,7 +263,6 @@ async fn proxy(
     tracing::warn!(%status, "browser API proxy received an unsuccessful response");
   }
   let content_type = response.headers().get(CONTENT_TYPE).cloned();
-  // Streamed through unbuffered, so a chat's server-sent events reach the browser as the API sends them.
   let mut result = Response::new(Body::from_stream(response.bytes_stream()));
   *result.status_mut() = status;
   if let Some(content_type) = content_type {

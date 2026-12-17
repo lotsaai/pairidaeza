@@ -33,7 +33,6 @@ pub enum Keyring<'a> {
 }
 
 impl Keyring<'_> {
-  /// The keyring's identifier in the store: `space.<id>`, `user.<id>`, `organization.<id>` or `deployment`.
   fn id(self) -> Result<KeyringId> {
     let id = match self {
       Self::Space(id) => format!("space.{id}"),
@@ -91,12 +90,8 @@ impl<S: KeyringStore> Debug for ContentCipher<S> {
   }
 }
 
-/// The field of the throwaway value [`ContentCipher::check_keyring`] seals.
 static PROBE: FieldSpec = FieldSpec::new(EntityKind::from_static("keyring"), FieldName::from_static("probe"));
 
-/// `future`, boxed as a `Send` future. The keyring library's administrative and beacon futures borrow through closures, and a caller
-/// that must prove its own future `Send` for every lifetime (an axum handler, a spawned task) cannot prove theirs; proving it here,
-/// at one lifetime, settles it.
 fn sendable<'a, F: Future + Send + 'a>(future: F) -> Pin<Box<dyn Future<Output = F::Output> + Send + 'a>> {
   Box::pin(future)
 }
@@ -113,8 +108,6 @@ impl<S: KeyringStore> ContentCipher<S> {
     })
   }
 
-  /// The administrative handle on a keyring, created with an AES-256-GCM-SIV version and an HMAC-SHA256 beacon version when the
-  /// store holds none.
   async fn sealing(&self, keyring: Keyring<'_>) -> Result<KeyringAdmin<S, Keys, AwsLc>> {
     let algorithms = KeyringAlgorithms::new()
       .with_randomized(AeadAlgorithm::Aes256GcmSiv)

@@ -1,7 +1,6 @@
 import { Text } from "nsh";
 import { Avatar } from "nsh/base";
 
-/** The account's picture, or its round initial while the picture loads, when it fails and when there is none. */
 export function AccountAvatar(props: { name: string; picture: string | null; size?: number }) {
   const size = () => props.size ?? 32;
   return (

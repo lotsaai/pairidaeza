@@ -2,7 +2,6 @@ import { type JSX, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../../../components/Icon";
 
-/** One row of a settings list that opens its own page: what leads it, the label, what follows it, then a chevron. */
 export function SettingsListRow(props: {
   label: string;
   disabled?: boolean;

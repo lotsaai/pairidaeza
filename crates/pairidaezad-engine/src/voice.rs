@@ -1,8 +1,3 @@
-//! Voice: each person's connections to speech providers, account-wide and sealed under their keyring, and what each copy of their
-//! voice chose for them (the account's, or a space's own for them): the connection it speaks with, its voice and speech model. The
-//! engine's operations here reach the providers, with the key of the account's model connection when a
-//! connection uses one.
-
 mod providers;
 mod server;
 
@@ -31,35 +26,24 @@ use self::{
 };
 use crate::{Engine, Error, Identity, PostgresHost, Result, ids::Named};
 
-/// A connection's sealed secret, as the authenticated data names it.
 static SECRET: FieldSpec = FieldSpec::new(EntityKind::from_static("voice_connection"), FieldName::from_static("secret"));
 
-/// How many values one page of resealing reads.
 const PAGE: i64 = 500;
 
-/// What a connection's sealed secret holds.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Secret {
-  /// The person's key.
   Key {
-    /// The key.
     key: String,
   },
-  /// One of the account's model connections to the provider, read at each use so a reconnect there carries over; none names the
-  /// newest.
   #[serde(rename_all = "camelCase")]
   ModelConnection {
-    /// The model connection's id.
     credential_id: Option<String>,
   },
-  /// A provider that needs no key.
   Keyless,
-  /// A self-hosted server.
   Server(Server),
 }
 
-/// A secret as its sealed plaintext.
 type SealedSecret = JsonEncoded<Secret>;
 
 /// Which copy of the caller's voice a call reads or writes.
@@ -71,14 +55,12 @@ pub enum VoiceCopy<'a> {
   Space(&'a str),
 }
 
-/// The person a copy belongs to, and the space of a space's own.
 #[derive(Clone, Copy, Debug)]
 struct Owner {
   user_id: Uuid,
   space_id: Option<Uuid>,
 }
 
-/// A connection and what a copy chose for it.
 #[derive(Debug)]
 struct Loaded {
   provider: Provider,
@@ -87,7 +69,6 @@ struct Loaded {
   speech_model: Option<String>,
 }
 
-/// Where a connection's secret is stored: the row `id` of `user`, under the user's keyring.
 fn location<'a>(user: &'a str, id: &'a str) -> Location<'a> {
   Location {
     keyring: Keyring::User(user),
@@ -97,7 +78,6 @@ fn location<'a>(user: &'a str, id: &'a str) -> Location<'a> {
   }
 }
 
-/// A speech model override: empty clears it, anything else must be a header-safe id.
 fn speech_model_value(value: &str) -> Result<Option<String>> {
   let trimmed = value.trim();
   if trimmed.is_empty() {
@@ -111,7 +91,6 @@ fn speech_model_value(value: &str) -> Result<Option<String>> {
   Ok(Some(trimmed.to_owned()))
 }
 
-/// A connection as Settings shows it, never its key.
 fn credential(
   id: Uuid,
   provider: Provider,
@@ -146,7 +125,6 @@ fn credential(
   }
 }
 
-/// What a copy speaks with.
 fn status(speaking: Option<(Provider, &str)>) -> VoiceStatus {
   VoiceStatus {
     configured: speaking.is_some(),
@@ -166,13 +144,10 @@ pub struct Voice {
 }
 
 impl Voice {
-  /// Voice in the database behind `pool`, sealed with `cipher`, reaching providers with `http`, without accessing any of them.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher, http: Client) -> Self {
     Self { pool, cipher, http }
   }
 
-  /// The copy `copy` names: the caller's account, or a space they belong to; a write holds the user, and their place in the space,
-  /// until its transaction ends, so two writes take turns.
   async fn owner(client: &impl GenericClient, caller: &Identity, copy: VoiceCopy<'_>, write: bool) -> Result<Owner> {
     let user_id = if write {
       LockVoiceUser::builder()
@@ -209,14 +184,12 @@ impl Voice {
     Ok(Owner { user_id, space_id })
   }
 
-  /// Opens a connection's secret.
   async fn open(&self, user: Uuid, id: Uuid, sealed: Vec<u8>) -> Result<Secret> {
     let (user, id) = (user.to_string(), id.to_string());
     let opened: SealedSecret = self.cipher.open(&location(&user, &id), sealed).await?;
     Ok(opened.0)
   }
 
-  /// Seals a connection's secret.
   async fn seal(&self, user: Uuid, id: Uuid, secret: Secret) -> Result<Vec<u8>> {
     let (user, id) = (user.to_string(), id.to_string());
     Ok(self.cipher.seal(&location(&user, &id), &SealedSecret::new(secret)).await?)
@@ -346,7 +319,6 @@ impl Voice {
     })
   }
 
-  /// The connection to `provider`, or the one the copy speaks with, and what the copy chose for it; none when there is none.
   async fn load(&self, caller: &Identity, copy: VoiceCopy<'_>, provider: Option<&str>) -> Result<Option<Loaded>> {
     let client = self.pool.get().await?;
     let owner = Self::owner(&client, caller, copy, false).await?;
@@ -393,8 +365,6 @@ impl Voice {
     }))
   }
 
-  /// Saves `secret` as the caller's connection to `provider` and makes it the copy's, with `voice_id` or the one the copy kept, and the
-  /// speech model `speech_model` when given; every other copy whose voice the new server or model lacks moves to it.
   #[expect(clippy::too_many_arguments, reason = "one save of a connection and the copy's choice for it")]
   async fn save(
     &self,
@@ -557,8 +527,6 @@ impl Voice {
     Ok(status(Some((provider, &voice.voice_id))))
   }
 
-  /// Saves the copy's speech model for its connection to `provider`; a voice the new model lacks is replaced with its first in the same
-  /// save, and a copy that never chose for the connection only takes a model, not the default.
   async fn save_speech_model(
     &self,
     caller: &Identity,
@@ -659,8 +627,6 @@ impl Voice {
   }
 }
 
-/// A failure while voice used a model connection, kept safe to show: an outage stays one, a rejected
-/// connection says to paste a key, anything else to try again.
 fn through_link(provider: Provider, linked: bool, error: Error) -> Error {
   match error {
     error @ Error::VoiceUnavailable(_) => error,
@@ -731,7 +697,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     )
   }
 
-  /// What reaches `provider` for `secret`, and whether it is a model connection's key.
   async fn access(&self, caller: &Identity, provider: Provider, secret: Secret) -> Result<(Access, bool)> {
     let credential_id = match secret {
       Secret::Key { key } => return Ok((Access::Key(key), false)),

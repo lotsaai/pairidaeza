@@ -1,5 +1,3 @@
-//! Authenticated HTTP access to a chat's transcript.
-
 use std::{convert::Infallible, result::Result as StdResult};
 
 use axum::{
@@ -23,7 +21,6 @@ use crate::{
   threads::valid,
 };
 
-/// Routes and OpenAPI descriptions for authenticated transcript operations.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(list_messages, send_message, clear_messages))
@@ -117,7 +114,6 @@ async fn follow_chat(
   let Query(query) = query.map_err(Error::InvalidQuery)?;
   let events = api.engine.events(&Identity::from(claims), &id, query.after).await?;
   let events = events.take_until(api.stop.cancelled_owned()).scan((), |(), event| {
-    // A failed read ends the stream; the client reconnects after the last cursor it saw.
     let sent = event
       .inspect_err(|error| tracing::error!(%error, "reading a chat's events failed"))
       .ok()

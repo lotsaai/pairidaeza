@@ -1,6 +1,5 @@
 import { Text } from "nsh";
 
-/** A page-level error line. */
 export function ModelError(props: { message?: string | null; class?: string; small?: boolean }) {
   const text = () => props.message;
   return (

@@ -1,7 +1,3 @@
-//! Authenticated HTTP access to the caller's voice: the providers voice connects to, the caller's connections (account-wide), what their
-//! account's copy of their voice or a space's own copy for them chose, the voices and speech models a connection offers, and speaking
-//! with the copy's voice.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -24,7 +20,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for voice.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(catalog))
@@ -48,32 +43,26 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct ProviderPath {
-  /// The provider's id.
   provider: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpacePath {
-  /// The space's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpaceProviderPath {
-  /// The space's identifier.
   id: String,
-  /// The provider's id.
   provider: String,
 }
 
-/// A request body, parsed and validated once.
 fn body<T: Validate>(request: StdResult<Json<T>, JsonRejection>) -> Result<T> {
   let Json(request) = request.map_err(Error::InvalidRequest)?;
   request.validate()?;
   Ok(request)
 }
 
-/// The answer of a sample: the audio, never cached, with the voice the provider spoke with when it used another.
 fn clip(clip: Clip) -> Result<impl IntoResponse> {
   let mut headers = HeaderMap::new();
   headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(clip.mime));

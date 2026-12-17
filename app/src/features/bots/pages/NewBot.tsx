@@ -1,4 +1,3 @@
-// Creating a bot: a name and an identity color, then its chat opens once the bot is saved.
 import { batch, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Modal } from "../../../components/Modal";
@@ -11,11 +10,9 @@ import { failureText } from "../../../components/FailureNote";
 import { newBotOpen } from "../panel";
 import { botColors, createBot } from "../state";
 
-/** Whether the bot is being created: the dialog stays and refuses to close until the server answers. */
 const creating = signal(false);
 const close = () => newBotOpen.set(false);
 
-/** The form: mounted only while the dialog is open, so the name and color start fresh each time. */
 function NewBotForm(props: { onCreated: (botId: string) => void }) {
   const name = signal("");
   const color = signal(botColors[0]);
@@ -89,7 +86,6 @@ function NewBotForm(props: { onCreated: (botId: string) => void }) {
   );
 }
 
-/** The New bot dialog; `onCreated` gets the new bot's id once the server saved it (the shell opens its chat). */
 export function NewBotDialog(props: { onCreated: (botId: string) => void }) {
   return (
     <Modal

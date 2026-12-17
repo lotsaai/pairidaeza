@@ -1,7 +1,6 @@
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
-/// Where the native session's tokens are kept on the device.
 const TOKEN_KEY: &str = "pairidaeza.tokens";
 
 /// Provider tokens from a sign-in or a refresh.
@@ -136,7 +135,6 @@ mod native {
     Ok(result)
   }
 
-  /// The tokens of `response`; a provider that rotates no refresh token keeps `old_refresh`.
   fn tokens_from(response: &CoreTokenResponse, old_refresh: Option<String>) -> Tokens {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     Tokens {
@@ -299,25 +297,21 @@ mod native {
       assert_eq!(params.get("code_challenge_method").map(String::as_str), Some("S256"));
     }
 
-    /// What ChromeDriver answers a performance log read with (`/se/log`).
     #[derive(serde::Deserialize)]
     struct PerformanceLog {
       value: Vec<PerformanceEntry>,
     }
 
-    /// One performance log entry: a DevTools event, encoded.
     #[derive(serde::Deserialize)]
     struct PerformanceEntry {
       message: String,
     }
 
-    /// A DevTools event, as a performance log entry's message holds it.
     #[derive(serde::Deserialize)]
     struct DevtoolsEvent {
       message: DevtoolsMessage,
     }
 
-    /// The event's method and the parameters a native redirect can show in.
     #[derive(serde::Deserialize)]
     struct DevtoolsMessage {
       #[serde(default)]
@@ -325,7 +319,6 @@ mod native {
       params: DevtoolsParams,
     }
 
-    /// The parameters of the events a redirect or navigation shows in.
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct DevtoolsParams {
@@ -337,14 +330,12 @@ mod native {
       url: Option<String>,
     }
 
-    /// A response's headers.
     #[derive(serde::Deserialize)]
     struct DevtoolsResponse {
       #[serde(default)]
       headers: HashMap<String, String>,
     }
 
-    /// A request's URL.
     #[derive(serde::Deserialize)]
     struct DevtoolsRequest {
       url: String,
@@ -405,20 +396,17 @@ mod native {
 
       use crate::bootstrap::Bootstrap;
 
-      /// A ChromeDriver log read.
       #[derive(Serialize)]
       struct LogRequest {
         r#type: &'static str,
       }
 
-      /// The Chrome binary and its arguments (`goog:chromeOptions`).
       #[derive(Serialize)]
       struct ChromeOptions {
         binary: String,
         args: [&'static str; 1],
       }
 
-      /// Which browser logs to keep (`goog:loggingPrefs`).
       #[derive(Serialize)]
       struct LoggingPrefs {
         performance: &'static str,
@@ -502,7 +490,6 @@ mod native {
           return Err(eyre!("missing access token"));
         }
         let access = tokens.access_token.clone();
-        // The run's API (.mise/lib/test-api.sh): this workspace load is the user's first, so it records them before the seed.
         let workspace = format!(
           "{}/api/v1/data/bootstrap",
           std::env::var("PAIRIDAEZA_API_URL").expect("PAIRIDAEZA_API_URL must be set")
@@ -573,8 +560,6 @@ mod native {
       let closed = client.close().await;
       let tokens = result.expect("native provider authentication journey failed");
       closed.expect("WebDriver session could not close");
-      // The UI test runs start the app signed in with these tokens, and the refresh test with them expired (app/testing/test-app.ts);
-      // the journey's workspace load against the run's API is the user's first, which records them before the seed (.mise/lib/test-api.sh).
       let session = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-session");
       fs::create_dir_all(&session).expect("create the test session directory");
       let expired = Tokens {

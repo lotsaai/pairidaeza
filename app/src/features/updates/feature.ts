@@ -2,7 +2,6 @@ import { platform } from "nsh";
 import type { SettingsSection } from "../settings";
 import { UpdatesSettings } from "./Updates";
 
-/** The Updates page of settings: only the desktop app updates itself. */
 export const updatesSettings: SettingsSection = {
   id: "updates",
   order: 100,

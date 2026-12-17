@@ -1,5 +1,3 @@
-//! HTTP representations of a chat's live events and a space's runs: what a client following them receives as runs work.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 

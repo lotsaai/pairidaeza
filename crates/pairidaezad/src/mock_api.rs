@@ -1,12 +1,9 @@
-//! Fixture-backed document state. No authentication or durable bot operations.
-
 use crate::Result;
 use axum::http::StatusCode;
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::RwLock;
 
-/// Mock fixture document, not a durable domain record.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct MockDocument {
   pub(crate) revision: u64,
@@ -14,7 +11,6 @@ pub(crate) struct MockDocument {
   pub(crate) state: Map<String, Value>,
 }
 
-/// Changes to fields owned by the mock fixture store.
 #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MockDocumentPatch {

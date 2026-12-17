@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bot_runtime::{BotId, LockedThread, SpaceId, Thread, ThreadId, ThreadKind, ThreadStore};
+use bot_runtime::{BotId, BotThreadsLocked, LockedThread, SpaceId, Thread, ThreadId, ThreadKind, ThreadStore};
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaezad_storage::{
@@ -16,14 +16,12 @@ use crate::{
   transcripts::{CHAT_PREVIEW_CHARS, snippet},
 };
 
-/// What a chat's latest message with words says, and when it was written.
 #[derive(Debug)]
 struct Preview {
   text: String,
   time: String,
 }
 
-/// A time as milliseconds since the Unix epoch.
 struct Millis(u64);
 
 impl TryFrom<Timestamp> for Millis {
@@ -35,7 +33,6 @@ impl TryFrom<Timestamp> for Millis {
 }
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// The previews of the listed threads that have a message with words, keyed by thread.
   async fn previews(&self, thread_ids: &[Uuid]) -> Result<HashMap<Uuid, Preview>> {
     if thread_ids.is_empty() {
       return Ok(HashMap::new());
@@ -65,11 +62,7 @@ impl<C: GenericClient + Send + Sync> ThreadStore for PostgresStore<C> {
       .build()
       .query_opt(&self.client)
       .await?;
-    Ok(row.map(|row| LockedThread {
-      id: ThreadId::from(row.id),
-      space: SpaceId::from(row.space_id),
-      bot: row.bot_id.map(BotId::from),
-    }))
+    Ok(row.map(|row| LockedThread::new(ThreadId::from(row.id), SpaceId::from(row.space_id), row.bot_id.map(BotId::from))))
   }
 
   async fn share_thread(&self, thread: &ThreadId) -> Result<bool> {
@@ -81,13 +74,13 @@ impl<C: GenericClient + Send + Sync> ThreadStore for PostgresStore<C> {
     Ok(row.is_some())
   }
 
-  async fn lock_bot_threads(&self, bot: &BotId) -> Result<()> {
+  async fn lock_bot_threads(&self, bot: &BotId) -> Result<BotThreadsLocked> {
     LockBotThreads::builder()
       .bot_id(Some(*bot.as_ref()))
       .build()
       .query_many(&self.client)
       .await?;
-    Ok(())
+    Ok(BotThreadsLocked::new(*bot))
   }
 
   async fn thread_space(&self, thread: &ThreadId) -> Result<Option<SpaceId>> {
@@ -110,9 +103,9 @@ impl<C: GenericClient + Send + Sync> ThreadStore for PostgresStore<C> {
     Ok(())
   }
 
-  async fn delete_groups_left_small(&self, bot: &BotId) -> Result<()> {
+  async fn delete_groups_left_small(&self, locked: &BotThreadsLocked) -> Result<()> {
     DeleteGroupsLeftSmall::builder()
-      .bot_id(*bot.as_ref())
+      .bot_id(*locked.bot.as_ref())
       .build()
       .query_many(&self.client)
       .await?;

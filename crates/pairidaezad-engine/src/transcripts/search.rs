@@ -1,5 +1,3 @@
-//! Search: the messages of a space that hold every word of a query, best match first.
-
 use pairidaezad_storage::{GetUserId, ListSpaces};
 use protocol::{SEARCH_HITS_MAX, SearchHit, SearchQuery, SearchResults};
 use uuid::Uuid;

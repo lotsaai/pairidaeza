@@ -55,7 +55,6 @@ function summary({ amount, currency, period }: SpendingLimit) {
   return `${shown} in total`;
 }
 
-/** Recent payments: the first five, then the rest on request. */
 function RecentPayments(props: { payments: SpendingPayment[] }) {
   const all = signal(false);
   const shown = () => (all() ? props.payments : props.payments.slice(0, FIRST_PAYMENTS));
@@ -87,12 +86,10 @@ function RecentPayments(props: { payments: SpendingPayment[] }) {
   );
 }
 
-/** The account's spending limit, once the user has a way to pay. */
 export function SpendingLimitSettings() {
   const status = resource(async ({ signal: abort }) =>
     ApprovalsDecoder.spending(await answer("/api/v1/me/spending-limit", "GET", undefined, abort)),
   );
-  // Payments are read once the setting shows.
   const payments = resource(
     () => status()?.shown,
     async (_, { signal: abort }) => ApprovalsDecoder.payments(await answer("/api/v1/me/spending-limit/payments", "GET", undefined, abort)),
@@ -184,7 +181,6 @@ export function SpendingLimitSettings() {
                         onChange={(value) => editing.update((limit) => (limit ? { ...limit, period: value as SpendingPeriod } : limit))}
                       />
                     </View>
-                    {/* The destructive action stands alone at the start; the rest gather at the end, the primary last (FormActions). */}
                     <View class="flex-row flex-wrap items-center gap-2">
                       <If when={shown().limit}>
                         <TextButton

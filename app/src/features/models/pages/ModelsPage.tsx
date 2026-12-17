@@ -17,7 +17,6 @@ import {
   selectedConnectionName,
 } from "../state";
 
-/** What the page shows in place of its lists: a connection's page, or a model's. */
 export function ModelsPage(props: { entry: Connection }) {
   // A model its connection no longer serves falls back to the connection's page.
   const modelPage = () => {

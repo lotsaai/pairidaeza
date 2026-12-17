@@ -2,7 +2,6 @@ import type { Bot } from "pairidaeza/native";
 
 export type { Bot, BotComputerMode as ComputerMode } from "pairidaeza/native";
 
-/** What the user edits of a bot, and what its endpoint takes: a bot without its identity and bookkeeping. */
 export type BotDefinition = Omit<Bot, "id" | "spaceId" | "revision" | "createdAt" | "updatedAt" | "parentBotId" | "isDefault">;
 
 export function definition(bot: Bot): BotDefinition {

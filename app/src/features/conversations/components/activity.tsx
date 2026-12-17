@@ -1,5 +1,3 @@
-// Activity: what the bots are doing, from the space's runs on the server, in sections. On desktops and the web it narrows by search,
-// status and dates; a phone lists only the chats of its inbox, with their row actions, and has no search or filters.
 import { computed, type JSX, locale, Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { AppContextMenu } from "../../../components/AppContextMenu";
@@ -32,7 +30,6 @@ import {
 import { activityFilters, filtersExpanded, isOpen, openSpaceChat, toggle } from "../sidebar";
 
 const applied = () => appliedFilters(activityFilters());
-/** How many filters apply, the search included: the search field stays out while any does. */
 export const appliedFilterCount = () => filterCount(applied());
 
 const STATUS_TONE: Record<RunState, string> = {
@@ -46,7 +43,6 @@ const STATUS_TONE: Record<RunState, string> = {
   cancelled: "text-muted-foreground",
 };
 
-/** The runs in their sections, narrowed by the filters on desktops and the web; a phone lists only the chats of its inbox. */
 function readActivity() {
   const phone = !wide();
   const f = applied();
@@ -94,7 +90,6 @@ function Section(props: { name: string; label: string; count: number; defaultOpe
   );
 }
 
-/** A chat's row, with its inbox actions on a phone (a long press). */
 function Actions(props: { chatId: string; children: JSX.Element }) {
   return (
     <If when={!wide()} else={props.children}>
@@ -105,13 +100,11 @@ function Actions(props: { chatId: string; children: JSX.Element }) {
   );
 }
 
-/** One run: its bot (turning while it works), the group, what it was asked; a detailed row says how and when it ended. */
 function RunRow(props: { run: RunActivity; detailed: boolean }) {
   const bot = () => botById(props.run.botId);
   const status = () => STATUS_LABEL[props.run.status];
   const working = () => props.run.status === "queued" || props.run.status === "leased" || props.run.status === "running";
   const title = () => [props.run.botName, props.run.groupName].filter(Boolean).join(", ");
-  // A phone's detailed row puts the status in the preview, as its inbox rows do.
   const preview = () =>
     props.detailed && !wide() ? (props.run.promptSnippet ? `${status()}: ${props.run.promptSnippet}` : status()) : props.run.promptSnippet;
   return (
@@ -162,7 +155,6 @@ function UnreadRow(props: { chatId: string }) {
   );
 }
 
-/** The search field's filter toggle; a dot says a status or a date applies. */
 export function FilterToggle() {
   return (
     <View>

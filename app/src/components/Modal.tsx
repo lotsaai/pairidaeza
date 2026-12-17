@@ -8,7 +8,6 @@ const sizes = {
   md: "max-w-md",
   lg: "max-w-xl",
   xl: "max-w-2xl",
-  /** A full overlay: a fixed panel, sized by the caller's `style`, whose children lay out and scroll their own panes. */
   "2xl": "my-auto rounded-2xl",
 } as const;
 

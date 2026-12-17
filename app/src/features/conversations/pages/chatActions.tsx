@@ -22,10 +22,8 @@ import { botById } from "../../bots";
 import { FailureNote } from "../../../components/FailureNote";
 import { failureText } from "../../../components/FailureNote";
 
-// A chat change, clear or delete that fails shows under the chat's row (`ChatFailureNote`); the menu moves on.
 export const shownUnderRow = () => {};
 
-/** Why a chat's last change failed, under its row. */
 export function ChatFailureNote(props: { chatId: string; class?: string }) {
   return (
     <FailureNote
@@ -79,10 +77,8 @@ async function confirmClear(id: string) {
   if (action === "clear") clearHistory(id).catch(shownUnderRow);
 }
 
-/** The default bot's own chat cannot be deleted, like the bot. */
 export const canDelete = (id: string) => !botById(id)?.isDefault;
 
-/** Deletes a chat; a bot's own chat deletes the bot with everything it made. */
 export async function confirmDelete(id: string) {
   const bot = botById(id);
   const { action } = await AlertDialog.show(

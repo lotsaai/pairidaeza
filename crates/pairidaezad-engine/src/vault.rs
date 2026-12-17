@@ -1,7 +1,3 @@
-//! Vault: each person's logins, cards, contacts, API keys and command variables, in their account's vault, which every space they
-//! belong to uses unless it has its own, or in a space's own vault for them. Each value is sealed under the user's keyring in the
-//! account's vault and under the space's keyring in a space's, bound to its item and owner, and opened only for its owner.
-
 use std::collections::{HashMap, HashSet};
 
 use deadpool_postgres::{GenericClient, Pool};
@@ -28,13 +24,10 @@ use crate::{
   ids::Named,
 };
 
-/// An item's sealed value, as the authenticated data names it.
 static VALUE: FieldSpec = FieldSpec::new(EntityKind::from_static("vault_item"), FieldName::from_static("value"));
 
-/// An item's value as its sealed plaintext: its JSON.
 type SealedValue = JsonEncoded<VaultValue>;
 
-/// How many values one page of resealing reads.
 const PAGE: i64 = 500;
 
 /// Which of the caller's vaults a call reads or writes.
@@ -46,15 +39,12 @@ pub enum VaultScope<'a> {
   Space(&'a str),
 }
 
-/// The person a vault belongs to, and the space of a space's vault.
 #[derive(Clone, Copy, Debug)]
 struct Owner {
   user_id: Uuid,
   space_id: Option<Uuid>,
 }
 
-/// Where an item's value is stored, which is what it is sealed to: the item `id` of its owner, under the owner's keyring in the account's
-/// vault and the space's in a space's, each as its text.
 struct ItemRow {
   keyring: String,
   space: bool,
@@ -63,7 +53,6 @@ struct ItemRow {
 }
 
 impl ItemRow {
-  /// The row of the item `id` in `owner`'s vault.
   fn new(owner: Owner, id: Uuid) -> Self {
     Self {
       keyring: owner.space_id.unwrap_or(owner.user_id).to_string(),
@@ -73,7 +62,6 @@ impl ItemRow {
     }
   }
 
-  /// Where the item's value is stored.
   fn value(&self) -> Location<'_> {
     Location {
       keyring: if self.space {
@@ -88,7 +76,6 @@ impl ItemRow {
   }
 }
 
-/// A stored item, as either of the queries that read one answers it.
 struct Stored {
   id: Uuid,
   name: String,
@@ -143,8 +130,6 @@ impl From<GetVaultItemRow> for Stored {
 }
 
 impl Stored {
-  /// How it authenticates, or none when its stored settings no longer read as a destination that can be saved: such an item can only be
-  /// removed.
   fn auth(&self) -> Option<VaultAuth> {
     from_value::<VaultAuth>(self.auth.clone())
       .ok()
@@ -152,8 +137,6 @@ impl Stored {
   }
 }
 
-/// What a list shows of a value: a login's first visible field and whether it has a key, a card's summary, or a contact; nothing for
-/// a value that is the secret itself.
 fn preview(value: &VaultValue) -> Option<VaultPreview> {
   match value {
     VaultValue::Login(login) => Some(VaultPreview {
@@ -173,7 +156,6 @@ fn preview(value: &VaultValue) -> Option<VaultPreview> {
   }
 }
 
-/// The title an item shows: the one its owner gave, or one read from the item itself.
 fn item_title(title: &str, origin: &str, name: &str, preview: Option<&VaultPreview>) -> String {
   if !title.is_empty() {
     return title.to_owned();
@@ -197,8 +179,6 @@ fn item_title(title: &str, origin: &str, name: &str, preview: Option<&VaultPrevi
   name.to_owned()
 }
 
-/// A free handle for a new item, from its title: "Home" becomes home, a second "Home" home-2. A title with no letters to use falls back
-/// to the item's kind.
 fn new_item_name(taken: &HashSet<String>, base: &str, kind: &str) -> String {
   let lowered = base.nfkd().collect::<String>().to_lowercase();
   let mut slug = String::with_capacity(lowered.len());
@@ -222,13 +202,9 @@ fn new_item_name(taken: &HashSet<String>, base: &str, kind: &str) -> String {
     .unwrap_or(stem)
 }
 
-/// Which bots a save leaves an item to: every bot, the bots given, or as they are.
 enum BotChoice {
-  /// Every bot, the choice forgotten.
   All,
-  /// Only these bots.
   Chosen(Vec<Uuid>),
-  /// As they are.
   Unchanged,
 }
 
@@ -240,12 +216,10 @@ pub struct Vault {
 }
 
 impl Vault {
-  /// Vault items in the database behind `pool`, sealed with `cipher`, without accessing either.
   pub(crate) fn new(pool: Pool, cipher: ContentCipher) -> Self {
     Self { pool, cipher }
   }
 
-  /// The vault `scope` names: the caller's account's, or their own in a space they belong to.
   async fn owner(client: &impl GenericClient, caller: &Identity, scope: VaultScope<'_>) -> Result<Owner> {
     match scope {
       VaultScope::Account => {
@@ -279,8 +253,6 @@ impl Vault {
     }
   }
 
-  /// The vault `scope` names, held until the transaction ends so two saves never take one name or the last place: a space's only while
-  /// the space uses its own vault.
   async fn writable(client: &impl GenericClient, caller: &Identity, scope: VaultScope<'_>) -> Result<Owner> {
     let owner = Self::owner(client, caller, scope).await?;
     LockVaultUser::builder().user_id(owner.user_id).build().query_one(client).await?;
@@ -298,24 +270,20 @@ impl Vault {
     Ok(owner)
   }
 
-  /// `value`, sealed for the item `id` of `owner`.
   async fn seal(&self, owner: Owner, id: Uuid, value: VaultValue) -> Result<Vec<u8>> {
     Ok(self.cipher.seal(&ItemRow::new(owner, id).value(), &JsonEncoded::new(value)).await?)
   }
 
-  /// The value `sealed` holds for the item `id` of `owner`.
   async fn open(&self, owner: Owner, id: Uuid, sealed: Vec<u8>) -> Result<VaultValue> {
     let opened: SealedValue = self.cipher.open(&ItemRow::new(owner, id).value(), sealed).await?;
     Ok(opened.0)
   }
 
-  /// The item as its owner sees it, with the bots it is limited to.
   async fn item_of(&self, owner: Owner, stored: Stored, chosen: Vec<String>) -> Result<VaultItem> {
     let auth = stored.auth();
     let preview = match &auth {
       Some(VaultAuth::Login | VaultAuth::Card | VaultAuth::Contact) => match self.open(owner, stored.id, stored.value).await {
         Ok(value) => preview(&value),
-        // A value that can't be read shows no preview, so the list still reads and the item can be removed.
         Err(error) => {
           tracing::warn!(item = %stored.id, %error, "vault item could not be read for its preview");
           None
@@ -341,7 +309,6 @@ impl Vault {
     })
   }
 
-  /// The bots each of `ids` is chosen for.
   async fn chosen(client: &impl GenericClient, ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<String>>> {
     let mut chosen: HashMap<Uuid, Vec<String>> = HashMap::new();
     for row in ListVaultItemBots::builder().item_ids(ids).build().query_many(client).await? {
@@ -373,7 +340,6 @@ impl Vault {
     Ok(items)
   }
 
-  /// One item of `owner`'s vault, as its owner sees it.
   async fn item_named(&self, client: &impl GenericClient, owner: Owner, name: &str) -> Result<VaultItem> {
     let row = GetVaultItem::builder()
       .user_id(owner.user_id)
@@ -388,7 +354,6 @@ impl Vault {
     self.item_of(owner, Stored::from(row), bots).await
   }
 
-  /// What `request` leaves the item's bots to, every chosen bot one the vault's items can be chosen for.
   async fn bot_choice(client: &impl GenericClient, owner: Owner, request: &SaveVaultItem) -> Result<BotChoice> {
     let ids = match (request.all_bots, &request.bot_ids) {
       (Some(true), _) => return Ok(BotChoice::All),
@@ -415,7 +380,6 @@ impl Vault {
     Ok(BotChoice::Chosen(wanted))
   }
 
-  /// Leaves the item `id` to the bots `choice` names.
   async fn save_bots(client: &impl GenericClient, id: Uuid, choice: BotChoice) -> Result<()> {
     if matches!(choice, BotChoice::Unchanged) {
       return Ok(());
@@ -465,7 +429,6 @@ impl Vault {
     Ok(item)
   }
 
-  /// Changes only what people call a saved item, when to use it, when bots may use it and a login's other sites. Answers its name.
   async fn relabel(client: &impl GenericClient, stored: Stored, request: SaveVaultItem, bots: BotChoice) -> Result<String> {
     let auth = stored.auth();
     if let Some(policy) = request.policy
@@ -498,7 +461,6 @@ impl Vault {
     Ok(stored.name)
   }
 
-  /// Whether every bot may use an item after a save that leaves its bots to `bots`.
   fn all_bots(bots: &BotChoice, saved: bool) -> bool {
     match bots {
       BotChoice::All => true,
@@ -507,7 +469,6 @@ impl Vault {
     }
   }
 
-  /// Saves the value of `request`, replacing the value of `existing` or as a new item. Answers its name.
   async fn store(
     &self,
     client: &impl GenericClient,
@@ -572,7 +533,6 @@ impl Vault {
       }
     }
     let id = existing.as_ref().map_or_else(Uuid::now_v7, |stored| stored.id);
-    // A login saved without its authenticator key keeps the saved one; an empty key removes it.
     if let VaultValue::Login(login) = &mut value {
       match (&login.otp, &existing) {
         (None, Some(stored)) => {
@@ -689,7 +649,6 @@ impl Vault {
       .await?;
     let mut taken: HashSet<String> = saved.iter().map(|row| row.name.clone()).collect();
     let mut count = i64::try_from(saved.len()).unwrap_or(i64::MAX);
-    // What makes two logins one: the site, its own or one it is also on, and the username, trimmed.
     let mut logins: HashSet<(String, String)> = HashSet::new();
     for row in saved {
       let stored = Stored::from(row);

@@ -1,5 +1,3 @@
-//! A chat's transcript as `/api/v1/chats/{id}/messages` answers: pages of messages, each a list of typed blocks.
-
 use nsh_core::{
   element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
   prelude::*,

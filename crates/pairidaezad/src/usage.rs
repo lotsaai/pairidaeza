@@ -1,5 +1,3 @@
-//! Authenticated HTTP access to the caller's own model usage: what their runs used, as each provider counted it.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -15,7 +13,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for the caller's usage.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new().routes(routes!(usage_breakdown))
 }

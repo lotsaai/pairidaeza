@@ -1,4 +1,3 @@
-//! Provider-backed account operations.
 use crate::{
   Claims, Error, Result,
   api::{AccessClaims, Api},

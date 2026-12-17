@@ -41,7 +41,6 @@ const edited = () => {
   error.set(null);
 };
 
-/** An OpenAI-compatible connection's server, key, model, enabled models and advanced settings. */
 export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
   const query = signal("");
   const enabledOpen = signal(false);

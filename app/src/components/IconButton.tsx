@@ -17,7 +17,6 @@ export function IconButton(props: {
   destructive?: boolean;
   /** Finds the button in tests. */
   testID?: string;
-  /** The action the button starts is running: the button is disabled, busy and spins. */
   loading?: boolean;
 }) {
   return (

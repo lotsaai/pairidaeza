@@ -1,7 +1,6 @@
 import { Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 
-/** A labeled field of the organization model form. */
 export function OrganizationFormField(props: { label: string; value: string; onChange: (value: string) => void; masked?: boolean }) {
   return (
     <View class="gap-1.5">

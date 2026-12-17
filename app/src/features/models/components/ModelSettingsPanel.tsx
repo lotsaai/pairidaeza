@@ -20,7 +20,6 @@ import { errorText } from "../../../lib/requests";
 
 type Fields = { contextWindow: string; maxTokens: string; images: boolean; maxImagesPerPrompt: string; thinkingLevel: ThinkingLevel };
 
-/** The fields of a model's settings form. */
 function fieldsOf(settings: ModelSettings, entry: { images?: boolean } | undefined, levels: ThinkingLevel[]): Fields {
   const reasoning = settings.reasoning ?? false;
   const level = settings.thinkingLevel ?? "medium";
@@ -40,7 +39,6 @@ const wholeNumber = (text: string, max: number) => {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : undefined;
 };
 
-/** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel(props: { credentialId: string; modelId: string }) {
   return (
     <If when={connections().find((entry) => entry.id === props.credentialId)}>
@@ -86,7 +84,6 @@ function ModelSettingsForm(props: { credential: Connection; modelId: string }) {
       )
       .finally(() => pending.set(false));
   };
-  /** Saves the form's settings, or says which field is out of range. */
   const save = () => {
     const next = fields();
     const settings: ModelSettings = {};

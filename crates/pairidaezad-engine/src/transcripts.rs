@@ -1,6 +1,3 @@
-//! Transcripts: the conversations among a space's actors, its people and its bots. A bot's own thread and group threads, each
-//! person's sections and state of them, and the messages, sealed at rest under the space's data key and found by search.
-
 mod messages;
 mod search;
 mod threads;

@@ -10,7 +10,6 @@ test("a space's page copies an invite link, cancels the open invites and exports
   await app.press("text:Settings");
   await app.press("label:Settings >> role:button[Spaces]");
   await app.press("id:settings-spaces >> role:button[Manage Personal]");
-  // Policies show only once someone else belongs; the members section shows on every space's page.
   await app.waitFor("id:space-settings >> id:space-members-settings");
 
   await app.press("id:space-members-settings >> role:button[Invite]");

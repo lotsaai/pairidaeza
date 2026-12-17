@@ -1,4 +1,3 @@
-// Settings > Organization and its options menu.
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { AppMenu } from "../../../components/AppMenu";
 import { AuditLog } from "../components/AuditLog";
@@ -23,7 +22,6 @@ import {
   renameOrganization,
 } from "../organizations";
 
-/** Which page of the organization shows: its settings, its members, its activity log, its shared logins, or its models. */
 type OrganizationPage = "main" | "members" | "log" | "vault" | "models";
 const page = signal<OrganizationPage>("main");
 /** The name being typed, or null while the field shows the organization's own. */
@@ -35,10 +33,8 @@ const deleteError = signal<string | null>(null);
 
 const activeOrg = () => allOrganizations().find((o) => o.id === activeOrganization());
 
-/** The owner and admins invite people, change their roles and remove them. */
 const canManageMembers = (organization: OrganizationRecord) => organization.role === "owner" || organization.role === "admin";
 
-/** Its owner can delete it while nobody else belongs to it; their personal organization stays, so they always land in one. */
 const canDelete = (organization: OrganizationRecord) =>
   organization.role === "owner" && !organization.isPersonal && organization.memberCount === 1;
 
@@ -112,7 +108,6 @@ function Main(props: { organization: OrganizationRecord }) {
       .finally(() => renaming.set(false));
   };
   effect(() => setSettingsBusy(renaming()));
-  // Escape drops the edit, even from inside the field; the binding takes it before Settings would close on it.
   effect(() => {
     if (draft() !== null) cleanup(keymap.bind("escape", () => draft.set(null), { when: "always" }));
   });
@@ -163,7 +158,6 @@ function Main(props: { organization: OrganizationRecord }) {
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettings() {
-  // Leaving the section shows its main page when it opens again.
   cleanup(() => {
     page.set("main");
     draft.set(null);
@@ -182,7 +176,6 @@ export function OrganizationSettings() {
   );
 }
 
-/** The pages under the organization's settings: its members, its activity log, its shared logins and its models. */
 function SubPage(props: { organization: OrganizationRecord }) {
   return (
     <If

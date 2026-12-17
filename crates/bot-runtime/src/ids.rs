@@ -69,7 +69,6 @@ id!(
 );
 
 impl From<BotId> for ThreadId {
-  /// The bot's own conversation, which has the bot's identifier.
   fn from(bot: BotId) -> Self {
     Self(bot.0)
   }

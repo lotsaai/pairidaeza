@@ -1,4 +1,3 @@
-// Settings > General and the rows it renders.
 import { cleanup, effect, keymap, localeSettings, platform, signal, Text, View } from "nsh";
 import { Field } from "../../components/Field";
 import { Input } from "../../components/Input";
@@ -22,15 +21,12 @@ import {
 } from "../account";
 import { type Appearance, currentPreferences, type Preferences, savePreference, setPreference, type SidebarDensity } from "./state";
 
-// Account.
-
 const account = () => accountDisplay(currentAccount(), "You").label;
 const editingName = signal(false);
 const nameDraft = signal("");
 const nameError = signal<string | null>(null);
 const namePending = signal(false);
 
-/** The name the form starts with: none when the account shows its email. */
 const savedName = () => (account() === currentAccount().email ? "" : displayName(currentAccount().name, ""));
 
 async function saveName() {
@@ -41,7 +37,6 @@ async function saveName() {
     return;
   }
   nameError.set(null);
-  // Nothing to save, so close without a request that could only fail.
   if (next === savedName()) {
     editingName.set(false);
     return;
@@ -58,8 +53,6 @@ async function saveName() {
 }
 
 function AccountGroup() {
-  // Escape cancels the edit unless it is saving, even from inside the field; the binding takes it
-  // before Settings would close on it.
   effect(() => {
     if (editingName() && !namePending()) cleanup(keymap.bind("escape", () => editingName.set(false), { when: "always" }));
   });
@@ -125,9 +118,6 @@ function AccountGroup() {
   );
 }
 
-// Preferences.
-
-/** Changes a preference shown at once; a refused save goes back and says so. */
 function change<K extends keyof Preferences>(key: K, value: Preferences[K]) {
   setPreference(key, value).catch(() => toast("Could not save"));
 }
@@ -143,7 +133,6 @@ const densities: { value: SidebarDensity; label: string }[] = [
   { value: "compact", label: "Compact" },
 ];
 
-/** Each app language named in itself. */
 const languages = [
   { value: "en", title: "English" },
   { value: "de", title: "Deutsch" },
@@ -168,10 +157,8 @@ const languages = [
   { value: "vi", title: "Tiếng Việt" },
 ];
 
-/** The device's IANA timezone as the runtime reports it. */
 const deviceTimezone = () => localeSettings().timeZone || "UTC";
 
-/** The runtime's own spelling of a zone, so aliases such as Asia/Kolkata and Asia/Calcutta match. */
 function canonicalTimeZone(zone: string): string {
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
@@ -182,7 +169,6 @@ function canonicalTimeZone(zone: string): string {
 
 const sameTimeZone = (a: string, b: string) => a === b || canonicalTimeZone(a) === canonicalTimeZone(b);
 
-/** Timezones to offer in pickers: the runtime's IANA list, always including `current`. */
 function timezoneOptions(current: string): string[] {
   const zones = new Set<string>(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []);
   zones.add("UTC");
@@ -280,9 +266,6 @@ function PreferencesGroup() {
   );
 }
 
-// Chat and notifications.
-
-/** These are saved on the account, one save at a time; the switches wait for it. */
 const chatSavePending = signal(false);
 
 async function chatSave<K extends "composerModelPicker" | "streamReplies" | "notificationSounds">(key: K, value: Preferences[K]) {
@@ -334,7 +317,6 @@ function ChatGroup() {
   );
 }
 
-/** Only the desktop app plays the sound. */
 function NotificationsGroup() {
   return (
     <If when={platform.desktop}>
@@ -351,7 +333,6 @@ function NotificationsGroup() {
   );
 }
 
-/** Settings > General. */
 export function GeneralSettings() {
   return (
     <>

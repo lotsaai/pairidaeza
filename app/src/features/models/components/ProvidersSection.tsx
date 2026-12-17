@@ -6,7 +6,6 @@ import { AddProvider } from "./AddProvider";
 import { ModelMarkIcon } from "./ModelMarkIcon";
 import { SettingsListRow } from "./SettingsListRow";
 
-/** Every connection the member has, with the way to add another, even for a connected provider. */
 export function ProvidersSection(props: { panel?: JSX.Element }) {
   // Saving a key reorders the account's connections; this list stays put.
   const sorted = () => [...connections()].sort((left, right) => connectionName(left).localeCompare(connectionName(right)));

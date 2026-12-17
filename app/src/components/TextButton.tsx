@@ -12,7 +12,6 @@ const buttonVariants = {
   ghost: { box: "hover:bg-accent active:bg-accent", label: "text-foreground", tone: "foreground" },
   /** A destructive action that does not lead the screen: ghost, in the destructive color. */
   danger: { box: "hover:bg-accent active:bg-accent", label: "text-destructive", tone: "destructive" },
-  /** Neutral until hovered or pressed, so a page of rows isn't lined with red. */
   "destructive-secondary": {
     box: "bg-secondary hover:bg-destructive/10 active:bg-destructive/20",
     label: "text-secondary-foreground group-hover:text-destructive",
@@ -23,15 +22,12 @@ const buttonVariants = {
 /** A labeled button in one of the app's variants. */
 export function TextButton(props: {
   label: string;
-  /** An icon before the label (the spinner takes its place while loading). */
   icon?: IconName;
   variant?: keyof typeof buttonVariants;
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
-  /** The action the button starts is running: the button is disabled, busy and shows `busyLabel`. */
   loading?: boolean;
-  /** The label while `loading`. */
   busyLabel?: string;
   testID?: string;
 }) {

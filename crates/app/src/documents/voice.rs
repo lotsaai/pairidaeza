@@ -1,6 +1,3 @@
-//! What the voice routes answer: the speech providers, the person's connections, what a copy of their voice speaks with, and the voices
-//! and speech models a connection offers.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

@@ -1,5 +1,3 @@
-//! Every namespace's document as the server holds it, with the module that decodes a server answer into it.
-
 mod account;
 mod approvals;
 mod computer;

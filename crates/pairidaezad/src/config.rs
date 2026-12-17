@@ -129,7 +129,6 @@ pub struct KeySettings {
 }
 
 impl SecretsSettings {
-  /// The OpenBao address and token, which the `vault` secrets provider and the `transit` key provider share.
   fn vault(&self, needed_by: &'static str) -> Result<(String, SecretValue)> {
     let address = self.vault_address.clone().ok_or(Error::MissingSecretsSetting {
       provider: needed_by,
@@ -142,12 +141,6 @@ impl SecretsSettings {
     Ok((address, SecretValue::from(token.expose_secret())))
   }
 
-  /// The secrets source these settings select, the format a master key's secret holds in it, and the path the source keeps secrets
-  /// under.
-  ///
-  /// # Errors
-  /// Returns an error naming the missing setting, a malformed `name:value` pair, or the source's own failure for a malformed
-  /// address or token.
   fn source(&self) -> Result<(Secrets, SymmetricKeyFormat, String)> {
     match self.provider {
       SecretsKind::Env => {
@@ -181,7 +174,6 @@ impl SecretsSettings {
 }
 
 impl KeySettings {
-  /// The configured master key versions, each naming its secret under `prefix`.
   fn master_key_versions(&self, prefix: &str) -> Result<Vec<MasterKeyVersion>> {
     self
       .master_keys
@@ -204,11 +196,6 @@ impl KeySettings {
 }
 
 impl Config {
-  /// The key provider these settings select, over the configured secrets source.
-  ///
-  /// # Errors
-  /// Returns an error naming an unknown key provider, a missing or malformed setting, or the provider's own failure, such as a
-  /// master key the secrets source does not hold.
   async fn key_provider(&self) -> Result<Keys> {
     match self.keys.provider.trim().parse::<KeyProviderKind>()? {
       KeyProviderKind::Local => {
@@ -228,19 +215,11 @@ impl Config {
     }
   }
 
-  /// The content cipher over the keyrings in the configured database, wrapped by the configured key provider.
-  ///
-  /// # Errors
-  /// Returns the key provider's configuration errors, or an invalid database connection string.
   pub(crate) async fn cipher(&self) -> Result<ContentCipher> {
     let store = keyring_store(self.database_url.expose_secret())?;
     Ok(ContentCipher::new(store, self.key_provider().await?)?)
   }
 
-  /// The search index over `cipher`'s keyrings.
-  ///
-  /// # Errors
-  /// Returns lindera's error when an embedded dictionary does not load.
   pub(crate) fn search_index(&self, cipher: &ContentCipher) -> Result<SearchIndex> {
     let analyzer = TextAnalyzer::new()?;
     Ok(SearchIndex::new(cipher.clone(), Arc::new(analyzer)))

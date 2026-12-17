@@ -1,11 +1,3 @@
-//! The engine: the tenancy, bots, transcripts, runs, credentials and key management services, the bot runtime it hosts, and the
-//! operations whose effects cross them.
-//!
-//! Each service owns its own rows and rules, and none calls another. The bot runtime owns every rule of bot conversations and runs,
-//! over the engine's data. Whatever a change of the engine's settings must cause in the runtime happens here, in one unit of work on
-//! the host: a default space starts with the default bot and its conversation, a new bot starts a conversation, and a deleted bot
-//! takes its conversation and its place in groups with it.
-
 use bot_runtime::{Bot, BotId, Host, PendingSignIn, ProviderAccess, Runtime, Session, SignIn, SpaceId, Work};
 use deadpool_postgres::{Pool, Transaction};
 use futures_util::FutureExt;
@@ -33,7 +25,6 @@ use crate::{
   tenancy::DefaultSpace,
 };
 
-/// The name of the space someone gets when they join an organization.
 const OWN_SPACE_NAME: &str = "Personal";
 
 /// The application's services over one database, cipher and search index, and the bot runtime `R` they host.
@@ -69,7 +60,6 @@ pub struct Engine<R> {
   pub usage: Usage,
   pub(crate) runtime: R,
   pub(crate) host: PostgresHost,
-  /// Each connection's listing of its provider's models, kept a while.
   pub(crate) listings: ModelListings,
 }
 
@@ -252,7 +242,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     })
   }
 
-  /// The models the key connections of `connections` make `kind` of media with, and the one of `chosen` while one of them makes it.
   async fn media_view(
     &self,
     connections: &[ModelConnectionView],
@@ -318,8 +307,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.credentials.add_organization_model(caller, organization_id, request).await
   }
 
-  /// The providers an admin connects the deployment's default model to with a key, each with the model the catalog recommends
-  ///: those the runtime serves with a key alone.
   fn deployment_providers(&self) -> Vec<DeploymentModelProvider> {
     self
       .model_catalog()
@@ -413,11 +400,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     self.credentials.save_sign_in(caller, start, credential).await
   }
 
-  /// Inserts a bot in a space the caller belongs to, with its own conversation; its parent must be in the same space. When a model is
-  /// set up for the caller, the bot introduces itself in its conversation.
-  ///
-  /// # Errors
-  /// Returns an invalid relationship, database, or serialization error.
   pub(crate) async fn insert_bot(&self, caller: &Identity, request: CreateBot) -> Result<StoredBot> {
     let mut session = self.host.session().await?;
     let mut work = session.begin().await?;
@@ -449,7 +431,6 @@ impl<R: Runtime<Host = PostgresHost>> Engine<R> {
     Ok(())
   }
 
-  /// Starts a default space off with the default bot and its conversation; the bot introduces itself to nobody.
   async fn seed_default_space(&self, work: &mut PostgresStore<Transaction<'_>>, space: &DefaultSpace, user_id: Uuid) -> Result<()> {
     let id = self
       .bots

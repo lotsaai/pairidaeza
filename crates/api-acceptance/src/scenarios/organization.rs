@@ -1,8 +1,3 @@
-//! The journeys of `app/src/features/account/organization.test.tsx`: Settings > Organization's members, activity log and shared logins
-//! against the organization routes, in the test user's personal organization. The members journey invites an address, cancels the
-//! invitation, then allows a domain and stops allowing it, so it leaves no invitation or domain behind; each change reads the members
-//! and the organizations again, whose member count it may change.
-
 use protocol::{AllowedDomains, AuditEventPage, ExportToken, InvitationLink, OrganizationMembers, SharedLoginSettings};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -32,20 +27,16 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The address the members journey invites.
 const INVITEE: &str = "teammate@example.com";
 
-/// The domain the members journey allows, then stops allowing.
 const DOMAIN: &str = "example.com";
 
-/// What a change reads again: the members, then the organizations (`stale`).
 async fn reread(api: &mut Api, members: &str) -> Result<OrganizationMembers> {
   let listed = api.get(members).await?;
   api.get::<Value>("/api/v1/orgs").await?;
   Ok(listed)
 }
 
-/// Invites [`INVITEE`] (the link is copied), cancels the invitation from its row, then adds [`DOMAIN`] and removes it.
 async fn members(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let base = format!("/api/v1/orgs/{}", session.org);
@@ -80,8 +71,6 @@ async fn members(api: &mut Api) -> Result<()> {
   reread(api, &members).await.map(drop)
 }
 
-/// Opens the activity log from the organization options, then exports it: the browser downloads it with a one-time token, outside
-/// the app's requests.
 async fn activity_log(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let log = format!("/api/v1/orgs/{}/audit-events", session.org);
@@ -101,7 +90,6 @@ async fn activity_log(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Opens the shared logins: no protected browser signs in here, so the page says sign-in is unavailable.
 async fn shared_logins(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
   let settings: SharedLoginSettings = api.get(&format!("/api/v1/orgs/{}/shared-logins", session.org)).await?;

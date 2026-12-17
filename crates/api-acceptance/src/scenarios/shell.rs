@@ -1,5 +1,3 @@
-//! The journeys of `app/shell.test.tsx`.
-
 use super::{Scenario, open_chat};
 use crate::{Result, journeys::Session, recorder::Api};
 
@@ -26,7 +24,6 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The writer's chat, the researcher's, then the writer's again.
 async fn panel_per_chat(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   for title in ["Writer", "Researcher", "Writer"] {
@@ -35,7 +32,6 @@ async fn panel_per_chat(api: &mut Api) -> Result<()> {
   Ok(())
 }
 
-/// Opens the seed's "Doomed panel" chat and deletes its bot.
 async fn delete_open_chat(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   session.open_chat(api, "Doomed panel").await?;

@@ -1,6 +1,3 @@
-//! One run of a bot over its models, in order. Rig's agent calls each model; a model that fails before the reply says anything gives
-//! way to the next, when a backup may avoid the failure and another model remains.
-
 use std::{error::Error as StdError, mem, vec};
 
 use bot_runtime::{ModelConnection, ModelUsage, RunFailure};
@@ -25,65 +22,44 @@ use crate::{
   turn::{Reply, RunEnd, RunEvent, RunRequest, RunStream},
 };
 
-/// The most model calls one model makes in a run: the first, and two more after `ask_user` calls that broke its limits.
 const MODEL_CALLS: usize = 3;
 
-/// Connects the model a connection names.
 pub(crate) trait Connect {
-  /// The start of a run's agent on the model `connection` names, reached with its credential.
   fn connect(&mut self, connection: &ModelConnection) -> Result<AgentBuilder>;
 
-  /// Why the last model's call failed, when the connector knows better than Rig's report of it: the call got no credential.
-  fn lapse(&mut self) -> Option<Error> {
-    None
+  fn cause(&mut self, reported: Error) -> Error {
+    reported
   }
 }
 
-/// The tools a run offers its bot besides `ask_user`.
 pub(crate) trait Tools: Send + Sync {
-  /// `agent` with the tools added.
   fn add(&self, agent: AgentBuilder) -> AgentBuilder;
 }
 
-/// No tools besides `ask_user`.
 impl Tools for () {
   fn add(&self, agent: AgentBuilder) -> AgentBuilder {
     agent
   }
 }
 
-/// Where a run is.
 enum Step {
-  /// The next model is to be called.
   Next,
-  /// A model is being called.
   Calling(StreamingResult),
-  /// The last model called failed.
   Failed(Error),
-  /// The run ended.
   Ended,
 }
 
-/// A run of a bot: what it reads, the models left to try and what the model being called has written.
 pub(crate) struct Run<C> {
-  /// Connects each model before it is called.
   connect: C,
-  /// The run, without its models.
   request: RunRequest,
-  /// The models left to try, in order.
   connections: vec::IntoIter<ModelConnection>,
-  /// Where the run is.
   step: Step,
-  /// The reply of the model being called.
   draft: Draft,
-  /// The tools the bot may call besides `ask_user`.
   tools: Box<dyn Tools>,
-  /// Whether a model was called already, so the next is a backup.
   called: bool,
 }
 
 impl<C: Connect + Send + 'static> Run<C> {
-  /// A run of `request`, connecting its models with `connect`.
   pub(crate) fn new(mut request: RunRequest, connect: C) -> Self {
     let connections = mem::take(&mut request.models).into_iter();
     Self {
@@ -97,13 +73,11 @@ impl<C: Connect + Send + 'static> Run<C> {
     }
   }
 
-  /// The run, offering its bot `tools` besides `ask_user`.
   pub(crate) fn with_tools(mut self, tools: impl Tools + 'static) -> Self {
     self.tools = Box::new(tools);
     self
   }
 
-  /// The run's events; `RunEvent::Ended` is the last. Nothing runs until the stream is polled, and dropping it stops the run.
   pub(crate) fn stream(self) -> RunStream {
     Box::pin(stream::unfold(self, |mut run| async move {
       let event = run.next().await?;
@@ -111,7 +85,6 @@ impl<C: Connect + Send + 'static> Run<C> {
     }))
   }
 
-  /// The run's next event, or `None` once it ended.
   async fn next(&mut self) -> Option<RunEvent> {
     loop {
       match mem::replace(&mut self.step, Step::Ended) {
@@ -145,7 +118,6 @@ impl<C: Connect + Send + 'static> Run<C> {
     }
   }
 
-  /// Starts calling the next model and announces it. With no model at all, the run is left to fail as needing one.
   fn call(&mut self) -> Option<RunEvent> {
     let Some(connection) = self.connections.next() else {
       self.step = Step::Failed(Error::NoModel);
@@ -166,7 +138,6 @@ impl<C: Connect + Send + 'static> Run<C> {
     })
   }
 
-  /// Rig's agent run of the bot on the model `connection` names.
   fn agent(&mut self, connection: &ModelConnection) -> Result<StreamingResult> {
     let agent = self.connect.connect(connection)?;
     let transcript = Transcript::try_from(&self.request)?;
@@ -186,7 +157,6 @@ impl<C: Connect + Send + 'static> Run<C> {
     Ok(agent.build().prompt(transcript.prompt).history(transcript.history).stream())
   }
 
-  /// What the reply gains from an item of Rig's run, and the event that tells of it.
   fn hear(&mut self, item: MultiTurnStreamItem) -> Option<RunEvent> {
     match item {
       MultiTurnStreamItem::StreamAssistantItem(Item::Event(StreamEvent::Text { text, .. })) => {
@@ -217,11 +187,8 @@ impl<C: Connect + Send + 'static> Run<C> {
     }
   }
 
-  /// Logs why the model failed, then ends the run, unless the reply said nothing, a backup may avoid the failure and another model
-  /// remains.
   fn fail(&mut self, error: Error) -> Option<RunEvent> {
-    // A call that got no credential fails as why it got none, not as Rig's report of it.
-    let error = self.connect.lapse().unwrap_or(error);
+    let error = self.connect.cause(error);
     let failure = RunFailure::from(&error);
     tracing::warn!(
       error = &error as &(dyn StdError + 'static),
@@ -235,14 +202,12 @@ impl<C: Connect + Send + 'static> Run<C> {
     Some(self.end(RunEnd::Failed { failure, reply }))
   }
 
-  /// Ends the run.
   fn end(&mut self, end: RunEnd) -> RunEvent {
     self.step = Step::Ended;
     RunEvent::Ended(end)
   }
 }
 
-/// What a model call used, as the run records it: a cost only when it is the whole charge.
 fn used(usage: Usage) -> ModelUsage {
   ModelUsage {
     input_tokens: usage.input_tokens,
@@ -277,23 +242,18 @@ mod tests {
     turn::{Heard, RunInput},
   };
 
-  /// Asks for a plain reply.
   const HELLO: &str = "Say hello in one short sentence.";
 
-  /// Asks for one question.
   const ASK: &str = "Ask me which day suits me, Monday or Friday. Use the ask_user tool, and write nothing else.";
 
-  /// Asks for a question that breaks a limit, then for words once the tool says so.
   const ONE_OPTION_THEN_SAY: &str = "Call the ask_user tool with the question \"Which day?\" and exactly one option, \"Monday\". \
                                      Offer no second option. When the tool reports an error, do not call it again: reply with the \
                                      words Monday then.";
 
-  /// Asks for two questions in one turn.
   const TWO_ASKS: &str = "In this one turn, call the ask_user tool twice: first with the question \"Which day?\" and the options \
                           \"Monday\" and \"Friday\", then with the question \"What time?\" and the options \"Morning\" and \
                           \"Evening\". Make both calls before you stop, and write nothing else.";
 
-  /// Models from a script, connected in the order the run asks for them: for the failures a provider gives only when it fails.
   struct Scripted(VecDeque<MockCompletionModel>);
 
   impl Connect for Scripted {
@@ -302,7 +262,6 @@ mod tests {
     }
   }
 
-  /// Connects each model with its key, as a worker's runs connect a key connection.
   struct Keyed;
 
   impl Connect for Keyed {
@@ -316,7 +275,6 @@ mod tests {
     }
   }
 
-  /// A run of the default bot told `prompt`, over `models`.
   fn told(prompt: &str, models: Vec<ModelConnection>) -> RunRequest {
     RunRequest {
       bot: Bot {
@@ -332,7 +290,6 @@ mod tests {
     }
   }
 
-  /// A run over `models` scripted models.
   fn request(models: usize) -> RunRequest {
     told(
       "Hello",
@@ -412,12 +369,10 @@ mod tests {
     }
   }
 
-  /// The events of `request` over the replies its models' provider gave.
   async fn replayed(request: RunRequest) -> Vec<RunEvent> {
     Run::new(request, Keyed).stream().collect().await
   }
 
-  /// What a run ended with.
   fn end(events: &[RunEvent]) -> Option<&RunEnd> {
     match events.last() {
       Some(RunEvent::Ended(end)) => Some(end),
@@ -425,7 +380,6 @@ mod tests {
     }
   }
 
-  /// The words a run's text deltas spell.
   fn spoken(events: &[RunEvent]) -> String {
     events
       .iter()
@@ -492,7 +446,6 @@ mod tests {
         tools: Vec::new(),
       })))
     );
-    // The provider's count of the call is passed on before the run ends.
     assert!(
       events
         .iter()
@@ -730,7 +683,6 @@ mod tests {
     assert_eq!(blocks, vec![text("Sure."), question("Which day?", &["Monday", "Friday"])]);
   }
 
-  /// A turn that calls `ask_user` with the one option `Monday`, which breaks the limit of at least two.
   fn one_option(turn: usize) -> Vec<MockStreamEvent> {
     vec![
       MockStreamEvent::tool_call(

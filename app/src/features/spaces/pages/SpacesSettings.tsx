@@ -1,4 +1,3 @@
-// Settings > Spaces and one space's page: its members, policy, overrides and bot export.
 import { Clipboard, cleanup, effect, keymap, resource, Scroll, signal, Text, View } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import type { SpaceMember, SpaceMembers, SpacePolicyView } from "pairidaeza/native";
@@ -48,10 +47,8 @@ import {
   spaceById,
 } from "../state";
 
-/** The most bots one export holds. */
 const BOTS_EXPORT_MAX = 1000;
 
-/** Every space this person can open, each by name, even when there is only one. */
 function SpacesList() {
   return (
     <View testID="settings-spaces">
@@ -76,7 +73,6 @@ function SpacesList() {
   );
 }
 
-/** Who an address typed into the invite belongs to. */
 function spaceInvitee(
   list: SpaceMembers,
   email: string,
@@ -93,7 +89,6 @@ function spaceInvitee(
 
 type Confirm = { kind: "remove"; member: SpaceMember } | { kind: "leave" };
 
-/** The space's people; its owner invites, adds and removes, anyone else leaves. */
 function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
   const members = resource(({ signal: abort }) => readMembers(props.space.id, abort));
   const email = signal<string | null>(null);
@@ -145,14 +140,12 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
         async () => {
           const sent = await createInvite(props.space.id, typed.trim());
           email.set(null);
-          // Nothing sends email here, so the link is shared by hand.
           await copyLink(sent.url);
         },
         "Could not invite",
       );
       return;
     }
-    // Someone in the organization joins directly, and someone already here needs nothing.
     if (who.kind === "addable") void run("add", () => addMember(props.space.id, who.userId), "Could not add member");
     email.set(null);
   }
@@ -195,7 +188,6 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
           }
         >
           <View class="flex-row items-center gap-1">
-            {/* People already in the organization come first; an email or a link is for anyone else. */}
             <AppMenu
               align="end"
               trigger={
@@ -230,7 +222,6 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
                 }
               />
             </AppMenu>
-            {/* Rare, so it waits in a menu and only while some link is still unused. */}
             <If when={list().openInvites > 0}>
               <AppMenu align="end" trigger={<IconButton icon="more-horizontal" label="More" small />}>
                 <MenuRow
@@ -384,7 +375,6 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
   );
 }
 
-/** The limits the owner sets for everyone: shown to owners once someone else belongs, or while a limit is set. */
 function SpacePolicySettings(props: { spaceId: string; memberCount: number }) {
   const view = resource(({ signal: abort }) => readPolicy(props.spaceId, abort));
   const saving = signal(false);
@@ -455,7 +445,6 @@ function SpacePolicySettings(props: { spaceId: string; memberCount: number }) {
                 label="Limit tools"
                 checked={current().allowedTools !== null}
                 disabled={saving()}
-                // Limiting starts from what is connected now, so nothing in use stops at once.
                 onChange={(on) => void save({ ...policyOf(current()), allowedTools: on ? current().tools.map((tool) => tool.key) : null })}
               />
               <If when={current().allowedTools !== null && current().tools.length > 0}>
@@ -492,11 +481,9 @@ const OVERRIDES: { id: SpaceSetting; label: string; resetConfirmation?: string }
   { id: "models", label: "Models" },
   { id: "voice", label: "Voice" },
   { id: "confirmations", label: "Approvals" },
-  // Going back to the defaults deletes the Space's own credentials.
   { id: "credentials", label: "Vault", resetConfirmation: "Delete this Space's credentials?" },
 ];
 
-/** Account settings the space follows until the member customizes them here. */
 function SpaceSettingOverrides(props: {
   spaceId: string;
   hideUntilCustomized: boolean;
@@ -604,7 +591,6 @@ function SpaceSettingOverrides(props: {
                   </View>
                 )}
               </Each>
-              {/* The memory provider is the whole Space's, so only its owner customizes it. */}
               <If when={memory && memory() !== undefined}>
                 <View testID="space-setting-memory">
                   <SettingsRow
@@ -669,7 +655,6 @@ function SpaceSettingOverrides(props: {
   );
 }
 
-/** The space's bots, all ticked, saved by the server as one zip; a group ticks or unticks its bots in one step. */
 function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
   const bots = () => allBots().filter((bot) => bot.spaceId === props.spaceId);
   const groups = () =>
@@ -743,7 +728,6 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
       onCancel={props.onClose}
       onConfirm={() => void run()}
     >
-      {/* The list scrolls in a box of its own, so Cancel and Export stay in view (max-h-80). */}
       <Scroll class="max-h-80" contentClass="gap-3" testID="export-bots">
         <If when={tooMany()}>
           <Text class="text-[13px] text-muted-foreground">{`Choose at most ${BOTS_EXPORT_MAX} bots at a time.`}</Text>
@@ -769,8 +753,6 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
   );
 }
 
-/** One space's page: its name, members, policies, the account settings it customizes, its bots' export, and deletion for its
- * owner. */
 function SpacePage(props: { space: Space }) {
   const canRename = () => props.space.role === "owner";
   const canDelete = () => props.space.role === "owner" && !props.space.isDefault;
@@ -784,11 +766,9 @@ function SpacePage(props: { space: Space }) {
   const deleteError = signal<string | null>(null);
   const hasBotsToExport = () => allBots().some((bot) => bot.spaceId === props.space.id);
   const botCount = () => allBots().filter((bot) => bot.spaceId === props.space.id).length;
-  // A rename in flight, or the export dialog that shows its own outcome, holds this page open.
   const busy = () => renaming() || overridesBusy() || exportingBots();
   effect(() => setSettingsBusy(busy()));
   cleanup(() => setSettingsBusy(false));
-  // Escape drops the edit, even from inside the field; the binding takes it before Settings would close on it.
   effect(() => {
     if (draft() !== null) cleanup(keymap.bind("escape", () => draft.set(null), { when: "always" }));
   });
@@ -869,7 +849,6 @@ function SpacePage(props: { space: Space }) {
       </If>
       <If when={canDelete()}>
         <View class="flex-row">
-          {/* A setting still saving would race the deletion. */}
           <TextButton
             label="Delete space"
             icon="trash"
@@ -901,9 +880,7 @@ function SpacePage(props: { space: Space }) {
   );
 }
 
-/** Settings > Spaces: the list, or the space `settingsSpaceId` names. */
 export function SpacesSettings() {
-  // Leaving the section shows the list when it opens again.
   cleanup(() => settingsSpaceId.set(null));
   return (
     <If when={settingsSpaceId() ? spaceById(settingsSpaceId() ?? "") : undefined} else={<SpacesList />}>
@@ -916,7 +893,6 @@ export function SpacesSettings() {
   );
 }
 
-/** The space page's header: its name, with Back to Spaces. */
 export function spacesSubpage() {
   const space = settingsSpaceId() ? spaceById(settingsSpaceId() ?? "") : undefined;
   return space ? { title: space.name, back: () => settingsSpaceId.set(null) } : null;

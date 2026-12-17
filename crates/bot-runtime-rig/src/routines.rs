@@ -1,8 +1,3 @@
-//! Routines: bots that repeat an instruction on a schedule. A routine row is its own timer: a worker claims a due routine, queues its
-//! run as the routine's creator through the path every run takes, and writes the next slot, in one unit of work. A missed slot fires
-//! once, late, and the slots after it until now are skipped. A routine whose runs keep failing the same way is paused, with a note in
-//! its chat.
-
 use std::{sync::PoisonError, time::Duration};
 
 use bot_runtime::{
@@ -21,16 +16,12 @@ use crate::{
   worker::{POLL_INTERVAL, Settle},
 };
 
-/// The most active routines a bot may have.
 const ROUTINES_MAX: usize = 50;
 
-/// How long a routine's run that failed in a passing way waits before its one more try.
 const ROUTINE_RETRY_PAUSE: Duration = Duration::from_secs(12 * 60);
 
-/// How close a routine's next slot may be for a failed run to be tried again; a nearer slot tries again by itself.
 const ROUTINE_RETRY_WINDOW: Duration = Duration::from_secs(30 * 60);
 
-/// How many runs of a routine in a row may fail the same way before it is paused.
 const FAILURES_TO_PAUSE: u32 = 5;
 
 impl<H: Host> Routines for RigRuntime<H> {
@@ -39,7 +30,6 @@ impl<H: Host> Routines for RigRuntime<H> {
     let work = session.begin().await.hosted()?;
     let reach = work.reach(caller, thread).await.hosted()?.ok_or(Error::NotFound)?;
     work.bot(caller, bot).await.hosted()?.ok_or(Error::NotFound)?;
-    // The bot's own thread orders every change to how many routines of the bot are active.
     let own = work.lock_thread(&ThreadId::from(*bot)).await.hosted()?.ok_or(Error::NotFound)?;
     if own.space != reach.space || (*thread != own.id && !work.members(thread).await.hosted()?.iter().any(|member| member.bot == *bot)) {
       return Err(Error::InvalidRelationship);
@@ -105,7 +95,6 @@ impl<H: Host> Routines for RigRuntime<H> {
       (true, true) => current.next_run_at,
       (true, false) => Some(Self::first_slot(&draft.schedule)?),
     };
-    // Turning a routine on again clears the failures that paused it.
     let (failures, paused_at) = if turning_on {
       (0, None)
     } else {
@@ -137,9 +126,8 @@ impl<H: Host> Routines for RigRuntime<H> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
     let current = Self::reached(&work, caller, routine).await?;
-    // The thread before the runs it orders, as every writer of a thread locks.
     let thread = work.lock_thread(&current.thread).await.hosted()?.ok_or(Error::NotFound)?;
-    let stopped = work.cancel_runs(routine, CANCELLABLE).await.hosted()?;
+    let stopped = work.cancel_runs(&thread, routine, CANCELLABLE).await.hosted()?;
     for run in &stopped {
       let changed = ThreadEvent::Run {
         run: run.id,
@@ -154,8 +142,7 @@ impl<H: Host> Routines for RigRuntime<H> {
       return Err(Error::NotFound);
     }
     if !stopped.is_empty() {
-      // The messages held for the stopped run's bot get their own run.
-      Self::continue_held(&work, &thread.id, &current.bot).await?;
+      Self::continue_held(&work, &thread, &current.bot).await?;
     }
     work.commit().await.hosted()
   }
@@ -175,10 +162,8 @@ impl<H: Host> Routines for RigRuntime<H> {
     let mut session = self.host.session().await.hosted()?;
     let work = session.begin().await.hosted()?;
     let current = Self::reached(&work, caller, routine).await?;
-    // The thread before the run it orders, as every writer of a thread locks.
-    work.lock_thread(&current.thread).await.hosted()?.ok_or(Error::NotFound)?;
-    let now = NewRun::routine(run, &current, None);
-    // A repeated run identifier queues nothing, and the task opened for it goes with the unit of work.
+    let thread = work.lock_thread(&current.thread).await.hosted()?.ok_or(Error::NotFound)?;
+    let now = NewRun::routine(run, &thread, &current, None);
     if !Self::queue(&work, &now).await? {
       return Ok(false);
     }
@@ -194,19 +179,16 @@ impl<H: Host> Routines for RigRuntime<H> {
 }
 
 impl<H: Host> RigRuntime<H> {
-  /// The routine `routine`, when the caller is a member of its space.
   async fn reached<S: StoreOf<H>>(store: &S, caller: &H::Caller, routine: &RoutineId) -> Result<Routine> {
     let found = store.routine(routine).await.hosted()?.ok_or(Error::NotFound)?;
     store.reach_space(caller, &found.space).await.hosted()?.ok_or(Error::NotFound)?;
     Ok(found)
   }
 
-  /// The first slot of a schedule turned on now; a one-shot schedule whose slot has passed is refused.
   fn first_slot(schedule: &Schedule) -> Result<Timestamp> {
     schedule.next_after(Timestamp::now())?.ok_or(Error::SchedulePassed)
   }
 
-  /// Refuses one more active routine of `bot`, besides `except`, once the bot has as many as it may.
   async fn within_limit<S: StoreOf<H>>(store: &S, bot: &BotId, except: Option<RoutineId>) -> Result<()> {
     let active = store
       .routines(bot)
@@ -234,10 +216,9 @@ impl<H: Host> RigRuntime<H> {
       return Ok(false);
     };
     let routine = &fire.routine;
-    work.lock_thread(&routine.thread).await.hosted()?.ok_or(Error::NotFound)?;
-    let run = NewRun::routine(RunId::from(Uuid::now_v7()), routine, Some(fire.slot));
+    let thread = work.lock_thread(&routine.thread).await.hosted()?.ok_or(Error::NotFound)?;
+    let run = NewRun::routine(RunId::from(Uuid::now_v7()), &thread, routine, Some(fire.slot));
     Self::queue(&work, &run).await?;
-    // A one-shot schedule has fired its only slot; a recurring one counts on from the later of that slot and now.
     let next = if routine.schedule.is_once() {
       None
     } else {
@@ -251,7 +232,6 @@ impl<H: Host> RigRuntime<H> {
     Ok(true)
   }
 
-  /// Remembers that a routine is due at `at`, so an idle worker wakes for it before its poll when it comes sooner.
   fn expect_due(&self, at: Option<Timestamp>) {
     let Some(at) = at else {
       return;
@@ -260,7 +240,6 @@ impl<H: Host> RigRuntime<H> {
     *due = Some(due.map_or(at, |known| known.min(at)));
   }
 
-  /// How long an idle worker waits: until the earliest slot it knows of, or its poll, whichever comes first.
   pub(crate) fn idle_pause(&self) -> Duration {
     let now = Timestamp::now();
     let mut due = self.due.lock().unwrap_or_else(PoisonError::into_inner);
@@ -274,8 +253,6 @@ impl<H: Host> RigRuntime<H> {
     }
   }
 
-  /// How a routine's run that failed with `failure`, other than in the server, settles: a model failure that may pass is tried once
-  /// more after a pause, unless the routine fires again soon; any other fails the run for good.
   pub(crate) async fn settle_routine_failure<S: StoreOf<H>>(
     store: &S,
     run: &Claimed,
@@ -293,8 +270,6 @@ impl<H: Host> RigRuntime<H> {
     Ok(Settle::Retry(failure, now + ROUTINE_RETRY_PAUSE))
   }
 
-  /// Counts a routine's run that failed for good with `failure`; the run that makes the same failure repeat `FAILURES_TO_PAUSE` times
-  /// in a row pauses the routine and posts a note in its chat. A server failure counts for nothing.
   pub(crate) async fn count_routine_failure<S: StoreOf<H>>(
     store: &S,
     run: &Claimed,
@@ -339,7 +314,6 @@ impl<H: Host> RigRuntime<H> {
     Self::log(store, run.run.thread(), None, &ThreadEvent::Message { message: id }).await
   }
 
-  /// Clears the failures of a routine whose run completed, unless it is paused: only turning it on again lifts a pause.
   pub(crate) async fn clear_routine_failures<S: StoreOf<H>>(store: &S, routine: &RoutineId) -> Result<()> {
     if let Some(found) = store.routine(routine).await.hosted()?
       && found.failures > 0

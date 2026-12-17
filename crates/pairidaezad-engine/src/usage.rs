@@ -1,6 +1,3 @@
-//! Usage: what each person's own runs used, as their providers counted each model call, broken down by space, bot, model, routine and
-//! day in the person's time zone.
-
 use std::{
   cmp::Ordering,
   collections::{BTreeMap, HashMap, HashSet},
@@ -16,9 +13,7 @@ use uuid::Uuid;
 
 use crate::{Error, Identity, Result, ids::Named};
 
-/// The zone a person's days are cut in when they picked none, or one the server does not know.
 const UTC: &str = "UTC";
-/// How many days an all-time history covers before its points become months.
 const DAILY_HISTORY_DAYS: i32 = 60;
 
 /// Each person's own usage of models.
@@ -27,20 +22,17 @@ pub struct Usage {
   pool: Pool,
 }
 
-/// A sum over model calls: each figure with whether every call reported it.
 #[derive(Clone, Copy, Debug, Default)]
 struct Measures {
   calls: u64,
   input: Sum<u64>,
   output: Sum<u64>,
   total: Sum<u64>,
-  /// Some call reported its total.
   total_reported: bool,
   cost: Sum<f64>,
   cached: Sum<u64>,
 }
 
-/// A figure added up over calls, and whether every call reported it.
 #[derive(Clone, Copy, Debug)]
 struct Sum<T> {
   value: T,
@@ -79,7 +71,6 @@ impl Sum<f64> {
 }
 
 impl Measures {
-  /// One stored group of calls.
   fn of(row: &ListUsageRow) -> Result<Self> {
     let count = |value: i64, complete: bool| -> Result<Sum<u64>> {
       Ok(Sum {
@@ -101,6 +92,14 @@ impl Measures {
     })
   }
 
+  fn tokens_partial(&self) -> bool {
+    !self.total.complete && self.total_reported
+  }
+
+  fn total_tokens(&self) -> Option<u64> {
+    (self.total.complete || self.tokens_partial()).then_some(self.total.value)
+  }
+
   fn add(&mut self, other: &Self) {
     self.calls = self.calls.saturating_add(other.calls);
     self.input.add(other.input.value, other.input.complete);
@@ -111,7 +110,6 @@ impl Measures {
     self.cached.add(other.cached.value, other.cached.complete);
   }
 
-  /// Largest first: by tokens, a total some call did not report counting as none, then by calls.
   fn largest_first(a: &Self, b: &Self) -> Ordering {
     b.total
       .known()
@@ -132,7 +130,6 @@ impl Measures {
   }
 }
 
-/// A group of calls and the runs they belong to.
 #[derive(Default)]
 struct Group {
   measures: Measures,
@@ -150,14 +147,12 @@ impl Group {
   }
 }
 
-/// A routine that started runs: its name and its bot's ('' once the bot is deleted).
 struct RoutineName {
   name: String,
   bot: String,
 }
 
 impl Usage {
-  /// Usage in the database behind `pool`, without accessing it.
   pub(crate) fn new(pool: Pool) -> Self {
     Self { pool }
   }
@@ -233,7 +228,6 @@ impl Usage {
       totals.add(row, &measures);
       models.entry((row.provider.clone(), row.model.clone())).or_default().add(&measures);
       days.entry(row.day.parse()?).or_default().add(&measures);
-      // A routine since deleted counts with everything no routine started.
       let routine = row.routine_id.zip(row.routine_name.as_ref());
       routines
         .entry(routine.map(|(id, _)| id))
@@ -260,16 +254,14 @@ impl Usage {
       }
     } else {
       let measures = totals.measures;
-      // A few calls without a count must not blank the whole total.
-      let partial = !measures.total.complete && measures.total_reported;
       UsageTotals {
         runs: totals.runs()?,
         input_tokens: measures.input.known(),
         output_tokens: measures.output.known(),
-        total_tokens: (measures.total.complete || partial).then_some(measures.total.value),
+        total_tokens: measures.total_tokens(),
         cost_usd: measures.cost.known(),
         model_calls: measures.calls,
-        tokens_partial: Some(partial),
+        tokens_partial: Some(measures.tokens_partial()),
       }
     };
 
@@ -318,7 +310,6 @@ impl Usage {
     let first = since.or_else(|| days.keys().next().copied()).unwrap_or(today);
     let monthly = query.range == UsageRange::All && (today - first).get_days() > DAILY_HISTORY_DAYS;
     let mut buckets: Vec<(Date, Measures)> = Vec::new();
-    // Every day or month in the range gets a point, so quiet stretches show as gaps.
     if !days.is_empty() {
       let mut day = first;
       while day <= today {

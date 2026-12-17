@@ -27,7 +27,6 @@ export const REVEAL_MS = 30_000;
 
 const MASK = "••••••••";
 
-/** One line of an item: its label, its value, and what can be done with the value. */
 type Row = {
   key: string;
   label: string;

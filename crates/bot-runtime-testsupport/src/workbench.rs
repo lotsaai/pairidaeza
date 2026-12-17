@@ -1,6 +1,3 @@
-//! What a host's tests give the verifications: the runtime over an isolated copy of the host's data, and the people, bots and
-//! conditions the verifications start from.
-
 use std::{
   fmt::{self, Debug, Formatter},
   time::Duration,

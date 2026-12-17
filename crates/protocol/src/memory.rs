@@ -1,5 +1,3 @@
-//! HTTP representations of a space's shared memory documents and of a person's memory provider connection.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -192,7 +190,6 @@ pub struct ConnectMemoryProvider {
   pub default_memory_scope: MemoryScope,
 }
 
-/// The default of a new connection's memory scope.
 const fn isolated() -> MemoryScope {
   MemoryScope::Isolated
 }

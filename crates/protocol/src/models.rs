@@ -1,6 +1,3 @@
-//! HTTP representations of the models a person makes media with, of the model connections an organization shares with its
-//! members, and of the deployment's default model an admin sets.
-
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use lazy_regex::{Lazy, Regex, lazy_regex};
@@ -10,10 +7,8 @@ use validator::{Validate, ValidationError};
 
 use crate::API_KEY_MAX;
 
-/// A model connection identifier: a UUID in its hyphenated form.
 static CONNECTION_ID: Lazy<Regex> = lazy_regex!(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
-/// An absolute `http` or `https` URL.
 static HTTP_URL: Lazy<Regex> = lazy_regex!(r"^[hH][tT][tT][pP][sS]?://");
 
 /// An organization model's key holds at least this many characters once trimmed.
@@ -35,7 +30,6 @@ impl MediaKind {
 }
 
 impl AsRef<str> for MediaKind {
-  /// The kind as stored.
   fn as_ref(&self) -> &str {
     match self {
       Self::Image => "image",
@@ -151,7 +145,6 @@ impl AddOrganizationModel {
   }
 }
 
-/// Checks the key's length without the derived validators, which copy the checked value into their error.
 fn organization_key_length(request: &AddOrganizationModel) -> Result<(), ValidationError> {
   if (ORGANIZATION_KEY_MIN..=API_KEY_MAX).contains(&request.api_key.chars().count()) {
     Ok(())
@@ -244,7 +237,6 @@ impl DeploymentModelUpdate {
   }
 }
 
-/// Checks the key's length without the derived validators, which copy the checked value into their error.
 fn deployment_key_length(request: &DeploymentModelUpdate) -> Result<(), ValidationError> {
   match &request.api_key {
     Some(key) if !(1..=API_KEY_MAX).contains(&key.chars().count()) => Err(ValidationError::new("api_key_length")),

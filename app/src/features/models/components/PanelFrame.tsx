@@ -4,7 +4,6 @@ import { ConnectionFooter } from "./ConnectionFooter";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { closeConnection, connected, selectedConnectionName, selectedProviderName } from "../state";
 
-/** The new connection's form, framed under the list it was opened from. */
 export function PanelFrame() {
   return (
     <View class="mt-3 rounded-xl border border-border px-4 py-4" testID="model-connection">

@@ -1,11 +1,3 @@
--- Seeds the runs Activity lists (.mise/lib/test-api.sh, after the transcripts are imported, so a run can answer a seeded message).
--- No worker takes them: a run that waits on a person waits with no wake, and a running run holds a lease that never expires.
---   Chief of Staff waits for an answer to "what does this week look like?" (Needs attention).
---   Sales runs in Launch team on "looks good. @Sales sanity check the business tier bit" (Working); Researcher's answer there settled.
---   Finance's introduction completed two days ago; Researcher's failed ten days ago (Recent, with a dated label).
---   Stopper (app/src/features/conversations/sidebar.test.tsx: Stop puts the run in Recent as Cancelled) runs until the test stops it.
---   Model chooser's introduction failed on a model its provider does not know, so its chat offers Choose a model
---   (app/src/features/models/models.test.tsx).
 WITH seed (n, thread_id, bot_id, status, trigger, source_message_id, error, error_kind, age) AS (VALUES
   (1, '019b0a00-0000-7000-8000-000000000001', '019b0a00-0000-7000-8000-000000000001', 'waiting_input', 'user',
     '019af000-0000-7000-8000-0000000000c2', NULL, NULL, interval '50 minutes'),

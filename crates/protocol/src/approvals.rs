@@ -1,6 +1,3 @@
-//! HTTP representations of how much a person's bots ask before acting, the rules that decide single actions, and how much the bots may
-//! spend.
-
 use lazy_regex::{Lazy, Regex, lazy_regex};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -128,7 +125,6 @@ pub const BUILTIN_TOOL_NAMES: [&str; 118] = [
   "message_agent",
 ];
 
-/// Tools that change a security boundary: a person approves them every time, so no rule allows them.
 const EXPLICIT_APPROVAL_TOOLS: [&str; 5] = [
   "claim_email_address",
   "place_call",
@@ -137,15 +133,12 @@ const EXPLICIT_APPROVAL_TOOLS: [&str; 5] = [
   "suggest_approval_rule",
 ];
 
-/// The names an MCP server's continuation goes by, which a standing rule never covers.
 static MCP_CONTINUATION: Lazy<Regex> = lazy_regex!(
   r"^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$"
 );
 
-/// What a connection tool rule's value starts with.
 const CONNECTION_TOOL_PREFIX: &str = "connection-tool:";
 
-/// Control and format characters, which a connection tool's path never holds.
 static CONTROL_OR_FORMAT: Lazy<Regex> = lazy_regex!(r"[\p{Cc}\p{Cf}]");
 
 /// The most a spending limit can be set to, in minor units.
@@ -297,7 +290,6 @@ impl SaveApprovalRule {
   }
 }
 
-/// A connection tool rule names a connection's action, and no rule always allows a tool a person approves every time.
 fn rule_target(request: &SaveApprovalRule) -> Result<(), ValidationError> {
   match request.match_kind {
     ApprovalMatchKind::ConnectionTool if ConnectionToolTarget::parse(&request.match_value).is_none() => {

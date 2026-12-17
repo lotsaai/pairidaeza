@@ -1,5 +1,3 @@
-//! Authenticated HTTP control of a chat's runs, and a space's runs as Activity lists them.
-
 use std::{convert::Infallible, result::Result as StdResult};
 
 use axum::{
@@ -18,7 +16,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for stopping and retrying runs and for a space's runs.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(stop_chat))
@@ -81,7 +78,6 @@ async fn follow_space(
 ) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {
   let changes = api.engine.space_events(&Identity::from(claims), &id).await?;
   let changes = changes.take_until(api.stop.cancelled_owned()).scan((), |(), change| {
-    // A failed read ends the stream; the client reconnects and reads the space's runs again.
     let sent = change
       .inspect_err(|error| tracing::error!(%error, "reading a space's runs failed"))
       .ok()

@@ -6,7 +6,6 @@ import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
 import { LOGIN_FIELD_LIMIT, type LoginFieldInput } from "../vaultModel";
 
-/** Whether a login value is hidden: a hidden one stays masked. An icon toggle, named for what it turns on, beside the field it belongs to. */
 function HiddenToggle(props: { hidden: boolean; disabled?: boolean; onChange: (hidden: boolean) => void }) {
   return (
     <Toggle

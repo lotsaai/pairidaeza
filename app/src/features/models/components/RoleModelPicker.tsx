@@ -6,7 +6,6 @@ import { Popover } from "../../../components/Popover";
 import type { ModelChoice as Choice } from "pairidaeza/native";
 import { type ConnectableProvider, newestModelsFirst, type RoleModelOption, SEARCH_THRESHOLD } from "../state";
 
-/** The row that opens a role's picker: the model's maker, its name, and what runs it beside. */
 export function rolePickerTrigger(args: {
   label: string;
   sub?: string;

@@ -6,7 +6,6 @@ import { errorText } from "../../../lib/requests";
 import type { ModelConnection as Connection } from "pairidaeza/native";
 import { MAX_MODEL_CONNECTION_LABEL, renameConnection } from "../state";
 
-/** Renames a connection: a button that opens its name field, saved on its own; a failure is a toast. */
 export function ConnectionNameField(props: { credential: Connection; disabled?: boolean }) {
   const name = signal<string | null>(null);
   const saving = signal(false);
@@ -21,7 +20,6 @@ export function ConnectionNameField(props: { credential: Connection; disabled?: 
       )
       .finally(() => saving.set(false));
   };
-  // Escape cancels the rename, even from inside the field; the binding takes it before Settings would close on it.
   effect(() => {
     if (name() !== null) cleanup(keymap.bind("escape", () => name.set(null), { when: "always" }));
   });

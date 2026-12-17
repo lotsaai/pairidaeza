@@ -27,7 +27,6 @@ const advance = () => {
   if (result.changed) sync();
 };
 
-/** Shows a short message over the app; a toast with the same `id` replaces the one showing. */
 export function toast(title: string, options: { id?: string; action?: ToastContent["action"]; timeout?: number } = {}) {
   const id = options.id ?? newId();
   contents.set(id, { title, ...(options.action ? { action: options.action } : {}) });
@@ -36,7 +35,6 @@ export function toast(title: string, options: { id?: string; action?: ToastConte
   timer ??= setInterval(advance, 50);
 }
 
-/** Dismisses the toast with this `id`. */
 export function dismissToast(id: string) {
   if (manager.dismiss(id)) sync();
 }

@@ -1,6 +1,5 @@
 import { locale } from "nsh";
 
-/** "5m ago" for the last week, then a short date in the app's locale. */
 export function formatRelativeTime(iso: string, now = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -19,7 +18,6 @@ export function formatRelativeTime(iso: string, now = new Date()): string {
   });
 }
 
-/** A chat's time in the sidebar: the clock time for today, "Yesterday", the weekday within a week, then the date. */
 export function formatRosterTime(iso: string, now = new Date()): string {
   const date = new Date(iso);
   if (!iso || Number.isNaN(date.getTime())) return "";

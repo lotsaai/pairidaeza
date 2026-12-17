@@ -16,7 +16,6 @@ export function MenuRow(props: {
   destructive?: boolean;
   class?: string;
   disabled?: boolean;
-  /** The action the row starts is running: the row is disabled and spins. */
   loading?: boolean;
 }) {
   return (

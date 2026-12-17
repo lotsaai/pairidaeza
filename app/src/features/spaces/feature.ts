@@ -4,10 +4,8 @@ import { settingsSpaceId } from "./dialogs";
 import { NewSpaceDialog } from "./NewSpace";
 import { SpacesSettings, spacesSubpage } from "./pages/SpacesSettings";
 
-/** The dialogs spaces draw above the shell. */
 export const spacesLayers = [NewSpaceDialog];
 
-/** The Spaces page of settings; a space's own page opens from it. */
 export const spacesSettings: SettingsSection = {
   id: "spaces",
   order: 65,
@@ -18,15 +16,12 @@ export const spacesSettings: SettingsSection = {
   subpage: spacesSubpage,
 };
 
-/** Opens settings at space `id`'s page (the sidebar's Settings, and `?settings=spaces&space=`). */
 export function openSpaceSettings(id: string) {
   settingsSpaceId.set(id);
   openSettings("spaces");
 }
 
 let addressRead = false;
-/** In the browser, opens the settings its address names (`?settings=<section>`, with `&space=<id>` for a space's page), once per
- * page load. */
 export function openSettingsFromAddress() {
   if (addressRead || platform.os !== "web") return;
   addressRead = true;

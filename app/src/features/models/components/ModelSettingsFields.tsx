@@ -4,7 +4,6 @@ import { Icon } from "../../../components/Icon";
 import { NumberFieldRow } from "./NumberFieldRow";
 import { SelectField } from "../../../components/SelectField";
 
-/** One model's limits and, where the catalog cannot tell, what it reads and how hard it thinks. */
 export function ModelSettingsFields(props: {
   disabled?: boolean;
   contextWindow: string;

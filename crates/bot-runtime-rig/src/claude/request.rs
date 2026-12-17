@@ -1,7 +1,3 @@
-//! The HTTP client a signed-in Claude model sends through: Rig's Anthropic Messages requests rewritten into what a subscription
-//! token is accepted with, as Claude Code 2.1.336 sends them (OMP `providers/anthropic-headers.ts`, `providers/anthropic.ts`),
-//! and their replies with Rig's tool names restored. Every other request, the sign-in's refresh among them, goes as it came.
-
 use std::{fmt::Write, result::Result as StdResult};
 
 use http::{
@@ -24,49 +20,34 @@ use super::{
 };
 use crate::{Error, Result};
 
-/// The host of Anthropic's own API.
 const HOST: &str = "api.anthropic.com";
 
-/// The Messages endpoint's path.
 const MESSAGES: &str = "/v1/messages";
 
-/// The query Claude Code sends the Messages endpoint with.
 const BETA_QUERY: &str = "beta=true";
 
-/// The header Rig sends the key in; a subscription token goes as a bearer token instead.
 const X_API_KEY: &str = "x-api-key";
 
-/// The beta flags header.
 const ANTHROPIC_BETA: &str = "anthropic-beta";
 
-/// The app header, `cli` for Claude Code.
 const X_APP: &str = "x-app";
 
-/// Requests with tools or thinking: an agent-loop turn.
 const CLAUDE_CODE_BETA: &str = "claude-code-20250219";
 
-/// Every request with a subscription token: OAuth authenticates only with it.
 const OAUTH_BETA: &str = "oauth-2025-04-20";
 
-/// Never sent: a subscription has no long-context credit, so Anthropic answers it with a hard 429 (`anthropic-headers.ts:127-131`).
 const CONTEXT_1M_BETA: &str = "context-1m-2025-08-07";
 
-/// Requests outside the agent loop.
 const SIDE_QUERY_BETA: &str = "claude-code-side-query-2026-09-29";
 
-/// Agent-loop turns that think.
 const EFFORT_BETA: &str = "effort-2025-11-24";
 
-/// Requests outside the agent loop, with strict tools.
 const STRUCTURED_OUTPUTS_BETA: &str = "structured-outputs-2025-12-15";
 
-/// Requests with a one-hour cache breakpoint.
 const EXTENDED_CACHE_TTL_BETA: &str = "extended-cache-ttl-2025-04-11";
 
-/// Agent-loop turns: OMP keeps it on so a refusal can mint a redeemable credit.
 const FALLBACK_CREDIT_BETA: &str = "fallback-credit-2026-06-01";
 
-/// The flags every request sends after the agent-loop flag, in Claude Code's order.
 const ALWAYS_BETAS: [&str; 6] = [
   OAUTH_BETA,
   "interleaved-thinking-2025-05-14",
@@ -76,37 +57,26 @@ const ALWAYS_BETAS: [&str; 6] = [
   "thinking-token-count-2026-05-13",
 ];
 
-/// The flag the request diagnostics ride on, sent with every request.
 const CACHE_DIAGNOSIS_BETA: &str = "cache-diagnosis-2026-04-07";
 
-/// The opening of the billing block, the first system block.
 const BILLING_PREFIX: &str = "x-anthropic-billing-header:";
 
-/// What the billing block's version suffix is hashed with.
 const SUFFIX_SALT: &str = "59cf53e54c78";
 
-/// The UTF-16 units of the first human message the suffix is made of.
 const SUFFIX_UNITS: [usize; 3] = [4, 7, 20];
 
-/// The identity block Claude Code's CLI puts after the billing block.
 const IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 
-/// The seed of the billing block's `cch` checksum.
 const CCH_SEED: u64 = 0x4d65_9218_e32a_3268;
 
-/// The `cch` placeholder the checksum is written over.
 const CCH_PLACEHOLDER: &[u8] = b"cch=00000";
 
-/// The bytes the billing block starts with in the body; no message can hold them, since `system` comes after `messages`.
 const BILLING_MARKER: &[u8] = br#""system":[{"type":"text","text":"x-anthropic-billing-header:"#;
 
-/// How far past the marker the placeholder may be.
 const CCH_WINDOW: usize = 150;
 
-/// Anthropic's own tools, whose names go without the prefix.
 const BUILTIN_TOOLS: [&str; 4] = ["web_search", "code_execution", "text_editor", "computer"];
 
-/// The body's fields in Claude Code's order, `system` first among those after the messages; any other field follows, as it came.
 const ORDER: [&str; 14] = [
   "model",
   "messages",
@@ -124,8 +94,6 @@ const ORDER: [&str; 14] = [
   "stream",
 ];
 
-/// Rig's Anthropic transport for a subscription token: rewrites each Messages request, sends it through `http`, and sends it once
-/// more with a newer Claude Code version when the server requires one.
 #[derive(Clone, Debug)]
 pub(crate) struct Claude {
   http: DynHttpClient,
@@ -133,12 +101,10 @@ pub(crate) struct Claude {
 }
 
 impl Claude {
-  /// Claude requests through `http`.
   pub(crate) fn new(http: DynHttpClient) -> Self {
     Self { http, versions: &ADOPTED }
   }
 
-  /// Sends the Messages request of `parts` and `body` as [`call`] does, claiming the versions this process adopted.
   async fn call<T, F, Sent>(&self, parts: &Parts, body: &[u8], send: F) -> StdResult<T, HttpError>
   where
     F: Fn(Request<Bytes>) -> Sent,
@@ -148,8 +114,6 @@ impl Claude {
   }
 }
 
-/// Sends the Messages request of `parts` and `body` through `send`, rewritten for the version `versions` claims now, and once more
-/// for the version a too-old refusal requires, before anything of a reply was read.
 async fn call<T, F, Sent>(versions: &Versions, parts: &Parts, body: &[u8], send: F) -> StdResult<T, HttpError>
 where
   F: Fn(Request<Bytes>) -> Sent,
@@ -164,12 +128,10 @@ where
   }
 }
 
-/// Whether `uri` is the Messages endpoint of Anthropic's own API.
 fn is_messages(uri: &Uri) -> bool {
   uri.host() == Some(HOST) && uri.path() == MESSAGES
 }
 
-/// [`rewrite`], failing as the transport would on a request it cannot send.
 fn rewritten(parts: &Parts, body: &[u8], version: Version) -> StdResult<Request<Bytes>, HttpError> {
   rewrite(parts, body, version).map_err(HttpError::permanent)
 }
@@ -204,14 +166,12 @@ impl HttpClientExt for Claude {
   }
 }
 
-/// A system block the rewrite writes, its fields in the order the billing marker expects.
 #[derive(Serialize)]
 struct Text<'a> {
   r#type: &'static str,
   text: &'a str,
 }
 
-/// A system block: one of the rewrite's, or one Rig sent.
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Block<'a> {
@@ -219,7 +179,6 @@ enum Block<'a> {
   Given(&'a Value),
 }
 
-/// The rewritten body: Rig's fields in [`ORDER`] with `system` led by the billing and identity blocks.
 struct Body<'a> {
   fields: &'a Map<String, Value>,
   system: Vec<Block<'a>>,
@@ -244,9 +203,6 @@ impl Serialize for Body<'_> {
   }
 }
 
-/// The Messages request of `parts` and `body` as Claude Code sends it claiming `version`: at `?beta=true`, its key as a bearer
-/// token, Claude Code's user agent, app and beta flags, the billing and identity blocks before Rig's system prompt, Rig's tools
-/// under the prefix, the fields in Claude Code's order and the billing block's checksum over the result.
 fn rewrite(parts: &Parts, body: &[u8], version: Version) -> Result<Request<Bytes>> {
   let mut fields: Map<String, Value> = serde_json::from_slice(body).map_err(Error::ClaudeBody)?;
   let thinking = fields
@@ -311,8 +267,6 @@ fn rewrite(parts: &Parts, body: &[u8], version: Version) -> Result<Request<Bytes
   Ok(request)
 }
 
-/// The beta flags of a request: Claude Code's for an agent-loop turn (`agent`) that may be `thinking`, or for a side query, then
-/// each Rig asked for in `given` that is not among them; never the long-context flag (`anthropic-headers.ts:124-151`).
 fn betas(agent: bool, thinking: bool, extended_ttl: bool, given: &str) -> String {
   let mut betas: Vec<&str> = Vec::with_capacity(16);
   if agent {
@@ -342,8 +296,6 @@ fn betas(agent: bool, thinking: bool, extended_ttl: bool, given: &str) -> String
   betas.join(",")
 }
 
-/// The text of the first human message among `messages`: its first text block that is not blank, or nothing when that message
-/// carries only an image (`anthropic.ts:3610-3625`).
 fn first_human_text(messages: Option<&Value>) -> &str {
   for message in messages.and_then(Value::as_array).into_iter().flatten() {
     if message.get("role").and_then(Value::as_str) != Some("user") {
@@ -374,9 +326,6 @@ fn first_human_text(messages: Option<&Value>) -> &str {
   ""
 }
 
-/// The billing block's text for a conversation whose first human message is `first`, claiming `version`: the version suffix is
-/// the first three hex digits of a SHA-256 over the salt, that message's UTF-16 units 4, 7 and 20 (`0` past its end) and the
-/// version (`anthropic.ts:466-475`). The `cch` placeholder is replaced once the body is written.
 fn billing(first: &str, version: Version) -> String {
   let units: Vec<u16> = first.encode_utf16().take(21).collect();
   let mut hashed = String::from(SUFFIX_SALT);
@@ -397,8 +346,6 @@ fn billing(first: &str, version: Version) -> String {
   format!("{BILLING_PREFIX} cc_version={version}.{suffix}; cc_entrypoint=cli; cch=00000;")
 }
 
-/// Puts the prefix before the name of each of Rig's tools in `tools`, the forced `tool_choice` and the tool calls of the history;
-/// Anthropic's own tools keep their names.
 fn prefix_tools(fields: &mut Map<String, Value>) {
   let prefix = |named: &mut Value| {
     if let Some(Value::String(name)) = named.get_mut("name")
@@ -427,7 +374,6 @@ fn prefix_tools(fields: &mut Map<String, Value>) {
   }
 }
 
-/// Where `needle` first is in `haystack` from `from` on.
 fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
   haystack
     .get(from..)?
@@ -436,8 +382,6 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     .and_then(|at| at.checked_add(from))
 }
 
-/// Writes the billing block's `cch` over its placeholder in `body`: the low 20 bits of the XXH64 of the body, placeholder in place,
-/// as five hex digits (`anthropic.ts:477-499`). A body whose billing block is not where the marker says goes unattested.
 fn attest(body: &mut [u8]) {
   let Some(from) = find(body, BILLING_MARKER, 0).and_then(|at| at.checked_add(BILLING_MARKER.len())) else {
     return;
@@ -460,7 +404,6 @@ mod tests {
 
   use super::*;
 
-  /// The version the requests claim before any refusal.
   fn pinned() -> Version {
     Versions::new().current()
   }
@@ -645,20 +588,16 @@ mod tests {
     assert_eq!(format!("{:05x}", xxh64(placed.as_bytes(), CCH_SEED) & 0xf_ffff), cch);
   }
 
-  /// A non-success reply with `body`, as a transport reports it.
   fn refused(body: &str) -> HttpError {
     HttpError::non_success_with_details(StatusCode::BAD_REQUEST, HeaderMap::new(), body.to_owned())
   }
 
-  /// The too-old refusal requiring `version`.
   fn too_old(version: &str) -> HttpError {
     refused(&format!(
       r#"{{"type":"error","error":{{"type":"invalid_request_error","code":"claude_code_version_too_old","message":"Claude Code version {version} or newer is required"}}}}"#
     ))
   }
 
-  /// Calls the Messages endpoint with a fresh set of versions, `answers` answering each send in turn: the user agent of every
-  /// request sent, and whether the call succeeded.
   async fn sent(answers: Vec<StdResult<(), HttpError>>) -> (Vec<String>, bool) {
     let versions = Versions::new();
     let answers = Mutex::new(answers.into_iter());

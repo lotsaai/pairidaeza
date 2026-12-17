@@ -1,5 +1,3 @@
-//! What the organization routes answer: its members and invitations, an invitation link, its activity log and its shared logins.
-
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;

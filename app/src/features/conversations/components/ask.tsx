@@ -9,21 +9,16 @@ import { TextButton } from "../../../components/TextButton";
 import { failureText } from "../../../components/FailureNote";
 import { answerAsk, answerFailure, answeringOf, type AskAction, type AskBlock, dismissAnswerFailure, type ThreadMessage } from "../state";
 
-// A failed answer shows under its card (`answerFailure`); the buttons move on.
 const shownUnderCard = () => {};
 
-/** What the card is: a proposed change to a bot's instructions, an approval of what `detail` says, or a question with options. */
 type Variant = "options" | "approval" | "instructions";
 
-/** A card as it draws: the message's id, and its question. */
 interface Ask {
   id: string;
   variant: Variant;
   text: string;
-  /** The action's details, or the proposed instructions. */
   detail?: string;
   actions: AskAction[];
-  /** The chosen action's id, once answered. */
   answer?: string;
 }
 

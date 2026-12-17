@@ -8,11 +8,9 @@ import { keep, readKept, userKey } from "../../lib/persisted";
 
 export type { Organization } from "pairidaeza/native";
 
-/** The organization read while someone is signed in (`useOrganizations`); none while signed out. */
 const organizationsRead = signal<InitializedResource<Organization[]> | null>(null);
 const organizations = (): Organization[] => organizationsRead()?.() ?? [];
 
-/** Starts the organization read with the bootstrap's value, for as long as the calling component lives. */
 export function useOrganizations(bootstrap: Bootstrap): void {
   organizationsRead.set(
     resource(
@@ -28,10 +26,8 @@ export function useOrganizations(bootstrap: Bootstrap): void {
 }
 
 const CHOSEN_ORGANIZATION = "pairidaeza.activeOrganization";
-/** The organization the user chose on this device; the oldest one (their personal organization) until they choose. */
 const chosenOrganization = signal("");
 
-/** Reads the user's choice on this device. */
 export async function loadChosenOrganization(userId: string): Promise<void> {
   chosenOrganization.set((await readKept(userKey(CHOSEN_ORGANIZATION, userId), (text) => Kept.text(text))) ?? "");
 }
@@ -43,7 +39,6 @@ export const activeOrganization = () => {
   const chosen = chosenOrganization();
   return organizations().some((o) => o.id === chosen) ? chosen : (organizations()[0]?.id ?? "");
 };
-/** Shows organization `id` on this device from now on. */
 export function switchOrganization(id: string): void {
   chosenOrganization.set(id);
   const user = sessionUser();
@@ -52,7 +47,6 @@ export function switchOrganization(id: string): void {
 
 const replace = (id: string, next: Organization) => organizationsRead()?.mutate(organizations().map((o) => (o.id === id ? next : o)));
 
-/** Renames an organization: the name shows at once and goes back if the save fails; another device's rename wins a race. */
 export async function renameOrganization(id: string, name: string): Promise<void> {
   const before = organizations().find((o) => o.id === id);
   if (!before) return;
@@ -69,14 +63,11 @@ export async function renameOrganization(id: string, name: string): Promise<void
     throw response ? new RequestError("http", response.status) : new RequestError("network");
   }
   const saved = TenancyDecoder.organization(await response.text());
-  // A newer rename made meanwhile stays on screen; its own answer follows.
   if (organizations().find((o) => o.id === id) === shown) replace(id, saved);
 }
 
-/** Reads the organizations again, after their members changed. */
 export const refreshOrganizations = () => organizationsRead()?.refetch();
 
-/** Reads the organizations, spaces, bots, chats and sections again, after something changed many of them at once. */
 export function refreshWorkspace(): void {
   organizationsRead()?.refetch();
   refreshSpaces();
@@ -85,7 +76,6 @@ export function refreshWorkspace(): void {
   refreshSections();
 }
 
-/** Deletes an organization other than the user's personal one, with its spaces and bots; the workspace reloads without them. */
 export async function deleteOrganization(id: string): Promise<void> {
   const organization = organizations().find((o) => o.id === id);
   if (!organization || organization.isPersonal) return;

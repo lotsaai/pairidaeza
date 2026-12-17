@@ -1,4 +1,3 @@
-// A bot's details: settings, routines, pages and computer, in tabs.
 import { computed, effect, locale, localeSettings, resource, Scroll, signal, Text, untracked, type ViewRef, View } from "nsh";
 import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
 import { Disclosure } from "../../../components/Disclosure";
@@ -87,7 +86,6 @@ import {
   thinkingLabel,
 } from "../../models";
 
-/** Opens the chat `chatId` at its message `messageId`. */
 type OpenMessage = (chatId: string, messageId: string) => void;
 
 const tabs: { value: PanelTab; label: string }[] = [
@@ -97,7 +95,6 @@ const tabs: { value: PanelTab; label: string }[] = [
   { value: "computer", label: "Computer" },
 ];
 
-/** Why the bot's edits are not saved: a lost race keeps them on screen until a reload, any other failure sends them again on Try again. */
 function BotSaveNote(props: { botId: string }) {
   const failure = () => botSaveFailure(props.botId);
   return (
@@ -115,7 +112,6 @@ function BotSaveNote(props: { botId: string }) {
   );
 }
 
-/** Back to a tab's list from one of its items. */
 function BackTo(props: { label: string; onPress: () => void }) {
   return (
     <Button onPress={props.onPress} class="flex-row items-center gap-1 self-start rounded-full py-1 pe-3 hover:bg-accent">
@@ -125,8 +121,6 @@ function BackTo(props: { label: string; onPress: () => void }) {
   );
 }
 
-/** The model row and, when the model offers levels, a Thinking row under it: each change saves at once; a refusal puts back what the server holds and says why. Under a space's model lock the
- * row names the locked model, cannot change, and the bot's model is left as it is. */
 function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
   const locked = useSpaceModelLock(() => props.bot.spaceId);
   const lockedLabel = () => {
@@ -141,7 +135,6 @@ function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
   const save = (patch: Pick<BotDefinition, "model" | "thinkingLevel">) => {
     error.set(null);
     void updateBot(props.bot.id, patch).catch((cause) => {
-      // A refusal puts back what the server holds; an unreached server keeps the change for the save note's Try again.
       if (!(cause instanceof RequestError && cause.code === "http" && (cause.status ?? 500) < 500)) return;
       revertBotModel(props.bot.id);
       error.set(errorText(cause, "Could not save"));
@@ -158,7 +151,6 @@ function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
         selectedLabel={lockedLabel()}
         onChange={(key) => {
           const picked = state().pickedModelKey(key);
-          // A new model starts on its own default thinking level.
           if (picked !== undefined) save({ model: botModelOf(picked), thinkingLevel: null });
         }}
       />
@@ -182,8 +174,6 @@ function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
   );
 }
 
-/** The bot's name, then its Settings, folded away until opened: the model row first, then the rest. A
- * model deep link (`panelModelFocus`) opens them and focuses the model row. */
 function SettingsTab(props: { bot: Bot }) {
   const name = signal(props.bot.name);
   const settingsOpen = signal(false);
@@ -197,7 +187,6 @@ function SettingsTab(props: { bot: Bot }) {
       focusRequests.update((n) => n + 1);
     });
   });
-  // A control inside a folded section cannot take the focus, so it moves once the section shows.
   effect(() => {
     if (focusRequests() === 0 || !settingsOpen()) return;
     modelButton?.reveal({ vertical: "nearest" });
@@ -227,7 +216,6 @@ function SettingsTab(props: { bot: Bot }) {
           open={settingsOpen()}
           onToggle={() => settingsOpen.update((open) => !open)}
         >
-          {/* Stays in the tree while folded, so an instructions draft survives folding it away. */}
           <View class="gap-5 pt-2">
             <ModelRow bot={props.bot} buttonRef={(node) => (modelButton = node)} />
             <SwitchRow
@@ -266,8 +254,6 @@ async function confirmDeleteRoutine(routine: Routine) {
   return action === "delete";
 }
 
-/** The line a refused routine write shows: the server's own words when it refused the change, the conflict when another device saved
- * first, else the request's failure. */
 function routineFailureText(error: Error | string): string {
   if (error instanceof RoutineRefusal) return error.message;
   if (error instanceof RequestError && error.code === "conflict") {
@@ -276,7 +262,6 @@ function routineFailureText(error: Error | string): string {
   return failureText(error);
 }
 
-/** A read that failed, with the way to read again. */
 function LoadFailure(props: { message: string; onRetry: () => void }) {
   return (
     <View class="flex-row flex-wrap items-center gap-2">
@@ -288,7 +273,6 @@ function LoadFailure(props: { message: string; onRetry: () => void }) {
   );
 }
 
-/** The preset's own fields under Repeats: how often, which days, what time. */
 function ScheduleFields(props: { schedule: Schedule; onChange: (schedule: Schedule) => void }) {
   const kind = computed(() => props.schedule.kind);
   const time = () => ("time" in props.schedule ? props.schedule.time : null);
@@ -315,7 +299,6 @@ function ScheduleFields(props: { schedule: Schedule; onChange: (schedule: Schedu
     const s = props.schedule;
     if (s.kind !== "weekly") return;
     const next = s.days.includes(day) ? s.days.filter((d) => d !== day) : [...s.days, day];
-    // A weekly routine runs on one day at least: the last chosen day stays.
     if (next.length > 0) props.onChange({ ...s, days: next });
   };
   return (
@@ -357,7 +340,6 @@ function ScheduleFields(props: { schedule: Schedule; onChange: (schedule: Schedu
   );
 }
 
-/** How each status of a routine's run reads in its history, and its tone, as Activity says them. */
 const runStatuses: Record<RoutineRun["status"], { label: string; tone: string }> = {
   queued: { label: "Queued", tone: "text-foreground" },
   leased: { label: "Starting", tone: "text-foreground" },
@@ -369,11 +351,8 @@ const runStatuses: Record<RoutineRun["status"], { label: string; tone: string }>
   cancelled: { label: "Cancelled", tone: "text-muted-foreground" },
 };
 
-/** When a run was queued: the time its UUIDv7 identifier holds. */
 const queuedAt = (run: Pick<RoutineRun, "id">) => Number.parseInt(run.id.replaceAll("-", "").slice(0, 12), 16);
 
-/** When a run happened, in the reader's own time (a routine's zone may be one the app cannot format in), with the year only outside
- * this one. */
 function runWhen(run: RoutineRun): string {
   const at = new Date(queuedAt(run));
   const sameYear = at.getFullYear() === new Date().getFullYear();
@@ -386,7 +365,6 @@ function runWhen(run: RoutineRun): string {
   });
 }
 
-/** "Started 2h late" for a scheduled run queued after its slot, in its largest whole unit; null when it ran on time. */
 function lateLabel(run: RoutineRun): string | null {
   if (!run.late || !run.slotAt) return null;
   const minutes = Math.floor((queuedAt(run) - Date.parse(run.slotAt)) / 60_000);
@@ -396,8 +374,6 @@ function lateLabel(run: RoutineRun): string | null {
   return `Started ${Math.floor(hours / 24)}d late`;
 }
 
-/** One run in a routine's history: when, how late, its status unless it completed ("No reply" for one that wrote nothing), and why it
- * failed. A run that wrote a message opens it. */
 function RoutineRunRow(props: { run: RoutineRun; onOpen: (messageId: string) => void }) {
   const status = () => runStatuses[props.run.status];
   const line = () => (
@@ -436,8 +412,6 @@ function RoutineRunRow(props: { run: RoutineRun; onOpen: (messageId: string) => 
   );
 }
 
-/** A routine's runs, newest first: a short first page, then fuller older pages. A routine that never ran shows none. The newest page
- * is read again as the routine's chat hears of its runs and messages, and when `ran` changes (Run now). */
 function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: OpenMessage }) {
   const chat = () => props.routine.threadId;
   const heard = () => {
@@ -452,7 +426,6 @@ function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: O
     const shown = new Set(first.map((r) => r.id));
     return [...first, ...older().filter((r) => !shown.has(r.id))];
   });
-  // A full first page may have older runs behind it; an older page that is not full is the last.
   const more = () => olderRead() !== "done" && (older().length > 0 || (newest()?.length ?? 0) >= ROUTINE_RUNS_FIRST_PAGE);
   const failed = () => (newest.state() === "errored" && !newest()) || olderRead() === "failed";
   const showOlder = async () => {
@@ -509,12 +482,8 @@ function RoutineHistory(props: { routine: Routine; ran: number; onOpenMessage: O
   );
 }
 
-/** A routine's own model and thinking level as the editor holds them: "" runs it on the bot's model, and "" thinks at the model's
- * default. */
 type RoutineModelDraft = { modelKey: string; thinkingLevel: ThinkingLevel | "" };
 
-/** The Advanced popover that picks a model and thinking level for the routine. Its other rows
- * (Run in the chat, Remember reported and skipped items, Use my computer) are settings these routines do not have. */
 function RoutineModelSettings(props: { draft: RoutineModelDraft; onChange: (next: RoutineModelDraft) => void }) {
   const open = signal(false);
   const modelOptions = () => connectedModelChoices(connections(), roleCatalog("main"));
@@ -584,10 +553,8 @@ function RoutineModelSettings(props: { draft: RoutineModelDraft; onChange: (next
   );
 }
 
-/** What the editor is doing: one write at a time, so a save and a switch never race for the routine's revision. */
 type RoutinePending = "save" | "active" | "run" | "delete";
 
-/** A routine's editor; with no `routine`, a new one that `onCreated` hears once saved. */
 function RoutineEditor(props: {
   botId: string;
   routine?: Routine;
@@ -595,7 +562,6 @@ function RoutineEditor(props: {
   onCreated: (routine: Routine) => void;
   onOpenMessage: OpenMessage;
 }) {
-  // The draft starts from the routine as it is now; later saves and other devices' changes leave what the person typed.
   const start = props.routine;
   const name = signal(start?.name ?? "");
   const instruction = signal(start?.instruction ?? "");
@@ -609,14 +575,12 @@ function RoutineEditor(props: {
   const tried = signal(false);
   const pending = signal<RoutinePending | null>(null);
   const failure = signal<{ message: string; retry?: () => void } | null>(null);
-  /** The id of a Run now that has not been answered: trying again sends the same run, which the server runs once. */
   const runId = signal<string | null>(null);
   const ran = signal(0);
   const nameError = () => (tried() && !name().trim() ? "Enter a name." : null);
   const instructionError = () => (tried() && !instruction().trim() ? "Enter what the bot should do." : null);
   const active = () => props.routine?.active ?? activeDraft();
 
-  /** Runs one write, showing it pending and its failure line, which offers `retry` when given. */
   const write = async (kind: RoutinePending, work: () => Promise<void>, retry?: () => void) => {
     pending.set(kind);
     failure.set(null);
@@ -633,7 +597,6 @@ function RoutineEditor(props: {
     if (nameError() || instructionError()) return;
     const current = schedule();
     const routine = props.routine;
-    // The routine's model as the server takes it; an update sends it only when it changed.
     const model = modelDraft().modelKey ? parseModelOptionKey(modelDraft().modelKey) : null;
     const routineModel = {
       modelProvider: model?.provider ?? null,
@@ -924,7 +887,6 @@ function ComputerTab(props: { bot: Bot }) {
   );
 }
 
-/** The panel's content for one bot; `onClose` hides it (or pops the phone's page), `onOpenMessage` opens a message a routine posted. */
 export function BotDetails(props: { botId: string; onClose: () => void; onOpenMessage: OpenMessage }) {
   return (
     <If when={botById(props.botId)}>
@@ -983,7 +945,6 @@ export function BotDetails(props: { botId: string; onClose: () => void; onOpenMe
   );
 }
 
-/** The phone's page for a bot. */
 export function BotPage(props: { botId: string; onOpenMessage: OpenMessage }) {
   return <BotDetails botId={props.botId} onClose={closePanel} onOpenMessage={props.onOpenMessage} />;
 }

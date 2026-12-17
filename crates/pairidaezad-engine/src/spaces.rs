@@ -1,5 +1,3 @@
-//! One space's people, the single-use links that bring people into it, and the limits its owner sets for everyone in it. Invite tokens are kept only as their SHA-256.
-
 use deadpool_postgres::{GenericClient, Pool, Transaction};
 use jiff::{SignedDuration, Timestamp};
 use pairidaezad_storage::{
@@ -20,15 +18,12 @@ use crate::{
   ids::Named,
 };
 
-/// How long an invite link works.
 const INVITE_LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
 
-/// The link that joins a space, on the web app at `join_base`.
 fn invite_url(join_base: &str, token: &str) -> String {
   format!("{}/invite/{token}", join_base.trim_end_matches('/'))
 }
 
-/// A space without a policy row: none of its limits.
 const NO_POLICY: SpacePolicy = SpacePolicy {
   model: None,
   members_create_bots: true,
@@ -42,12 +37,10 @@ pub struct Spaces {
 }
 
 impl Spaces {
-  /// The spaces in the database behind `pool`, without accessing it.
   pub(crate) fn new(pool: Pool) -> Self {
     Self { pool }
   }
 
-  /// The caller's place in `space_id`, held until `client`'s transaction ends; not found for someone who does not belong to it.
   async fn caller(client: &impl GenericClient, caller: &Identity, space_id: Uuid) -> Result<GetSpaceCallerRow> {
     GetSpaceCaller::builder()
       .issuer(&caller.issuer)
@@ -59,7 +52,6 @@ impl Spaces {
       .ok_or(Error::NotFound)
   }
 
-  /// The caller's place when they own the space; forbidden for another member.
   async fn owner(client: &impl GenericClient, caller: &Identity, space_id: Uuid) -> Result<GetSpaceCallerRow> {
     let row = Self::caller(client, caller, space_id).await?;
     match row.role.parse()? {
@@ -111,7 +103,6 @@ impl Spaces {
       .query_one(&transaction)
       .await?
       .open;
-    // Only a full member of the organization sees who else is in it.
     let addable = if me.organization_role == "guest" {
       Vec::new()
     } else {
@@ -187,7 +178,6 @@ impl Spaces {
     )
   }
 
-  /// Ends `user_id`'s membership of the space in `transaction`; a guest left in none of the organization's spaces stops being one.
   async fn depart(transaction: &Transaction<'_>, space_id: Uuid, organization_id: Uuid, user_id: Uuid) -> Result<()> {
     RemoveSpaceMember::builder()
       .space_id(space_id)
@@ -258,7 +248,6 @@ impl Spaces {
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     let me = Self::owner(&transaction, caller, space_id).await?;
-    // An owner whose removal from the organization made them a guest invites nobody.
     if me.organization_role == "guest" {
       return Err(Error::Forbidden);
     }
@@ -308,7 +297,6 @@ impl Spaces {
     Ok(())
   }
 
-  /// The link `token` finds: an open one, or one the caller used while they still belong.
   async fn invitation(client: &impl GenericClient, caller: &Identity, token: &str) -> Result<GetSpaceInvitationRow> {
     let row = GetSpaceInvitation::builder()
       .issuer(&caller.issuer)
@@ -380,7 +368,6 @@ impl Spaces {
     Ok(joined)
   }
 
-  /// The space's policy as stored; none of its limits without a row.
   async fn stored_policy(client: &impl GenericClient, space_id: Uuid) -> Result<SpacePolicy> {
     let Some(row) = GetSpacePolicy::builder().space_id(space_id).build().query_opt(client).await? else {
       return Ok(NO_POLICY);
@@ -399,7 +386,6 @@ impl Spaces {
     SpacePolicyView {
       model: policy.model,
       members_create_bots: policy.members_create_bots,
-      // For an owner, the tools they can see plus those already allowed: no tool connections exist here, so none are listed.
       tools: Vec::new(),
       allowed_tools: policy.allowed_tools,
       can_edit,
@@ -418,6 +404,19 @@ impl Spaces {
     Ok(Self::view(Self::stored_policy(&client, space_id).await?, can_edit))
   }
 
+  /// A model already locked stays; a newly locked one must be the deployment's, so no member's run needs a connection of their own.
+  async fn require_lockable(client: &impl GenericClient, space_id: Uuid, model: &SpacePolicyModel) -> Result<()> {
+    if Self::stored_policy(client, space_id).await?.model.as_ref() == Some(model) {
+      return Ok(());
+    }
+    let deployment = GetDeploymentModel::builder().build().query_opt(client).await?;
+    if deployment.is_some_and(|row| row.provider == model.provider && row.model_id == model.model_id) {
+      Ok(())
+    } else {
+      Err(Error::ModelNotLockable)
+    }
+  }
+
   /// Replaces the space's whole policy; saving no limits removes it, as if the space never had one.
   ///
   /// # Errors
@@ -432,16 +431,8 @@ impl Spaces {
     let mut client = self.pool.get().await?;
     let transaction = client.transaction().await?;
     Self::owner(&transaction, caller, space_id).await?;
-    // A newly chosen model must be one the deployment runs for any member, so no member's run needs a connection of their own; one
-    // already chosen stays.
     if let Some(model) = &next.model {
-      let current = Self::stored_policy(&transaction, space_id).await?.model;
-      if current.as_ref() != Some(model) {
-        let deployment = GetDeploymentModel::builder().build().query_opt(&transaction).await?;
-        if !deployment.is_some_and(|row| row.provider == model.provider && row.model_id == model.model_id) {
-          return Err(Error::ModelNotLockable);
-        }
-      }
+      Self::require_lockable(&transaction, space_id, model).await?;
     }
     if next == NO_POLICY {
       DeleteSpacePolicy::builder()

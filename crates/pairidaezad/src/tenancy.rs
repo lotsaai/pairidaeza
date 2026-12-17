@@ -1,5 +1,3 @@
-//! Authenticated access to the organizations and spaces a user belongs to.
-
 use axum::{
   Json,
   extract::{Path, State, rejection::JsonRejection},
@@ -29,7 +27,6 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 }
 
 impl Api {
-  /// Records the verified identity (its personal organization on first sight) and returns the organizations it belongs to.
   pub(crate) async fn organizations(&self, claims: &AccessClaims, profile: &User) -> Result<Vec<Organization>> {
     let identity = Identity::from(claims.clone());
     let user_id = self.engine.sign_in(&identity, profile).await?;

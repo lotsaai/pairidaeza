@@ -111,7 +111,6 @@ function Chip(props: { name: string | null }) {
   );
 }
 
-/** The chosen category when it is listed in the "More" menu rather than shown as a chip, else null. */
 const menuCategory = () => {
   const current = category();
   return current !== null &&

@@ -1,5 +1,3 @@
-//! The journeys of `app/App.test.tsx`.
-
 use serde_json::Value;
 
 use super::{Scenario, general_lists, notion, open_chat, open_only, phone_settings};
@@ -107,13 +105,10 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
 ];
 
-/// The bot whose routine `routine_lifecycle` creates, changes and deletes.
 const KEEPER: &str = "Routine keeper";
 
-/// The bot whose seeded routine `routine_run` runs.
 const RUNNER: &str = "Routine runner";
 
-/// Sends a message, the bot replies on the open chat, and a fresh session opens the chat again.
 async fn sender(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let mut opened = session.open_chat(api, "Sender").await?;
@@ -122,7 +117,6 @@ async fn sender(api: &mut Api) -> Result<()> {
   open_chat(api, "Sender").await
 }
 
-/// Answers the seeded message `quoted` in the chat `title` with `text` (a reply, or a reaction when it is an emoji).
 async fn answer(api: &mut Api, title: &str, quoted: &str, text: &str) -> Result<()> {
   let session = Session::open(api).await?;
   let opened = session.open_chat(api, title).await?;
@@ -130,7 +124,6 @@ async fn answer(api: &mut Api, title: &str, quoted: &str, text: &str) -> Result<
   send_message(api, &session.chat(title)?.id, text, Some(&quoted)).await.map(drop)
 }
 
-/// Creates a bot and waits for its introduction, sends it `words` and waits for the reply, then answers that message with `text`.
 async fn fresh_answer(api: &mut Api, name: &str, words: &str, text: &str) -> Result<()> {
   let mut session = Session::open(api).await?;
   let (bot, mut opened) = session.create_bot(api, name).await?;
@@ -140,15 +133,12 @@ async fn fresh_answer(api: &mut Api, name: &str, words: &str, text: &str) -> Res
   send_message(api, &bot.id, text, Some(&sent)).await.map(drop)
 }
 
-/// A new bot introduces itself in its chat.
 async fn recruiter(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let (_, mut opened) = session.create_bot(api, "Recruiter").await?;
   bot_reply(api, &mut opened.events).await
 }
 
-/// Opens the keeper's Routines tab, creates a routine (daily at 09:00, active), opens it, moves it to weekdays, pauses it and deletes
-/// it, as the bot panel does.
 async fn routine_lifecycle(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   session.open_chat(api, KEEPER).await?;
@@ -161,8 +151,6 @@ async fn routine_lifecycle(api: &mut Api) -> Result<()> {
   delete_routine(api, &created.id).await
 }
 
-/// Opens the runner's seeded "Morning digest" and runs it now: its history reads again after the run is queued, when its reply
-/// arrives, and when the run ends.
 async fn routine_run(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
   let mut opened = session.open_chat(api, RUNNER).await?;
@@ -183,14 +171,12 @@ async fn integrations_count(api: &mut Api) -> Result<()> {
   notion(&mut session, api, true).await
 }
 
-/// Makes a bot from a template and waits for its introduction, so no run of it is left working for the journeys after it.
 async fn template(api: &mut Api) -> Result<()> {
   let mut session = Session::open(api).await?;
   let (_, mut opened) = session.create_bot_from_template(api, "Claude Proxy").await?;
   bot_reply(api, &mut opened.events).await
 }
 
-/// Opens Settings at General, then Usage.
 async fn settings_dialog(api: &mut Api) -> Result<()> {
   Session::open(api).await?;
   general_lists(api).await?;

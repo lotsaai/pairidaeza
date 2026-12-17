@@ -65,14 +65,12 @@ test("activity filters show as chips, narrow the runs and reset together", async
   await app.press("role:button[Activity]");
   await app.press("role:button[Search]");
   await app.press("role:button[Filters]");
-  // The 15th of next month: later than every run, so nothing matches.
   const next = new Date();
   next.setDate(1);
   next.setMonth(next.getMonth() + 1);
   const day = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-15`;
   await app.press("label:From");
   await app.press("role:button[Next month]");
-  // The calendar's day, drawn last: a count in the list behind it may read 15 too.
   await app.press(`text:15 >> nth=${app.count("text:15") - 1}`);
   await app.waitFor(`text:From ${day}`);
   await app.waitFor("text:No runs match these filters.");
@@ -105,7 +103,6 @@ test("Stop puts the run in Recent as Cancelled", async () => {
   await app.waitFor("role:button[Stopper, Cancelled]");
 });
 
-/** Whether row `a` is listed above row `b`; the list's texts may come bottom row first, so the Chats header says which way they run. */
 const above = (app: App, a: string, b: string) => {
   const texts = app.texts();
   return texts.indexOf(a) < texts.indexOf(b) === texts.indexOf("Chats") < texts.indexOf("Sales");
@@ -119,9 +116,7 @@ test("Alt+Up moves a bot row up within its group, and stops at the top", async (
   expect(above(app, upper, lower)).toBe(true);
   await app.keyboard.press("alt+up");
   await app.waitUntil(() => above(app, lower, upper));
-  // The press scrolled the list to the row: from the top it draws every row the row passes on its way up.
   await showChatsTop(app);
-  // Up past every row of the group, then once more: the row stays where it is.
   let before: string[] = [];
   while (JSON.stringify(before) !== JSON.stringify(app.texts())) {
     before = app.texts();
@@ -135,14 +130,12 @@ test("dragging a bot row above another reorders them", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, platform: "macos", recording: dragReorder });
   const lower = "Drag lower";
   const upper = "Drag upper";
-  // The chats above them vary with what the recorded run left, so the list scrolls to the rows first.
   await showChat(app, lower);
   expect(above(app, upper, lower)).toBe(true);
   await app.drag(`role:button[${lower}]`, { y: -64 });
   await app.waitUntil(() => above(app, lower, upper));
 });
 
-/** Whether `title`'s row is listed between the headers `from` and `to`, whichever way the list's texts run. */
 function listedBetween(app: App, title: string, from: string, to: string) {
   const texts = app.texts();
   const [a, b] = [texts.indexOf(from), texts.indexOf(to)].sort((x, y) => x - y);
@@ -198,7 +191,6 @@ test("a new group chat is listed in a new session", async () => {
 
 test("the toggle folds the sidebar to a rail of tiles and back", async () => {
   const app = await open("../../../App.tsx", { ...wideWindow, recording: railToggle });
-  // The seed has a second space, so each header names its space too.
   await app.waitFor("role:button[Personal, Operations]");
   await app.press("role:button[Minimize bots]");
   await app.waitFor("role:button[Show bots]");

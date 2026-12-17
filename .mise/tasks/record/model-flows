@@ -8,8 +8,5 @@
 
 set -euo pipefail
 
-# The tests of bot-runtime-rig replay crates/bot-runtime-rig/fixtures/flows, and the runtime's verifications, which the engine runs
-# over its own data, replay crates/bot-runtime-testsupport/fixtures/flows. This run makes the same requests to the provider that
-# PAIRIDAEZA_TEST_MODEL_* names (mise.toml) and keeps each flow whose test passed.
 RIG_PROVIDER_TEST_MODE=record cargo nextest run --workspace --cargo-quiet \
 	-E 'package(bot-runtime-rig) | (package(pairidaezad-engine) & test(conversations::))' "$@"

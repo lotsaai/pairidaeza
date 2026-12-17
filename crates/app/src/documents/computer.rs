@@ -1,6 +1,3 @@
-//! What the computer routes answer: whether this deployment runs computers and shows their settings, and the computers and phones
-//! paired to the account.
-
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 

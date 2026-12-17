@@ -1,4 +1,3 @@
-// The vault's data and the rules the editor, the detail and the list share.
 import { locale } from "nsh";
 import type {
   CardSecret,
@@ -19,7 +18,6 @@ export type VaultAuthType = VaultAuth["type"];
 export type ContactField = "name" | "line1" | "line2" | "city" | "region" | "postalCode" | "country" | "phone" | "email";
 export type AgentAccess = { allBots: boolean; botIds: string[] };
 
-/** What the editor hands back: a destination and the value to save. */
 export type VaultEditorResult = {
   destination: { name?: string; origin: string; auth: VaultAuth };
   /** The value for its kind; undefined keeps the saved value (an edit that left it empty). */
@@ -78,14 +76,11 @@ export const newHeading: Record<VaultKind, string> = {
   variable: "New variable",
 };
 
-// A contact isn't secret, so it has no Allow or Block.
 export const hasVaultAccess = (kind: VaultKind) => kind !== "contact";
 
-/** The host a site shows as, without a leading `www.`; the origin itself when it has none. */
 export function siteHost(origin: string): string {
   return (URL.canParse(origin) && new URL(origin).host.replace(/^www\./u, "")) || origin;
 }
-/** A login's other sites as its details show them: each host, or the saved text if it has none. */
 export const otherSitesText = (sites: readonly string[]) =>
   sites.map((site) => (URL.canParse(site) && new URL(site).host) || site).join(", ");
 
@@ -95,7 +90,6 @@ export const VAULT_ITEM_LIMIT = 1_000;
 const BOT_SECRET_VALUE_MAX_LENGTH = 16_384;
 const AUTHENTICATOR_KEY_MAX_LENGTH = 1024;
 
-/** The environment variable a command credential is exported as. */
 export const commandVariableName = (credentialName: string) => credentialName.toUpperCase().replace(/-/gu, "_");
 
 const RESERVED_COMMAND_VARIABLE_NAMES = new Set([
@@ -160,7 +154,6 @@ const RESERVED_COMMAND_VARIABLE_NAMES = new Set([
   "SSH_ASKPASS_REQUIRE",
 ]);
 const RESERVED_COMMAND_VARIABLE_PREFIXES = ["LD_", "DYLD_", "PAIRIDAEZA_", "GIT_CONFIG_", "NPM_CONFIG_"];
-/** Why a variable name cannot be exported, or undefined when it can. */
 export function commandVariableProblem(variable: string): "invalid" | "reserved" | undefined {
   if (!/^[A-Z_][A-Z0-9_]{0,63}$/u.test(variable)) return "invalid";
   if (RESERVED_COMMAND_VARIABLE_NAMES.has(variable) || RESERVED_COMMAND_VARIABLE_PREFIXES.some((prefix) => variable.startsWith(prefix)))
@@ -168,8 +161,6 @@ export function commandVariableProblem(variable: string): "invalid" | "reserved"
   return undefined;
 }
 export const isBotSecretName = (name: string) => /^[a-z][a-z0-9_-]{0,63}$/u.test(name);
-
-// --- Cards ---
 
 const luhnValid = (digits: string) => {
   let sum = 0;
@@ -211,7 +202,6 @@ export function parseCardExpiry(text: string): { expMonth: number; expYear: numb
   if (expMonth < 1 || expMonth > 12) return undefined;
   return { expMonth, expYear: year < 100 ? 2000 + year : year };
 }
-/** Whether a card as typed can be saved, and the card it saves. */
 export function cardSecret(input: {
   number: string;
   expMonth: number;
@@ -239,8 +229,6 @@ export function cardSecret(input: {
   };
 }
 
-// --- Contacts ---
-
 export const CONTACT_FIELD_LIMITS: Record<ContactField, number> = {
   name: 200,
   line1: 200,
@@ -263,9 +251,6 @@ export function contactSecret(input: Record<ContactField, string>): ContactField
   return Object.keys(saved).length ? saved : undefined;
 }
 
-// --- Logins ---
-
-/** An authenticator key as people paste it: a base32 secret, or an otpauth://totp link; undefined when it is neither. */
 export function authenticatorKey(text: string): { secret: string; algorithm: string; digits: number; period: number } | undefined {
   if (text.trim().length > AUTHENTICATOR_KEY_MAX_LENGTH) return undefined;
   let secret = text;
@@ -292,7 +277,6 @@ export function authenticatorKey(text: string): { secret: string; algorithm: str
   return /^[A-Z2-7]{16,256}$/u.test(secret) ? { ...options, secret } : undefined;
 }
 
-/** A site as an HTTPS origin a login can be saved for. */
 export function otherSiteOrigin(site: string): string | undefined {
   if (site.length > 2048 || !URL.canParse(site)) return undefined;
   const url = new URL(site);
@@ -308,7 +292,6 @@ export function typedOtherSites(text: string): OtherSites {
 }
 
 const uniqueLabels = (labels: readonly string[]) => new Set(labels.map((label) => label.trim().toLowerCase())).size === labels.length;
-/** The login as it would be saved, or undefined while a field or the key is not valid. */
 export function loginSecret(fields: readonly LoginFieldInput[], otp?: string): { fields: LoginFieldInput[]; otp?: string } | undefined {
   if (fields.length < 1 || fields.length > LOGIN_FIELD_LIMIT) return undefined;
   const saved: LoginFieldInput[] = [];
@@ -326,7 +309,6 @@ export function loginSecret(fields: readonly LoginFieldInput[], otp?: string): {
   return JSON.stringify(login).length <= BOT_SECRET_VALUE_MAX_LENGTH ? login : undefined;
 }
 
-/** A login's save as the editor sends it, or no save while what was typed can't be sent. */
 export function vaultLoginSave(input: {
   fields?: readonly LoginFieldInput[];
   otp: string;
@@ -349,7 +331,6 @@ export function vaultLoginSave(input: {
   return { keyUnreadable, sites, save };
 }
 
-/** Why a site can't be saved for an item, or undefined: the server's rules on a destination. */
 export function originProblem(origin: string): string | undefined {
   if (!URL.canParse(origin)) return "Expected an HTTPS origin without a path, credentials, query, or fragment";
   const url = new URL(origin);
@@ -358,9 +339,6 @@ export function originProblem(origin: string): string | undefined {
   return undefined;
 }
 
-// --- The list's line ---
-
-/** The line under an item's title in a vault list. */
 export function vaultItemSubtitle(item: VaultItem): string {
   if (!item.auth) return "";
   const { preview } = item;
@@ -387,13 +365,10 @@ export function vaultItemSubtitle(item: VaultItem): string {
   }
 }
 
-/** The first letter or digit, so an IPv6 site shows "1", not "[". */
 export const initial = (text: string): string | undefined =>
   Array.from(text)
     .find((char) => /[\p{L}\p{N}]/u.test(char))
     ?.toUpperCase();
-
-// --- Bots ---
 
 export const vaultPolicyLabels: Record<VaultPolicy, string> = { allow: "Allow", ask: "Ask first", off: "Block" };
 const ownVaultText = () => "This Space keeps its own vault, so its bots can't use account items.";
@@ -443,11 +418,9 @@ export function vaultAccessControls(input: {
     note: note && policy !== "off" && !access?.allBots ? note : undefined,
   };
 }
-/** Whether items can be limited to chosen bots: yes unless the saved ones show the server can't. */
 export const vaultBotsChoosable = (items: readonly { allBots?: boolean | null }[] | null | undefined) =>
   !items?.length || items.some((item) => typeof item.allBots === "boolean");
 
-/** Relative money: "$12.50". */
 export function formatMinorAmount(amount: number, currency: string): string {
   try {
     const formatter = new Intl.NumberFormat(locale(), { style: "currency", currency: currency.toUpperCase() });

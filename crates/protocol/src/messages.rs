@@ -1,5 +1,3 @@
-//! HTTP representations of a chat's transcript: messages, their typed blocks, and sending one.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::{Validate, ValidationError};
@@ -380,7 +378,6 @@ pub struct AnswerAsk {
   pub action_id: String,
 }
 
-/// A person sends text only: every block is a non-empty text block of at most [`MESSAGE_TEXT_MAX`] characters.
 fn text_blocks(blocks: &[MessageBlock]) -> Result<(), ValidationError> {
   let sendable = |block: &MessageBlock| match block {
     MessageBlock::Text(text) => !text.text.is_empty() && text.text.chars().count() <= MESSAGE_TEXT_MAX,

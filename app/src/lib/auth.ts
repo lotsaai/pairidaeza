@@ -55,10 +55,8 @@ export async function loadSessionToken(): Promise<boolean> {
   return tokens !== null;
 }
 
-/** The address of `path` on the API, for what opens outside the app (a download in the browser). */
 export const apiUrl = (path: string) => `${baseUrl}${path}`;
 
-/** Sends one request: a `Blob` body as it is (a zip to import), any other body as JSON. */
 export async function authenticatedRequest<Body>(path: string, method = "GET", body?: Body, signal?: AbortSignal): Promise<Response> {
   const raw = body instanceof Blob ? body : undefined;
   const send = () => {
@@ -80,18 +78,14 @@ export async function authenticatedRequest<Body>(path: string, method = "GET", b
   return response;
 }
 let request = authenticatedRequest;
-/** Replaces how requests are sent. Test entries hold answers with it (answer-gate.ts); the app keeps `authenticatedRequest`. */
 export function setTransport(next: typeof authenticatedRequest): void {
   request = next;
 }
 
-/** Requests other than reads that have not been answered yet. */
 const writes = signal(0);
 
-/** Whether a write is on its way to the server (tracked where read): Log out waits for it. */
 export const saving = () => writes() > 0;
 
-/** Sends one request. */
 export const send: typeof authenticatedRequest = async (path, method = "GET", body, abort) => {
   if (method === "GET") return request(path, method, body, abort);
   writes.update((n) => n + 1);
@@ -102,10 +96,8 @@ export const send: typeof authenticatedRequest = async (path, method = "GET", bo
   }
 };
 
-/** Why a request failed: the server could not be reached, refused it, held a newer revision, or no longer knows the session. */
 export type RequestErrorCode = "network" | "http" | "conflict" | "unauthorized";
 
-/** What a refused or unanswered request rejects with; `reason` is the server's own words for a refusal it explains. */
 export class RequestError extends Error {
   readonly name = "RequestError";
   constructor(
@@ -117,7 +109,6 @@ export class RequestError extends Error {
   }
 }
 
-/** What `response` refuses with: its status, and the server's words when it refused the request (4xx) in plain text. */
 export async function refusedWith(response: Response): Promise<RequestError> {
   if (response.status === 401) return new RequestError("unauthorized", 401);
   const plain = response.status < 500 && response.headers.get("content-type")?.startsWith("text/plain") === true;

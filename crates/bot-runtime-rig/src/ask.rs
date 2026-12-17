@@ -1,6 +1,3 @@
-//! The `ask_user` tool: the bot asks its person a question, and the run stops until they answer. A call that breaks the tool's
-//! limits is answered with the limit it breaks, so the model can call it again.
-
 use std::fmt::{self, Display, Formatter};
 
 use protocol::{AskAction, AskBlock, AskStatus};
@@ -11,63 +8,42 @@ use serde_json::{Value, json};
 
 use crate::Result;
 
-/// The tool's name, as the model calls it and the reply's tool calls record it.
 pub(crate) const ASK_USER: &str = "ask_user";
 
-/// The longest question the tool accepts, in characters.
 const QUESTION_MAX: usize = 240;
 
-/// The longest detail the tool accepts, in characters.
 const DETAIL_MAX: usize = 2000;
 
-/// The longest option the tool accepts, in characters.
 const OPTION_MAX: usize = 80;
 
-/// The fewest options a question offers.
 const OPTIONS_MIN: usize = 2;
 
-/// The most options a question offers.
 const OPTIONS_MAX: usize = 4;
 
-/// What the tool does, for the model.
 const DESCRIPTION: &str = "Ask the person a question and wait for their answer. Offer two to four short, concrete options; they can \
   also type their own answer.";
 
-/// What the tool answers a call it accepts; the run stops there, so the model never reads it.
 const SHOWN: &str = "The question is shown to the person.";
 
-/// Why the hook stops the run.
 const ASKED: &str = "the bot asked its person a question";
 
-/// The arguments of an `ask_user` call.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Question {
-  /// The question.
   question: String,
-  /// What the person is asked to consider, in full.
   #[serde(default)]
   detail: Option<String>,
-  /// The answers on offer.
   options: Vec<String>,
 }
 
-/// A limit of `ask_user` that a call breaks; the model reads which one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Limit {
-  /// The question is blank.
   BlankQuestion,
-  /// The question is too long.
   LongQuestion,
-  /// The detail is too long.
   LongDetail,
-  /// Too few or too many options.
   OptionCount,
-  /// An option is blank.
   BlankOption,
-  /// An option is too long.
   LongOption,
-  /// Two options say the same.
   RepeatedOption,
 }
 
@@ -88,7 +64,6 @@ impl Display for Limit {
 impl TryFrom<Question> for AskBlock {
   type Error = Limit;
 
-  /// The question as a pending ask block whose actions are its options, trimmed, with identifiers `option-1` onwards.
   fn try_from(ask: Question) -> Result<Self, Limit> {
     let question = ask.question.trim();
     let options: Vec<&str> = ask.options.iter().map(|option| option.trim()).collect();
@@ -137,7 +112,6 @@ impl TryFrom<Question> for AskBlock {
   }
 }
 
-/// The `ask_user` tool: a question with two to four short options; the person may also type their own answer.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AskUser;
 
@@ -177,7 +151,6 @@ impl Tool for AskUser {
   }
 }
 
-/// Stops the run at an `ask_user` call the tool accepted, so the person can answer it.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct StopAtQuestion;
 

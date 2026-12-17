@@ -15,7 +15,6 @@ async function openOrganization(app: App) {
 test("an invitation copies its link and is cancelled from its row, and an allowed domain is added and removed", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: members });
   await openOrganization(app);
-  // The row's name is its label and its count ("Members 1").
   await app.press("id:organization-settings >> role:button[/^Members/]");
   await app.type("id:organization-members >> label:Email", "teammate@example.com");
   await app.press("id:organization-members >> role:button[Invite]");
@@ -37,7 +36,6 @@ test("the activity log opens from the organization options and Export downloads 
   await openOrganization(app);
   await app.press("role:button[Organization options]");
   await app.press("text:Activity log");
-  // Which events show depends on what this run did before; the route tests cover the log's contents.
   await app.waitFor("id:audit-log");
   await app.waitFor("role:button[Organization options]", { state: "gone" });
   await app.press("id:audit-log >> role:button[Export]");

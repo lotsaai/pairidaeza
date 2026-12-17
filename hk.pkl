@@ -24,6 +24,7 @@ local linters = new Mapping<String, Step> {
   ["rustfmt"] = new Step {
     glob = List("**/*.rs")
     stage = List("**/*.rs")
+    exclude = "**/.agents/skills/**"
     check = "rustfmt --quiet --edition 2024 --check {{files}}"
     fix = "rustfmt --quiet --edition 2024 {{files}}"
     depends = "cargo-sort"

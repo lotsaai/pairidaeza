@@ -4,28 +4,22 @@ import { AdminDefaultsPage, AdminPage } from "./Admin";
 
 declare module "../shell/nav" {
   interface Routes {
-    /** `/admin`: in the main column on wide windows, a page on phones. */
     admin: { name: "admin" };
-    /** `/admin/defaults`. */
     adminDefaults: { name: "adminDefaults" };
   }
 }
 
-/** How the admin routes show. */
 export const adminRoutes: RouteDefs = {
   admin: { title: () => "Admin", page: () => <AdminPage /> },
   adminDefaults: { title: () => "Server defaults", page: () => <AdminDefaultsPage /> },
 };
 
-/** Opens the admin page `path` names, reached only by their address; any other path
- * changes nothing. */
 export function openAdminAt(path: string) {
   if (path === "/admin") go([{ name: "home" }, { name: "admin" }]);
   else if (path === "/admin/defaults") go([{ name: "home" }, { name: "admin" }, { name: "adminDefaults" }]);
 }
 
 let addressRead = false;
-/** In the browser, opens the admin page its address names, once per page load. */
 export function openAdminFromAddress() {
   if (addressRead || platform.os !== "web") return;
   addressRead = true;

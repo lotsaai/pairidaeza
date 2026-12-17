@@ -5,7 +5,6 @@ import { open } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 const provider = "/api/v1/me/memory/provider";
-// What the test seed's Chief of Staff remembered in the default space (.mise/lib/seed-test-memory.json).
 const seeded = "# Memory\n\nThe team ships on Fridays.\n";
 
 async function openMemory(app: App) {
@@ -41,14 +40,12 @@ test("a space's shared memory opens from its card, saves from the revision it wa
   await app.press("role:button[Download]");
   await app.waitUntil(() => app.openedUrls().some((url) => url.includes("/api/v1/memory/download?token=")));
 
-  // Puts the seed's text back from the revision the first save made, so the test user's memory keeps nothing of this test.
   await app.clear("label:Main memory");
   await app.type("label:Main memory", seeded);
   await app.press("role:button[Save]");
   await app.waitUntil(() => saves().length === 2);
   expect(saves()[1]).toEqual({ content: seeded, expectedRevision: saves()[0].expectedRevision + 1 });
 
-  // Back to the list of the space's notes, then to the cards; the index can't be deleted, the archive can.
   await app.press("role:button[Back]");
   await app.press("role:button[Archive]");
   await app.waitFor("role:button[Delete]");
@@ -74,7 +71,6 @@ test("a memory provider connects, changes its default scope, and disconnects aft
   await app.waitUntil(() => sent(app, "PUT", (url) => url.endsWith(`${provider}/scope`)).length === 1);
   expect(sent(app, "PUT", (url) => url.endsWith(`${provider}/scope`))).toEqual([{ defaultMemoryScope: "shared" }]);
 
-  // Disconnects, so the test user keeps no connection of this test.
   await app.press("role:button[Disconnect]");
   await app.waitFor("text:Bots in every Space without their own provider stop using it.");
   await app.press("label:Disconnect your memory provider? >> role:button[Disconnect]");

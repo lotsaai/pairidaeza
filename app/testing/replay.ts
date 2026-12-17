@@ -1,9 +1,5 @@
-// The browser UI tests answer the app's API requests from a recording the acceptance run made against the real API
-// (crates/api-acceptance, `.mise/lib/test-api.sh` record_api): a test imports its scenario's `<name>.recording.json`, and a
-// missing recording fails the test file's bundle.
 import type { StubRequest, StubResponse } from "nsh/test";
 
-/** What the acceptance run wrote for one scenario (app/testing/recordings.d.ts). */
 export type Recording = ApiRecording;
 type Exchange = ApiExchange;
 type Json = ApiJson;
@@ -12,15 +8,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const EVENTS = /^\/api\/v1\/chats\/([^/?]+)\/events\?after=(-?\d+)$/u;
 const SPACE_CHANGES = /^\/api\/v1\/spaces\/[^/?]+\/activity\/events$/u;
 
-/** The app's answers for one test: writes match the recording's in order, reads answer with the state as of the last write, and a
- * chat's events come once the writes before them were sent. */
 export class Replay {
   readonly #exchanges: Exchange[];
-  /** The indices of the recording's writes, in order. */
   readonly #writes: number[];
-  /** How many of them the app sent. */
   #sent = 0;
-  /** Ids the app made in place of the recording's, by the recording's. */
   readonly #ids = new Map<string, string>();
 
   constructor(recording: Recording) {
@@ -28,13 +19,11 @@ export class Replay {
     this.#writes = recording.exchanges.flatMap((e, i) => (e.method === "GET" ? [] : [i]));
   }
 
-  /** The `network` routes of `open`. */
   get routes(): Record<string, (request: StubRequest) => StubResponse> {
     const answer = (request: StubRequest) => this.#answer(request);
     return { "GET *": answer, "POST *": answer, "PUT *": answer, "PATCH *": answer, "DELETE *": answer };
   }
 
-  /** Throws when the app did not send every write the recording holds: the journey stopped short of the one recorded. */
   finished() {
     if (this.#sent < this.#writes.length) {
       const next = this.#exchanges[this.#writes[this.#sent] ?? -1];
@@ -53,16 +42,11 @@ export class Replay {
       .slice(0, before)
       .filter((e) => e.method === "GET")
       .reverse();
-    // A read the recording made of this very path answers it; only then may an id the app made stand for one the recording holds, so
-    // a seeded id (another space) never takes the answer recorded for a different one.
     const read = reads.find((e) => e.path === path) ?? reads.find((e) => this.#paths(e.path, path));
     if (read) return this.#response(read);
     throw new Error(`the recording has no answer to GET ${path} after ${this.#sent} writes`);
   }
 
-  /** A chat's events after `after`, from every stream of the chat the recording followed: those that came before the writes the app
-   * has sent. While more are still to come the response ends, and the app follows again from its last cursor, as it does when a
-   * connection drops. */
   #events(chat: string, after: number): StubResponse {
     const recorded = [...this.#ids].find(([, to]) => to === chat)?.[0] ?? chat;
     const frames = new Map<number, { body: string; after: number }>();
@@ -86,9 +70,6 @@ export class Replay {
     };
   }
 
-  /** A space's change stream: the changes the app's last write made, from every stream of the space the recording followed (the
-   * reads answer as of the last write, so earlier changes have nothing new to say). While changes of writes still to come are
-   * recorded the response ends, and the app follows again, as it does when a connection drops. */
   #spaceChanges(path: string): StubResponse {
     const parts = this.#exchanges.filter((e) => e.method === "GET" && this.#paths(e.path, path)).flatMap((e) => e.parts ?? []);
     return {
@@ -122,14 +103,12 @@ export class Replay {
     return { status: e.status, headers: { "content-type": e.contentType }, body: this.#mapped(e.body) };
   }
 
-  /** `text` with the recording's ids replaced by the app's. */
   #mapped(text: string): string {
     let mapped = text;
     for (const [from, to] of this.#ids) mapped = mapped.replaceAll(from, to);
     return mapped;
   }
 
-  /** Whether the app's path is the recorded one, with ids the app made in place of the recording's. */
   #paths(recorded: string, actual: string, bound = new Map<string, string>()): boolean {
     const a = recorded.split(/([/?&=])/u);
     const b = actual.split(/([/?&=])/u);
@@ -150,7 +129,6 @@ export class Replay {
     return recorded === actual;
   }
 
-  /** Equal, or an id the app made in place of the recording's, bound the first time it appears. */
   #text(recorded: string, actual: string, bound: Map<string, string>): boolean {
     if (recorded === actual) return true;
     if (!UUID.test(recorded) || !UUID.test(actual)) return false;

@@ -1,6 +1,3 @@
-//! Authenticated HTTP access to the caller's vault items, in their account's vault or a space's own vault for them: list, save, reveal,
-//! remove and import logins read from an export, and whether a space uses its own vault.
-
 use axum::{
   Json,
   extract::{Path, State, rejection::JsonRejection},
@@ -18,7 +15,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for the vault.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(items, save))
@@ -34,25 +30,20 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct ItemPath {
-  /// The item's name.
   name: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpacePath {
-  /// The space's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct SpaceItemPath {
-  /// The space's identifier.
   id: String,
-  /// The item's name.
   name: String,
 }
 
-/// A save request, parsed, normalized and validated once.
 fn save_request(request: Result<Json<SaveVaultItem>, JsonRejection>) -> Result<SaveVaultItem, Error> {
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.normalize();
@@ -60,7 +51,6 @@ fn save_request(request: Result<Json<SaveVaultItem>, JsonRejection>) -> Result<S
   Ok(request)
 }
 
-/// An import request, parsed, normalized and validated once.
 fn import_request(request: Result<Json<VaultImport>, JsonRejection>) -> Result<VaultImport, Error> {
   let Json(mut request) = request.map_err(Error::InvalidRequest)?;
   request.normalize();

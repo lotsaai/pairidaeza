@@ -7,7 +7,6 @@ import { apiUrl } from "../../../lib/auth";
 import { refreshWorkspace } from "../organizations";
 import { answer, errorText } from "../../../lib/requests";
 
-/** Export and import of the account's data as a zip. */
 export function AccountDataSettings() {
   const pending = signal<"export" | "import" | null>(null);
 
@@ -23,7 +22,6 @@ export function AccountDataSettings() {
     }
   }
 
-  // A download in the browser, not a fetch, so the browser saves the archive itself; the one-time token stands for the sign-in.
   const exportData = async () => {
     const { token } = AccountDecoder.exportToken(await answer("/api/v1/me/export-token", "POST"));
     await openUrl(apiUrl(`/api/v1/me/export?token=${encodeURIComponent(token)}`));
@@ -34,7 +32,6 @@ export function AccountDataSettings() {
     const [picked] = await Picker.pickFiles({ filters: [{ name: "Zip", extensions: ["zip"] }] });
     if (!picked?.file) return false;
     AccountDecoder.importResult(await answer("/api/v1/me/import", "POST", picked.file));
-    // The import worked; the new spaces show once the workspace is read again.
     refreshWorkspace();
     return true;
   };

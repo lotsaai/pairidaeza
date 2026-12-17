@@ -9,10 +9,8 @@ use uuid::Uuid;
 use super::{PostgresStore, SealedText, Texts, spelling};
 use crate::{Error, Result};
 
-/// A reply's progress, sealed under its space's keyring in the event that carries it.
 static DELTA: FieldSpec = FieldSpec::new(EntityKind::from_static("thread_events"), FieldName::from_static("delta"));
 
-/// Where a run's progress is stored, which is what it is sealed to: the run `run_id` of `thread_id` in `space_id`, each as its text.
 struct RunRow {
   space_id: String,
   run_id: String,
@@ -20,7 +18,6 @@ struct RunRow {
 }
 
 impl RunRow {
-  /// The row of the run `run_id` of `thread_id`, sealed under the keyring of `space_id`.
   fn new(space_id: Uuid, run_id: Uuid, thread_id: Uuid) -> Self {
     Self {
       space_id: space_id.to_string(),
@@ -29,7 +26,6 @@ impl RunRow {
     }
   }
 
-  /// Where the run's reply progress is stored.
   fn delta(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Space(&self.space_id),
@@ -40,16 +36,13 @@ impl RunRow {
   }
 }
 
-/// An event of a thread's log as stored: it names what changed; the one that carries words carries them sealed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum StoredEvent {
-  /// A message was written or changed.
   Message {
     #[serde(rename = "messageId")]
     message_id: Uuid,
   },
-  /// A run changed status.
   Run {
     #[serde(rename = "runId")]
     run_id: Uuid,
@@ -60,7 +53,6 @@ enum StoredEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failure: Option<String>,
   },
-  /// A run's reply grew by the sealed `delta`.
   Progress {
     #[serde(rename = "runId")]
     run_id: Uuid,
@@ -68,18 +60,15 @@ enum StoredEvent {
     bot_id: Uuid,
     delta: Vec<u8>,
   },
-  /// A run's bot is thinking.
   Thinking {
     #[serde(rename = "runId")]
     run_id: Uuid,
     #[serde(rename = "botId")]
     bot_id: Uuid,
   },
-  /// The thread was cleared.
   Cleared,
 }
 
-/// An event kind as the log stores it.
 struct Kind(EventKind);
 
 impl AsRef<str> for Kind {
@@ -107,7 +96,6 @@ impl From<&ThreadEvent> for Kind {
 }
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// The space of `thread`, whose keyring seals the words its events carry.
   async fn event_space(&self, thread: &ThreadId) -> Result<Option<Uuid>> {
     let row = GetThreadSpace::builder()
       .thread_id(*thread.as_ref())
@@ -117,7 +105,6 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     Ok(row.map(|row| row.space_id))
   }
 
-  /// `event` as the log of `thread` stores it, its words sealed. `None` when the thread does not exist.
   async fn stored(&self, thread: &ThreadId, event: &ThreadEvent) -> Result<Option<StoredEvent>> {
     Ok(Some(match event {
       ThreadEvent::Message { message } => StoredEvent::Message {
@@ -156,7 +143,6 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
     }))
   }
 
-  /// A stored event of `thread`, its words opened; `space` holds the thread's space once a progress event read it.
   async fn opened(&self, thread: &ThreadId, space: &mut Option<Uuid>, stored: StoredEvent) -> Result<ThreadEvent> {
     Ok(match stored {
       StoredEvent::Message { message_id } => ThreadEvent::Message {

@@ -1,16 +1,16 @@
 use std::time::Duration;
 
 use bot_runtime::{
-  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, ConnectionId, Failed, Fence, HeldModel, Lease, MessageId, MessageRun,
-  ModelPin, ModelUsage, NewRun, PersonId, Queued, RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary, Running, SpaceId,
-  ThreadId, WaitingAsk, WaitingInput, WorkerId,
+  ActivityRun, BotId, BotRun, Cancelled, Claimed, Completed, ConnectionId, Failed, Fence, HeldModel, Lease, LockedThread, MessageId,
+  MessageRun, ModelPin, ModelUsage, NewRun, PersonId, Queued, RetryableRun, RoutineId, Run, RunFailure, RunId, RunStore, RunSummary,
+  Running, SpaceId, ThreadId, WaitingAsk, WaitingInput, WorkerId,
 };
 use deadpool_postgres::GenericClient;
 use jiff::Timestamp;
 use pairidaeza_cipher::{EntityKind, FieldName, FieldSpec, JsonEncoded, Keyring, Location};
 use pairidaezad_storage::{
-  CancelRun, CancelThreadRuns, ClaimRun, CountRetriedAttempts, GetBusyRun, GetMessageRun, GetNewestRun, GetRecentReactionRun, GetRun,
-  GetSpaceLastSettled, GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertRunUsage, InsertTask, ListActiveSpaceRuns,
+  CancelRun, CancelThreadRuns, ClaimRun, ClaimRunRow, CountRetriedAttempts, GetBusyRun, GetMessageRun, GetNewestRun, GetRecentReactionRun,
+  GetRun, GetSpaceLastSettled, GetTaskPrompt, GetWaitingAsk, InsertAttempt, InsertRun, InsertRunUsage, InsertTask, ListActiveSpaceRuns,
   ListActiveSpaceRunsRow, ListRecentSpaceRuns, ListRecentSpaceRunsRow, ListSpaceRuns, ListThreadRuns, LockThread, RecordRunModel,
   RenewLease, ResumeAnsweredRun, SettleRun, StartRun,
 };
@@ -23,13 +23,10 @@ use crate::{
   credentials::{thinking_level, thinking_text},
 };
 
-/// A task's own prompt, sealed under its space's keyring.
 static PROMPT: FieldSpec = FieldSpec::new(EntityKind::from_static("tasks"), FieldName::from_static("prompt"));
 
-/// Sealed text, as its plaintext.
 pub(crate) type SealedText = JsonEncoded<String>;
 
-/// Where a task's prompt is stored, which is what it is sealed to: the task `task_id` of `thread_id` in `space_id`, each as its text.
 pub(crate) struct TaskRow {
   space_id: String,
   task_id: String,
@@ -37,7 +34,6 @@ pub(crate) struct TaskRow {
 }
 
 impl TaskRow {
-  /// The row of the task `task_id` of `thread_id`, sealed under the keyring of `space_id`.
   pub(crate) fn new(space_id: Uuid, task_id: Uuid, thread_id: Uuid) -> Self {
     Self {
       space_id: space_id.to_string(),
@@ -46,7 +42,6 @@ impl TaskRow {
     }
   }
 
-  /// Where the task's prompt is stored.
   pub(crate) fn prompt(&self) -> Location<'_> {
     Location {
       keyring: Keyring::Space(&self.space_id),
@@ -57,7 +52,6 @@ impl TaskRow {
   }
 }
 
-/// A run as its row stores it, for a chat to show.
 struct StoredRun {
   id: Uuid,
   thread: ThreadId,
@@ -87,7 +81,6 @@ impl TryFrom<StoredRun> for RunSummary {
   }
 }
 
-/// A run as Activity's queries read it, whichever query read it.
 struct ListedRun {
   id: Uuid,
   space_id: Uuid,
@@ -132,8 +125,6 @@ listed_from!(ListActiveSpaceRunsRow);
 listed_from!(ListRecentSpaceRunsRow);
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// A run Activity's queries read, with what it was asked opened: the routine's instruction its task holds, else the first words of
-  /// the message it answers.
   async fn activity_run(&self, run: ListedRun) -> Result<ActivityRun> {
     let prompt = match (run.prompt, run.message_id.zip(run.message_blocks)) {
       (Some(sealed), _) => {
@@ -161,22 +152,15 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
   }
 }
 
-/// How a settled run, its attempt and its task are stored.
 struct Settlement<'a> {
-  /// The run's status, as its transition reached it.
   status: RunState,
-  /// Why it failed, when it failed.
   failure: Option<RunFailure>,
-  /// The task's status, when the run ends it.
   task: Option<&'a str>,
-  /// When the run is due again, when it is queued again.
   wake_at: Option<Timestamp>,
-  /// The attempt's status.
   attempt: &'a str,
 }
 
 impl<C: GenericClient + Send + Sync> PostgresStore<C> {
-  /// Settles a run that ran under `lease` as `settlement` says. `false` when the lease is lost.
   async fn settle<S>(&self, run: &Run<S>, lease: &Lease, settlement: Settlement<'_>) -> Result<bool> {
     let owner = *lease.owner.as_ref();
     let settled = SettleRun::builder()
@@ -194,6 +178,25 @@ impl<C: GenericClient + Send + Sync> PostgresStore<C> {
       .await?;
     Ok(settled.is_some())
   }
+}
+
+fn held_model(row: ClaimRunRow) -> Result<Option<HeldModel>> {
+  let (Some(provider), Some(model)) = (row.model_provider, row.model_id) else {
+    return Ok(None);
+  };
+  let pin = ModelPin {
+    provider,
+    model,
+    thinking: thinking_level(row.thinking_level)?,
+  };
+  Ok(match (row.model_pinned, row.turn_saved && row.model_backup) {
+    (true, _) => Some(HeldModel::Pinned(pin)),
+    (false, true) => Some(HeldModel::Resumed {
+      pin,
+      connection: row.model_connection_id.map(ConnectionId::from),
+    }),
+    (false, false) => None,
+  })
 }
 
 impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
@@ -290,23 +293,6 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       owner: worker,
       fence: Fence::from(row.lease_fence),
     };
-    let pin = match (row.model_provider, row.model_id) {
-      (Some(provider), Some(model)) => Some(ModelPin {
-        provider,
-        model,
-        thinking: thinking_level(row.thinking_level)?,
-      }),
-      _ => None,
-    };
-    // A pin holds the run to its model; a turn that paused on a question after moving to a backup resumes on that backup; any other run's model columns only record what its last attempt called.
-    let model = match pin {
-      Some(pin) if row.model_pinned => Some(HeldModel::Pinned(pin)),
-      Some(pin) if row.turn_saved && row.model_backup => Some(HeldModel::Resumed {
-        pin,
-        connection: row.model_connection_id.map(ConnectionId::from),
-      }),
-      _ => None,
-    };
     Ok(Some(Claimed {
       run: Run::<Running>::restore(RunId::from(row.id), row.thread_id.into(), row.bot_id.into(), lease),
       space: row.space_id.into(),
@@ -315,7 +301,7 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       source: row.source_message_id.map(MessageId::from),
       may_stay_silent: row.reply_optional,
       routine: row.routine_id.map(RoutineId::from),
-      model,
+      model: held_model(row)?,
     }))
   }
 
@@ -479,10 +465,10 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
     Ok(cancelled.is_some())
   }
 
-  async fn cancel_thread(&self, thread: &ThreadId, statuses: &[RunState]) -> Result<Vec<BotRun>> {
+  async fn cancel_thread(&self, thread: &LockedThread, statuses: &[RunState]) -> Result<Vec<BotRun>> {
     let statuses = Texts::from(statuses);
     let cancelled = CancelThreadRuns::builder()
-      .thread_id(*thread.as_ref())
+      .thread_id(*thread.id.as_ref())
       .statuses(&statuses.0)
       .build()
       .query_many(&self.client)
@@ -498,10 +484,10 @@ impl<C: GenericClient + Send + Sync> RunStore for PostgresStore<C> {
       .collect()
   }
 
-  async fn resume_answered(&self, thread: &ThreadId, ask: MessageId, person: &PersonId) -> Result<Option<BotRun>> {
+  async fn resume_answered(&self, thread: &LockedThread, ask: MessageId, person: &PersonId) -> Result<Option<BotRun>> {
     let row = ResumeAnsweredRun::builder()
       .message_id(*ask.as_ref())
-      .thread_id(*thread.as_ref())
+      .thread_id(*thread.id.as_ref())
       .user_id(*person.as_ref())
       .build()
       .query_opt(&self.client)

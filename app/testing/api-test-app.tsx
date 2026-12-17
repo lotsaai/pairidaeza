@@ -6,8 +6,6 @@ import { answer } from "../src/lib/requests";
 import { failureText, FailureNote } from "../src/components/FailureNote";
 import { TextButton } from "../src/components/TextButton";
 
-// The client's saves through real routes: a reversible value (the `language` preference), a create (a trusted site), and a save
-// with a revision check (the default space's `MEMORY.md`). Reset puts every one back.
 const LANGUAGES = { first: "de", second: "fr", third: "es" } as const;
 type Choice = keyof typeof LANGUAGES;
 const ADDED = "added.example";
@@ -42,11 +40,8 @@ function App() {
   const noteFailure = signal<string | null>(null);
   const adding = signal(false);
 
-  // Bumped by Sign out: an answer from before it changes nothing.
   let session = 0;
 
-  // A reversible setting: it shows at once and goes back only if its own save fails while it is still the latest choice. Saves go out
-  // one after another, each with the value at its turn.
   let latest = 0;
   let queue: Promise<string | undefined> = Promise.resolve(undefined);
   async function setValue(next: Choice | "") {
@@ -73,7 +68,6 @@ function App() {
     const owner = session;
     const mine = latest;
     const preferences = AccountDecoder.preferences(await answer("/api/v1/me/preferences"));
-    // A snapshot that answers after a newer save is ignored.
     if (owner === session && mine === latest) value.set(choiceOf(preferences.language));
   }
 
@@ -87,7 +81,6 @@ function App() {
     await signOutSession();
   }
 
-  // A create: nothing shows until the server confirmed it.
   async function addItem() {
     adding.set(true);
     addFailure.set(null);
@@ -100,7 +93,6 @@ function App() {
     }
   }
 
-  // A save from the revision this device read: another device's save since then refuses it, and nothing changes here.
   async function saveNote() {
     const current = note();
     if (!current) return;
@@ -120,7 +112,6 @@ function App() {
     }
   }
 
-  // Puts back what the journeys changed: the language, the added site, the note's text.
   async function reset() {
     await setValue("");
     if (items().includes(ADDED)) {

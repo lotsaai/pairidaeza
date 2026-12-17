@@ -44,13 +44,11 @@ fn run() -> eyre::Result<()> {
     let shutdown = shutdown_signal()?;
     let pool = postgres_pool(config.database_url.expose_secret())?;
     let routes = browser::router(&config, pool).await?;
-    // The packaged application, or in development the dev server's pages with live updates.
     let pages = match &config.dev_server {
       Some(server) => dev_server::pages(server)?,
       None => {
         let index = config.web_dist.join("index.html");
         File::open(&index)?;
-        // The admin, join and invite pages are reached by their address; the application reads it once loaded.
         Router::new()
           .route_service("/admin", ServeFile::new(&index))
           .route_service("/admin/defaults", ServeFile::new(&index))

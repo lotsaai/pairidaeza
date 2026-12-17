@@ -1,6 +1,3 @@
-//! HTTP representations of where a person's bots get computers: whether this deployment runs them, and the computers and phones the
-//! person paired to their account.
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;

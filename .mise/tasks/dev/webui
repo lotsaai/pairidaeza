@@ -6,6 +6,5 @@
 
 set -euo pipefail
 
-# dev:web runs the NSH dev server there.
 export PAIRIDAEZA_WEB_DEV_SERVER="http://127.0.0.1:17815"
 exec target/debug/webui "$@"

@@ -8,21 +8,14 @@ import snapshot from "../../testing/recordings/api-snapshot.recording.json";
 import type { Recording } from "../../testing/replay";
 import { hold, release, start } from "../../testing/test-app";
 
-// The tests share this file's API (.mise/lib/test-api.sh) and run in order; each puts back what it saved with Reset. The test user
-// starts with the language `en` (no value chosen) and no trusted site.
-
-// A save answered after sign-out leaves `third` saved; the next test's Reset puts the language back.
-
 async function layer(recording: Recording) {
   const app = await start("../../testing/api-test-app.tsx", { recording });
   await app.waitFor("ready");
   return app;
 }
 
-/** How many requests of `method` the app sent. */
 const sent = (app: App, method: string) => app.requests().filter((request) => request.method === method).length;
 
-/** Puts back what the test saved, and waits for it. */
 async function reset(app: App) {
   await app.press("role:button[Reset]");
   await app.waitFor("text:Value: ");
@@ -47,7 +40,6 @@ test("a save answered after sign-out changes nothing on screen", async () => {
   await app.press("role:button[Third]");
   await app.waitFor("Saving");
   await app.press("role:button[Sign out]");
-  // Signing out clears what the workspace showed: the space's note.
   await app.waitFor("text:Note: none");
   await release(app);
   await app.waitFor("Saved");

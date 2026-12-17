@@ -15,9 +15,7 @@ async function openSettings(app: App, section: string) {
 test("Auto is offered once an approval model is set, and each mode says what it does", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: modeRecording });
   await openSettings(app, "Models");
-  // The seeded connection's provider lists the test model, deepseek-v4.1-flash, live; it becomes the approval model.
   await app.press("id:model-role-approval >> role:button[/^Change /]");
-  // The provider lists many models live; the picker draws the rows in view, so search finds the one this test picks.
   await app.type("label:Search models", "deepseek-v4.1-flash");
   await app.waitFor("label:Model options >> text:deepseek-v4.1-flash", { timeout: 30_000 });
   await app.press("label:Model options >> text:deepseek-v4.1-flash");
@@ -32,7 +30,6 @@ test("Auto is offered once an approval model is set, and each mode says what it 
   const modes = app.requests().filter(({ method, url }) => method === "PUT" && url.endsWith("/api/v1/me/approvals/mode"));
   expect(modes.map(({ body }) => JSON.parse(body ?? "null")?.mode)).toEqual(["never", "auto"]);
 
-  // The files after this one run without an approval model.
   await app.press("label:Settings >> role:button[Models]");
   await app.press("id:model-role-approval >> role:button[deepseek-v4.1-flash options]");
   await app.press("text:Remove");
@@ -58,7 +55,6 @@ test("a tool's rule asks, then blocks, and a tool approved every time offers no 
   expect(app.shows("label:Set child instructions >> text:Block")).toBe(true);
   expect(app.shows("label:Set child instructions >> text:Allow")).toBe(false);
 
-  // Removes both, so the test user's account keeps no rules.
   await app.press("role:button[Remove Send email]");
   await app.waitFor("id:approval-rules-deny", { state: "gone" });
   await app.press("role:button[Remove Set child instructions]");
@@ -68,7 +64,6 @@ test("a tool's rule asks, then blocks, and a tool approved every time offers no 
 test("a spending limit is set from its form and removed again, beside the payments bots made", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: spendingRecording });
   await openSettings(app, "Approvals");
-  // The seed's payment by Finance makes the setting relevant.
   await app.waitFor("id:spending-payments >> text:groceries.example.com");
   await app.waitFor("id:spending-payments >> text:$23.40");
   await app.waitFor("id:spending-limit >> text:None");

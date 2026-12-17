@@ -62,6 +62,5 @@ JOIN space_members m ON m.space_id = mine.space_id
 JOIN users u ON u.id = m.user_id
 WHERE mine.user_id = $1 ORDER BY m.joined_at, u.id;
 
--- The verified identity of a user, for work a run does on the user's behalf.
 -- name: GetUserIdentity :one
 SELECT issuer, subject FROM users WHERE id = sqlc.arg(id);

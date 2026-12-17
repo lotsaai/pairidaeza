@@ -1,5 +1,3 @@
-//! What the vault routes answer: the items of a vault, a revealed value, and what an import saved.
-
 use nsh_core::{
   element::{JsHost, JsIn, JsOwned, PropError, TsTypes},
   prelude::*,

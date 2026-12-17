@@ -1,7 +1,3 @@
-//! Authenticated HTTP access to an organization's members, invitations, allowed domains, activity log and shared logins, and the
-//! invitation links that bring people in. Its owner and admins manage members and shared logins; a member who asks gets 403, and
-//! someone who does not belong to it 404.
-
 use std::result::Result as StdResult;
 
 use axum::{
@@ -30,7 +26,6 @@ use crate::{
   api::{AccessClaims, Api},
 };
 
-/// Routes and OpenAPI descriptions for organizations' members, invitations, domains, activity log and shared logins.
 pub(crate) fn router() -> OpenApiRouter<Api> {
   OpenApiRouter::new()
     .routes(routes!(members))
@@ -53,29 +48,23 @@ pub(crate) fn router() -> OpenApiRouter<Api> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct OrgPath {
-  /// The organization's identifier.
   org: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct ItemPath {
-  /// The organization's identifier.
   org: String,
-  /// The member's, invitation's or shared login's identifier.
   id: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct DomainPath {
-  /// The organization's identifier.
   org: String,
-  /// The domain.
   domain: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 struct TokenPath {
-  /// The token an invitation's link carries.
   token: String,
 }
 

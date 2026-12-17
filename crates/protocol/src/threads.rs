@@ -1,5 +1,3 @@
-//! HTTP representations of the sidebar: a user's chats, group chats and sections.
-
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -97,7 +95,6 @@ pub struct ChatState {
   pub section_id: Option<Option<String>>,
 }
 
-/// A field that is present, null or not, as opposed to one left out: `Some(None)` for null, `None` when absent.
 pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
   D: serde::Deserializer<'de>,
