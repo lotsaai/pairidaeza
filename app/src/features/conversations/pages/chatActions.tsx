@@ -1,8 +1,8 @@
 // What can be done to a chat: its row's context menu.
-import { AlertDialog } from "nsh/base";
+import { AlertDialog } from "../../../components/AlertDialog";
 import { MenuDivider } from "../../../components/MenuDivider";
 import { MenuRow } from "../../../components/MenuRow";
-import { SubmenuRow } from "../components/SubmenuRow";
+import { SubmenuRow } from "../../../components/SubmenuRow";
 import { archiveChat, nameSection, snoozeAndLeave } from "../navigation";
 import {
   chatFailure,

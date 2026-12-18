@@ -14,7 +14,6 @@ import {
   approvalModeFailure as accountModeFailure,
   approvalModeLoading as accountModeLoading,
   approvalSettings as accountSettings,
-  loadApprovals,
   setMode,
 } from "../state";
 
@@ -109,7 +108,6 @@ export function ApprovalsSettings(props: { spaceId?: string } = {}) {
   const spaceMode = props.spaceId
     ? resource(async ({ signal: abort }) => ApprovalsDecoder.mode(await answer(`${base}/mode`, "GET", undefined, abort)))
     : null;
-  if (!spaceMode) loadApprovals();
   const approvalSettings = () => (spaceMode ? (spaceMode() ?? null) : accountSettings());
   const rules = resource(async ({ signal: abort }) => ApprovalsDecoder.rules(await answer(`${base}/rules`, "GET", undefined, abort)));
   const tools = resource(async ({ signal: abort }) =>

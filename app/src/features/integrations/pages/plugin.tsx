@@ -1,6 +1,6 @@
 // A plugin's page: its apps (the MCP connector) and its skills, each added on its own.
 import { type JSX, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { TextButton } from "../../../components/TextButton";
@@ -133,18 +133,19 @@ function SkillsSection(props: {
         <Each of={shown()} key={(s) => s.name}>
           {(skill, index) => (
             <View class={index() > 0 ? "border-t border-border" : ""}>
-              <Button
+              <Pressable
+                variant="expandRow"
                 accessibilityLabel={skill().name}
                 disabled={!skillsOn()}
                 onPress={() => recipe.update((open) => (open === skill().name ? null : skill().name))}
-                class="flex-row items-center gap-3 px-4 py-3 hover:bg-accent/60"
+                class="flex-row items-center gap-3"
               >
                 <Icon name="file-text" size={16} tone="muted-foreground" />
                 <View class="min-w-0 flex-1">
                   <Text class="truncate font-medium text-foreground">{skill().name}</Text>
                   <Text class="truncate text-sm text-muted-foreground">{skill().description}</Text>
                 </View>
-              </Button>
+              </Pressable>
               <If when={skillsOn() && recipe() === skill().name && skill().content}>
                 {(content) => <Text class="border-t border-border px-4 py-3 font-mono text-sm text-foreground">{content()}</Text>}
               </If>

@@ -1,7 +1,7 @@
 import { type JSX, signal, Text, View } from "nsh";
-import { Button, Checkbox } from "nsh/base";
+import { Checkbox } from "../../../components/Checkbox";
+import { Pressable } from "../../../components/Pressable";
 import { Disclosure } from "../../../components/Disclosure";
-import { Icon } from "../../../components/Icon";
 import { Input } from "../../../components/Input";
 import { ListSearchInput } from "../../../components/ListSearchInput";
 import { ModelHeadersEditor } from "./ModelHeadersEditor";
@@ -126,17 +126,13 @@ export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
                 <Each of={visibleRows()} key={(id) => id}>
                   {(id) => (
                     <Checkbox
+                      label={id()}
+                      size="sm"
+                      variant="compact"
                       checked={id() === modelId() || enabledModelIds().includes(id())}
                       disabled={busy() || id() === modelId()}
-                      onChange={({ checked }) => toggle(id(), checked)}
-                      accessibilityLabel={id()}
-                      class="min-h-8 flex-row items-center gap-2 disabled:opacity-40"
-                      indicatorClass="size-4 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
-                      indicator={
-                        <If when={id() === modelId() || enabledModelIds().includes(id())}>
-                          <Icon name="check" size={12} tone="primary-foreground" />
-                        </If>
-                      }
+                      onChange={(checked) => toggle(id(), checked)}
+                      class="flex-row items-center gap-2"
                     >
                       <Text class="min-w-0 shrink text-sm text-foreground">{id()}</Text>
                     </Checkbox>
@@ -150,9 +146,14 @@ export function CompatibleModelFields(props: { keyField?: JSX.Element }) {
           </View>
         </If>
         <If when={probeModels().length > 0 && !compatibleRows().includes(modelId())}>
-          <Button accessibilityLabel="Use a found model" onPress={() => modelId.set(probeModels()[0] ?? "")} class="mt-2 self-start">
+          <Pressable
+            variant="plain"
+            accessibilityLabel="Use a found model"
+            onPress={() => modelId.set(probeModels()[0] ?? "")}
+            class="mt-2 self-start"
+          >
             <Text class="text-[13px] text-muted-foreground underline">Use a found model</Text>
-          </Button>
+          </Pressable>
         </If>
       </View>
       <If when={unlisted()}>

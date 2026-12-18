@@ -1,18 +1,19 @@
 import { computed, resource } from "nsh";
 import { type SearchHit, SearchDecoder } from "pairidaeza/native";
-import { send } from "../../lib/auth";
+import { send, sessionUser } from "../../lib/auth";
 import { paletteQuery } from "../search";
 import { currentSpaceId } from "../spaces";
 
 const SEARCH_DELAY_MS = 200;
 const SEARCH_QUERY_MAX = 200;
 
-const asked = computed(() => [...paletteQuery().trim()].slice(0, SEARCH_QUERY_MAX).join(""));
+// Signed out there is nothing to search: loading this module reads no other.
+const asked = computed(() => (sessionUser() ? [...paletteQuery().trim()].slice(0, SEARCH_QUERY_MAX).join("") : ""));
 
 const found = resource(
   () => {
     const q = asked();
-    const spaceId = currentSpaceId();
+    const spaceId = q && currentSpaceId();
     return q && spaceId ? { spaceId, q } : undefined;
   },
   async (search, { signal: abort }) => {

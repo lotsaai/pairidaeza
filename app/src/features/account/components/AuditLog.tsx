@@ -1,4 +1,4 @@
-import { locale, openUrl, signal, Text, View } from "nsh";
+import { batch, locale, openUrl, resource, signal, Text, View } from "nsh";
 import { type AuditEvent, AccountDecoder, OrganizationDecoder } from "pairidaeza/native";
 import { apiUrl } from "../../../lib/auth";
 import { answer, errorText } from "../../../lib/requests";
@@ -17,61 +17,71 @@ function detailLabels(event: AuditEvent): string[] {
   return [...new Set(labels)];
 }
 
-const events = signal<AuditEvent[] | null>(null);
-const nextCursor = signal<string | null>(null);
-const loadError = signal<string | null>(null);
-const loadingMore = signal(false);
-const exporting = signal(false);
-const exportError = signal<string | null>(null);
-let latestRead = 0;
-
 const logPath = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}/audit-events`;
 
-async function readPage(organizationId: string, cursor: string | null) {
-  const read = ++latestRead;
+async function readPage(organizationId: string, cursor: string | null, abort?: AbortSignal) {
   const query = `?limit=${PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-  try {
-    const page = OrganizationDecoder.auditEvents(await answer(`${logPath(organizationId)}${query}`));
-    if (read !== latestRead) return;
-    events.set(cursor ? [...(events() ?? []), ...page.events] : page.events);
-    nextCursor.set(page.nextCursor ?? null);
-    loadError.set(null);
-  } catch (error) {
-    if (read === latestRead) loadError.set(errorText(error, "Could not load the log."));
-  }
-}
-
-async function download(organizationId: string) {
-  exporting.set(true);
-  exportError.set(null);
-  try {
-    const { token } = AccountDecoder.exportToken(await answer(`${logPath(organizationId)}/export-token`, "POST"));
-    await openUrl(apiUrl(`/api/v1/audit-events/export?token=${encodeURIComponent(token)}`));
-  } catch (error) {
-    exportError.set(errorText(error, "Could not export the log."));
-    void readPage(organizationId, null);
-  } finally {
-    exporting.set(false);
-  }
+  return OrganizationDecoder.auditEvents(await answer(`${logPath(organizationId)}${query}`, "GET", undefined, abort));
 }
 
 export function AuditLog(props: { organizationId: string; onBack: () => void }) {
-  events.set(null);
-  nextCursor.set(null);
-  loadError.set(null);
-  exportError.set(null);
-  void readPage(props.organizationId, null);
+  const first = resource(
+    () => props.organizationId,
+    (id, { signal: abort }) => readPage(id, null, abort),
+  );
+  // The pages after the first, as Load more brought them.
+  const older = signal<{ events: AuditEvent[]; nextCursor: string | null } | null>(null);
+  const loadingMore = signal(false);
+  const moreError = signal<string | null>(null);
+  const exporting = signal(false);
+  const exportError = signal<string | null>(null);
+  const events = () => {
+    const page = first();
+    return page ? [...page.events, ...(older()?.events ?? [])] : null;
+  };
+  const nextCursor = () => {
+    const later = older();
+    return later ? later.nextCursor : (first()?.nextCursor ?? null);
+  };
+  const loadError = () => {
+    const cause = first.error();
+    return cause === undefined ? moreError() : errorText(cause, "Could not load the log.");
+  };
+  async function loadMore(cursor: string) {
+    loadingMore.set(true);
+    moreError.set(null);
+    try {
+      const page = await readPage(props.organizationId, cursor);
+      older.set({ events: [...(older()?.events ?? []), ...page.events], nextCursor: page.nextCursor ?? null });
+    } catch (error) {
+      moreError.set(errorText(error, "Could not load the log."));
+    } finally {
+      loadingMore.set(false);
+    }
+  }
+  async function download() {
+    exporting.set(true);
+    exportError.set(null);
+    try {
+      const { token } = AccountDecoder.exportToken(await answer(`${logPath(props.organizationId)}/export-token`, "POST"));
+      await openUrl(apiUrl(`/api/v1/audit-events/export?token=${encodeURIComponent(token)}`));
+    } catch (error) {
+      exportError.set(errorText(error, "Could not export the log."));
+      batch(() => {
+        older.set(null);
+        first.refetch();
+      });
+    } finally {
+      exporting.set(false);
+    }
+  }
   return (
     <View class="gap-4" testID="audit-log">
       <SettingsPageHeader
         title="Activity log"
         onBack={props.onBack}
         trailing={
-          <TextButton
-            label="Export"
-            disabled={exporting() || events() === null || loadError() !== null}
-            onPress={() => void download(props.organizationId)}
-          />
+          <TextButton label="Export" disabled={exporting() || events() === null || loadError() !== null} onPress={() => void download()} />
         }
       />
       <If when={loadError()}>
@@ -118,14 +128,7 @@ export function AuditLog(props: { organizationId: string; onBack: () => void }) 
       <If when={nextCursor()}>
         {(cursor) => (
           <View class="items-start">
-            <TextButton
-              label="Load more"
-              disabled={loadingMore()}
-              onPress={() => {
-                loadingMore.set(true);
-                void readPage(props.organizationId, cursor()).finally(() => loadingMore.set(false));
-              }}
-            />
+            <TextButton label="Load more" disabled={loadingMore()} onPress={() => void loadMore(cursor())} />
           </View>
         )}
       </If>

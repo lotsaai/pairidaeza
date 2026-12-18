@@ -46,7 +46,9 @@ CROSS JOIN (VALUES
   (131, '019b0a00-0000-7000-8000-000000000131', 'Model picker', '#6A6BF5', ''),
   (132, '019b0a00-0000-7000-8000-000000000132', 'Composer pick', '#6A6BF5', ''),
   (133, '019b0a00-0000-7000-8000-000000000133', 'Model chooser', '#6A6BF5', ''),
-  (134, '019b0a00-0000-7000-8000-000000000134', 'Routine model', '#6A6BF5', '')
+  (134, '019b0a00-0000-7000-8000-000000000134', 'Routine model', '#6A6BF5', ''),
+  (135, '019b0a00-0000-7000-8000-000000000135', 'Crossed pin', '#6A6BF5', ''),
+  (136, '019b0a00-0000-7000-8000-000000000136', 'Late pin', '#6A6BF5', '')
 ) AS bot (position, id, name, color, instructions);
 
 INSERT INTO threads (id, organization_id, space_id, bot_id, created_at)
@@ -143,3 +145,29 @@ FROM organizations o WHERE o.personal_user_id IS NOT NULL;
 INSERT INTO space_setting_overrides (space_id, user_id, setting)
 SELECT '019b0a00-0000-7000-8000-000000000302', o.personal_user_id, 'models'
 FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+-- spaces.test.tsx renames this space from two sessions.
+INSERT INTO spaces (id, organization_id, name, created_at, updated_at)
+SELECT '019b0a00-0000-7000-8000-000000000303', o.id, 'Stale name', now() + interval '2 days', now() + interval '2 days'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO space_members (space_id, organization_id, user_id, role)
+SELECT '019b0a00-0000-7000-8000-000000000303', o.id, o.personal_user_id, 'owner'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+-- memory.test.tsx saves this space's memory from two sessions; its bot Scribe holds the memory.
+INSERT INTO spaces (id, organization_id, name, created_at, updated_at)
+SELECT '019b0a00-0000-7000-8000-000000000304', o.id, 'Notebook', now() + interval '3 days', now() + interval '3 days'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO space_members (space_id, organization_id, user_id, role)
+SELECT '019b0a00-0000-7000-8000-000000000304', o.id, o.personal_user_id, 'owner'
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO bots (id, organization_id, space_id, created_by, definition, created_at, updated_at)
+SELECT '019b0a00-0000-7000-8000-000000000137', o.id, '019b0a00-0000-7000-8000-000000000304', o.personal_user_id,
+  jsonb_build_object('name', 'Scribe', 'color', '#6A6BF5', 'instructions', ''), now(), now()
+FROM organizations o WHERE o.personal_user_id IS NOT NULL;
+
+INSERT INTO threads (id, organization_id, space_id, bot_id, created_at)
+SELECT id, organization_id, space_id, id, created_at FROM bots WHERE id = '019b0a00-0000-7000-8000-000000000137';

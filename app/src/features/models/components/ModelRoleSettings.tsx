@@ -1,9 +1,10 @@
 import { type JSX, PanResponder, platform, signal, Text, View } from "nsh";
-import { Button, MenuItem, MenuSeparator } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { AppMenu } from "../../../components/AppMenu";
 import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
-import { MenuRow, menuRowClass } from "../../../components/MenuRow";
+import { MenuDivider } from "../../../components/MenuDivider";
+import { MenuRow } from "../../../components/MenuRow";
 import { Notice } from "../../../components/Notice";
 import { SectionHeading } from "../../../components/SectionHeading";
 import { TextButton } from "../../../components/TextButton";
@@ -15,16 +16,18 @@ import {
   type ConnectableProvider,
   connectFor,
   connectionFor,
+  accountFailure,
+  accountReloading,
   currentOrganizationId,
   deploymentPrimary,
   entryFor,
   listPatch,
-  loadOrganizationModels,
   MAX_MODEL_BACKUPS,
   type ModelRole,
   organization,
   providerLabel,
   refreshAccount,
+  reloadOrganization,
   reopen,
   roleDefaultThinking,
   roleEntry,
@@ -56,16 +59,18 @@ export function ModelRoleSettings(props: {
   panel?: JSX.Element;
   headerAction?: JSX.Element;
   primaryMenuItems?: JSX.Element;
+  /** After the person picked another first model. */
+  onPrimaryChanged?: () => void;
 }) {
   const role = () => props.modelRole;
   const error = signal<string | null>(null);
-  const reloading = signal(false);
   const reload = () => {
-    reloading.set(true);
     error.set(null);
-    void refreshAccount()
-      .catch((cause) => error.set(errorText(cause, "Could not load models")))
-      .finally(() => reloading.set(false));
+    refreshAccount();
+  };
+  const failure = () => {
+    const cause = accountFailure();
+    return error() ?? (cause === undefined ? null : errorText(cause, "Could not load models"));
   };
   const save = (update: Parameters<typeof saveRole>[1]) => {
     error.set(null);
@@ -142,16 +147,19 @@ export function ModelRoleSettings(props: {
       backups: choice ? current.backups.filter((item) => !sameChoice(item, choice)) : current.backups,
     }));
   const selectOrganization = (id: string | null) =>
-    void saveOrganization(currentOrganizationId(), { kind: "select", id }).catch((cause) =>
-      toast(errorText(cause, "Could not save organization model")),
+    void saveOrganization(currentOrganizationId(), { kind: "select", id }).then(
+      () => props.onPrimaryChanged?.(),
+      (cause) => toast(errorText(cause, "Could not save organization model")),
     );
   const pickPrimary = (option: RoleModelOption | null) => {
     const shared = option?.credentialId?.startsWith(ORGANIZATION) ? option.credentialId.slice(ORGANIZATION.length) : null;
     if (shared) return selectOrganization(shared);
     const replaced = organizationId();
-    void setPrimary(option ? choiceOf(option) : null).then(() =>
-      replaced ? loadOrganizationModels(currentOrganizationId()).catch(() => {}) : undefined,
-    );
+    void setPrimary(option ? choiceOf(option) : null).then(() => {
+      if (error() !== null) return;
+      props.onPrimaryChanged?.();
+      if (replaced) reloadOrganization();
+    });
   };
   const setThinking = (target: Choice, level: ThinkingLevel | null) =>
     save((current) => {
@@ -320,28 +328,25 @@ export function ModelRoleSettings(props: {
                     <AppMenu
                       align="end"
                       trigger={
-                        <Button
+                        <Pressable
+                          variant="tag"
                           accessibilityLabel={`Thinking: ${thinkingLabel(effectiveThinking())} (${name()})`}
-                          class="h-6 shrink-0 flex-row items-center rounded-full bg-secondary px-2 hover:bg-accent"
+                          class="shrink-0 flex-row items-center"
                         >
                           <Text class="text-xs text-muted-foreground">{`Thinking: ${thinkingLabel(effectiveThinking())}`}</Text>
-                        </Button>
+                        </Pressable>
                       }
                     >
                       <>
                         <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Thinking</Text>
                         <Each of={thinkingLevels()} key={(level) => level}>
                           {(level) => (
-                            <MenuItem
-                              role="menuitemradio"
+                            <MenuRow
+                              radio
+                              label={thinkingLabel(level())}
                               checked={effectiveThinking() === level()}
                               onSelect={() => setThinking(choice(), level() === defaultThinking() ? null : level())}
-                              class={menuRowClass}
-                              indicator={<Icon name="check" size={16} tone="popover-foreground" />}
-                              indicatorClass="size-4 opacity-0 checked:opacity-100"
-                            >
-                              <Text class="flex-1 text-sm text-popover-foreground">{thinkingLabel(level())}</Text>
-                            </MenuItem>
+                            />
                           )}
                         </Each>
                       </>
@@ -357,13 +362,13 @@ export function ModelRoleSettings(props: {
                             disabled={!canMove(index(), index() + 1)}
                             onSelect={() => move(index(), index() + 1)}
                           />
-                          <MenuSeparator class="my-1 h-px bg-border" />
+                          <MenuDivider />
                         </>
                       </If>
                       <If when={isPrimary() && props.primaryMenuItems}>
                         <>
                           {props.primaryMenuItems}
-                          <MenuSeparator class="my-1 h-px bg-border" />
+                          <MenuDivider />
                         </>
                       </If>
                       <If when={connection()}>
@@ -391,10 +396,10 @@ export function ModelRoleSettings(props: {
           <View class="border-t border-border">
             <RoleModelPicker
               trigger={
-                <Button accessibilityLabel="Add fallback" class="group w-full flex-row items-center gap-2 px-3 py-3">
+                <Pressable variant="addRow" accessibilityLabel="Add fallback" class="w-full flex-row items-center gap-2">
                   <Icon name="plus" size={16} tone="muted-foreground" />
                   <Text class="text-sm text-muted-foreground group-hover:text-foreground">Add fallback</Text>
-                </Button>
+                </Pressable>
               }
               options={options().filter((option) => rows().every((row) => !sameChoice(row, choiceOf(option))))}
               providers={props.providers}
@@ -407,9 +412,9 @@ export function ModelRoleSettings(props: {
         </If>
       </View>
       {props.panel}
-      <If when={error()}>
+      <If when={failure()}>
         {(message) => (
-          <Notice tone="error" action={<TextButton label="Retry" variant="ghost" disabled={reloading()} onPress={reload} />}>
+          <Notice tone="error" action={<TextButton label="Retry" variant="ghost" disabled={accountReloading()} onPress={reload} />}>
             {message()}
           </Notice>
         )}

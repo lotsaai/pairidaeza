@@ -1,6 +1,6 @@
 // Snoozed and Archived: folded lists at the foot of the sidebar that open upward, capped together at 40% of the window.
 import { type JSX, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { Disclosure } from "../../../components/Disclosure";
 import { AppContextMenu } from "../../../components/AppContextMenu";
 import { ChatAvatar } from "./ChatAvatar";
@@ -26,10 +26,11 @@ function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: 
   return (
     <View class={isChatBusy(props.chat.id) ? "opacity-60" : ""}>
       <View class="flex-row items-center gap-1 rounded-(--radius) pe-1 hover:bg-sidebar-accent/60">
-        <Button
+        <Pressable
+          variant="shelfRow"
           accessibilityLabel={props.chat.title}
           onPress={() => openSpaceChat(props.chat.id)}
-          class="min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 py-1.5"
+          class="min-w-0 flex-1 flex-row items-center gap-2"
         >
           <ChatAvatar bots={botsOfChat(props.chat.id)} size={28} />
           <Text class="flex-1 truncate text-sm text-sidebar-foreground">{props.chat.title}</Text>
@@ -37,7 +38,7 @@ function ShelfRow(props: { chat: Chat; meta?: string; action: string; onAction: 
           <If when={isChatBusy(props.chat.id)}>
             <Spinner size={14} />
           </If>
-        </Button>
+        </Pressable>
         <TextButton
           variant="ghost"
           label={props.action}

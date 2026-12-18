@@ -1,5 +1,5 @@
-import { cleanup, signal, Sound, View } from "nsh";
-import type { VoiceCatalogEntry, VoiceCredential, VoiceInfo, VoiceModelInfo, VoiceStatus } from "pairidaeza/native";
+import { batch, computed, linkedSignal, resource, signal, Sound, View } from "nsh";
+import type { VoiceCredential, VoiceStatus } from "pairidaeza/native";
 import { Disclosure } from "../../../components/Disclosure";
 import { Field } from "../../../components/Field";
 import { IconButton } from "../../../components/IconButton";
@@ -14,8 +14,7 @@ import { TextButton } from "../../../components/TextButton";
 import { toast } from "../../../components/Toast";
 import { errorText } from "../../../lib/requests";
 import { currentPreferences, setPreference } from "../../preferences";
-import { setSettingsBusy } from "../../settings";
-import { DatalistInput } from "../components/DatalistInput";
+import { Combobox } from "../../../components/Combobox";
 import {
   type ConnectRequest,
   connect as connectVoice,
@@ -28,7 +27,6 @@ import {
   setSpeechModel as saveSpeechModelRequest,
   setVoice as saveVoice,
   speak,
-  voiceSpace,
 } from "../state";
 import { VoiceModelConnectionActions } from "./VoiceModelConnectionActions";
 
@@ -54,44 +52,58 @@ function normalized(raw: string): string | null {
   }
 }
 
-export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
+export function VoiceSettings(props: { spaceId?: string } = {}) {
   const inSpace = props.spaceId !== undefined;
-  voiceSpace.set(props.spaceId ?? null);
-  const reportBusy = props.onBusyChange ?? setSettingsBusy;
-  const catalog = signal<VoiceCatalogEntry[]>([]);
-  const credentials = signal<VoiceCredential[]>([]);
-  const status = signal<VoiceStatus | null>(null);
-  const provider = signal("");
-  const voices = signal<{ provider: string; voices: VoiceInfo[] }>({ provider: "", voices: [] });
-  const models = signal<{ provider: string; models: VoiceModelInfo[] }>({ provider: "", models: [] });
+  const space = props.spaceId;
+  const settings = resource(async ({ signal: abort }) => {
+    const [catalog, credentials, status] = await Promise.all([readCatalog(abort), readCredentials(space, abort), readStatus(space, abort)]);
+    return { catalog, credentials, status };
+  });
+  const catalog = () => settings()?.catalog ?? [];
+  const credentials = () => settings()?.credentials ?? [];
+  const status = () => settings()?.status ?? null;
+  function changeSettings(change: Partial<{ credentials: VoiceCredential[]; status: VoiceStatus }>) {
+    const current = settings();
+    if (current) settings.mutate({ ...current, ...change });
+  }
+  // The provider chosen here, or that a change named; else the one in use.
+  const chosen = signal<string | undefined>(undefined);
+  const provider = computed(
+    () => [chosen(), status()?.provider].find((id) => id && catalog().some((entry) => entry.id === id)) ?? catalog()[0]?.id ?? "",
+  );
+  const credential = computed(() => credentials().find((entry) => entry.provider === provider()));
+  // A connected provider with no voice chosen speaks with the first voice it lists.
+  const voicesRead = resource(
+    () => (credential() ? provider() : null),
+    async (id, { signal: abort }) => ({ provider: id, voices: await readVoices(space, id, abort) }),
+  );
+  const providerVoices = () => (voicesRead()?.provider === provider() ? (voicesRead()?.voices ?? []) : []);
+  // The form shows the provider's saved settings until edited.
   const apiKey = signal("");
-  const voiceId = signal("");
-  const speechModel = signal("");
-  const baseUrl = signal("");
-  const ttsModel = signal("");
-  const sttModel = signal("");
-  const vocabulary = signal<string | undefined>(undefined);
-  const sttBaseUrl = signal("");
+  const voiceId = linkedSignal(() => credential()?.voiceId ?? (credential() ? (providerVoices()[0]?.id ?? "") : ""));
+  const speechModel = linkedSignal(() => credential()?.speechModel ?? "");
+  const baseUrl = linkedSignal(() => credential()?.endpoint ?? "");
+  const ttsModel = linkedSignal(() => credential()?.ttsModel ?? "");
+  const sttModel = linkedSignal(() => credential()?.sttModel ?? "");
+  // A vocabulary typed here goes when another provider's settings show.
+  const vocabulary = linkedSignal<string | undefined>(() => {
+    credential();
+    return undefined;
+  });
+  const sttBaseUrl = linkedSignal(() => credential()?.sttEndpoint ?? "");
   const sttApiKey = signal("");
-  const loading = signal(true);
   const pending = signal<Pending>(null);
   const error = signal<string | null>(null);
   const keyShownFor = signal<string | null>(null);
-  let voicesRequest = 0;
-  cleanup(() => {
-    reportBusy(false);
-    voiceSpace.set(null);
-  });
 
   const busy = () => pending() !== null;
-  const markPending = (next: Pending) => {
-    pending.set(next);
-    reportBusy(next !== null);
-  };
   const selected = () => catalog().find((entry) => entry.id === provider()) ?? catalog()[0];
-  const credential = () => credentials().find((entry) => entry.provider === provider());
-  const providerVoices = () => (voices().provider === provider() ? voices().voices : []);
-  const speechModelChoices = () => (models().provider === provider() ? models().models : []);
+  const modelsRead = resource(
+    () => (credential() && selected()?.speechModels ? provider() : null),
+    async (id, { signal: abort }) => ({ provider: id, models: await readModels(space, id, abort) }),
+  );
+  const speechModelChoices = () => (modelsRead()?.provider === provider() ? (modelsRead()?.models ?? []) : []);
+  const loadFailure = () => (settings.error() !== undefined || voicesRead.error() !== undefined ? "Could not load voice settings" : null);
   const selfHosted = () => selected()?.id === SELF_HOSTED;
   const keyless = () => Boolean(selected()?.keyless);
   const typedVoice = () => Boolean(selected()?.freeformVoice) && (!selected()?.speechModels || providerVoices().length === 0);
@@ -126,44 +138,12 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     return normalized(sttBaseUrl().trim() || baseUrl()) === (saved.sttEndpoint || saved.endpoint) ? saved.transcriptionVocabulary : "";
   };
 
-  async function showProvider(next: string, saved: VoiceCredential[]) {
-    const request = ++voicesRequest;
-    const cred = saved.find((entry) => entry.provider === next);
-    provider.set(next);
-    voices.set({ provider: next, voices: [] });
-    voiceId.set(cred?.voiceId ?? "");
-    speechModel.set(cred?.speechModel ?? "");
-    baseUrl.set(cred?.endpoint ?? "");
-    ttsModel.set(cred?.ttsModel ?? "");
-    sttModel.set(cred?.sttModel ?? "");
-    vocabulary.set(undefined);
-    sttBaseUrl.set(cred?.sttEndpoint ?? "");
-    if (!cred) return;
-    const entry = catalog().find((item) => item.id === next);
-    if (entry?.speechModels)
-      void readModels(next).then(
-        (listed) => models.set({ provider: next, models: listed }),
-        () => undefined,
-      );
-    const listed = await readVoices(next);
-    if (request !== voicesRequest) return;
-    voices.set({ provider: next, voices: listed });
-    if (!cred.voiceId && listed[0]) voiceId.set(listed[0].id);
+  function refresh(next?: string) {
+    batch(() => {
+      chosen.set(next);
+      settings.refetch();
+    });
   }
-
-  async function refresh(next?: string) {
-    const [nextCatalog, nextCredentials, nextStatus] = await Promise.all([readCatalog(), readCredentials(), readStatus()]);
-    catalog.set(nextCatalog);
-    credentials.set(nextCredentials);
-    status.set(nextStatus);
-    const chosen =
-      [next, provider(), nextStatus.provider].find((id) => id && nextCatalog.some((entry) => entry.id === id)) ?? nextCatalog[0]?.id ?? "";
-    await showProvider(chosen, nextCredentials);
-  }
-
-  void refresh()
-    .catch((failure) => error.set(errorText(failure, "Could not load voice settings")))
-    .finally(() => loading.set(false));
 
   async function chooseProvider(next: string) {
     apiKey.set("");
@@ -171,17 +151,17 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     error.set(null);
     const cred = credentials().find((entry) => entry.provider === next);
     if (catalog().find((entry) => entry.id === next)?.keyless && cred?.voiceId && status()?.provider !== next) {
-      markPending("voice");
+      pending.set("voice");
       try {
-        status.set(await saveVoice(cred.voiceId, next));
+        changeSettings({ status: await saveVoice(space, cred.voiceId, next) });
       } catch (failure) {
         error.set(errorText(failure, "Could not save that voice"));
         return;
       } finally {
-        markPending(null);
+        pending.set(null);
       }
     }
-    await showProvider(next, credentials()).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+    chosen.set(next);
   }
 
   async function connect(modelCredentialId?: string) {
@@ -204,10 +184,10 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
           }
         : {}),
     };
-    markPending("connect");
+    pending.set("connect");
     try {
       try {
-        await connectVoice(entry.id, request);
+        await connectVoice(space, entry.id, request);
       } catch (failure) {
         error.set(errorText(failure, "Could not connect this voice provider"));
         return;
@@ -215,16 +195,16 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
       apiKey.set("");
       sttApiKey.set("");
       toast(`Connected ${entry.name}`);
-      await refresh(entry.id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+      refresh(entry.id);
     } finally {
-      markPending(null);
+      pending.set(null);
     }
   }
 
   async function disconnect(id = credential()?.provider) {
     if (!id) return;
     error.set(null);
-    markPending("disconnect");
+    pending.set("disconnect");
     try {
       try {
         await disconnectVoice(id);
@@ -234,27 +214,27 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
       }
       apiKey.set("");
       sttApiKey.set("");
-      await refresh(id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+      refresh(id);
     } finally {
-      markPending(null);
+      pending.set(null);
     }
   }
 
   async function chooseVoice(next: string) {
     voiceId.set(next);
     if (!credential()) return;
-    markPending("voice");
+    pending.set("voice");
     error.set(null);
     try {
       try {
-        status.set(await saveVoice(next, selected()?.id));
+        changeSettings({ status: await saveVoice(space, next, selected()?.id) });
       } catch (failure) {
         error.set(errorText(failure, "Could not save that voice"));
         return;
       }
-      await refresh(selected()?.id).catch((failure) => error.set(errorText(failure, "Could not load voice settings")));
+      refresh(selected()?.id);
     } finally {
-      markPending(null);
+      pending.set(null);
     }
   }
 
@@ -265,36 +245,26 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     const next = value.trim();
     if (next === saved.speechModel) return;
     error.set(null);
-    markPending("voice");
+    pending.set("voice");
     try {
-      const updated = await saveSpeechModelRequest(entry.id, next);
+      const updated = await saveSpeechModelRequest(space, entry.id, next);
       speechModel.set(updated.speechModel);
       voiceId.set(updated.voiceId);
-      credentials.update((all) => all.map((item) => (item.id === updated.id ? updated : item)));
+      changeSettings({ credentials: credentials().map((item) => (item.id === updated.id ? updated : item)) });
     } catch (failure) {
       error.set(errorText(failure, "Could not save that speech model"));
       return;
     } finally {
-      markPending(null);
+      pending.set(null);
     }
-    if (entry.speechModels) {
-      const request = ++voicesRequest;
-      await readVoices(entry.id).then(
-        (listed) => request === voicesRequest && voices.set({ provider: entry.id, voices: listed }),
-        (failure) => {
-          if (request !== voicesRequest) return;
-          voices.set({ provider: entry.id, voices: [] });
-          error.set(errorText(failure, "Could not load voice settings"));
-        },
-      );
-    }
+    if (entry.speechModels) voicesRead.refetch();
   }
 
   async function testVoice() {
     error.set(null);
-    markPending("test");
+    pending.set("test");
     try {
-      const { audio, servedVoice } = await speak(SAMPLE);
+      const { audio, servedVoice } = await speak(space, SAMPLE);
       const sound = await Sound.load(audio);
       sound.play();
       toast(
@@ -303,18 +273,18 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
     } catch (failure) {
       error.set(errorText(failure, "Could not play a test clip"));
     } finally {
-      markPending(null);
+      pending.set(null);
     }
   }
 
   return (
     <View class="gap-4" testID="voice-settings">
-      <If when={loading() && catalog().length === 0}>
+      <If when={settings.loading() && catalog().length === 0}>
         <View class="items-center py-10" accessibilityLabel="Loading voice providers…">
           <Spinner size={20} tone="muted-foreground" />
         </View>
       </If>
-      <If when={error()}>{(message) => <Notice>{message()}</Notice>}</If>
+      <If when={error() ?? loadFailure()}>{(message) => <Notice>{message()}</Notice>}</If>
       <If when={catalog().length > 0}>
         <SettingsGroup>
           <>
@@ -523,7 +493,7 @@ export function VoiceSettings(props: { spaceId?: string; onBusyChange?: (busy: b
                         />
                       }
                     >
-                      <DatalistInput
+                      <Combobox
                         label="Voice"
                         class="w-56"
                         items={voiceOptions()}

@@ -20,6 +20,16 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(provider(api)),
   },
+  Scenario {
+    name: "memory-scope-refused",
+    seeded: true,
+    run: |api| Box::pin(scope_refused(api)),
+  },
+  Scenario {
+    name: "memory-conflict",
+    seeded: true,
+    run: |api| Box::pin(conflict(api)),
+  },
 ];
 
 const PROVIDER: &str = "/api/v1/me/memory/provider";
@@ -62,13 +72,16 @@ async fn shared(api: &mut Api) -> Result<()> {
   save(api, &path, SEEDED, saved.revision).await.map(drop)
 }
 
-async fn provider(api: &mut Api) -> Result<()> {
-  open_memory(api).await?;
-  let connection = json!({
+fn connection() -> Value {
+  json!({
     "provider": "supermemory", "settings": { "mode": "cloud" }, "credentials": { "apiKey": "sm_journey-key" },
     "defaultMemoryScope": "isolated",
-  });
-  decode::<MemoryConfig>(PROVIDER, &api.write(Method::PUT, PROVIDER, Some(&connection)).await?)?;
+  })
+}
+
+async fn provider(api: &mut Api) -> Result<()> {
+  open_memory(api).await?;
+  decode::<MemoryConfig>(PROVIDER, &api.write(Method::PUT, PROVIDER, Some(&connection())).await?)?;
   let scope = format!("{PROVIDER}/scope");
   decode::<MemoryConfig>(
     &scope,
@@ -77,4 +90,42 @@ async fn provider(api: &mut Api) -> Result<()> {
       .await?,
   )?;
   api.write::<Value>(Method::DELETE, PROVIDER, None).await.map(drop)
+}
+
+async fn scope_refused(api: &mut Api) -> Result<()> {
+  open_memory(api).await?;
+  decode::<MemoryConfig>(PROVIDER, &api.write(Method::PUT, PROVIDER, Some(&connection())).await?)?;
+  open_memory(api).await?;
+  api.write::<Value>(Method::DELETE, PROVIDER, None).await?;
+  let scope = format!("{PROVIDER}/scope");
+  api
+    .refused_write(Method::PUT, &scope, Some(&json!({ "defaultMemoryScope": "shared" })), 404)
+    .await
+    .map(drop)
+}
+
+/// The seeded space whose memory the conflict saves, its own.
+const NOTEBOOK: &str = "019b0a00-0000-7000-8000-000000000304";
+
+async fn notebook_index(api: &mut Api, memory: &str) -> Result<MemoryDocument> {
+  let docs: Vec<MemoryDocument> = api.get(memory).await?;
+  docs
+    .into_iter()
+    .find(|doc| doc.path == "MEMORY.md")
+    .ok_or_else(|| no_such("memory document", "MEMORY.md"))
+}
+
+async fn conflict(api: &mut Api) -> Result<()> {
+  open_memory(api).await?;
+  let memory = format!("/api/v1/spaces/{NOTEBOOK}/memory");
+  let index = notebook_index(api, &memory).await?;
+  let path = format!("{memory}/{}", index.id);
+  save(api, &path, "# Notebook\n\nStand-up moves to nine.\n", index.revision).await?;
+  let here = SaveMemoryDocument {
+    content: "# Notebook\n\nStand-up moves to eleven.\n".to_owned(),
+    expected_revision: Some(index.revision),
+  };
+  api.refused_write(Method::PUT, &path, Some(&here), 409).await?;
+  let current = notebook_index(api, &memory).await?;
+  save(api, &path, &here.content, current.revision).await.map(drop)
 }

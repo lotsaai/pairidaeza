@@ -19,8 +19,6 @@ Linux)
 		echo "xdg-mime is required for desktop URL registration" >&2
 		exit 1
 	}
-	source .mise/lib/desktop-entry.sh
-	install_desktop_entry "$PWD/target/dist/desktop/pairidaeza/pairidaeza"
 	exec "$PWD/target/dist/desktop/pairidaeza/pairidaeza"
 	;;
 MINGW* | MSYS* | CYGWIN*)

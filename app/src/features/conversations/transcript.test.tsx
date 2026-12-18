@@ -3,6 +3,7 @@ import { type App, expect, test } from "nsh/test";
 import divider from "../../../testing/recordings/transcript-divider.recording.json";
 import olderPages from "../../../testing/recordings/transcript-older-pages.recording.json";
 import reaction from "../../../testing/recordings/transcript-reaction.recording.json";
+import sendSteady from "../../../testing/recordings/transcript-send-steady.recording.json";
 import { open, openChat } from "../../../testing/test-app";
 import { buildRows, dividerLabel } from "./transcript";
 
@@ -52,6 +53,17 @@ test("a divider opens the transcript, and messages sent together share it", asyn
   }
   await app.waitFor("text:second line");
   expect(app.texts().filter((text) => text.startsWith("Today "))).toHaveLength(1);
+});
+
+test("Send stays where it is while a reply runs, so a press as a run starts or ends still sends", async () => {
+  const app = await open("../../../App.tsx", { ...wide, recording: sendSteady });
+  await openChat(app, "Researcher");
+  expect(app.shows("role:button[Stop]")).toBe(false);
+  const idle = app.layout("role:button[Send]");
+  expect(idle?.x).toBeGreaterThan(0);
+  await openChat(app, "Launch team");
+  await app.waitFor("role:button[Stop]");
+  expect(app.layout("role:button[Send]")?.x).toBe(idle?.x);
 });
 
 test("a reaction shows under its message, not as a message of its own, and survives a fresh session", async () => {

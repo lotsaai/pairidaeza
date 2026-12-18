@@ -16,8 +16,9 @@ if (replaying) afterAll(() => replays.forEach((replay) => replay.finished()));
 
 export type TestOpenOptions = OpenOptions & { recording?: Recording };
 
-export const hold = (app: App) => app.host.send("hold");
-export const release = (app: App, method?: string) => app.host.send("release", method ?? null);
+export const hold = (app: App, method?: string, suffix?: string) => app.host.send("hold", method ? { method, suffix } : null);
+/** Lets a held answer through: the oldest one `method` names (any when none), or with `newest` the latest, so an older answer can arrive last. */
+export const release = (app: App, method?: string, newest = false) => app.host.send("release", { method: method ?? null, newest });
 
 async function launch(entry: string, options: TestOpenOptions | null | undefined) {
   const { recording, ...rest } = options ?? {};
@@ -59,7 +60,14 @@ export async function showInChats(app: App, selector: string) {
 
 export const showChat = (app: App, name: string) => showInChats(app, `role:button[${name}]`);
 
-export const showChatsTop = (app: App) => app.scroll("id:chat-list", -10_000);
+/** Scrolls the chat list back until a scroll changes nothing on screen: a drag of a fixed long distance takes a frame per 10 points on a platform target, however little the list has to move. */
+export async function showChatsTop(app: App) {
+  let shown: string;
+  do {
+    shown = app.texts().join("\n");
+    await app.scroll("id:chat-list", -960);
+  } while (app.texts().join("\n") !== shown);
+}
 
 export async function openChat(app: App, name: string) {
   await showChat(app, name);

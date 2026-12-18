@@ -1,11 +1,10 @@
 // A new group chat: a name and 2–10 bots. In the panel beside or over the chat on wide windows, a page on phones.
 import { Scroll, signal, Text, View } from "nsh";
-import { Checkbox } from "nsh/base";
+import { Checkbox } from "../../../components/Checkbox";
 import { Input } from "../../../components/Input";
 import { BotFace } from "../../bots";
 import { FailureNote } from "../../../components/FailureNote";
 import { Field } from "../../../components/Field";
-import { Icon } from "../../../components/Icon";
 import { IconButton } from "../../../components/IconButton";
 import { TextButton } from "../../../components/TextButton";
 import { failureText } from "../../../components/FailureNote";
@@ -79,17 +78,12 @@ export function NewGroupForm(props: { onClose: () => void }) {
               <Each of={shown()} key={(b) => b.id}>
                 {(bot) => (
                   <Checkbox
+                    label={picked().includes(bot().id) ? `Remove ${bot().name} from group` : `Add ${bot().name} group`}
+                    variant="listRow"
                     checked={picked().includes(bot().id)}
                     disabled={!picked().includes(bot().id) && picked().length >= GROUP_MEMBER_MAX}
-                    onChange={({ checked }) => toggle(bot().id, checked)}
-                    accessibilityLabel={picked().includes(bot().id) ? `Remove ${bot().name} from group` : `Add ${bot().name} group`}
-                    class="min-h-11 flex-row items-center gap-3 rounded-(--radius) px-2 py-1.5 hover:bg-accent disabled:opacity-40"
-                    indicatorClass="size-5 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
-                    indicator={
-                      <If when={picked().includes(bot().id)}>
-                        <Icon name="check" size={14} tone="primary-foreground" />
-                      </If>
-                    }
+                    onChange={(checked) => toggle(bot().id, checked)}
+                    class="flex-row items-center gap-3"
                   >
                     <BotFace bot={bot()} size={32} />
                     <Text class="flex-1 text-foreground">{bot().name}</Text>

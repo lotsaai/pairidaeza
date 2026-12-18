@@ -12,9 +12,10 @@ export {
   modelThinkingLevels,
   needsModel,
   roleCatalog,
+  savedApprovalModel,
   thinkingLabel,
 } from "./state";
-export { loadDeployment, loadModels, useModelSetup } from "./state";
+export { loadModels, useDeployment } from "./state";
 export {
   botModelKey,
   botModelOf,

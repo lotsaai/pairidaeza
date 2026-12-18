@@ -1,5 +1,5 @@
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { Icon } from "../../../components/Icon";
 import { toast } from "../../../components/Toast";
 import { RequestError } from "../../../lib/auth";
@@ -90,7 +90,8 @@ export function ComposerModelPicker(props: { bot: Bot }) {
                   <Text class="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">Thinking</Text>
                   <Each of={state().thinkingLevels} key={(option) => option}>
                     {(option) => (
-                      <Button
+                      <Pressable
+                        variant="popupOption"
                         accessibilityLabel={thinkingLabel(option())}
                         accessibilityState={{ selected: option() === level() }}
                         disabled={saving()}
@@ -98,13 +99,13 @@ export function ComposerModelPicker(props: { bot: Bot }) {
                           saveThinking(option());
                           close();
                         }}
-                        class="min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-40"
+                        class="flex-row items-center gap-2"
                       >
                         <Text class="flex-1 text-sm text-popover-foreground">{thinkingLabel(option())}</Text>
                         <If when={option() === level()}>
                           <Icon name="check" size={16} tone="popover-foreground" />
                         </If>
-                      </Button>
+                      </Pressable>
                     )}
                   </Each>
                 </View>

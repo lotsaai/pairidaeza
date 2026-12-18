@@ -55,10 +55,10 @@ kms-aead-keyring = { version = "0.34", features = ["aws-lc", "admin", "postgres"
 lazy-regex = "3.6.2"
 lindera = { version = "7", features = ["embed-ipadic", "embed-ko-dic"] }
 log = "0.4"
-nsh-base = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
-nsh-core = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
-nsh-engine = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
-nsh-testing = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+nsh-base = "0.10.1"
+nsh-core = "0.10.1"
+nsh-engine = "0.10.1"
+nsh-testing = "0.10.1"
 oauth2 = { version = "5", default-features = false }
 openidconnect = { version = "4", default-features = false }
 opentelemetry = { version = "0.33.1", features = ["metrics"] }

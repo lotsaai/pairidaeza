@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, signal, Text, View } from "nsh";
 import { IconButton } from "../../../components/IconButton";
 import { Notice } from "../../../components/Notice";
 import { SettingsGroup } from "../../../components/SettingsGroup";
@@ -31,10 +31,10 @@ function ComputersUnavailableHint(props: {
   onRecovered: (provider: string) => void;
   onRecoveryDismissed: () => void;
 }) {
-  const provider = signal(props.sandboxProvider);
+  // The server's provider, until a check here reads a newer one.
+  const provider = linkedSignal(() => props.sandboxProvider);
   const phase = signal<Phase>("idle");
   const failure = signal<string | null>(null);
-  effect(() => provider.set(props.sandboxProvider));
   effect(() => {
     if (phase() !== "recovered") return;
     const timer = setTimeout(() => {
@@ -100,10 +100,8 @@ function ComputersUnavailableHint(props: {
 }
 
 function ComputerSettingsPanel() {
-  const hintShown = signal(computersAreUnavailable(sandboxProvider()));
-  effect(() => {
-    if (computersAreUnavailable(sandboxProvider())) hintShown.set(true);
-  });
+  // Once computers were off, the hint stays until this panel goes, so a recovery can show.
+  const hintShown = computed((shown: boolean | undefined) => shown === true || computersAreUnavailable(sandboxProvider()));
   return (
     <If when={showComputerSetup() && hintShown()}>
       <ComputersUnavailableHint
@@ -175,7 +173,6 @@ function ComputerDeviceSettings() {
 }
 
 export function ComputerSettings() {
-  loadDevices();
   cleanup(releaseComputerRecovery);
   return (
     <View class="gap-8">

@@ -1,5 +1,6 @@
 import { Clipboard, computed, type JSX, locale, platform, type Signal, signal, Text, View } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
+import { RichText } from "../../../components/RichText";
 import { Popover } from "../../../components/Popover";
 import { Disclosure } from "../../../components/Disclosure";
 import { AppMenu } from "../../../components/AppMenu";
@@ -52,7 +53,7 @@ const reactOpen: Flags = signal({});
 const moreOpen: Flags = signal({});
 const copied: Flags = signal({});
 const toolOpen: Flags = signal({});
-const beside = computed(() => platform.desktop && wide());
+const beside = () => platform.desktop && wide();
 
 function setFlag(flags: Flags, id: string, on: boolean) {
   flags.update((current) => {
@@ -66,7 +67,6 @@ function setFlag(flags: Flags, id: string, on: boolean) {
 
 function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) {
   const align = computed(() => (props.mine ? "end" : "start"));
-  const button = computed(() => `${platform.desktop ? "size-7" : "size-11"} items-center justify-center rounded-md hover:bg-accent`);
   const isCopied = computed(() => !!copied()[props.message.id]);
   const local = computed(() => isLive(props.chatId, props.message.id));
   const copy = () => {
@@ -93,41 +93,47 @@ function Rail(props: { chatId: string; message: ThreadMessage; mine: boolean }) 
             placement="top"
             align={align()}
             trigger={
-              <Button accessibilityLabel="React" class={button()}>
+              <Pressable variant="messageAction" accessibilityLabel="React" class="items-center justify-center">
                 <Icon name="smile" size={15} tone="muted-foreground" />
-              </Button>
+              </Pressable>
             }
           >
             <View class="flex-row">
               <Each of={REACTIONS} key={(emoji) => emoji}>
                 {(emoji) => (
-                  <Button
+                  <Pressable
+                    variant="emoji"
                     accessibilityLabel={emoji()}
                     onPress={() => {
                       setFlag(reactOpen, props.message.id, false);
                       void reactToMessage(props.chatId, props.message.id, emoji()).catch(() => {});
                     }}
-                    class="size-11 items-center justify-center rounded-xl hover:bg-accent"
+                    class="items-center justify-center"
                   >
                     <Text class="text-xl">{emoji()}</Text>
-                  </Button>
+                  </Pressable>
                 )}
               </Each>
             </View>
           </Popover>
         </If>
         <If when={!local()}>
-          <Button accessibilityLabel="Reply" onPress={() => replyTo(props.chatId, props.message)} class={button()}>
+          <Pressable
+            variant="messageAction"
+            accessibilityLabel="Reply"
+            onPress={() => replyTo(props.chatId, props.message)}
+            class="items-center justify-center"
+          >
             <Icon name="reply" size={15} tone="muted-foreground" />
-          </Button>
+          </Pressable>
         </If>
         <AppMenu
           align={align()}
           onOpenChange={(open) => setFlag(moreOpen, props.message.id, open)}
           trigger={
-            <Button accessibilityLabel={isCopied() ? "Copied" : "More"} class={button()}>
+            <Pressable variant="messageAction" accessibilityLabel={isCopied() ? "Copied" : "More"} class="items-center justify-center">
               <Icon name={isCopied() ? "check" : "ellipsis"} size={15} tone="muted-foreground" />
-            </Button>
+            </Pressable>
           }
         >
           <If when={!local()}>
@@ -252,13 +258,14 @@ function StepsActivity(props: { id: string; block: Of<"steps"> }) {
 function Speak(props: { message: ThreadMessage }) {
   const speaking = computed(() => speakingId() === props.message.id);
   return (
-    <Button
+    <Pressable
+      variant="caption"
       accessibilityLabel={speaking() ? "Stop speaking" : "Speak this reply"}
       onPress={() => toggleSpeak(props.message)}
-      class="mt-2 self-start rounded-md py-0.5"
+      class="mt-2 self-start"
     >
       <Text class="text-xs text-muted-foreground hover:text-foreground">{speaking() ? "Stop" : "Speak"}</Text>
-    </Button>
+    </Pressable>
   );
 }
 
@@ -295,7 +302,7 @@ function TextBubble(props: { message: ThreadMessage; text: string; mine: boolean
         <View class="rounded-2xl bg-muted px-[18px] py-3">
           <If when={props.message.role === "bot"} else={<Text class="text-foreground">{props.text}</Text>}>
             <>
-              <TextView markdown={props.text} selectable class="text-foreground" />
+              <RichText markdown={props.text} selectable />
               <Speak message={props.message} />
             </>
           </If>

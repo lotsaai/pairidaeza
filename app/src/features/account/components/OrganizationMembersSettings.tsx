@@ -1,5 +1,5 @@
-import { Clipboard, type JSX, signal, Text, View } from "nsh";
-import { type OrganizationInvitation, OrganizationDecoder, type OrganizationMember, type OrganizationMembers } from "pairidaeza/native";
+import { Clipboard, type JSX, resource, signal, Text, View } from "nsh";
+import { type OrganizationInvitation, OrganizationDecoder, type OrganizationMember } from "pairidaeza/native";
 import { accountDisplay } from "../accountDisplay";
 import { AppMenu } from "../../../components/AppMenu";
 import { Badge } from "./Badge";
@@ -23,108 +23,7 @@ type Change =
   | { kind: "remove"; member: OrganizationMember }
   | { kind: "cancel"; invitation: OrganizationInvitation };
 
-const members = signal<OrganizationMembers | null>(null);
-const membersError = signal<string | null>(null);
-const email = signal("");
-const inviting = signal(false);
-const inviteError = signal<string | null>(null);
-const changing = signal(false);
-const changeError = signal<string | null>(null);
-const removing = signal<OrganizationMember | null>(null);
-const domain = signal("");
-const domainsPending = signal(false);
-const domainsError = signal<string | null>(null);
-const manualLink = signal<string | null>(null);
-let latestCopy = 0;
-let latestRead = 0;
-
 const base = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}`;
-
-async function copyLink(url: string) {
-  const attempt = ++latestCopy;
-  const result = await Clipboard.writeText(url);
-  if (attempt !== latestCopy) return;
-  manualLink.set(result === "failed" ? url : null);
-  if (result !== "failed") toast("Invite link copied");
-}
-
-function dismissManualLink() {
-  latestCopy += 1;
-  manualLink.set(null);
-}
-
-async function load(organizationId: string) {
-  const read = ++latestRead;
-  try {
-    const listed = OrganizationDecoder.members(await answer(`${base(organizationId)}/members`));
-    if (read === latestRead) members.set(listed);
-  } catch (error) {
-    if (read === latestRead && members() === null) membersError.set(errorText(error, "Could not load members"));
-  }
-}
-
-function stale(organizationId: string) {
-  void load(organizationId);
-  refreshOrganizations();
-}
-
-async function invite(organizationId: string) {
-  const address = email().trim();
-  if (!address || inviting()) return;
-  inviting.set(true);
-  inviteError.set(null);
-  try {
-    const sent = OrganizationDecoder.invitationLink(await answer(`${base(organizationId)}/invitations`, "POST", { email: address }));
-    email.set("");
-    stale(organizationId);
-    await copyLink(sent.url);
-  } catch (error) {
-    inviteError.set(errorText(error, "Could not invite"));
-  } finally {
-    inviting.set(false);
-  }
-}
-
-async function change(organizationId: string, ask: Change) {
-  if (changing()) return;
-  changing.set(true);
-  changeError.set(null);
-  try {
-    if (ask.kind === "cancel") {
-      await answer(`${base(organizationId)}/invitations/${encodeURIComponent(ask.invitation.id)}`, "DELETE");
-    } else if (ask.kind === "remove") {
-      await answer(`${base(organizationId)}/members/${encodeURIComponent(ask.member.userId)}`, "DELETE");
-    } else {
-      await answer(`${base(organizationId)}/members/${encodeURIComponent(ask.member.userId)}/role`, "PUT", { role: ask.role });
-    }
-    removing.set(null);
-    stale(organizationId);
-  } catch (error) {
-    changeError.set(
-      ask.kind === "remove" ? errorText(error, "Could not remove member") : errorText(error, "Something went wrong. Try again."),
-    );
-  } finally {
-    changing.set(false);
-  }
-}
-
-async function changeDomain(organizationId: string, ask: { add: string } | { remove: string }) {
-  if (domainsPending()) return;
-  domainsPending.set(true);
-  domainsError.set(null);
-  try {
-    await ("add" in ask
-      ? answer(`${base(organizationId)}/allowed-domains`, "POST", { domain: ask.add })
-      : answer(`${base(organizationId)}/allowed-domains/${encodeURIComponent(ask.remove)}`, "DELETE"));
-    if ("add" in ask) domain.set("");
-    stale(organizationId);
-  } catch (error) {
-    domainsError.set(errorText(error, "Could not update allowed domains"));
-  } finally {
-    domainsPending.set(false);
-  }
-}
-
 function RoleBadge(props: { role: OrganizationMember["role"] }) {
   return (
     <If when={props.role === "owner" || props.role === "admin"}>
@@ -142,13 +41,103 @@ function RowMenu(props: { label: string; children: JSX.Element }) {
 }
 
 export function OrganizationMembersSettings(props: { organizationId: string; onBack: () => void }) {
-  members.set(null);
-  membersError.set(null);
-  inviteError.set(null);
-  changeError.set(null);
-  domainsError.set(null);
-  removing.set(null);
-  void load(props.organizationId);
+  const read = resource(
+    () => props.organizationId,
+    async (id, { signal: abort }) => OrganizationDecoder.members(await answer(`${base(id)}/members`, "GET", undefined, abort)),
+  );
+  const members = () => read() ?? null;
+  function membersError(): string | null {
+    const cause = read.error();
+    return cause === undefined || members() !== null ? null : errorText(cause, "Could not load members");
+  }
+  const email = signal("");
+  const inviting = signal(false);
+  const inviteError = signal<string | null>(null);
+  const changing = signal(false);
+  const changeError = signal<string | null>(null);
+  const removing = signal<OrganizationMember | null>(null);
+  const domain = signal("");
+  const domainsPending = signal(false);
+  const domainsError = signal<string | null>(null);
+  const manualLink = signal<string | null>(null);
+  // The link a copy is writing; dismissing the fallback drops a copy still running.
+  const copying = signal<string | null>(null);
+
+  async function copyLink(url: string) {
+    copying.set(url);
+    const result = await Clipboard.writeText(url);
+    if (copying() !== url) return;
+    manualLink.set(result === "failed" ? url : null);
+    if (result !== "failed") toast("Invite link copied");
+  }
+
+  function dismissManualLink() {
+    copying.set(null);
+    manualLink.set(null);
+  }
+
+  function stale() {
+    read.refetch();
+    refreshOrganizations();
+  }
+
+  async function invite(organizationId: string) {
+    const address = email().trim();
+    if (!address || inviting()) return;
+    inviting.set(true);
+    inviteError.set(null);
+    try {
+      const sent = OrganizationDecoder.invitationLink(await answer(`${base(organizationId)}/invitations`, "POST", { email: address }));
+      email.set("");
+      stale();
+      await copyLink(sent.url);
+    } catch (error) {
+      inviteError.set(errorText(error, "Could not invite"));
+    } finally {
+      inviting.set(false);
+    }
+  }
+
+  async function change(organizationId: string, ask: Change) {
+    if (changing()) return;
+    changing.set(true);
+    changeError.set(null);
+    try {
+      if (ask.kind === "cancel") {
+        await answer(`${base(organizationId)}/invitations/${encodeURIComponent(ask.invitation.id)}`, "DELETE");
+      } else if (ask.kind === "remove") {
+        await answer(`${base(organizationId)}/members/${encodeURIComponent(ask.member.userId)}`, "DELETE");
+      } else {
+        await answer(`${base(organizationId)}/members/${encodeURIComponent(ask.member.userId)}/role`, "PUT", { role: ask.role });
+      }
+      removing.set(null);
+      stale();
+    } catch (error) {
+      changeError.set(
+        ask.kind === "remove" ? errorText(error, "Could not remove member") : errorText(error, "Something went wrong. Try again."),
+      );
+    } finally {
+      changing.set(false);
+    }
+  }
+
+  async function changeDomain(organizationId: string, ask: { add: string } | { remove: string }) {
+    if (domainsPending()) return;
+    domainsPending.set(true);
+    domainsError.set(null);
+    try {
+      await ("add" in ask
+        ? answer(`${base(organizationId)}/allowed-domains`, "POST", { domain: ask.add })
+        : answer(`${base(organizationId)}/allowed-domains/${encodeURIComponent(ask.remove)}`, "DELETE"));
+      if ("add" in ask) domain.set("");
+      stale();
+    } catch (error) {
+      domainsError.set(errorText(error, "Could not update allowed domains"));
+    } finally {
+      domainsPending.set(false);
+    }
+  }
+
   const canManage = () => members()?.canManage === true;
   const allowedDomains = () => members()?.allowedDomains ?? [];
   const addDomain = () => {

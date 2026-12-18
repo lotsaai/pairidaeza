@@ -1,5 +1,5 @@
 export { openSettingsFromAddress, openSpaceSettings, spacesLayers, spacesSettings } from "./feature";
-export { newSpaceOpen } from "./dialogs";
+export { newSpaceOpen, settingsSpaceId } from "./dialogs";
 export { inviteRoutes, openInviteAt, openInviteFromAddress } from "./pages/Invite";
-export { allSpaces, currentSpaceId, deleteSpace, refreshSpaces, setCurrentSpace, spaceById, useSpaceModelLock, useSpaces } from "./state";
+export { allSpaces, currentSpaceId, deleteSpace, setCurrentSpace, spaceById, useSpaceModelLock } from "./state";
 export type { Space } from "./state";

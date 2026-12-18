@@ -23,7 +23,7 @@ worktrunk = { version = "latest", workflow = "release.yaml" }
 "http:chrome-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-linux64.zip" }
 "http:chromedriver-for-testing" = { version = "latest", os = ["linux"], version_list_url = "{{ vars.chrome_release_index }}", version_json_path = ".channels.Stable.version", platforms.linux-x64.url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chromedriver-linux64.zip" }
 pitchfork = { version = "latest", workflow = "release.yml@refs/heads/main" }
-"github:longbridge/nsh" = "nightly"
+"github:longbridge/nsh" = "0.10.1"
 "cargo:cargo-sort" = "latest"
 hk = "latest"
 node = "24"
@@ -57,7 +57,7 @@ android-sdk = { version = "latest", os = ["linux"] }
 "cargo:docsrs-mcp" = { version = "latest", install_env = { PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig" } }
 oxfmt = "latest"
 oxlint = "latest"
-"cargo:wasm-bindgen-cli" = "latest"
+"cargo:wasm-bindgen-cli" = "0.2.129"
 openbao = "latest"
 mailpit = "latest"
 jq = "latest"

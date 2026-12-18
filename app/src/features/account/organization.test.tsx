@@ -1,8 +1,9 @@
 import { type App, expect, test } from "nsh/test";
 import activityLog from "../../../testing/recordings/organization-activity-log.recording.json";
 import members from "../../../testing/recordings/organization-members.recording.json";
+import sharedLoginConflict from "../../../testing/recordings/organization-shared-login-conflict.recording.json";
 import sharedLogins from "../../../testing/recordings/organization-shared-logins.recording.json";
-import { open } from "../../../testing/test-app";
+import { hold, open, release } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 
@@ -42,9 +43,52 @@ test("the activity log opens from the organization options and Export downloads 
   await app.waitUntil(() => app.openedUrls().some((url) => url.includes("/api/v1/audit-events/export?token=")));
 });
 
-test("shared logins say protected sign-in is unavailable on this server", async () => {
-  const app = await open("../../../App.tsx", { ...wide, recording: sharedLogins });
+test("shared login access waits for the save and reopens with the selected bot", async () => {
+  const app = await open("../../../testing/gated-app.tsx", { ...wide, recording: sharedLogins });
   await openOrganization(app);
   await app.press("id:organization-settings >> role:button[Shared logins]");
   await app.waitFor("id:organization-vault >> text:Protected sign-in is unavailable.");
+  await app.press("id:organization-vault >> text:Team glossary");
+  await app.press("role:button[Manage access]");
+  const writer = "role:checkbox[Writer]";
+  await app.press(writer);
+  await hold(app, "PUT", "/agents");
+  await app.press("role:button[Save access]");
+  expect(app.enabled(writer)).toBe(false);
+  await release(app, "PUT");
+  await app.waitFor("role:button[Save access]", { state: "gone" });
+  await app.press("id:organization-vault >> role:button[Back]");
+  await app.press("id:organization-settings >> role:button[Shared logins]");
+  await app.press("id:organization-vault >> text:Team glossary");
+  await app.press("role:button[Manage access]");
+  await app.waitUntil(() => app.accessibility(writer)?.checked === "true");
+});
+
+async function manageAccess(app: App, login: string) {
+  await openOrganization(app);
+  await app.press("id:organization-settings >> role:button[Shared logins]");
+  await app.press(`id:organization-vault >> text:${login}`);
+  await app.press("role:button[Manage access]");
+}
+
+test("access saved elsewhere refuses the older save, and Manage access opened again saves from the current access", async () => {
+  const stale = await open("../../../App.tsx", { ...wide, recording: sharedLoginConflict });
+  const other = await open("../../../App.tsx", { ...wide, recording: sharedLoginConflict });
+  await manageAccess(stale, "Status board");
+  await manageAccess(other, "Status board");
+  await other.press("role:checkbox[Writer]");
+  await other.press("role:button[Save access]");
+  await other.waitFor("role:button[Save access]", { state: "gone" });
+
+  await stale.press("role:checkbox[Researcher]");
+  await stale.press("role:button[Save access]");
+  await stale.waitFor("text:Agent access changed. Reopen Manage access and try again.");
+  await stale.press("role:button[Cancel]");
+  await stale.press("role:button[Manage access]");
+  expect(stale.accessibility("role:checkbox[Writer]")?.checked).toBe("true");
+  expect(stale.accessibility("role:checkbox[Researcher]")?.checked).toBe("false");
+  await stale.press("role:checkbox[Researcher]");
+  await stale.press("role:button[Save access]");
+  await stale.waitFor("role:button[Save access]", { state: "gone" });
+  expect(stale.shows("text:Agent access changed. Reopen Manage access and try again.")).toBe(false);
 });

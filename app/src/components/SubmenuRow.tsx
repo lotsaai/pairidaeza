@@ -1,10 +1,11 @@
-import { type JSX, Text, View } from "nsh";
+import type { JSX } from "nsh";
+import { Text, View } from "nsh";
 import { Submenu } from "nsh/base";
-import { Icon } from "../../../components/Icon";
-import type { IconName } from "../../../components/icons";
-import { menuRowClass } from "../../../components/MenuRow";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
+import { menuRowClass } from "./MenuRow";
 
-/** A row opening more items: beside the menu on desktops, in place of its items on phones. */
+/** A menu row opening more items: beside the menu on desktops, in place of its items on phones. */
 export function SubmenuRow(props: { icon: IconName; label: string; children: JSX.Element }) {
   return (
     <Submenu

@@ -1,5 +1,5 @@
 import { type JSX, signal, Text, type ViewRef, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { CommandMenu } from "../../../components/CommandMenu";
 import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
@@ -94,12 +94,13 @@ export function ChatModelPicker(props: {
   const aside = () => (props.compact && open() ? props.aside?.(() => openChange(false)) : undefined);
   const trigger = () =>
     props.compact ? (
-      <Button
+      <Pressable
+        variant="chip"
         testID={props.testID}
         disabled={props.disabled}
         accessibilityLabel={props.detail ? `Model: ${model()}, ${props.detail}` : `Model: ${model()}`}
         tooltip={props.hint && !open() ? <Tooltip label={props.hint} /> : undefined}
-        class="h-8 min-w-0 max-w-64 flex-row items-center gap-1.5 rounded-full px-2.5 hover:bg-accent disabled:opacity-40"
+        class="min-w-0 max-w-64 flex-row items-center gap-1.5"
       >
         <ModelMarkIcon mark={props.mark} size={14} />
         <Text class="min-w-0 shrink truncate text-sm text-foreground">{model()}</Text>
@@ -108,15 +109,16 @@ export function ChatModelPicker(props: {
           <TextOnlyMark />
         </If>
         <Icon name="chevron-down" size={14} tone="muted-foreground" />
-      </Button>
+      </Pressable>
     ) : (
-      <Button
+      <Pressable
+        variant="fieldRow"
         testID={props.testID}
         ref={(node: ViewRef) => props.buttonRef?.(node)}
         disabled={props.disabled}
         accessibilityLabel={`Model: ${model()}`}
         onLayout={({ bounds }) => anchorWidth.set(bounds.size.width)}
-        class="min-h-12 w-full flex-row items-center justify-between gap-3 disabled:opacity-60"
+        class="w-full flex-row items-center justify-between gap-3"
       >
         <Text class="shrink-0 text-base text-foreground">Model</Text>
         <View class="min-w-0 shrink flex-row items-center gap-2">
@@ -126,7 +128,7 @@ export function ChatModelPicker(props: {
           </If>
           <Icon name="chevron-right" size={16} tone="muted-foreground" />
         </View>
-      </Button>
+      </Pressable>
     );
   return (
     <Popover

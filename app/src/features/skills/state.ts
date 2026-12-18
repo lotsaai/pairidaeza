@@ -1,15 +1,17 @@
-import { signal } from "nsh";
-import type { Bootstrap, Skill } from "pairidaeza/native";
+import { type InitializedResource, resource, untracked } from "nsh";
+import type { Skill } from "pairidaeza/native";
+import { workspaceState } from "../../lib/auth";
 import { workspace } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
 
 export type { Skill } from "pairidaeza/native";
 
-const skills = signal<Skill[]>([]);
-
-export function loadSkills(bootstrap: Bootstrap): void {
-  if (workspace.load(bootstrap.user.id, bootstrap.documents.workspace)) skills.set(bootstrap.documents.workspace.state.skills);
-}
+// The sign-in's skills, kept as they are here while a change of the workspace document is in flight or newer.
+const skills: InitializedResource<Skill[]> = resource(
+  () => workspaceState()?.bootstrap,
+  ({ user, documents }) => (workspace.load(user.id, documents.workspace) ? documents.workspace.state.skills : untracked(skills)),
+  { initialValue: [] },
+);
 
 export const allSkills = () => skills();
 
@@ -22,7 +24,7 @@ function frontmatter(content: string, field: string) {
 
 async function saveSkills(next: Skill[]): Promise<void> {
   await workspace.patch({ skills: next });
-  skills.set(next);
+  skills.mutate(next);
 }
 
 export async function createSkill(): Promise<Skill> {

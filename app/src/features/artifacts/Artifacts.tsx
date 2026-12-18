@@ -1,7 +1,9 @@
 // Artifacts: the files bots made, as cards or a list, with a preview beside (wide) or in place of (phone) the list.
 // Skipped until there is a backend: the bot, date and made-by-bots filters, Download and version history.
 import { Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, TextView } from "nsh/base";
+import { AlertDialog } from "../../components/AlertDialog";
+import { Pressable } from "../../components/Pressable";
+import { RichText } from "../../components/RichText";
 import { Input } from "../../components/Input";
 import { BotFace } from "../bots";
 import { FailureNote } from "../../components/FailureNote";
@@ -131,11 +133,7 @@ function DeleteButton(props: { artifact: Artifact }) {
 function Card(props: { artifact: Artifact }) {
   return (
     <View class="w-64 grow">
-      <Button
-        onPress={() => selectedId.set(props.artifact.id)}
-        accessibilityLabel={props.artifact.name}
-        class="min-h-40 gap-4 rounded-2xl border border-border bg-card p-4 hover:bg-accent/40 active:bg-accent/40"
-      >
+      <Pressable variant="card" onPress={() => selectedId.set(props.artifact.id)} accessibilityLabel={props.artifact.name} class="gap-4">
         <View class="flex-row items-start justify-between">
           <View class="size-9 items-center justify-center rounded-md bg-accent">
             <Icon name={typeIcon(props.artifact.mimeType)} size={16} tone="accent-foreground" />
@@ -157,7 +155,7 @@ function Card(props: { artifact: Artifact }) {
           <Maker botId={props.artifact.botId} size={20} />
           <Text class="text-xs text-muted-foreground">{relativeTime(props.artifact.createdAt)}</Text>
         </View>
-      </Button>
+      </Pressable>
       <View class="absolute bottom-2 right-2">
         <DeleteButton artifact={props.artifact} />
       </View>
@@ -170,10 +168,11 @@ function ListRow(props: { artifact: Artifact }) {
   return (
     <View class={`${selectedId() === props.artifact.id ? "bg-accent/60" : ""} ${deleting().has(props.artifact.id) ? "opacity-60" : ""}`}>
       <View class="flex-row items-center pr-2">
-        <Button
+        <Pressable
+          variant="cardRow"
           onPress={() => selectedId.set(props.artifact.id)}
           accessibilityLabel={props.artifact.name}
-          class="min-w-0 flex-1 gap-1 px-4 py-3 hover:bg-accent/40 active:bg-accent/40"
+          class="min-w-0 flex-1 gap-1"
         >
           <View class="flex-row items-center gap-2">
             <Icon name={typeIcon(props.artifact.mimeType)} size={14} tone="accent-foreground" />
@@ -189,7 +188,7 @@ function ListRow(props: { artifact: Artifact }) {
             <Maker botId={props.artifact.botId} size={14} />
             <Text class="text-xs text-muted-foreground">{relativeTime(props.artifact.createdAt)}</Text>
           </View>
-        </Button>
+        </Pressable>
         <DeleteButton artifact={props.artifact} />
       </View>
       <DeleteNote artifact={props.artifact} class="px-4 pb-2" />
@@ -244,10 +243,10 @@ function Body(props: { artifact: Artifact }) {
   return (
     <Scroll class="flex-1" contentClass="p-5">
       <If when={mime() === "text/markdown"}>
-        <TextView markdown={props.artifact.content} selectable class="text-foreground" />
+        <RichText markdown={props.artifact.content} selectable />
       </If>
       <If when={mime() === "text/html"}>
-        <TextView html={props.artifact.content} selectable class="text-foreground" />
+        <RichText html={props.artifact.content} selectable />
       </If>
       <If when={mime() === "text/csv" || mime() === "text/plain"}>
         <View selectable>

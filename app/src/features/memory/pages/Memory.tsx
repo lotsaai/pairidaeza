@@ -1,5 +1,5 @@
-import { cleanup, effect, resource, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { batch, linkedSignal, resource, signal, Text, View } from "nsh";
+import { Pressable } from "../../../components/Pressable";
 import type { MemoryConfig, MemoryDoc, MemoryProvider, MemoryScope } from "pairidaeza/native";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { Field } from "../../../components/Field";
@@ -14,7 +14,6 @@ import { Spinner } from "../../../components/Spinner";
 import { TextButton } from "../../../components/TextButton";
 import { Tooltip } from "../../../components/Tooltip";
 import { errorText } from "../../../lib/requests";
-import { setSettingsBusy } from "../../settings";
 import { allSpaces } from "../../spaces";
 import { ProviderSettingsForm, type SettingsDraft } from "../components/ProviderSettingsForm";
 import {
@@ -96,11 +95,13 @@ function SharedNotesSpaceRow(props: { space: OpenSpace; label: string; first: bo
     return null;
   };
   return (
-    <Button
+    <Pressable
+      variant="focusRow"
+      divided={!props.first}
       testID={`space-memory-${props.space.id}`}
       accessibilityLabel={props.label}
       onPress={props.onOpen}
-      class={`min-h-14 w-full flex-row items-center gap-4 px-4 py-3 hover:bg-accent focus:bg-accent ${props.first ? "" : "border-t border-border"}`}
+      class="w-full flex-row items-center gap-4"
     >
       <View class="min-w-0 flex-1">
         <Text class="truncate font-medium text-foreground">{props.label}</Text>
@@ -118,7 +119,7 @@ function SharedNotesSpaceRow(props: { space: OpenSpace; label: string; first: bo
       <If when={docs().length > 1}>
         <Text class="shrink-0 text-sm text-muted-foreground">{`${docs().length} memories`}</Text>
       </If>
-    </Button>
+    </Pressable>
   );
 }
 
@@ -156,81 +157,114 @@ function SharedNotesSettings(props: { onOpenSpace: (space: OpenSpace) => void })
 }
 
 type DocChange = "save" | "remove" | "download";
+type RunDocChange = (kind: DocChange, work: () => Promise<void>) => Promise<void>;
 
-function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onBusyChange: (busy: boolean) => void }) {
+// One document's editor: its draft, the revision the draft started from, and its confirmations, while it stays open.
+function SharedNoteEditor(props: {
+  spaceId: string;
+  doc: MemoryDoc;
+  label: string;
+  autoFocus: boolean;
+  busy: boolean;
+  running: DocChange | null;
+  run: RunDocChange;
+  onSaved: (doc: MemoryDoc) => void;
+  onRemoved: (id: string) => void;
+  onConflict: () => void;
+}) {
+  const draft = signal(props.doc.content);
+  const revision = signal(props.doc.revision);
+  const conflicted = signal(false);
+  const confirmingDelete = signal(false);
+  const rows = () => Math.min(18, Math.max(6, draft().split("\n").length + 2));
+
+  const save = () =>
+    props.run("save", async () => {
+      try {
+        const saved = await saveDoc(props.spaceId, props.doc.id, draft(), revision());
+        batch(() => {
+          revision.set(saved.revision);
+          conflicted.set(false);
+          confirmingDelete.set(false);
+        });
+        props.onSaved(saved);
+      } catch (error) {
+        if (!isConflict(error)) throw error;
+        conflicted.set(true);
+        props.onConflict();
+      }
+    });
+  const remove = () => {
+    if (!confirmingDelete()) return confirmingDelete.set(true);
+    void props.run("remove", async () => {
+      await removeDoc(props.spaceId, props.doc.id);
+      props.onRemoved(props.doc.id);
+    });
+  };
+
+  return (
+    <View class="gap-6">
+      <If when={conflicted()}>
+        <Notice>Document changed. Reopen to edit the latest version.</Notice>
+      </If>
+      <View>
+        <Input
+          multiline
+          class="w-full bg-background leading-relaxed"
+          style={{ height: rows() * 24 + 16 }}
+          accessibilityLabel={props.label}
+          autoFocus={props.autoFocus}
+          readonly={props.busy}
+          value={draft()}
+          onChange={(e) => draft.set(e.value)}
+        />
+        <View class="mt-4 flex-row items-center gap-2">
+          <If when={props.doc.path !== MEMORY_INDEX_PATH}>
+            <TextButton
+              label={confirmingDelete() ? "Confirm delete" : "Delete"}
+              icon="trash"
+              variant="destructive-secondary"
+              disabled={props.busy}
+              loading={props.running === "remove"}
+              onPress={remove}
+            />
+          </If>
+          <View class="ms-auto">
+            <TextButton
+              label="Save"
+              variant="secondary"
+              disabled={props.busy || conflicted() || draft() === props.doc.content}
+              loading={props.running === "save"}
+              onPress={() => void save()}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void }) {
   const list = resource(({ signal: abort }) => readDocs(props.space.id, abort));
   const docs = () => list() ?? [];
   const selectedId = signal<string | null>(null);
-  const editedDocId = signal<string | null>(null);
-  const draft = signal("");
-  const loadedContent = signal("");
-  const loadedRevision = signal<number | undefined>(undefined);
-  const conflicted = signal(false);
-  const confirmingDelete = signal(false);
   const running = signal<DocChange | null>(null);
   const failed = signal<DocChange | null>(null);
   const busy = () => running() !== null;
 
-  effect(() => {
-    const only = docs().length === 1 ? docs()[0] : undefined;
-    if (selectedId() === null && only) selectedId.set(only.id);
-  });
   const activeDoc = (): MemoryDoc | null => {
     const selected = selectedId();
     if (selected !== null) return docs().find((doc) => doc.id === selected) ?? null;
     return docs().length === 1 ? (docs()[0] ?? null) : null;
   };
   const showingList = () => docs().length > 1 && !activeDoc();
-
-  effect(() => {
-    const doc = activeDoc();
-    if (!doc) return;
-    if (editedDocId() !== doc.id) {
-      editedDocId.set(doc.id);
-      loadedRevision.set(doc.revision);
-      loadedContent.set(doc.content);
-      draft.set(doc.content);
-      conflicted.set(false);
-      confirmingDelete.set(false);
-    } else if (doc.revision !== loadedRevision() && draft() === loadedContent() && !conflicted()) {
-      loadedRevision.set(doc.revision);
-      loadedContent.set(doc.content);
-      draft.set(doc.content);
-    }
-  });
-
-  effect(() => props.onBusyChange(busy()));
-  cleanup(() => props.onBusyChange(false));
-
-  async function run(kind: DocChange, doc: MemoryDoc) {
+  async function run(kind: DocChange, work: () => Promise<void>) {
     running.set(kind);
     failed.set(null);
     try {
-      if (kind === "download") {
-        await downloadDoc(props.space.id, doc.id);
-      } else if (kind === "remove") {
-        await removeDoc(props.space.id, doc.id);
-        list.mutate(docs().filter((entry) => entry.id !== doc.id));
-        if (selectedId() === doc.id) selectedId.set(null);
-        if (editedDocId() === doc.id) editedDocId.set(null);
-        confirmingDelete.set(false);
-      } else {
-        const saved = await saveDoc(props.space.id, doc.id, draft(), loadedRevision());
-        list.mutate(docs().map((entry) => (entry.id === saved.id ? saved : entry)));
-        if (editedDocId() === saved.id) {
-          loadedRevision.set(saved.revision);
-          loadedContent.set(saved.content);
-          conflicted.set(false);
-          confirmingDelete.set(false);
-        }
-      }
-    } catch (error) {
-      if (kind === "save" && isConflict(error)) {
-        conflicted.set(true);
-        list.refetch();
-      } else {
-        failed.set(kind);
-      }
+      await work();
+    } catch {
+      failed.set(kind);
     } finally {
       running.set(null);
     }
@@ -246,18 +280,10 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
     if (busy()) return;
     if (docs().length > 1 && activeDoc()) {
       selectedId.set(null);
-      editedDocId.set(null);
-      conflicted.set(false);
-      confirmingDelete.set(false);
       failed.set(null);
       return;
     }
     props.onBack();
-  }
-
-  function remove(doc: MemoryDoc) {
-    if (confirmingDelete()) void run("remove", doc);
-    else confirmingDelete.set(true);
   }
 
   const allPaths = () => docs().map((doc) => doc.path);
@@ -267,7 +293,6 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
   };
   const pageSubtitle = () =>
     docs().length > 1 && activeDoc() ? props.space.name : props.space.name === "Shared memory" ? undefined : "Shared memory";
-  const rows = () => Math.min(18, Math.max(6, draft().split("\n").length + 2));
 
   return (
     <View class="gap-6" testID="space-memory-documents">
@@ -279,16 +304,18 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
           <If when={activeDoc()}>
             {(doc) => (
               <View tooltip={<Tooltip label="Download" />}>
-                <IconButton icon="download" label="Download" disabled={busy()} onPress={() => void run("download", doc())} />
+                <IconButton
+                  icon="download"
+                  label="Download"
+                  disabled={busy()}
+                  onPress={() => void run("download", () => downloadDoc(props.space.id, doc().id))}
+                />
               </View>
             )}
           </If>
         }
       />
       <If when={error()}>{(message) => <Notice>{message()}</Notice>}</If>
-      <If when={conflicted()}>
-        <Notice>Document changed. Reopen to edit the latest version.</Notice>
-      </If>
       <If
         when={!(list.loading() && list() === undefined)}
         else={
@@ -311,43 +338,25 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
               }
             >
               {(doc) => (
-                <View>
-                  <Each of={[doc().id]} key={(id) => id}>
-                    {() => (
-                      <Input
-                        multiline
-                        class="w-full bg-background leading-relaxed"
-                        style={{ height: rows() * 24 + 16 }}
-                        accessibilityLabel={pageTitle()}
-                        autoFocus={docs().length > 1}
-                        readonly={busy()}
-                        value={draft()}
-                        onChange={(e) => draft.set(e.value)}
-                      />
-                    )}
-                  </Each>
-                  <View class="mt-4 flex-row items-center gap-2">
-                    <If when={doc().path !== MEMORY_INDEX_PATH}>
-                      <TextButton
-                        label={confirmingDelete() ? "Confirm delete" : "Delete"}
-                        icon="trash"
-                        variant="destructive-secondary"
-                        disabled={busy()}
-                        loading={running() === "remove"}
-                        onPress={() => remove(doc())}
-                      />
-                    </If>
-                    <View class="ms-auto">
-                      <TextButton
-                        label="Save"
-                        variant="secondary"
-                        disabled={busy() || conflicted() || draft() === doc().content}
-                        loading={running() === "save"}
-                        onPress={() => void run("save", doc())}
-                      />
-                    </View>
-                  </View>
-                </View>
+                <Each of={[doc().id]} key={(id) => id}>
+                  {() => (
+                    <SharedNoteEditor
+                      spaceId={props.space.id}
+                      doc={doc()}
+                      label={pageTitle()}
+                      autoFocus={docs().length > 1}
+                      busy={busy()}
+                      running={running()}
+                      run={run}
+                      onSaved={(saved) => list.mutate(docs().map((entry) => (entry.id === saved.id ? saved : entry)))}
+                      onRemoved={(id) => {
+                        list.mutate(docs().filter((entry) => entry.id !== id));
+                        if (selectedId() === id) selectedId.set(null);
+                      }}
+                      onConflict={() => list.refetch()}
+                    />
+                  )}
+                </Each>
               )}
             </If>
           }
@@ -355,11 +364,13 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
           <View class="overflow-hidden rounded-xl bg-muted/50">
             <Each of={docs()} key={(doc) => doc.id}>
               {(doc, index) => (
-                <Button
+                <Pressable
+                  variant="focusRow"
+                  divided={index() !== 0}
                   accessibilityLabel={memoryDocumentLabel(doc().path, allPaths())}
                   disabled={busy()}
                   onPress={() => selectedId.set(doc().id)}
-                  class={`min-h-14 w-full flex-row items-center gap-4 px-4 py-3 hover:bg-accent focus:bg-accent disabled:opacity-50 ${index() === 0 ? "" : "border-t border-border"}`}
+                  class="w-full flex-row items-center gap-4"
                 >
                   <View class="min-w-0 flex-1">
                     <Text class="truncate font-medium text-foreground">{memoryDocumentLabel(doc().path, allPaths())}</Text>
@@ -367,7 +378,7 @@ function SpaceSharedNotesPage(props: { space: OpenSpace; onBack: () => void; onB
                       {memoryPreviewLine(doc().content) ?? "Nothing remembered yet"}
                     </Text>
                   </View>
-                </Button>
+                </Pressable>
               )}
             </Each>
           </View>
@@ -383,12 +394,13 @@ type ProviderChange =
   | { kind: "scope"; scope: MemoryScope }
   | { kind: "disconnect" };
 
-export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: (busy: boolean) => void }) {
+export function MemoryProviderSettings(props: { spaceId?: string }) {
   const inSpace = props.spaceId !== undefined;
   const config = resource<MemoryConfig | null>(({ signal: abort }) => readConfig(props.spaceId, abort));
   const providers = resource<MemoryProvider[]>(({ signal: abort }) => readProviders(abort));
-  const selectedProvider = signal<string | undefined>(undefined);
-  const defaultScope = signal<MemoryScope>("isolated");
+  // The saved provider and scope, until the person picks others here.
+  const selectedProvider = linkedSignal(() => config()?.provider);
+  const defaultScope = linkedSignal<MemoryScope>(() => config()?.defaultMemoryScope ?? "isolated");
   const adding = signal(inSpace);
   const editing = signal(false);
   const confirmingDisconnect = signal(false);
@@ -396,18 +408,11 @@ export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: 
   const failure = signal<{ change: ProviderChange; error: Error } | null>(null);
   const busy = () => running() !== null;
 
-  effect(() => {
-    const current = config();
-    if (!current) return;
-    selectedProvider.set(current.provider);
-    defaultScope.set(current.defaultMemoryScope);
-  });
-  effect(() => props.onBusyChange(busy()));
-  cleanup(() => props.onBusyChange(false));
-
   async function change(input: ProviderChange) {
+    const scopeBefore = defaultScope();
     running.set(input);
     failure.set(null);
+    if (input.kind === "scope") defaultScope.set(input.scope);
     try {
       if (input.kind === "disconnect") {
         await disconnect(props.spaceId);
@@ -425,6 +430,7 @@ export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: 
       if (input.kind === "disconnect") adding.set(false);
       if (input.kind === "disconnect" || input.kind === "update") editing.set(false);
     } catch (error) {
+      if (input.kind === "scope" && defaultScope() === input.scope) defaultScope.set(scopeBefore);
       failure.set({ change: input, error: error instanceof Error ? error : new Error(String(error)) });
       confirmingDisconnect.set(false);
     } finally {
@@ -625,21 +631,17 @@ export function MemoryProviderSettings(props: { spaceId?: string; onBusyChange: 
 
 export function MemorySettings() {
   const openSpace = signal<OpenSpace | null>(null);
-  const providerBusy = signal(false);
-  const notesBusy = signal(false);
-  effect(() => setSettingsBusy(providerBusy() || notesBusy()));
-  cleanup(() => setSettingsBusy(false));
   return (
     <View class="w-full max-w-2xl gap-8" testID="memory-settings">
       <If when={openSpace()} else={<SharedNotesSettings onOpenSpace={(space) => openSpace.set(space)} />}>
         {(space) => (
           <Each of={[space().id]} key={(id) => id}>
-            {() => <SpaceSharedNotesPage space={space()} onBack={() => openSpace.set(null)} onBusyChange={(busy) => notesBusy.set(busy)} />}
+            {() => <SpaceSharedNotesPage space={space()} onBack={() => openSpace.set(null)} />}
           </Each>
         )}
       </If>
       <View style={openSpace() ? { display: "none" } : undefined}>
-        <MemoryProviderSettings onBusyChange={(busy) => providerBusy.set(busy)} />
+        <MemoryProviderSettings />
       </View>
     </View>
   );

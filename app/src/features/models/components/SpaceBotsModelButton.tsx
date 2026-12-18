@@ -1,57 +1,46 @@
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { cleanup, signal, Text, View } from "nsh";
+import { Pressable } from "../../../components/Pressable";
 import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import { TextButton } from "../../../components/TextButton";
 import { dismissToast, toast } from "../../../components/Toast";
 import { errorText } from "../../../lib/requests";
-import { refreshBots } from "../../bots";
 import { botsWithOwnModel, useMainModelForBots } from "../state";
 
 const TOAST_ID = "space-bots-model";
 
-/**
- * Bots that ignore the main model. They stay out of sight behind a small icon by the heading, and come up as a toast when
- * the main model changes and they would not follow.
- */
-export function SpaceBotsModelButton(props: { mainModelKey: string }) {
+async function switchToMainModel(): Promise<void> {
+  try {
+    const failed = await useMainModelForBots();
+    if (failed.length > 0) toast(`Could not switch ${failed.join(", ")}. Try again.`);
+  } catch (error) {
+    toast(errorText(error, "Could not switch the bots"));
+  }
+}
+
+/** After the main model changed, names the bots that stay on their own model, with a way to switch them. */
+export function noticeBotsWithOwnModel(): void {
+  const stay = botsWithOwnModel();
+  if (stay.length === 0) return;
+  const names = stay.map((bot) => bot.name).join(", ");
+  toast(stay.length === 1 ? `${names} keeps its own model` : `${names} keep their own model`, {
+    id: TOAST_ID,
+    action: { label: "Use main model", onAction: () => void switchToMainModel() },
+  });
+}
+
+/** Bots that ignore the main model, out of sight behind a small icon by the heading. */
+export function SpaceBotsModelButton() {
   const open = signal(false);
   const pinned = () => botsWithOwnModel();
   const pending = signal(false);
   const switchAll = async () => {
     if (pending()) return;
     pending.set(true);
-    try {
-      const failed = await useMainModelForBots();
-      open.set(false);
-      if (failed.length > 0) toast(`Could not switch ${failed.join(", ")}. Try again.`);
-      await refreshBots();
-    } catch (error) {
-      toast(errorText(error, "Could not switch the bots"));
-    } finally {
-      pending.set(false);
-    }
+    await switchToMainModel();
+    open.set(false);
+    pending.set(false);
   };
-  let shownKey: string | null = null;
-  effect(() => {
-    const key = props.mainModelKey;
-    untracked(() => {
-      const changed = shownKey !== null && shownKey !== key;
-      shownKey = key;
-      void Promise.resolve(refreshBots()).then(
-        () => {
-          const stay = pinned();
-          if (!changed || stay.length === 0) return;
-          const names = stay.map((bot) => bot.name).join(", ");
-          toast(stay.length === 1 ? `${names} keeps its own model` : `${names} keep their own model`, {
-            id: TOAST_ID,
-            action: { label: "Use main model", onAction: () => void switchAll() },
-          });
-        },
-        (error) => toast(errorText(error, "Could not load the bots")),
-      );
-    });
-  });
   // The notice acts on this Space's bots, so it goes when this view does.
   cleanup(() => dismissToast(TOAST_ID));
   return (
@@ -63,14 +52,15 @@ export function SpaceBotsModelButton(props: { mainModelKey: string }) {
         align="end"
         popupClass="w-64 gap-2 p-2"
         trigger={
-          <Button
+          <Pressable
+            variant="smallTrigger"
             testID="space-bots-model"
             accessibilityLabel="Bots with their own model"
-            class="min-h-7 flex-row items-center gap-1 rounded-md px-2 hover:bg-accent"
+            class="flex-row items-center gap-1"
           >
             <Icon name="bot" size={14} tone="muted-foreground" />
             <Text class="text-[13px] text-muted-foreground">{String(pinned().length)}</Text>
-          </Button>
+          </Pressable>
         }
       >
         <View class="gap-2">

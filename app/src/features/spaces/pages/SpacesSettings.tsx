@@ -1,5 +1,6 @@
 import { Clipboard, cleanup, effect, keymap, resource, Scroll, signal, Text, View } from "nsh";
-import { Button, Checkbox } from "nsh/base";
+import { Checkbox } from "../../../components/Checkbox";
+import { Pressable } from "../../../components/Pressable";
 import type { SpaceMember, SpaceMembers, SpacePolicyView } from "pairidaeza/native";
 import { AppMenu } from "../../../components/AppMenu";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -22,9 +23,9 @@ import { ApprovalsSettings } from "../../approvals";
 import { allBots } from "../../bots";
 import { disconnectMemoryProvider, MemoryProviderSettings, readMemoryProvider } from "../../memory";
 import { ChatModelPicker, chatModelChoices, modelOptionKey, parseModelOptionKey, SpaceModelsSettings } from "../../models";
-import { setSettingsBusy } from "../../settings";
 import { VaultSettings } from "../../vault";
 import { VoiceSettings } from "../../voice";
+import { saving as changeSaving } from "../../../lib/auth";
 import { newSpaceOpen, settingsSpaceId } from "../dialogs";
 import {
   addMember,
@@ -58,14 +59,16 @@ function SpacesList() {
       >
         <Each of={allSpaces()} key={(space) => space.id}>
           {(space, index) => (
-            <Button
+            <Pressable
+              variant="listRow"
+              divided={index() !== 0}
               accessibilityLabel={`Manage ${space().name}`}
               onPress={() => settingsSpaceId.set(space().id)}
-              class={`min-h-15 w-full flex-row items-center justify-between gap-4 px-4 py-3 hover:bg-accent active:bg-accent ${index() === 0 ? "" : "border-t border-border"}`}
+              class="w-full flex-row items-center justify-between gap-4"
             >
               <Text class="min-w-0 shrink text-foreground">{space().name}</Text>
               <Icon name="chevron-right" size={16} tone="muted-foreground" />
-            </Button>
+            </Pressable>
           )}
         </Each>
       </SettingsGroup>
@@ -99,13 +102,14 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
   const failure = signal<string | null>(null);
   const manualLink = signal<string | null>(null);
   const inviteUrl = signal<string | null>(null);
-  let latestCopy = 0;
+  // The link a copy is writing; dismissing the fallback drops a copy still running.
+  const copying = signal<string | null>(null);
 
   async function copyLink(url: string) {
-    const attempt = ++latestCopy;
+    copying.set(url);
     inviteUrl.set(url);
     const result = await Clipboard.writeText(url);
-    if (attempt !== latestCopy) return;
+    if (copying() !== url) return;
     manualLink.set(result === "failed" ? url : null);
     if (result !== "failed") toast("Invite link copied");
   }
@@ -363,7 +367,7 @@ function SpaceMembersSettings(props: { space: Space; onLeft: () => void }) {
         {(link) => (
           <CopyTextFallback
             onDismiss={() => {
-              latestCopy += 1;
+              copying.set(null);
               manualLink.set(null);
             }}
             text={link()}
@@ -484,24 +488,14 @@ const OVERRIDES: { id: SpaceSetting; label: string; resetConfirmation?: string }
   { id: "credentials", label: "Vault", resetConfirmation: "Delete this Space's credentials?" },
 ];
 
-function SpaceSettingOverrides(props: {
-  spaceId: string;
-  hideUntilCustomized: boolean;
-  ownsSpace: boolean;
-  onBusyChange: (busy: boolean) => void;
-}) {
+function SpaceSettingOverrides(props: { spaceId: string; hideUntilCustomized: boolean; ownsSpace: boolean }) {
   const overrides = resource(({ signal: abort }) => readOverrides(props.spaceId, abort));
   const memory = props.ownsSpace ? resource(({ signal: abort }) => readMemoryProvider(props.spaceId, abort)) : null;
   const pending = signal(false);
   const confirmingReset = signal<SpaceSetting | null>(null);
-  const voiceBusy = signal(false);
-  const vaultBusy = signal(false);
-  const memoryBusy = signal(false);
   const memoryCustomizing = signal(false);
   const memoryConfirming = signal(false);
   const memoryResetting = signal(false);
-  effect(() => props.onBusyChange(voiceBusy() || memoryBusy() || memoryResetting()));
-  cleanup(() => props.onBusyChange(false));
 
   async function change(setting: SpaceSetting, enabled: boolean) {
     pending.set(true);
@@ -532,13 +526,13 @@ function SpaceSettingOverrides(props: {
 
   const panel = (id: SpaceSetting) =>
     id === "models" ? (
-      <SpaceModelsSettings spaceId={props.spaceId} />
+      <SpaceModelsSettings />
     ) : id === "voice" ? (
-      <VoiceSettings spaceId={props.spaceId} onBusyChange={(busy) => voiceBusy.set(busy)} />
+      <VoiceSettings spaceId={props.spaceId} />
     ) : id === "confirmations" ? (
       <ApprovalsSettings spaceId={props.spaceId} />
     ) : (
-      <VaultSettings spaceId={props.spaceId} onBusyChange={(busy) => vaultBusy.set(busy)} />
+      <VaultSettings spaceId={props.spaceId} />
     );
   const memoryCustomized = () => Boolean(memory?.());
   const hidden = () =>
@@ -575,7 +569,7 @@ function SpaceSettingOverrides(props: {
                               : `Customize ${setting().label}`
                           }
                           label={(overrides() ?? []).includes(setting().id) ? "Use account settings" : "Customize"}
-                          disabled={pending() || (setting().id === "credentials" && vaultBusy())}
+                          disabled={pending() || changeSaving()}
                           onPress={() => {
                             const custom = (overrides() ?? []).includes(setting().id);
                             if (custom && setting().resetConfirmation) confirmingReset.set(setting().id);
@@ -605,14 +599,14 @@ function SpaceSettingOverrides(props: {
                             : "Customize Memory provider"
                         }
                         label={memoryCustomized() || memoryCustomizing() ? "Use account settings" : "Customize"}
-                        disabled={memoryResetting() || memoryBusy()}
+                        disabled={memoryResetting() || changeSaving()}
                         onPress={() => (memoryCustomized() ? memoryConfirming.set(true) : memoryCustomizing.update((on) => !on))}
                       />
                     }
                   >
                     <If when={memoryCustomized() || memoryCustomizing()}>
                       <View class="pt-3">
-                        <MemoryProviderSettings spaceId={props.spaceId} onBusyChange={(busy) => memoryBusy.set(busy)} />
+                        <MemoryProviderSettings spaceId={props.spaceId} />
                       </View>
                     </If>
                   </SettingsRow>
@@ -667,8 +661,8 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
   const tooMany = () => ticked().length > BOTS_EXPORT_MAX;
   const exporting = signal(false);
   const failure = signal<string | null>(null);
-  let open = true;
-  cleanup(() => (open = false));
+  const open = signal(true);
+  cleanup(() => open.set(false));
 
   function tick(ids: readonly string[], checked: boolean) {
     const next = new Set(unticked());
@@ -687,7 +681,7 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
         props.spaceId,
         ticked().map((bot) => bot.id),
       );
-      if (open) props.onClose();
+      if (open()) props.onClose();
     } catch (error) {
       failure.set(errorText(error, "Something went wrong. Try again."));
     } finally {
@@ -699,18 +693,14 @@ function ExportBotsDialog(props: { spaceId: string; onClose: () => void }) {
     const count = () => ids.filter((id) => !unticked().has(id)).length;
     return (
       <Checkbox
+        label={label}
         checked={count() === ids.length}
+        indeterminate={count() > 0 && count() < ids.length}
         disabled={exporting()}
-        onChange={({ checked }) => tick(ids, checked)}
-        accessibilityLabel={label}
+        onChange={(checked) => tick(ids, checked)}
         testID={`export-${key}`}
-        class="min-h-9 flex-row items-center gap-3 rounded-(--radius) px-1 disabled:opacity-40"
-        indicatorClass="size-5 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
-        indicator={
-          <If when={count() > 0}>
-            <Icon name={count() === ids.length ? "check" : "minus"} size={14} tone="primary-foreground" />
-          </If>
-        }
+        variant="row"
+        class="flex-row items-center gap-3"
       >
         <Text class="min-w-0 flex-1 text-foreground">{label}</Text>
       </Checkbox>
@@ -760,15 +750,12 @@ function SpacePage(props: { space: Space }) {
   const renaming = signal(false);
   const renameError = signal<string | null>(null);
   const exportingBots = signal(false);
-  const overridesBusy = signal(false);
   const confirmingDelete = signal(false);
   const deleting = signal(false);
   const deleteError = signal<string | null>(null);
   const hasBotsToExport = () => allBots().some((bot) => bot.spaceId === props.space.id);
   const botCount = () => allBots().filter((bot) => bot.spaceId === props.space.id).length;
-  const busy = () => renaming() || overridesBusy() || exportingBots();
-  effect(() => setSettingsBusy(busy()));
-  cleanup(() => setSettingsBusy(false));
+  const busy = () => renaming() || changeSaving() || exportingBots();
   effect(() => {
     if (draft() !== null) cleanup(keymap.bind("escape", () => draft.set(null), { when: "always" }));
   });
@@ -827,12 +814,7 @@ function SpacePage(props: { space: Space }) {
       </If>
       <SpaceMembersSettings space={props.space} onLeft={() => settingsSpaceId.set(null)} />
       <SpacePolicySettings spaceId={props.space.id} memberCount={props.space.members.length} />
-      <SpaceSettingOverrides
-        spaceId={props.space.id}
-        hideUntilCustomized={allSpaces().length <= 1}
-        ownsSpace={canRename()}
-        onBusyChange={(on) => overridesBusy.set(on)}
-      />
+      <SpaceSettingOverrides spaceId={props.space.id} hideUntilCustomized={allSpaces().length <= 1} ownsSpace={canRename()} />
       <If when={hasBotsToExport()}>
         <SettingsGroup>
           <SettingsRow

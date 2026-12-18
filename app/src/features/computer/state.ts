@@ -1,61 +1,31 @@
-import { batch, signal } from "nsh";
-import { type ComputerSetup, ComputerDecoder, type UserDeviceList } from "pairidaeza/native";
+import { resource, signal } from "nsh";
+import { type ComputerSetup, ComputerDecoder } from "pairidaeza/native";
+import { sessionUser } from "../../lib/auth";
 import { answer } from "../../lib/requests";
 
-const setup = signal<ComputerSetup | null>(null);
-const deviceList = signal<UserDeviceList | null>(null);
-const devicesFailed = signal(false);
-const devicesReading = signal(false);
+export const readSetup = async (abort?: AbortSignal): Promise<ComputerSetup> =>
+  ComputerDecoder.setup(await answer("/api/v1/me/computers", "GET", undefined, abort));
 
-export const readSetup = async (): Promise<ComputerSetup> => ComputerDecoder.setup(await answer("/api/v1/me/computers"));
+const setupRead = resource(sessionUser, (_, { signal: abort }) => readSetup(abort));
+const devicesRead = resource(sessionUser, async (_, { signal: abort }) =>
+  ComputerDecoder.devices(await answer("/api/v1/me/devices", "GET", undefined, abort)),
+);
 
-let setupReads = 0;
-let deviceReads = 0;
+export const loadDevices = () => devicesRead.refetch();
 
-export function loadDevices(): void {
-  const read = ++deviceReads;
-  devicesReading.set(true);
-  void answer("/api/v1/me/devices").then(
-    (text) => {
-      if (read !== deviceReads) return;
-      batch(() => {
-        deviceList.set(ComputerDecoder.devices(text));
-        devicesFailed.set(false);
-        devicesReading.set(false);
-      });
-    },
-    () => {
-      if (read !== deviceReads) return;
-      batch(() => {
-        devicesFailed.set(true);
-        devicesReading.set(false);
-      });
-    },
-  );
+export function setSandboxProvider(sandboxProvider: string): void {
+  const current = setupRead();
+  if (current) setupRead.mutate({ ...current, sandboxProvider });
 }
 
-export function loadComputer(): void {
-  const read = ++setupReads;
-  void readSetup().then(
-    (next) => {
-      if (read === setupReads) setup.set(next);
-    },
-    () => undefined,
-  );
-  loadDevices();
-}
-
-export const setSandboxProvider = (sandboxProvider: string) =>
-  setup.update((current) => (current ? { ...current, sandboxProvider } : current));
-
-export const sandboxProvider = () => setup()?.sandboxProvider ?? null;
-export const computerSettingsEnabled = () => setup()?.computerSettingsEnabled ?? false;
-export const devices = () => deviceList()?.devices ?? [];
-export const phones = () => deviceList()?.phones ?? [];
-export const devicesLoaded = () => deviceList() !== null;
-export const devicesReadFailed = () => devicesFailed();
-export const devicesLoadFailed = () => deviceList() === null && devicesFailed();
-export const devicesFetching = () => devicesReading();
+export const sandboxProvider = () => setupRead()?.sandboxProvider ?? null;
+export const computerSettingsEnabled = () => setupRead()?.computerSettingsEnabled ?? false;
+export const devices = () => devicesRead()?.devices ?? [];
+export const phones = () => devicesRead()?.phones ?? [];
+export const devicesLoaded = () => devicesRead() !== undefined;
+export const devicesReadFailed = () => devicesRead.error() !== undefined;
+export const devicesLoadFailed = () => !devicesLoaded() && devicesReadFailed();
+export const devicesFetching = () => devicesRead.loading();
 
 export async function removeDevice(id: string): Promise<void> {
   try {

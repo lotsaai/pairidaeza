@@ -1,7 +1,7 @@
 // Skills: the SKILL.md files bots can use. Your skills list, then an editor for the one opened.
 // Skipped until there is a backend: Templates, From GitHub, and the plugin skill pack Browse list.
 import { Scroll, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../components/Pressable";
 import { Modal } from "../../components/Modal";
 import { Input } from "../../components/Input";
 import { FailureNote } from "../../components/FailureNote";
@@ -140,7 +140,7 @@ function SkillList() {
       </If>
       <Each of={allSkills()} key={(k) => k.id}>
         {(skill) => (
-          <Button onPress={() => edit(skill())} class="gap-0.5 rounded-(--radius) px-2.5 py-2 hover:bg-accent active:bg-accent">
+          <Pressable variant="item" onPress={() => edit(skill())} class="gap-0.5">
             <View class="flex-row items-center justify-between gap-3">
               <Text class="min-w-0 flex-1 truncate text-popover-foreground">{skill().name}</Text>
               <If when={skill().source === "plugin"}>
@@ -148,20 +148,21 @@ function SkillList() {
               </If>
             </View>
             <Text class="truncate text-sm text-muted-foreground">{skill().description}</Text>
-          </Button>
+          </Pressable>
         )}
       </Each>
-      <Button
+      <Pressable
+        variant="tallItem"
         onPress={() => void create()}
         disabled={creating()}
         busy={creating()}
-        class="min-h-11 flex-row items-center justify-between rounded-(--radius) px-2.5 py-2 hover:bg-accent active:bg-accent disabled:opacity-40"
+        class="flex-row items-center justify-between"
       >
         <Text class="text-popover-foreground">New skill</Text>
         <If when={creating()} else={<Icon name="plus" size={16} tone="muted-foreground" />}>
           <Spinner />
         </If>
-      </Button>
+      </Pressable>
       <FailureNote message={error()} onDismiss={() => error.set(null)} onRetry={() => void create()} class="px-1" />
     </View>
   );

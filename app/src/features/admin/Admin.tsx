@@ -1,31 +1,25 @@
-import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Text, View } from "nsh";
+import { Pressable } from "../../components/Pressable";
 import { Icon } from "../../components/Icon";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/SettingsPageHeader";
 import { TextButton } from "../../components/TextButton";
 import { RequestError } from "../../lib/auth";
 import { errorText } from "../../lib/requests";
-import { DeploymentModelSettings, loadDeployment } from "../models";
+import { DeploymentModelSettings, useDeployment } from "../models";
 import { go } from "../shell";
 
 function useAdminCheck() {
-  const checking = signal(true);
-  const failed = signal<string | null>(null);
-  const check = () => {
-    checking.set(true);
-    failed.set(null);
-    void loadDeployment().then(
-      () => checking.set(false),
-      (cause) => {
-        checking.set(false);
-        if (cause instanceof RequestError && cause.status === 403) go([{ name: "home" }]);
-        else failed.set(errorText(cause, "Could not check admin access"));
-      },
-    );
+  const read = useDeployment((cause) => {
+    if (cause.status === 403) go([{ name: "home" }]);
+  });
+  const failed = () => {
+    const cause = read.error();
+    return cause === undefined || (cause instanceof RequestError && cause.status === 403)
+      ? null
+      : errorText(cause, "Could not check admin access");
   };
-  check();
-  return { checking, failed, check };
+  return { checking: () => read.loading(), failed, check: () => read.refetch() };
 }
 
 function AccessFailure(props: { message: string; retrying: boolean; onRetry: () => void }) {
@@ -49,14 +43,15 @@ export function AdminPage() {
           when={access.failed()}
           else={
             <View class="gap-1">
-              <Button
-                class="min-h-11 flex-row items-center justify-between rounded-lg px-3 hover:bg-accent"
+              <Pressable
+                variant="navLink"
+                class="flex-row items-center justify-between"
                 accessibilityLabel="Server defaults"
                 onPress={() => go([{ name: "home" }, { name: "admin" }, { name: "adminDefaults" }])}
               >
                 <Text class="text-base text-foreground">Server defaults</Text>
                 <Icon name="chevron-right" size={16} tone="muted-foreground" />
-              </Button>
+              </Pressable>
             </View>
           }
         >

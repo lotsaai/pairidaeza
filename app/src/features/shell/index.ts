@@ -18,4 +18,5 @@ export {
   wide,
 } from "./nav";
 export type { Route, RouteDefs } from "./nav";
+export { defineRoutes } from "./nav";
 export { Root } from "./Root";

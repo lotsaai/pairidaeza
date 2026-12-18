@@ -1,5 +1,6 @@
 import { Picker, platform, safeAreaInsets, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
+import { SendButton } from "../../../components/SendButton";
 import { Input } from "../../../components/Input";
 import { AppMenu } from "../../../components/AppMenu";
 import { Icon } from "../../../components/Icon";
@@ -80,9 +81,9 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
             class="mb-3 flex-row items-center gap-2 rounded-[14px] border border-destructive/40 bg-destructive/10 px-4 py-2"
           >
             <If when={error() === MODEL_REQUIRED} else={<Text class="min-w-0 flex-1 text-sm text-destructive">{error()}</Text>}>
-              <Button testID="composer-error-open-models" onPress={() => openSettings("models")} class="min-w-0 flex-1">
+              <Pressable variant="plain" testID="composer-error-open-models" onPress={() => openSettings("models")} class="min-w-0 flex-1">
                 <Text class="text-sm text-destructive underline">{error()}</Text>
-              </Button>
+              </Pressable>
             </If>
             <IconButton small icon="x" label="Dismiss error" onPress={() => dismissSendError(props.chatId)} />
           </View>
@@ -116,26 +117,29 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
           <If
             when={!platform.desktop}
             else={
-              <Button
+              <Pressable
+                variant="tool"
                 accessibilityLabel="Attach file"
                 disabled={picking()}
                 onPress={() => attach("files")}
-                class="size-8 items-center justify-center rounded-full border border-border bg-muted hover:bg-accent active:bg-accent"
+                class="items-center justify-center"
               >
                 <Icon name="plus" size={16} tone="muted-foreground" />
-              </Button>
+              </Pressable>
             }
           >
             <AppMenu
               onOpenChange={(open) => attachMenuOpen.set(open)}
               trigger={
-                <Button
+                <Pressable
+                  variant="touchTool"
                   accessibilityLabel="Attach file"
                   disabled={picking()}
-                  class={`size-11 items-center justify-center rounded-full border border-border ${attachMenuOpen() || picking() ? "bg-accent" : "bg-muted"} hover:bg-accent active:bg-accent`}
+                  selected={attachMenuOpen()}
+                  class="items-center justify-center"
                 >
                   <Icon name="plus" size={16} tone="muted-foreground" />
-                </Button>
+                </Pressable>
               }
             >
               <View style={{ paddingBottom: insets().bottom }}>
@@ -154,35 +158,22 @@ export function Composer(props: { chatId: string; bubble?: BubbleColors }) {
             variant="bare"
             class="flex-1"
           />
+          {/* Stop comes first, so Send and the model picker stay where they are as a run starts and ends. */}
           <View class="flex-row items-center gap-2">
-            <If when={pickerBot()}>{(bot) => <ComposerModelPicker bot={bot()} />}</If>
-            <Button
-              accessibilityLabel="Send"
-              disabled={!canSend()}
-              onPress={() => sendDraft(props.chatId)}
-              class={`size-8 items-center justify-center rounded-full ${canSend() ? (props.bubble ? "" : "bg-primary active:bg-primary/80") : "bg-primary-disabled"}`}
-              style={canSend() && props.bubble ? { backgroundColor: props.bubble.background } : undefined}
-            >
-              <View class={canSend() ? "" : "opacity-30"}>
-                <Icon
-                  name="arrow-up"
-                  size={16}
-                  tone="primary-foreground"
-                  color={canSend() && props.bubble ? props.bubble.foreground : undefined}
-                />
-              </View>
-            </Button>
             <If when={working()}>
-              <Button
+              <Pressable
+                variant="raisedTool"
                 accessibilityLabel="Stop"
                 disabled={stopping()}
                 onPress={() => void stop()}
-                class="size-8 items-center justify-center rounded-full border border-border bg-muted shadow-sm hover:bg-accent active:bg-accent"
+                class="items-center justify-center"
               >
                 {/* Lucide's filled Square at 11px: an 8.25px square, corners rounded 2/24 of the icon. */}
                 <View class="bg-foreground/80" style={{ width: 8.25, height: 8.25, borderRadius: 0.9 }} />
-              </Button>
+              </Pressable>
             </If>
+            <If when={pickerBot()}>{(bot) => <ComposerModelPicker bot={bot()} />}</If>
+            <SendButton disabled={!canSend()} onPress={() => sendDraft(props.chatId)} color={props.bubble} />
           </View>
         </View>
       </View>

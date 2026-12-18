@@ -1,5 +1,5 @@
 // The chat card's `ask` mode and the dialog form belong to chat, not to Settings → Vault.
-import { batch, effect, type JSX, signal, Text, View } from "nsh";
+import { batch, type JSX, linkedSignal, signal, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 import { LoginFieldsInput } from "./LoginFieldsInput";
 import { SelectField } from "../../../components/SelectField";
@@ -122,16 +122,8 @@ export function VaultItemEditorPage(props: {
   const note = signal(initial?.note ?? "");
   const noteShown = signal(Boolean(initial?.note));
   const policy = signal<VaultPolicy>(initial?.policy ?? "allow");
-  const access = signal<AgentAccess | undefined>(initial?.access);
   // Bots offered only once known take the saved choice then; withdrawn, nothing is sent.
-  let offered = initial?.access;
-  effect(() => {
-    const next = props.initial?.access;
-    if (next !== offered) {
-      offered = next;
-      access.set(next);
-    }
-  });
+  const access = linkedSignal<AgentAccess | undefined>(() => props.initial?.access);
   const origin = signal(initial?.origin ?? "");
   const savedAlsoOn = initial?.alsoOn?.join(", ") ?? "";
   const alsoOn = signal(savedAlsoOn);

@@ -1,5 +1,5 @@
 import { computed, effect, type ListRef, List, platform, reduceMotion, signal, Text, untracked, type ViewRef, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { userBubbleColors } from "../../bots";
 import { ChatAvatar } from "../components/ChatAvatar";
 
@@ -18,7 +18,7 @@ import {
   retryRun,
 } from "../../../lib/transcripts";
 import { nav, wide } from "../../shell";
-import { messageTargetOf, messageTargetShown, openBotDetails, openBotModel } from "../navigation";
+import { messageTargetOf, openBotDetails, openBotModel } from "../navigation";
 import { botById } from "../../bots";
 import { botsOfChat, chatById } from "../state";
 import { currentPreferences } from "../../preferences";
@@ -41,18 +41,19 @@ function ChatHeader(props: { chatId: string }) {
           <IconButton icon="chevron-left" label="Back" floating onPress={() => nav.pop()} />
         </If>
       </View>
-      <Button
+      <Pressable
+        variant="headerChip"
         ref={(node: ViewRef) => (detailsButton = node)}
         accessibilityLabel={`${chat()?.title ?? ""} details`}
         onPress={() => {
           const current = chat();
           if (current) openBotDetails(current.botIds[0]);
         }}
-        class="flex-row items-center gap-2 rounded-full bg-card py-1 ps-1 pe-3.5 hover:bg-accent active:bg-accent"
+        class="flex-row items-center gap-2"
       >
         <ChatAvatar bots={botsOfChat(props.chatId)} size={26} />
         <Text class="font-medium text-foreground">{chat()?.title}</Text>
-      </Button>
+      </Pressable>
       <View class="flex-1" />
     </View>
   );
@@ -105,14 +106,14 @@ export function ChatView(props: { chatId: string }) {
   const failedRun = computed(() => failedRunOf(props.chatId));
   const showTools = () => currentPreferences().showToolActivity;
   const rows = computed(() => buildRows(messagesOf(props.chatId), showTools()));
+  // Scrolls once to the message the chat was opened at, when its row is there.
+  let scrolledTo: string | null = null;
   effect(() => {
     const target = messageTargetOf(props.chatId);
     const index = target ? rows().findIndex((row) => row.id === target) : -1;
-    if (index < 0) return;
-    untracked(() => {
-      list?.scrollToIndex({ index, animated: !reduceMotion(), viewPosition: 0.5 });
-      messageTargetShown();
-    });
+    if (index < 0 || target === scrolledTo) return;
+    scrolledTo = target;
+    list?.scrollToIndex({ index, animated: !reduceMotion(), viewPosition: 0.5 });
   });
   return (
     <View class="flex-1 bg-background" style={{ paddingBottom: platform.os === "ios" ? "env(keyboard-inset-height)" : 0 }}>

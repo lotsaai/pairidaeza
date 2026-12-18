@@ -22,8 +22,13 @@ pub(super) const SCENARIOS: &[Scenario] = &[
   },
   Scenario {
     name: "organization-shared-logins",
-    seeded: false,
+    seeded: true,
     run: |api| Box::pin(shared_logins(api)),
+  },
+  Scenario {
+    name: "organization-shared-login-conflict",
+    seeded: true,
+    run: |api| Box::pin(shared_login_conflict(api)),
   },
 ];
 
@@ -92,9 +97,64 @@ async fn activity_log(api: &mut Api) -> Result<()> {
 
 async fn shared_logins(api: &mut Api) -> Result<()> {
   let session = settings_session(api).await?;
-  let settings: SharedLoginSettings = api.get(&format!("/api/v1/orgs/{}/shared-logins", session.org)).await?;
+  let path = format!("/api/v1/orgs/{}/shared-logins", session.org);
+  let settings: SharedLoginSettings = api.get(&path).await?;
   if settings.sign_in_available {
     return Err(no_such("unavailable sign-in", ""));
   }
+  let login = settings
+    .logins
+    .iter()
+    .find(|login| login.name == "Team glossary")
+    .ok_or_else(|| no_such("shared login", "Team glossary"))?;
+  let writer = session.bot("Writer")?;
+  let agents = format!("{path}/{}/agents", login.id);
+  api
+    .write(
+      Method::PUT,
+      &agents,
+      Some(&json!({ "botIds": [writer.id], "expectedBotIds": login.bot_ids })),
+    )
+    .await?;
+  api.get::<SharedLoginSettings>(&path).await?;
   Ok(())
+}
+
+async fn shared_login_conflict(api: &mut Api) -> Result<()> {
+  let session = settings_session(api).await?;
+  let path = format!("/api/v1/orgs/{}/shared-logins", session.org);
+  let settings: SharedLoginSettings = api.get(&path).await?;
+  let login = settings
+    .logins
+    .iter()
+    .find(|login| login.name == "Status board")
+    .ok_or_else(|| no_such("shared login", "Status board"))?;
+  let writer = &session.bot("Writer")?.id;
+  let researcher = &session.bot("Researcher")?.id;
+  let agents = format!("{path}/{}/agents", login.id);
+  api
+    .write(
+      Method::PUT,
+      &agents,
+      Some(&json!({ "botIds": [writer], "expectedBotIds": login.bot_ids })),
+    )
+    .await?;
+  api.get::<SharedLoginSettings>(&path).await?;
+  api
+    .refused_write(
+      Method::PUT,
+      &agents,
+      Some(&json!({ "botIds": [researcher], "expectedBotIds": login.bot_ids })),
+      409,
+    )
+    .await?;
+  api.get::<SharedLoginSettings>(&path).await?;
+  api
+    .write(
+      Method::PUT,
+      &agents,
+      Some(&json!({ "botIds": [writer, researcher], "expectedBotIds": [writer] })),
+    )
+    .await?;
+  api.get::<SharedLoginSettings>(&path).await.map(drop)
 }

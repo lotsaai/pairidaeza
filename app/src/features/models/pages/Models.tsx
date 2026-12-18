@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { ModelsLists } from "../components/ModelsLists";
 import { ModelsPage } from "./ModelsPage";
-import { catalog, connections, page, useSpaceModels } from "../state";
+import { catalog, connections, page } from "../state";
 
 const pageCredential = () => {
   const shown = page();
@@ -23,8 +23,7 @@ export function ModelsSettings() {
   );
 }
 
-export function SpaceModelsSettings(props: { spaceId: string }) {
-  useSpaceModels(props.spaceId);
+export function SpaceModelsSettings() {
   return (
     <If
       when={page() && pageCredential()}

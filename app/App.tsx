@@ -1,7 +1,7 @@
 import "./assets/fonts/IBMPlexSans[wdth,wght].ttf";
 import "./assets/fonts/IBMPlexSerif-Regular.ttf";
 import "./assets/fonts/IBMPlexMono-Regular.ttf";
-import { batch, mount } from "nsh";
+import { mount } from "nsh";
 import type { Bootstrap } from "pairidaeza/native";
 import { clearTranscripts } from "./src/lib/transcripts";
 import {
@@ -14,10 +14,10 @@ import {
   SignedOut,
 } from "./src/features/account";
 import { adminRoutes, openAdminFromAddress } from "./src/features/admin";
-import { approvalsSettings, loadApprovals } from "./src/features/approvals";
-import { artifactsRoutes, loadArtifacts, loadArtifactsViewMode } from "./src/features/artifacts";
-import { botsSearch, loadBotDocuments, NewBotDialog } from "./src/features/bots";
-import { computerSettings, loadComputer } from "./src/features/computer";
+import { approvalsSettings } from "./src/features/approvals";
+import { artifactsRoutes, loadArtifactsViewMode } from "./src/features/artifacts";
+import { botsSearch, NewBotDialog } from "./src/features/bots";
+import { computerSettings } from "./src/features/computer";
 import {
   conversationsLayers,
   conversationsRoutes,
@@ -27,14 +27,14 @@ import {
   loadSidebarFolds,
   openChat,
 } from "./src/features/conversations";
-import { integrationsLayers, loadIntegrations } from "./src/features/integrations";
+import { integrationsLayers } from "./src/features/integrations";
 import { memorySettings } from "./src/features/memory";
-import { loadModels, modelsSettings, Onboarding, openOnboardingFromAddress } from "./src/features/models";
-import { labsSettings, loadPreferences, preferencesSettings, useAppearance } from "./src/features/preferences";
+import { modelsSettings, Onboarding, openOnboardingFromAddress } from "./src/features/models";
+import { labsSettings, preferencesSettings } from "./src/features/preferences";
 import { SearchPalette } from "./src/features/search";
 import { SettingsModal, settingsSearch } from "./src/features/settings";
-import { Root } from "./src/features/shell";
-import { loadSkills, skillsLayers } from "./src/features/skills";
+import { defineRoutes, Root } from "./src/features/shell";
+import { skillsLayers } from "./src/features/skills";
 import { inviteRoutes, openInviteFromAddress, openSettingsFromAddress, spacesLayers, spacesSettings } from "./src/features/spaces";
 import { updatesSettings } from "./src/features/updates";
 import { usageSettings } from "./src/features/usage";
@@ -78,17 +78,7 @@ async function load(bootstrap: Bootstrap) {
     loadActivityMode(),
     loadArtifactsViewMode(),
   ]);
-  batch(() => {
-    clearTranscripts();
-    loadBotDocuments(bootstrap);
-    loadSkills(bootstrap);
-    loadArtifacts(bootstrap);
-    loadPreferences(bootstrap);
-    loadModels();
-    loadIntegrations(bootstrap);
-    loadApprovals();
-    loadComputer();
-  });
+  clearTranscripts();
   openAdminFromAddress();
   openJoinFromAddress();
   openInviteFromAddress();
@@ -96,14 +86,8 @@ async function load(bootstrap: Bootstrap) {
   openOnboardingFromAddress();
 }
 
+defineRoutes({ ...conversationsRoutes, ...artifactsRoutes, ...adminRoutes, ...joinRoutes, ...inviteRoutes });
+
 mount(() => {
-  useAppearance();
-  return (
-    <Root
-      routes={{ ...conversationsRoutes, ...artifactsRoutes, ...adminRoutes, ...joinRoutes, ...inviteRoutes }}
-      layers={layers}
-      signedOut={SignedOut}
-      onLoad={load}
-    />
-  );
+  return <Root layers={layers} signedOut={SignedOut} onLoad={load} />;
 });

@@ -1,6 +1,7 @@
 // What every Integrations view shares: logos, rows, tiles and the removal confirmation.
 import { type JSX, signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
+import { AlertDialog } from "../../../components/AlertDialog";
+import { Pressable } from "../../../components/Pressable";
 import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
 import { SectionTitle } from "../../../components/SectionTitle";
@@ -46,9 +47,14 @@ export function Row(props: {
     <View class="min-w-0 flex-row items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-accent/60">
       <If when={props.onOpen} else={<View class="min-w-0 flex-1 flex-row items-center gap-3">{body()}</View>}>
         {(open) => (
-          <Button accessibilityLabel={props.openLabel} onPress={() => open()()} class="min-w-0 flex-1 flex-row items-center gap-3">
+          <Pressable
+            variant="plain"
+            accessibilityLabel={props.openLabel}
+            onPress={() => open()()}
+            class="min-w-0 flex-1 flex-row items-center gap-3"
+          >
             {body()}
-          </Button>
+          </Pressable>
         )}
       </If>
       {props.children}

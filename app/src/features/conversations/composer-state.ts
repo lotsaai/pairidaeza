@@ -36,12 +36,12 @@ export const replyTo = (chatId: string, message: ThreadMessage) => setReply(chat
 
 /** The reply being read aloud, or null. No audio plays: Speak only shows the state a voice would. */
 export const speakingId = signal<string | null>(null);
-let speakRun = 0;
+let speakTimer: number | undefined;
 
 /** Starts or stops reading a reply; a long one takes longer to finish. */
 export function toggleSpeak(message: ThreadMessage) {
-  const run = ++speakRun;
+  clearTimeout(speakTimer);
   if (speakingId() === message.id) return speakingId.set(null);
   speakingId.set(message.id);
-  setTimeout(() => speakRun === run && speakingId.set(null), Math.min(8000, 1500 + spokenText(message).length * 25));
+  speakTimer = setTimeout(() => speakingId.set(null), Math.min(8000, 1500 + spokenText(message).length * 25));
 }

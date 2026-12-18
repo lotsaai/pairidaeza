@@ -1,6 +1,8 @@
 import { split, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandProps } from "nsh/base";
 
+export type { CommandItem, CommandRef } from "nsh/base";
+
 export function CommandMenu(props: CommandProps & { emptyLabel: string; detail?: (id: string) => string | undefined }) {
   const [own, rest] = split(props, ["emptyLabel", "detail"]);
   return (

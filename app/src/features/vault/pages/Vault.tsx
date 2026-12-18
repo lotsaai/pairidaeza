@@ -1,18 +1,17 @@
-import { cleanup, effect, Picker, type PickedFile, resource, signal, Text, View } from "nsh";
-import { Button, MenuItem } from "nsh/base";
+import { Picker, type PickedFile, resource, signal, Text, View } from "nsh";
+import { Pressable } from "../../../components/Pressable";
 import type { VaultItem, VaultRevealed } from "pairidaeza/native";
 import { AppMenu } from "../../../components/AppMenu";
 import { FilterChip } from "../../../components/FilterChip";
 import { Icon } from "../../../components/Icon";
 import { ListSearchInput } from "../../../components/ListSearchInput";
 import { MenuDivider } from "../../../components/MenuDivider";
-import { menuRowClass } from "../../../components/MenuRow";
+import { MenuRow } from "../../../components/MenuRow";
 import { Notice } from "../../../components/Notice";
 import { SectionHeading } from "../../../components/SectionHeading";
 import { TextButton } from "../../../components/TextButton";
 import { toast } from "../../../components/Toast";
 import { errorText } from "../../../lib/requests";
-import { setSettingsBusy } from "../../settings";
 import { VaultImportPage } from "../components/VaultImportPage";
 import { VaultItemDetail } from "../components/VaultItemDetail";
 import { VaultItemEditorPage } from "../components/VaultItemEditor";
@@ -40,7 +39,7 @@ const vaultSearchKey = (value: string) => value.normalize("NFC").toLowerCase().n
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 type Importing = { read: number; csv: VaultCsv };
 
-export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: boolean) => void } = {}) {
+export function VaultSettings(props: { spaceId?: string } = {}) {
   const list = resource(({ signal: abort }) => readItems(props.spaceId, abort));
   const items = () => list() ?? [];
   const filter = signal<VaultKind | "all">("all");
@@ -50,12 +49,9 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
   const importing = signal<Importing | null>(null);
   const busy = signal(false);
   const rereadFailed = signal(false);
+  // Tokens of the latest file read and reveal: an older one's answer is dropped.
   let reads = 0;
   let revealAttempt = 0;
-
-  const reportBusy = props.onBusyChange ?? setSettingsBusy;
-  effect(() => reportBusy(busy()));
-  cleanup(() => reportBusy(false));
 
   async function refresh(): Promise<boolean> {
     try {
@@ -205,18 +201,17 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
                 <If when={kind() === "api_key"}>
                   <MenuDivider />
                 </If>
-                <MenuItem testID={`vault-new-${kind()}`} onSelect={() => editing.set(newItem(kind()))} class={menuRowClass}>
-                  <VaultTile compact kind={kind()} title="" />
-                  <Text class="flex-1 text-sm text-popover-foreground">{kindOne[kind()]}</Text>
-                </MenuItem>
+                <MenuRow
+                  testID={`vault-new-${kind()}`}
+                  leading={<VaultTile compact kind={kind()} title="" />}
+                  label={kindOne[kind()]}
+                  onSelect={() => editing.set(newItem(kind()))}
+                />
               </>
             )}
           </Each>
           <MenuDivider />
-          <MenuItem testID="vault-import" disabled={!listRead()} onSelect={() => void readExport()} class={menuRowClass}>
-            <Icon name="file-up" size={16} tone="muted-foreground" />
-            <Text class="flex-1 text-sm text-popover-foreground">Import CSV</Text>
-          </MenuItem>
+          <MenuRow testID="vault-import" icon="file-up" label="Import CSV" disabled={!listRead()} onSelect={() => void readExport()} />
         </>
       </AppMenu>
     );
@@ -269,11 +264,13 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
           <View class="overflow-hidden rounded-xl bg-muted/50" testID="vault-card">
             <Each of={shown()} key={(item) => item.name}>
               {(item, index) => (
-                <Button
+                <Pressable
+                  variant="denseFocusRow"
+                  divided={index() !== 0}
                   testID="vault-credential-row"
                   accessibilityLabel={item().title}
                   onPress={() => opened.set(item().name)}
-                  class={`w-full flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-accent focus:bg-accent ${index() === 0 ? "" : "border-t border-border"}`}
+                  class="w-full flex-row items-center gap-3"
                 >
                   <VaultTile kind={itemKind(item())} title={item().title} origin={item().origin} />
                   <View class="min-w-0 flex-1">
@@ -296,7 +293,7 @@ export function VaultSettings(props: { spaceId?: string; onBusyChange?: (busy: b
                     </If>
                   </View>
                   <Icon name="chevron-right" size={16} tone="muted-foreground" />
-                </Button>
+                </Pressable>
               )}
             </Each>
           </View>

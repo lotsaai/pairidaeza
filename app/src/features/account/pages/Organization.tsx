@@ -12,7 +12,6 @@ import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsLinkRow } from "../components/SettingsLinkRow";
 import { SettingsRow } from "../../../components/SettingsRow";
 import { MenuRow } from "../../../components/MenuRow";
-import { setSettingsBusy } from "../../settings";
 import { failureText } from "../../../components/FailureNote";
 import {
   activeOrganization,
@@ -107,7 +106,6 @@ function Main(props: { organization: OrganizationRecord }) {
       .catch((error: Error) => renameError.set(failureText(error)))
       .finally(() => renaming.set(false));
   };
-  effect(() => setSettingsBusy(renaming()));
   effect(() => {
     if (draft() !== null) cleanup(keymap.bind("escape", () => draft.set(null), { when: "always" }));
   });

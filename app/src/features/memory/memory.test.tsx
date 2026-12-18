@@ -1,7 +1,9 @@
 import { type App, expect, test } from "nsh/test";
+import conflictRecording from "../../../testing/recordings/memory-conflict.recording.json";
 import providerRecording from "../../../testing/recordings/memory-provider.recording.json";
+import scopeRefused from "../../../testing/recordings/memory-scope-refused.recording.json";
 import sharedRecording from "../../../testing/recordings/memory-shared.recording.json";
-import { open } from "../../../testing/test-app";
+import { hold, open, release } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 const provider = "/api/v1/me/memory/provider";
@@ -54,13 +56,54 @@ test("a space's shared memory opens from its card, saves from the revision it wa
   expect(app.shows("role:button[Delete]")).toBe(false);
 });
 
-test("a memory provider connects, changes its default scope, and disconnects after confirming", async () => {
-  const app = await open("../../../App.tsx", { ...wide, recording: providerRecording });
+const notebook = "label:Notebook";
+
+async function openNotebook(app: App) {
+  await openMemory(app);
+  await app.press("id:space-memory-019b0a00-0000-7000-8000-000000000304");
+  await app.waitFor(notebook);
+}
+
+async function saveNotebook(app: App, content: string) {
+  const saves = sent(app, "PUT", (url) => /\/spaces\/[^/]+\/memory\/[^/]+$/u.test(url)).length;
+  await app.clear(notebook);
+  await app.type(notebook, content);
+  await app.press("role:button[Save]");
+  await app.waitUntil(() => sent(app, "PUT", (url) => /\/spaces\/[^/]+\/memory\/[^/]+$/u.test(url)).length === saves + 1);
+  await app.waitUntil(() => app.accessibility("role:button[Save]")?.busy === false);
+}
+
+test("a memory saved elsewhere refuses the older save, and the memory opened again saves", async () => {
+  const stale = await open("../../../App.tsx", { ...wide, recording: conflictRecording });
+  const other = await open("../../../App.tsx", { ...wide, recording: conflictRecording });
+  await openNotebook(stale);
+  await openNotebook(other);
+  await saveNotebook(other, "# Notebook\n\nStand-up moves to nine.\n");
+
+  const changed = "text:Document changed. Reopen to edit the latest version.";
+  await saveNotebook(stale, "# Notebook\n\nStand-up moves to eleven.\n");
+  await stale.waitFor(changed);
+  expect(stale.enabled("role:button[Save]")).toBe(false);
+  await stale.press("role:button[Back]");
+  await stale.press("id:space-memory-019b0a00-0000-7000-8000-000000000304");
+  await stale.waitUntil(() => stale.value(notebook) === "# Notebook\n\nStand-up moves to nine.\n");
+  await saveNotebook(stale, "# Notebook\n\nStand-up moves to eleven.\n");
+  expect(stale.shows(changed)).toBe(false);
+  expect(stale.shows("text:Could not save")).toBe(false);
+});
+
+test("a memory provider connects after its save, changes its default scope, and disconnects after confirming", async () => {
+  const app = await open("../../../testing/gated-app.tsx", { ...wide, recording: providerRecording });
   await openMemory(app);
   await app.press("role:button[Connect]");
   await app.waitFor("text:An external memory service for storing and recalling context across chats.");
   await app.type("label:Organization API key", "sm_journey-key");
+  await hold(app, "PUT", provider);
   await app.press("role:button[Connect]");
+  await app.waitFor("role:button[Connecting…]");
+  expect(app.enabled("role:button[Connecting…]")).toBe(false);
+  expect(app.shows("text:Connected")).toBe(false);
+  await release(app, "PUT");
   await app.waitFor("text:Connected");
   await app.waitFor("text:Supermemory Cloud");
   expect(sent(app, "PUT", (url) => url.endsWith(provider))).toEqual([
@@ -76,4 +119,34 @@ test("a memory provider connects, changes its default scope, and disconnects aft
   await app.press("label:Disconnect your memory provider? >> role:button[Disconnect]");
   await app.waitFor("role:button[Connect]");
   expect(app.requests().some(({ method, url }) => method === "DELETE" && url.endsWith(provider))).toBe(true);
+});
+
+type Node = { name: string; pressed?: string | null; children?: Node[] };
+const pressed = (app: App, label: string) => {
+  const find = (nodes: Node[]): Node | undefined =>
+    nodes.map((node) => (node.name === label && node.pressed ? node : find(node.children ?? []))).find(Boolean);
+  return find([app.accessibility() as Node])?.pressed === "true";
+};
+
+test("a default scope refused after a disconnect elsewhere shows at once, then goes back and says why", async () => {
+  const stale = await open("../../../testing/gated-app.tsx", { ...wide, recording: scopeRefused });
+  await openMemory(stale);
+  await stale.press("role:button[Connect]");
+  await stale.type("label:Organization API key", "sm_journey-key");
+  await stale.press("role:button[Connect]");
+  await stale.waitFor("text:Connected");
+
+  const other = await open("../../../App.tsx", { ...wide, recording: scopeRefused });
+  await openMemory(other);
+  await other.press("role:button[Disconnect]");
+  await other.press("label:Disconnect your memory provider? >> role:button[Disconnect]");
+  await other.waitFor("role:button[Connect]");
+
+  await hold(stale, "PUT", "/scope");
+  await stale.press("text:Shared");
+  await stale.waitUntil(() => pressed(stale, "Shared"));
+  await release(stale, "PUT");
+  await stale.waitFor("text:Could not update the default memory scope");
+  expect(pressed(stale, "Isolated")).toBe(true);
+  expect(pressed(stale, "Shared")).toBe(false);
 });

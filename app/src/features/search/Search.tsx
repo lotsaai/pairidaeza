@@ -1,6 +1,5 @@
 import { batch, computed, keymap, signal, Text, View } from "nsh";
-import type { CommandItem } from "nsh/base";
-import { CommandMenu } from "../../components/CommandMenu";
+import { CommandMenu, type CommandItem } from "../../components/CommandMenu";
 import { Modal } from "../../components/Modal";
 import { TextButton } from "../../components/TextButton";
 

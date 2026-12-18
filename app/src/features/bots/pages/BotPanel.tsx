@@ -1,5 +1,8 @@
-import { computed, effect, locale, localeSettings, resource, Scroll, signal, Text, untracked, type ViewRef, View } from "nsh";
-import { AlertDialog, Button, Tab, Tabs, TextView } from "nsh/base";
+import { batch, computed, effect, linkedSignal, locale, localeSettings, resource, Scroll, signal, Text, type ViewRef, View } from "nsh";
+import { AlertDialog } from "../../../components/AlertDialog";
+import { Pressable } from "../../../components/Pressable";
+import { RichText } from "../../../components/RichText";
+import { Tab, Tabs } from "../../../components/Tabs";
 import { Disclosure } from "../../../components/Disclosure";
 import { Input } from "../../../components/Input";
 import { BotFace } from "../components/BotFace";
@@ -40,27 +43,20 @@ import {
 } from "../schedule";
 import {
   botById,
+  type BotRoutines,
   botSaveFailure,
-  createRoutine,
-  deleteRoutine,
   dismissBotSaveFailure,
   pagesOf,
-  reloadRoutines,
   ROUTINE_RUNS_FIRST_PAGE,
   ROUTINE_RUNS_PAGE,
   type Routine,
-  routineById,
   type RoutineDraft,
   RoutineRefusal,
   type RoutineRun,
   routineRuns,
-  routinesFailed,
-  routinesOf,
   runRoutine,
   saveBotAgain,
-  saveRoutine,
   revertBotModel,
-  setRoutineActive,
   updateBot,
   useRoutines,
 } from "../state";
@@ -114,10 +110,10 @@ function BotSaveNote(props: { botId: string }) {
 
 function BackTo(props: { label: string; onPress: () => void }) {
   return (
-    <Button onPress={props.onPress} class="flex-row items-center gap-1 self-start rounded-full py-1 pe-3 hover:bg-accent">
+    <Pressable variant="back" onPress={props.onPress} class="flex-row items-center gap-1 self-start">
       <Icon name="chevron-left" size={16} tone="muted-foreground" />
       <Text class="text-sm text-muted-foreground">{props.label}</Text>
-    </Button>
+    </Pressable>
   );
 }
 
@@ -176,19 +172,11 @@ function ModelRow(props: { bot: Bot; buttonRef: (node: ViewRef) => void }) {
 
 function SettingsTab(props: { bot: Bot }) {
   const name = signal(props.bot.name);
-  const settingsOpen = signal(false);
-  const focusRequests = signal(0);
+  // Settings open to the model row when the panel was opened for it; toggling them by hand ends that request.
+  const settingsOpen = linkedSignal(() => panelModelFocus());
   let modelButton: ViewRef | undefined;
   effect(() => {
-    if (!panelModelFocus()) return;
-    untracked(() => {
-      panelModelFocus.set(false);
-      settingsOpen.set(true);
-      focusRequests.update((n) => n + 1);
-    });
-  });
-  effect(() => {
-    if (focusRequests() === 0 || !settingsOpen()) return;
+    if (!panelModelFocus() || !settingsOpen()) return;
     modelButton?.reveal({ vertical: "nearest" });
     modelButton?.focus();
   });
@@ -214,7 +202,12 @@ function SettingsTab(props: { bot: Bot }) {
           label="Settings"
           labelClass="text-sm font-medium text-muted-foreground"
           open={settingsOpen()}
-          onToggle={() => settingsOpen.update((open) => !open)}
+          onToggle={() =>
+            batch(() => {
+              panelModelFocus.set(false);
+              settingsOpen.update((open) => !open);
+            })
+          }
         >
           <View class="gap-5 pt-2">
             <ModelRow bot={props.bot} buttonRef={(node) => (modelButton = node)} />
@@ -396,13 +389,13 @@ function RoutineRunRow(props: { run: RoutineRun; onOpen: (messageId: string) => 
     <View class="border-b border-border">
       <If when={props.run.firstMessageId} else={<View class="px-2 py-2">{line()}</View>}>
         {(messageId) => (
-          <Button
+          <Pressable
+            variant="option"
             accessibilityLabel={`Open message, ${runWhen(props.run)}, ${status().label}`}
             onPress={() => props.onOpen(messageId())}
-            class="rounded-(--radius) px-2 py-2 hover:bg-accent active:bg-accent"
           >
             {line()}
-          </Button>
+          </Pressable>
         )}
       </If>
       <If when={props.run.status === "failed" ? props.run.error : null}>
@@ -510,16 +503,17 @@ function RoutineModelSettings(props: { draft: RoutineModelDraft; onChange: (next
       placement="bottom"
       align="end"
       trigger={
-        <Button
+        <Pressable
+          variant="icon"
           accessibilityLabel="Advanced"
           tooltip={<Tooltip label="Advanced" />}
-          class="ms-auto size-7 items-center justify-center rounded-full hover:bg-accent active:bg-accent"
+          class="ms-auto items-center justify-center"
         >
           <Icon name="sliders-horizontal" size={16} tone="muted-foreground" />
           <If when={props.draft.modelKey}>
             <View class="absolute end-1 top-1 size-1.5 rounded-full bg-muted-foreground" />
           </If>
-        </Button>
+        </Pressable>
       }
     >
       <View class="w-96 max-w-full gap-5 p-4">
@@ -556,7 +550,7 @@ function RoutineModelSettings(props: { draft: RoutineModelDraft; onChange: (next
 type RoutinePending = "save" | "active" | "run" | "delete";
 
 function RoutineEditor(props: {
-  botId: string;
+  routines: BotRoutines;
   routine?: Routine;
   onBack: () => void;
   onCreated: (routine: Routine) => void;
@@ -619,8 +613,8 @@ function RoutineEditor(props: {
     await write(
       "save",
       async () => {
-        if (routine) await saveRoutine(routine.id, draft);
-        else props.onCreated(await createRoutine(props.botId, draft));
+        if (routine) await props.routines.save(routine.id, draft);
+        else props.onCreated(await props.routines.create(draft));
       },
       () => void save(),
     );
@@ -631,7 +625,7 @@ function RoutineEditor(props: {
       activeDraft.set(on);
       return;
     }
-    await write("active", () => setRoutineActive(routine.id, on));
+    await write("active", () => props.routines.setActive(routine.id, on));
   };
   const runNow = async () => {
     const routine = props.routine;
@@ -652,7 +646,7 @@ function RoutineEditor(props: {
     const routine = props.routine;
     if (!routine || !(await confirmDeleteRoutine(routine))) return;
     await write("delete", async () => {
-      await deleteRoutine(routine.id);
+      await props.routines.remove(routine.id);
       props.onBack();
     });
   };
@@ -740,14 +734,15 @@ function RoutineEditor(props: {
   );
 }
 
-function RoutineList(props: { botId: string; onNew: () => void }) {
+function RoutineList(props: { routines: BotRoutines; onNew: () => void }) {
+  const read = props.routines.read;
   return (
     <View class="gap-2">
       <If
-        when={routinesOf(props.botId)}
+        when={read()}
         else={
-          <If when={routinesFailed(props.botId)} else={<Spinner />}>
-            <LoadFailure message="Couldn't load the routines." onRetry={() => reloadRoutines()} />
+          <If when={read.state() === "errored"} else={<Spinner />}>
+            <LoadFailure message="Couldn't load the routines." onRetry={() => read.refetch()} />
           </If>
         }
       >
@@ -771,31 +766,28 @@ function RoutineList(props: { botId: string; onNew: () => void }) {
           </>
         )}
       </If>
-      <Button
-        onPress={props.onNew}
-        class="flex-row items-center justify-center gap-2 rounded-(--radius) border border-dashed border-border p-3 hover:bg-accent"
-      >
+      <Pressable variant="newTile" onPress={props.onNew} class="flex-row items-center justify-center gap-2">
         <Icon name="plus" size={16} tone="muted-foreground" />
         <Text class="text-sm text-muted-foreground">New routine</Text>
-      </Button>
+      </Pressable>
     </View>
   );
 }
 
 function RoutinesTab(props: { botId: string; onOpenMessage: OpenMessage }) {
-  useRoutines(props.botId);
+  const routines = useRoutines(props.botId);
   const creating = signal(false);
-  const open = () => routineById(panelRoutineId() ?? "");
+  const open = () => routines.byId(panelRoutineId() ?? "");
   return (
     <If
       when={creating()}
       else={
-        <If when={open()} else={<RoutineList botId={props.botId} onNew={() => creating.set(true)} />}>
+        <If when={open()} else={<RoutineList routines={routines} onNew={() => creating.set(true)} />}>
           {(routine) => (
             <Each of={[routine()]} key={(r) => r.id}>
               {(r) => (
                 <RoutineEditor
-                  botId={props.botId}
+                  routines={routines}
                   routine={r()}
                   onBack={() => panelRoutineId.set(null)}
                   onCreated={() => {}}
@@ -808,7 +800,7 @@ function RoutinesTab(props: { botId: string; onOpenMessage: OpenMessage }) {
       }
     >
       <RoutineEditor
-        botId={props.botId}
+        routines={routines}
         onBack={() => creating.set(false)}
         onCreated={(created) => {
           panelRoutineId.set(created.id);
@@ -831,7 +823,7 @@ function PageView(props: { pageId: string; botId: string }) {
         </Text>
         <Text class="text-sm text-muted-foreground">{`Updated ${page()?.updated ?? ""}`}</Text>
       </View>
-      <TextView markdown={page()?.markdown ?? ""} selectable class="text-foreground" />
+      <RichText markdown={page()?.markdown ?? ""} selectable />
     </View>
   );
 }
@@ -904,20 +896,18 @@ export function BotDetails(props: { botId: string; onClose: () => void; onOpenMe
               <IconButton icon="x" label="Close" onPress={props.onClose} />
             </If>
           </View>
-          <Tabs class="flex-row gap-1 border-b border-border px-3" indicatorClass="bottom-0 h-[2px] bg-foreground">
+          <Tabs>
             <Each of={tabs} key={(t) => t.value}>
               {(t) => (
                 <Tab
+                  label={t().label}
                   selected={panelTab() === t().value}
                   onPress={() => {
                     panelTab.set(t().value);
                     panelRoutineId.set(null);
                     panelPageId.set(null);
                   }}
-                  class="group px-3 py-2.5"
-                >
-                  <Text class="text-sm text-muted-foreground group-selected:font-medium group-selected:text-foreground">{t().label}</Text>
-                </Tab>
+                />
               )}
             </Each>
           </Tabs>

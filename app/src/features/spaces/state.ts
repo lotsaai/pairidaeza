@@ -1,6 +1,5 @@
-import { cleanup, effect, type InitializedResource, openUrl, resource, signal, untracked } from "nsh";
+import { openUrl, resource, signal } from "nsh";
 import {
-  type Bootstrap,
   type ExportToken,
   type LeftSpace,
   type Space,
@@ -11,34 +10,25 @@ import {
   TenancyDecoder,
   AccountDecoder,
 } from "pairidaeza/native";
-import { apiUrl, RequestError, send, sessionUser } from "../../lib/auth";
+import { apiUrl, RequestError, send, sessionUser, workspaceChanged, workspaceState } from "../../lib/auth";
 import { answer } from "../../lib/requests";
-import { refreshChats, refreshSections } from "../../lib/sidebar";
-import { refreshBots } from "../bots";
 import { activeOrganization } from "../account";
 
 export type { Member, Space } from "pairidaeza/native";
 
 export const SPACE_NAME_MAX_LENGTH = 60;
 
-const spacesRead = signal<InitializedResource<Space[]> | null>(null);
-const spaces = (): Space[] => spacesRead()?.() ?? [];
-
-export function useSpaces(bootstrap: Bootstrap): void {
-  spacesRead.set(
-    resource(
-      async ({ signal: abort }) => {
-        const response = await send("/api/v1/orgs", "GET", undefined, abort);
-        if (!response.ok) throw new RequestError("http", response.status);
-        return TenancyDecoder.spaces(await response.text());
-      },
-      { initialValue: bootstrap.documents.workspace.state.spaces },
-    ),
-  );
-  cleanup(() => spacesRead.set(null));
-}
-
-export const refreshSpaces = () => spacesRead()?.refetch();
+const spacesRead = resource(
+  workspaceState,
+  async ({ bootstrap, changes }, { refetching, signal: abort }) => {
+    if (changes === 0 && !refetching) return bootstrap.documents.workspace.state.spaces;
+    const response = await send("/api/v1/orgs", "GET", undefined, abort);
+    if (!response.ok) throw new RequestError("http", response.status);
+    return TenancyDecoder.spaces(await response.text());
+  },
+  { initialValue: [] },
+);
+const spaces = (): Space[] => spacesRead();
 
 const currentSpace = signal<string | null>(null);
 export const currentSpaceId = () => {
@@ -51,7 +41,7 @@ export const isShared = (space: Space) => space.members.length > 1;
 export const setCurrentSpace = (id: string) => currentSpace.set(id);
 
 const spacePath = (space: Space) => `/api/v1/orgs/${encodeURIComponent(space.organizationId)}/spaces/${encodeURIComponent(space.id)}`;
-const replace = (id: string, next: Space) => spacesRead()?.mutate(spaces().map((s) => (s.id === id ? next : s)));
+const replace = (id: string, next: Space) => spacesRead.mutate(spaces().map((s) => (s.id === id ? next : s)));
 const spaceApi = (id: string) => `/api/v1/spaces/${encodeURIComponent(id)}`;
 
 export async function createSpace(name: string): Promise<Space> {
@@ -60,7 +50,7 @@ export async function createSpace(name: string): Promise<Space> {
   if (!response.ok) throw new RequestError("http", response.status);
   const created = TenancyDecoder.space(await response.text());
   if (sessionUser() !== owner) throw new RequestError("unauthorized");
-  spacesRead()?.refetch();
+  spacesRead.refetch();
   return created;
 }
 
@@ -82,19 +72,12 @@ export async function renameSpace(id: string, name: string): Promise<void> {
   if (spaceById(id) === shown) replace(id, saved);
 }
 
-function refreshWorkspace() {
-  spacesRead()?.refetch();
-  refreshBots();
-  refreshChats();
-  refreshSections();
-}
-
 export async function deleteSpace(id: string): Promise<void> {
   const space = spaceById(id);
   if (!space || space.isDefault) return;
   const response = await send(spacePath(space), "DELETE");
   if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
-  refreshWorkspace();
+  workspaceChanged();
 }
 
 export const readMembers = async (id: string, abort?: AbortSignal): Promise<SpaceMembers> =>
@@ -102,18 +85,18 @@ export const readMembers = async (id: string, abort?: AbortSignal): Promise<Spac
 
 export async function addMember(id: string, userId: string): Promise<void> {
   await answer(`${spaceApi(id)}/members`, "POST", { userId });
-  spacesRead()?.refetch();
+  spacesRead.refetch();
 }
 
 export async function removeMember(id: string, userId: string): Promise<void> {
   await answer(`${spaceApi(id)}/members/${encodeURIComponent(userId)}`, "DELETE");
-  spacesRead()?.refetch();
+  spacesRead.refetch();
 }
 
 export async function leaveSpace(id: string): Promise<LeftSpace> {
   const left = SpaceDecoder.left(await answer(`${spaceApi(id)}/leave`, "POST"));
   setCurrentSpace(left.activeSpaceId);
-  refreshWorkspace();
+  workspaceChanged();
   return left;
 }
 
@@ -139,11 +122,12 @@ export const savePolicy = async (
 ): Promise<SpacePolicyView> => keepPolicy(id, SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "PUT", policy)));
 
 export function useSpaceModelLock(spaceId: () => string | undefined): () => { provider: string; modelId: string } | null {
-  effect(() => {
-    const id = spaceId();
-    if (id) void untracked(() => readPolicy(id)).catch(() => {});
-  });
-  return () => policies().get(spaceId() ?? "")?.model ?? null;
+  const read = resource(
+    () => spaceId() || null,
+    async (id, { signal: abort }) => SpaceDecoder.policy(await answer(`${spaceApi(id)}/policy`, "GET", undefined, abort)),
+  );
+  // A policy saved here since replaces what the read found.
+  return () => (policies().get(spaceId() ?? "") ?? read())?.model ?? null;
 }
 
 export type SpaceSetting = "models" | "voice" | "confirmations" | "credentials";

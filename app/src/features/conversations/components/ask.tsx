@@ -1,6 +1,7 @@
 // A bot's card in the chat: a question with lettered options, an approval, or a proposed change to its instructions.
 import { computed, signal, Text, View } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
+import { RichText } from "../../../components/RichText";
 import { Input } from "../../../components/Input";
 import { FailureNote } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
@@ -38,13 +39,14 @@ const letter = (index: number) => String.fromCharCode(65 + index);
 /** A lettered answer: it fills only on hover or once chosen, and spins while it is on its way. */
 function OptionRow(props: { letter: string; label: string; selected: boolean; disabled: boolean; busy: boolean; onPress: () => void }) {
   return (
-    <Button
+    <Pressable
+      variant="option"
       accessibilityLabel={props.label}
       disabled={props.disabled || props.busy}
       busy={props.busy}
       selected={props.selected}
       onPress={props.onPress}
-      class="-mx-2 flex-row items-center gap-3 rounded-(--radius) px-2 py-2 hover:bg-accent active:bg-accent selected:bg-accent"
+      class="-mx-2 flex-row items-center gap-3"
     >
       <View class="size-7 items-center justify-center rounded-md border border-border bg-muted">
         <Text class="text-sm text-muted-foreground">{props.letter}</Text>
@@ -56,7 +58,7 @@ function OptionRow(props: { letter: string; label: string; selected: boolean; di
       <If when={props.selected}>
         <Icon name="check" size={16} tone="muted-foreground" />
       </If>
-    </Button>
+    </Pressable>
   );
 }
 
@@ -130,7 +132,7 @@ export function AskCard(props: { chatId: string; message: ThreadMessage; block: 
   const answered = computed(() => card().answer !== undefined);
   return (
     <View class="w-full max-w-xl rounded-2xl bg-card px-5 py-4">
-      <TextView markdown={card().text} class="text-card-foreground" />
+      <RichText markdown={card().text} surface="card" />
       <If when={card().detail && card().variant !== "options"}>
         <View class="mt-2.5 max-h-72 rounded-lg bg-background px-3 py-2">
           <Text class="font-mono text-sm text-foreground">{card().detail}</Text>

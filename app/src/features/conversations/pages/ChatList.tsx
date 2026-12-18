@@ -1,23 +1,22 @@
-import { batch, cleanup, computed, effect, keymap, Text, View } from "nsh";
+import { batch, cleanup, effect, keymap, Text, View } from "nsh";
 import { Input } from "../../../components/Input";
 
 import { IconButton } from "../../../components/IconButton";
 import { currentSpaceId, spaceById } from "../../spaces";
 import { glide, setSidebarCollapsed, sidebarCollapsed, sidebarRail, wide } from "../../shell";
-import { openChatId, useChatNavigation } from "../navigation";
+import { useChatNavigation } from "../navigation";
 import { AccountMenu } from "../../account";
 import { ActivityList, appliedFilterCount, FilterToggle } from "../components/activity";
 import { CreateMenu } from "../components/CreateMenu";
-import { moveRow, Roster } from "../components/roster";
+import { Roster } from "../components/roster";
 import { Shelves } from "../components/shelves";
-import { activityFilters, activityMode, filtersExpanded, focusedRowId, query, searchOpen, setActivityMode } from "../sidebar";
+import { activityFilters, activityMode, filtersExpanded, query, searchOpen, setActivityMode } from "../sidebar";
 import { useSnoozeClock } from "../state";
-import { useSpaceRuns } from "../activity-state";
+import { useRunChanges } from "../activity-state";
 
 /** The field shows while opened, while text or filters are in it, or while the filter fields are out (Activity). */
-const searchShown = computed(
-  () => !sidebarRail() && (searchOpen() || (activityMode() ? appliedFilterCount() > 0 || filtersExpanded() : query() !== "")),
-);
+const searchShown = () =>
+  !sidebarRail() && (searchOpen() || (activityMode() ? appliedFilterCount() > 0 || filtersExpanded() : query() !== ""));
 
 function closeSearch() {
   batch(() => {
@@ -100,22 +99,11 @@ function SearchField() {
 export function ChatList() {
   useSnoozeClock();
   useChatNavigation();
-  useSpaceRuns(currentSpaceId, () => {
-    const status = activityFilters().status;
-    return status === "all" ? undefined : status;
-  });
+  useRunChanges();
   // Escape closes the search field while it shows, even from inside it.
   effect(() => {
     if (searchShown()) cleanup(keymap.bind("escape", closeSearch, { when: "always" }));
   });
-  // Alt+Up and Alt+Down move the focused bot row (else the open chat's) within its group.
-  keymap.bind(
-    {
-      "alt+up": () => moveRow(focusedRowId() ?? openChatId() ?? "", -1),
-      "alt+down": () => moveRow(focusedRowId() ?? openChatId() ?? "", 1),
-    },
-    { when: "notEditing", repeat: true },
-  );
   return (
     <View class="flex-1 bg-sidebar">
       <Header />

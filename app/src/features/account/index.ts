@@ -9,5 +9,5 @@ export { McpClientsSettings } from "./components/McpClientsSettings";
 export { TrustedLinkSitesSettings } from "./components/TrustedLinkSitesSettings";
 export { AccountMenu } from "./pages/AccountMenu";
 export { joinRoutes, openJoinAt, openJoinFromAddress } from "./pages/JoinOrganization";
-export { activeOrganization, loadChosenOrganization, switchOrganization, useOrganizations } from "./organizations";
+export { activeOrganization, loadChosenOrganization, switchOrganization } from "./organizations";
 export { currentAccount, renameAccount } from "./state";

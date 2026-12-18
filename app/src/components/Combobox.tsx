@@ -1,12 +1,13 @@
 import { Text, View } from "nsh";
-import { Combobox } from "nsh/base";
-import { menuBackdrop, popupClass } from "../../../components/AppMenu";
+import { Combobox as BaseCombobox } from "nsh/base";
+import { menuBackdrop, popupClass } from "./AppMenu";
 
 /**
  * A text field that suggests values while it is typed in and still takes any text (a web `<input list>` with a `<datalist>`).
  * Typing reports `onInput`; choosing a suggestion, or closing the list, reports `onCommit` with the text as it is then.
+ * `class` places it.
  */
-export function DatalistInput(props: {
+export function Combobox(props: {
   label: string;
   /** Each suggestion: the text it fills in (`value`) and what its row shows (`title`, which typing filters by). */
   items: { value: string; title: string }[];
@@ -18,7 +19,7 @@ export function DatalistInput(props: {
   class?: string;
 }) {
   return (
-    <Combobox
+    <BaseCombobox
       accessibilityLabel={props.label}
       items={props.items}
       value={props.items.some((item) => item.value === props.value) ? [props.value] : []}

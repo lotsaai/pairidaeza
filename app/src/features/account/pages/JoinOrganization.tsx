@@ -1,9 +1,9 @@
-import { platform, signal, Text, View } from "nsh";
+import { platform, resource, signal, Text, View } from "nsh";
 import { type InvitationPreview, OrganizationDecoder } from "pairidaeza/native";
-import { send } from "../../../lib/auth";
+import { send, workspaceChanged } from "../../../lib/auth";
 import { TextButton } from "../../../components/TextButton";
 import { go, type RouteDefs } from "../../shell";
-import { refreshWorkspace, switchOrganization } from "../organizations";
+import { switchOrganization } from "../organizations";
 
 declare module "../../shell/nav" {
   interface Routes {
@@ -13,11 +13,8 @@ declare module "../../shell/nav" {
 
 const failed = "Something went wrong. Try again.";
 const offline = "Could not reach the server";
-const loading = signal(true);
-const preview = signal<InvitationPreview | null>(null);
-const problem = signal<{ refused: boolean; message: string | null } | null>(null);
-const joining = signal(false);
-const joinError = signal<string | null>(null);
+
+type Problem = { refused: boolean; message: string | null };
 
 async function refusal(response: Response): Promise<string | null | undefined> {
   if (response.status < 400 || response.status >= 500) return undefined;
@@ -26,48 +23,58 @@ async function refusal(response: Response): Promise<string | null | undefined> {
 
 const invitationPath = (token: string) => `/api/v1/invitations/${encodeURIComponent(token)}`;
 
-async function read(token: string) {
-  loading.set(true);
-  problem.set(null);
-  preview.set(null);
+async function readInvitation(token: string): Promise<{ preview: InvitationPreview } | { problem: Problem }> {
   try {
     const response = await send(invitationPath(token), "GET");
     const refused = await refusal(response);
-    if (refused !== undefined) problem.set({ refused: true, message: refused });
-    else if (!response.ok) problem.set({ refused: false, message: failed });
-    else preview.set(OrganizationDecoder.invitationPreview(await response.text()));
+    if (refused !== undefined) return { problem: { refused: true, message: refused } };
+    if (!response.ok) return { problem: { refused: false, message: failed } };
+    return { preview: OrganizationDecoder.invitationPreview(await response.text()) };
   } catch {
-    problem.set({ refused: false, message: offline });
-  } finally {
-    loading.set(false);
-  }
-}
-
-async function join(token: string) {
-  joining.set(true);
-  joinError.set(null);
-  try {
-    const response = await send(`${invitationPath(token)}/accept`, "POST");
-    const refused = await refusal(response);
-    if (refused !== undefined) {
-      problem.set({ refused: true, message: refused });
-      preview.set(null);
-    } else if (!response.ok) joinError.set(failed);
-    else {
-      switchOrganization(OrganizationDecoder.joined(await response.text()).organizationId);
-      refreshWorkspace();
-      go([{ name: "home" }]);
-    }
-  } catch {
-    joinError.set(offline);
-  } finally {
-    joining.set(false);
+    return { problem: { refused: false, message: offline } };
   }
 }
 
 function JoinOrganizationPage(props: { token: string }) {
-  joinError.set(null);
-  void read(props.token);
+  const invitation = resource(() => props.token, readInvitation);
+  // A join the server refused replaces the invitation shown.
+  const refusedJoin = signal<Problem | null>(null);
+  const joining = signal(false);
+  const joinError = signal<string | null>(null);
+  const problem = () => {
+    const read = invitation();
+    return refusedJoin() ?? (read && "problem" in read ? read.problem : null);
+  };
+  const preview = () => {
+    const read = invitation();
+    return refusedJoin() || !read || !("preview" in read) ? null : read.preview;
+  };
+  const loading = () => invitation.loading();
+  const read = () => {
+    refusedJoin.set(null);
+    invitation.refetch();
+  };
+
+  async function join(token: string) {
+    joining.set(true);
+    joinError.set(null);
+    try {
+      const response = await send(`${invitationPath(token)}/accept`, "POST");
+      const refused = await refusal(response);
+      if (refused !== undefined) refusedJoin.set({ refused: true, message: refused });
+      else if (!response.ok) joinError.set(failed);
+      else {
+        switchOrganization(OrganizationDecoder.joined(await response.text()).organizationId);
+        workspaceChanged();
+        go([{ name: "home" }]);
+      }
+    } catch {
+      joinError.set(offline);
+    } finally {
+      joining.set(false);
+    }
+  }
+
   return (
     <View class="min-w-0 flex-1 items-center justify-center gap-6 bg-background px-4 py-6" testID="join-organization">
       <If when={!loading()} else={<Text class="text-muted-foreground">Loading…</Text>}>
@@ -81,7 +88,7 @@ function JoinOrganizationPage(props: { token: string }) {
               <TextButton
                 variant="primary"
                 label={problem()?.refused ? "Open Pairidaeza" : "Retry"}
-                onPress={() => (problem()?.refused ? go([{ name: "home" }]) : void read(props.token))}
+                onPress={() => (problem()?.refused ? go([{ name: "home" }]) : read())}
               />
             </View>
           }

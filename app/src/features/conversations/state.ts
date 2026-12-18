@@ -89,27 +89,19 @@ const failChat = <T>(id: string, error: T) =>
   chatFailures.update((all) => ({ ...all, [id]: error instanceof RequestError ? error : new RequestError("network") }));
 export const isChatBusy = (id: string) => removing().has(id) || isDeleting(id);
 
-const chatRevisions = new Map<string, number>();
-
 async function setChat(id: string, patch: Partial<Chat>): Promise<void> {
   const before = storedChats().find((c) => c.id === id);
   if (!before) return;
   const fields = Object.keys(patch) as (keyof Chat)[];
-  const stamps = fields.map((key) => {
-    const revisionKey = `${id}:${key}`;
-    const revision = (chatRevisions.get(revisionKey) ?? 0) + 1;
-    chatRevisions.set(revisionKey, revision);
-    return [key, revisionKey, revision] as const;
-  });
   batch(() => {
     changeChats((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
     dismissChatFailure(id);
   });
   try {
     await confirmed(send(`${chatPath(id)}/state`, "PATCH", patch), () => {
-      const undo = Object.fromEntries(
-        stamps.filter(([, key, revision]) => chatRevisions.get(key) === revision).map(([key]) => [key, before[key]]),
-      );
+      // Undo only fields still showing this request's value; a newer choice stays.
+      const shown = storedChats().find((c) => c.id === id);
+      const undo = Object.fromEntries(fields.filter((key) => shown?.[key] === patch[key]).map((key) => [key, before[key]]));
       changeChats((all) => all.map((c) => (c.id === id ? { ...c, ...undo } : c)));
     });
   } catch (error) {

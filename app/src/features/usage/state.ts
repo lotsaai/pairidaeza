@@ -19,7 +19,16 @@ const usagePath = (selection: UsageSelection) => {
   return `/api/v1/me/usage?${query.join("&")}`;
 };
 
+/** Reads usage for the selection, without a bot or model its answer no longer offers; `selection` is the one applied. */
 export const useUsage = (selection: () => UsageSelection) =>
-  resource(selection, async (current, { signal }): Promise<UsageBreakdown> =>
-    UsageDecoder.breakdown(await answer(usagePath(current), "GET", undefined, signal)),
-  );
+  resource(selection, async (chosen, { signal }): Promise<{ breakdown: UsageBreakdown; selection: UsageSelection }> => {
+    const read = async (current: UsageSelection) => UsageDecoder.breakdown(await answer(usagePath(current), "GET", undefined, signal));
+    const breakdown = await read(chosen);
+    const botOffered = !chosen.botId || breakdown.bots.some((bot) => bot.id === chosen.botId);
+    const { model } = chosen;
+    const modelOffered =
+      !model || breakdown.modelOptions.some((option) => option.provider === model.provider && option.model === model.model);
+    if (botOffered && modelOffered) return { breakdown, selection: chosen };
+    const applied = { ...chosen, botId: botOffered ? chosen.botId : null, model: modelOffered ? model : null };
+    return { breakdown: await read(applied), selection: applied };
+  });

@@ -1,3 +1,3 @@
-export { connectedCount, loadIntegrations } from "./catalog";
+export { connectedCount } from "./catalog";
 export { integrationsLayers } from "./feature";
-export { integrationsOverlay } from "./route";
+export { openIntegrations } from "./pages/Integrations";

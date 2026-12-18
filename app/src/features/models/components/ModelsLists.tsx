@@ -1,20 +1,17 @@
 import { MenuRow } from "../../../components/MenuRow";
 import { approvalMode } from "../../approvals";
-import { currentSpaceId } from "../../spaces";
 import { MediaModelSettings } from "./MediaModelSettings";
 import { ModelError } from "./ModelError";
 import { ModelRoleSettings } from "./ModelRoleSettings";
 import { PanelFrame } from "./PanelFrame";
 import { ProvidersSection } from "./ProvidersSection";
-import { SpaceBotsModelButton } from "./SpaceBotsModelButton";
+import { noticeBotsWithOwnModel, SpaceBotsModelButton } from "./SpaceBotsModelButton";
 import {
   addableProviders,
-  choiceKey,
   computerOpened,
   connectionAt,
   error,
   isFirstConnection,
-  mainChoice,
   mainSeesImages,
   modelSetup,
   needsModel,
@@ -24,10 +21,6 @@ import {
 } from "../state";
 
 const panelAt = (at: string) => (connectionAt() === at ? <PanelFrame /> : null);
-const mainKey = () => {
-  const choice = mainChoice();
-  return `${currentSpaceId()}:${choice ? choiceKey(choice) : `${modelSetup()?.defaultProvider ?? ""}:${modelSetup()?.defaultModel ?? ""}`}`;
-};
 
 export function ModelsLists(props: { space?: boolean } = {}) {
   const first = () => isFirstConnection(props.space);
@@ -44,7 +37,8 @@ export function ModelsLists(props: { space?: boolean } = {}) {
         onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
         panel={panelAt("main")}
         thinking
-        headerAction={modelSetup() && !needsModel() ? <SpaceBotsModelButton mainModelKey={mainKey()} /> : undefined}
+        headerAction={modelSetup() && !needsModel() ? <SpaceBotsModelButton /> : undefined}
+        onPrimaryChanged={noticeBotsWithOwnModel}
         primaryMenuItems={showComputer() ? undefined : <MenuRow label="Computer-use model…" onSelect={() => computerOpened.set(true)} />}
       />
       <If when={!first() && approvalMode() === "auto"}>

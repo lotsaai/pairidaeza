@@ -6,8 +6,10 @@ import organizationRow from "../../../testing/recordings/models-organization-row
 import thinkingPill from "../../../testing/recordings/models-thinking-pill.recording.json";
 import chooseModel from "../../../testing/recordings/models-choose-model.recording.json";
 import routinePick from "../../../testing/recordings/models-routine-pick.recording.json";
+import roleRefused from "../../../testing/recordings/models-role-refused.recording.json";
+import roleLate from "../../../testing/recordings/models-role-late.recording.json";
 import onboarding from "../../../testing/recordings/models-onboarding.recording.json";
-import { open, openChat, routineZone, showInChats } from "../../../testing/test-app";
+import { hold, open, openChat, release, routineZone, showInChats } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 
@@ -51,6 +53,7 @@ test("a bot's model is picked in its panel, and only a model with thinking level
 test("Choose a model on a failed run opens the bot's folded settings with the model row focused", async () => {
   const app = await open("../../../App.tsx", { ...wide, recording: chooseModel });
   await openChat(app, "Model chooser");
+  await app.waitFor("role:button[Choose a model]");
   await app.press("role:button[Choose a model]");
   await app.waitFor("id:bot-model");
   expect(app.accessibility("id:bot-settings-advanced >> role:button[Settings]")?.expanded).toBe(true);
@@ -169,25 +172,98 @@ test("the model beside Send shows with its preference on in a one-bot chat, and 
   await app.press("role:button[Close user settings]");
 });
 
-test("a connected Ollama Cloud key shows as connected and Disconnect removes it", async () => {
-  const app = await open("../../../App.tsx", { ...wide, recording: ollamaCloud });
+async function connectOllama(app: App) {
   await openSettings(app, "Models");
   await app.press("role:button[Add provider]");
   await app.type("text:Search", "Ollama");
   await app.press("text:Ollama Cloud");
   await app.type("label:Model id", "model-a");
   await app.type("id:model-connection >> label:API key", "fake-ollama-key");
-  await app.press("id:model-connection >> role:button[Save]");
-  await app.waitFor("text:Saved");
-  await app.waitFor("text:Saved", { state: "gone" });
+}
+
+async function disconnectOllama(app: App) {
   await app.press("role:button[Ollama Cloud]");
   await app.waitFor("role:button[Disconnect]");
-  expect(app.requests().some(({ method, url }) => method === "PUT" && url.includes("/api/v1/me/credentials/"))).toBe(true);
-
   app.onDialog(() => "Disconnect");
   await app.press("role:button[Disconnect]");
   await app.waitFor("role:button[Ollama Cloud]", { state: "gone" });
+}
+
+test("a connected Ollama Cloud key shows as connected and Disconnect removes it", async () => {
+  const app = await open("../../../testing/gated-app.tsx", { ...wide, recording: ollamaCloud });
+  await connectOllama(app);
+  await hold(app, "PUT");
+  await app.press("id:model-connection >> role:button[Save]");
+  await app.waitFor("id:model-connection >> role:button[Saving…]");
+  expect(app.enabled("id:model-connection >> role:button[Saving…]")).toBe(false);
+  expect(app.shows("text:Saved")).toBe(false);
+  await release(app, "PUT");
+  await app.waitFor("text:Saved");
+  await app.waitFor("text:Saved", { state: "gone" });
+  expect(app.requests().some(({ method, url }) => method === "PUT" && url.includes("/api/v1/me/credentials/"))).toBe(true);
+
+  await disconnectOllama(app);
   expect(app.requests().some(({ method, url }) => method === "DELETE" && url.includes("/api/v1/me/credentials/"))).toBe(true);
+});
+
+test("a fallback on a connection removed elsewhere shows at once, then goes back and says why", async () => {
+  const other = await open("../../../App.tsx", { ...wide, recording: roleRefused });
+  await connectOllama(other);
+  await other.press("id:model-connection >> role:button[Save]");
+  await other.waitFor("text:Saved");
+  await other.waitFor("text:Saved", { state: "gone" });
+
+  const stale = await open("../../../testing/gated-app.tsx", { ...wide, recording: roleRefused });
+  await openSettings(stale, "Models");
+  await stale.waitFor("role:button[Ollama Cloud]");
+  await disconnectOllama(other);
+
+  const fallback = "id:model-role-main >> text:model-a";
+  await hold(stale, "PUT");
+  await stale.press("id:model-role-main >> role:button[Add fallback]");
+  await stale.type("label:Search models", "model-a");
+  await stale.press("label:Model options >> text:model-a");
+  await stale.waitFor(fallback);
+  await release(stale, "PUT");
+  await stale.waitFor("text:Connect that model provider first");
+  expect(stale.shows(fallback)).toBe(false);
+});
+
+test("a fallback refused after a newer approval choice goes back alone, and the approval choice stays", async () => {
+  const other = await open("../../../App.tsx", { ...wide, recording: roleLate });
+  await connectOllama(other);
+  await other.press("id:model-connection >> role:button[Save]");
+  await other.waitFor("text:Saved");
+  await other.waitFor("text:Saved", { state: "gone" });
+
+  const stale = await open("../../../testing/gated-app.tsx", { ...wide, recording: roleLate });
+  await openSettings(stale, "Models");
+  await stale.waitFor("role:button[Ollama Cloud]");
+  await disconnectOllama(other);
+
+  const fallback = "id:model-role-main >> text:model-a";
+  const model = "deepseek-v4.1-flash";
+  const approval = `id:model-role-approval >> role:button[Change ${model}]`;
+  await hold(stale, "PUT");
+  await hold(stale, "PUT");
+  await stale.press("id:model-role-main >> role:button[Add fallback]");
+  await stale.type("label:Search models", "model-a");
+  await stale.press("label:Model options >> text:model-a");
+  await stale.waitFor(fallback);
+  await stale.press("id:model-role-approval >> role:button[/^Change /]");
+  await stale.type("label:Search models", model);
+  await stale.waitFor(`label:Model options >> text:${model}`, { timeout: 30_000 });
+  await stale.press(`label:Model options >> text:${model}`);
+  await stale.waitFor(approval);
+  await release(stale, "PUT", true);
+  await release(stale, "PUT");
+  await stale.waitFor("text:Connect that model provider first");
+  expect(stale.shows(fallback)).toBe(false);
+  expect(stale.shows(approval)).toBe(true);
+
+  await stale.press(`id:model-role-approval >> role:button[${model} options]`);
+  await stale.press("text:Remove");
+  await stale.waitFor(approval, { state: "gone" });
 });
 
 test("a model that thinks shows its effort as a pill, and the pill picks another", async () => {

@@ -1,5 +1,5 @@
 // Where Integrations is: its stack of views, shared by the header and the pages.
-import { createNavStack } from "nsh/base";
+import { createNavStack } from "../../components/nav";
 import { createOverlay } from "../shell";
 import type { CatalogPreset as Preset, SourceKind } from "pairidaeza/native";
 

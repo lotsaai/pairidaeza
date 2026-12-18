@@ -37,5 +37,6 @@ async fn word_form(api: &mut Api) -> Result<()> {
 
 async fn no_results(api: &mut Api) -> Result<()> {
   let session = Session::open(api).await?;
+  search(api, &session, "confused").await?;
   search(api, &session, "xylophonic").await.map(drop)
 }

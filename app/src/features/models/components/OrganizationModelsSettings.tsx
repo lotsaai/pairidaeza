@@ -1,5 +1,6 @@
-import { signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
+import { resource, signal, Text, View } from "nsh";
+import { AlertDialog } from "../../../components/AlertDialog";
+import { Pressable } from "../../../components/Pressable";
 import { AppMenu } from "../../../components/AppMenu";
 import { failureText } from "../../../components/FailureNote";
 import { Icon } from "../../../components/Icon";
@@ -10,12 +11,16 @@ import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { TextButton } from "../../../components/TextButton";
 import { ModelError } from "./ModelError";
 import { OrganizationFormField } from "./OrganizationFormField";
-import { allProviders, loadOrganizationModels, OPENAI_COMPATIBLE, organizationModels, saveOrganization } from "../state";
+import { allProviders, noOrganization, OPENAI_COMPATIBLE, readOrganizationModels, saveOrganization } from "../state";
 
 const API_KEY_MIN_LENGTH = 8;
 
 export function OrganizationModelsSettings(props: { organizationId: string; onBack: () => void }) {
-  const organization = () => organizationModels(props.organizationId);
+  const read = resource(
+    () => props.organizationId,
+    (id, { signal: abort }) => readOrganizationModels(id, abort),
+  );
+  const organization = () => read() ?? noOrganization;
   const adding = signal(false);
   const provider = signal<string | null>(null);
   const baseUrl = signal("");
@@ -24,13 +29,17 @@ export function OrganizationModelsSettings(props: { organizationId: string; onBa
   const key = signal("");
   const pending = signal(false);
   const error = signal<string | null>(null);
-  void loadOrganizationModels(props.organizationId).catch((cause) => error.set(failureText(cause)));
+  const loadFailure = () => {
+    const cause = read.error();
+    return cause === undefined ? null : failureText(cause);
+  };
   const save = async (change: Parameters<typeof saveOrganization>[1]) => {
     if (pending()) return false;
     pending.set(true);
     error.set(null);
     try {
       await saveOrganization(props.organizationId, change);
+      read.refetch();
       return true;
     } catch (cause) {
       error.set(failureText(cause));
@@ -73,7 +82,7 @@ export function OrganizationModelsSettings(props: { organizationId: string; onBa
   return (
     <View class="gap-4" testID="organization-models">
       <SettingsPageHeader title="Models" onBack={props.onBack} />
-      <ModelError message={error()} />
+      <ModelError message={error() ?? loadFailure()} />
       <If when={organization().connections.length > 0 || !adding()}>
         <View class="overflow-hidden rounded-xl border border-border">
           <Each of={organization().connections} key={(entry) => entry.id}>
@@ -88,18 +97,19 @@ export function OrganizationModelsSettings(props: { organizationId: string; onBa
           </Each>
           <If when={!adding()}>
             <View class={organization().connections.length > 0 ? "border-t border-border" : ""}>
-              <Button
+              <Pressable
+                variant="addRow"
                 accessibilityLabel="Add model"
                 disabled={pending()}
                 onPress={() => {
                   error.set(null);
                   adding.set(true);
                 }}
-                class="group w-full flex-row items-center gap-2 px-3 py-3 disabled:opacity-40"
+                class="w-full flex-row items-center gap-2"
               >
                 <Icon name="plus" size={16} tone="muted-foreground" />
                 <Text class="text-sm text-muted-foreground group-hover:text-foreground">Add model</Text>
-              </Button>
+              </Pressable>
             </View>
           </If>
         </View>

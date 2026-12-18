@@ -15,10 +15,6 @@ export XDG_CURRENT_DESKTOP=niri
 unset WAYLAND_DISPLAY DESKTOP_SESSION GNOME_DESKTOP_SESSION_ID KDE_FULL_SESSION
 export GDK_BACKEND=x11
 
-# shellcheck source=SCRIPTDIR/desktop-entry.sh
-source "$(dirname "$0")/desktop-entry.sh"
-install_desktop_entry "$app"
-
 "$app" &
 app_pid=$!
 trap 'kill "$app_pid"; wait "$app_pid" || true; rm -rf "$session"' EXIT
@@ -34,8 +30,6 @@ done
 	exit 1
 }
 echo "the app runs and owns ai.lotsa.pairidaeza"
-echo "its desktop entry:"
-cat "$XDG_DATA_HOME/applications/ai.lotsa.pairidaeza.desktop"
 
 if ! xdg-open "$callback"; then
 	echo "xdg-open could not open the sign-in callback: a browser that hands it over the same way never reaches the app" >&2

@@ -1,5 +1,5 @@
 import { computed, type JSX, locale, Scroll, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { AppContextMenu } from "../../../components/AppContextMenu";
 import { DateField } from "../../../components/DateField";
 import { Field } from "../../../components/Field";
@@ -109,10 +109,11 @@ function RunRow(props: { run: RunActivity; detailed: boolean }) {
     props.detailed && !wide() ? (props.run.promptSnippet ? `${status()}: ${props.run.promptSnippet}` : status()) : props.run.promptSnippet;
   return (
     <Actions chatId={props.run.threadId}>
-      <Button
+      <Pressable
+        variant="sidebarRow"
         accessibilityLabel={`${title()}, ${status()}`}
         onPress={() => openSpaceChat(props.run.threadId)}
-        class="flex-row items-center gap-3 rounded-(--radius) px-3 py-2 hover:bg-sidebar-accent/60 active:bg-sidebar-accent"
+        class="flex-row items-center gap-3"
       >
         <BotFace bot={bot() ?? { name: props.run.botName, color: "" }} size={28} working={working()} />
         <View class="min-w-0 flex-1 gap-0.5">
@@ -131,7 +132,7 @@ function RunRow(props: { run: RunActivity; detailed: boolean }) {
             </If>
           </View>
         </View>
-      </Button>
+      </Pressable>
     </Actions>
   );
 }
@@ -140,17 +141,18 @@ function UnreadRow(props: { chatId: string }) {
   const chat = () => chatById(props.chatId);
   return (
     <Actions chatId={props.chatId}>
-      <Button
+      <Pressable
+        variant="sidebarRow"
         accessibilityLabel={chat()?.title}
         onPress={() => openSpaceChat(props.chatId)}
-        class="flex-row items-center gap-3 rounded-(--radius) px-3 py-2 hover:bg-sidebar-accent/60 active:bg-sidebar-accent"
+        class="flex-row items-center gap-3"
       >
         <ChatAvatar bots={botsOfChat(props.chatId)} size={28} />
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="truncate font-medium text-sidebar-foreground">{chat()?.title}</Text>
           <Text class="truncate text-sm text-muted-foreground">{chat()?.preview}</Text>
         </View>
-      </Button>
+      </Pressable>
     </Actions>
   );
 }
@@ -204,14 +206,15 @@ function FilterFields() {
 
 function Chip(props: { label: string; onClear: () => void }) {
   return (
-    <Button
+    <Pressable
+      variant="filterTag"
       accessibilityLabel={`Clear filter ${props.label}`}
       onPress={props.onClear}
-      class="flex-row items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 hover:bg-accent active:bg-accent"
+      class="flex-row items-center gap-1"
     >
       <Text class="text-xs text-foreground">{props.label}</Text>
       <Icon name="x" size={12} tone="muted-foreground" />
-    </Button>
+    </Pressable>
   );
 }
 

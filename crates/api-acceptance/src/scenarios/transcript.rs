@@ -24,6 +24,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(reaction(api)),
   },
+  Scenario {
+    name: "transcript-send-steady",
+    seeded: true,
+    run: |api| Box::pin(send_steady(api)),
+  },
 ];
 
 async fn older_pages(api: &mut Api) -> Result<()> {
@@ -61,4 +66,10 @@ async fn reaction(api: &mut Api) -> Result<()> {
   let quoted = opened.message("which launch date did we pick?")?;
   send_message(api, &chat, "🎉", Some(&quoted)).await?;
   Session::open(api).await?.open_chat(api, "Reaction keeper").await.map(drop)
+}
+
+async fn send_steady(api: &mut Api) -> Result<()> {
+  let session = Session::open(api).await?;
+  session.open_chat(api, "Researcher").await?;
+  session.open_chat(api, "Launch team").await.map(drop)
 }

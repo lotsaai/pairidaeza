@@ -1,6 +1,6 @@
 // The sidebar footer: the account's face and name, a Connect apps pill, and the account menu that opens upward.
 import { openUrl, safeAreaInsets, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { AccountAvatar } from "../../../components/AccountAvatar";
 import { AppMenu } from "../../../components/AppMenu";
 import { FailureNote } from "../../../components/FailureNote";
@@ -10,7 +10,7 @@ import { MenuRow } from "../../../components/MenuRow";
 import { inviteOpen, mobileAppOpen } from "../state";
 import { pushMain } from "../../shell";
 import { openSettings } from "../../settings";
-import { integrationsOverlay } from "../../integrations";
+import { openIntegrations } from "../../integrations";
 import { skillsOverlay } from "../../skills";
 import { saving } from "../../../lib/auth";
 import { signOutSession } from "../../../lib/auth";
@@ -85,7 +85,7 @@ function AccountRow(props: { mini: boolean; onSignOut: () => void }) {
           <MenuDivider />
         </If>
         <If when={props.mini}>
-          <MenuRow icon="plug" label="Connect apps" onSelect={() => integrationsOverlay.open()} />
+          <MenuRow icon="plug" label="Connect apps" onSelect={openIntegrations} />
         </If>
         <MenuRow icon="settings" label="Settings" onSelect={() => openSettings()} />
         <MenuRow icon="scroll-text" label="Skills" onSelect={() => skillsOverlay.open()} />
@@ -98,13 +98,10 @@ function AccountRow(props: { mini: boolean; onSignOut: () => void }) {
         <MenuRow icon="log-out" label="Log out" disabled={saving()} detail={saving() ? "Saving…" : undefined} onSelect={props.onSignOut} />
       </AppMenu>
       <If when={!props.mini}>
-        <Button
-          onPress={() => integrationsOverlay.open()}
-          class="min-h-9 min-w-0 flex-1 flex-row items-center justify-between gap-2 rounded-full border border-border bg-sidebar-accent px-4 hover:bg-sidebar-accent/70 active:bg-sidebar-accent/70"
-        >
+        <Pressable variant="sidebarPill" onPress={openIntegrations} class="min-w-0 flex-1 flex-row items-center justify-between gap-2">
           <Text class="truncate text-sm font-medium text-sidebar-accent-foreground">Connect apps</Text>
           <Icon name="plug" size={16} tone="sidebar-accent-foreground" />
-        </Button>
+        </Pressable>
       </If>
     </View>
   );

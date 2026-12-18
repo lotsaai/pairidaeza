@@ -2,7 +2,7 @@ import { type App, expect, test } from "nsh/test";
 import modeRecording from "../../../testing/recordings/approvals-mode.recording.json";
 import rulesRecording from "../../../testing/recordings/approvals-rules.recording.json";
 import spendingRecording from "../../../testing/recordings/approvals-spending.recording.json";
-import { open } from "../../../testing/test-app";
+import { hold, open, release } from "../../../testing/test-app";
 
 const wide = { width: 1280, height: 800 };
 
@@ -36,13 +36,17 @@ test("Auto is offered once an approval model is set, and each mode says what it 
   await app.waitFor("id:model-role-approval >> role:button[Change deepseek-v4.1-flash]", { state: "gone" });
 });
 
-test("a tool's rule asks, then blocks, and a tool approved every time offers no Allow", async () => {
-  const app = await open("../../../App.tsx", { ...wide, recording: rulesRecording });
+test("a tool's rule waits for its save, asks, then blocks, and a tool approved every time offers no Allow", async () => {
+  const app = await open("../../../testing/gated-app.tsx", { ...wide, recording: rulesRecording });
   await openSettings(app, "Approvals");
   await app.waitFor("text:Rules");
   await app.press("role:button[Add rule]");
   await app.type("label:Search tools", "Send email");
+  await hold(app, "PUT", "/rules");
   await app.press("label:Tools >> text:Send email");
+  await app.waitUntil(() => !app.enabled("role:button[Add rule]"));
+  expect(app.shows("id:approval-rules-require_approval")).toBe(false);
+  await release(app, "PUT");
   await app.waitFor("id:approval-rules-require_approval >> text:Send email");
   await app.press("label:Send email >> text:Block");
   await app.waitFor("id:approval-rules-deny >> text:Send email");

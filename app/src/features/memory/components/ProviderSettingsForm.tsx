@@ -1,7 +1,6 @@
 import { type JSX, signal, Text, View } from "nsh";
-import { Collapsible } from "nsh/base";
+import { Disclosure } from "../../../components/Disclosure";
 import { Field } from "../../../components/Field";
-import { Icon } from "../../../components/Icon";
 import { Input } from "../../../components/Input";
 import { Segmented } from "../../../components/Segmented";
 import { Switch } from "../../../components/Switch";
@@ -220,28 +219,14 @@ export function ProviderSettingsForm(props: {
       </Each>
       <If when={props.advancedSettings || props.fields.some((field) => field.advanced)}>
         <View class="mt-4">
-          <Collapsible
-            open={advancedOpen()}
-            content={
-              <>
-                {props.advancedSettings}
-                <Each of={advanced()} key={(field) => field.key}>
-                  {(field) => control(field)}
-                </Each>
-              </>
-            }
-          >
-            <View
-              role="button"
-              accessibilityLabel="Advanced"
-              accessibilityState={{ expanded: advancedOpen() }}
-              onPress={() => advancedOpen.update((open) => !open)}
-              class="min-h-8 flex-row items-center gap-1 self-start rounded-full px-3 hover:bg-accent active:bg-accent"
-            >
-              <Text class="text-sm font-medium text-foreground">Advanced</Text>
-              <Icon name="chevron-down" size={16} tone="foreground" />
-            </View>
-          </Collapsible>
+          <Disclosure variant="pill" label="Advanced" open={advancedOpen()} onToggle={() => advancedOpen.update((open) => !open)}>
+            <>
+              {props.advancedSettings}
+              <Each of={advanced()} key={(field) => field.key}>
+                {(field) => control(field)}
+              </Each>
+            </>
+          </Disclosure>
         </View>
       </If>
       <View class="mt-5 flex-row items-center gap-2">

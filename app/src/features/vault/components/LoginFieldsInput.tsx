@@ -1,24 +1,9 @@
 import { View } from "nsh";
-import { Toggle } from "nsh/base";
-import { Icon } from "../../../components/Icon";
+import { IconToggle } from "../../../components/IconToggle";
 import { IconButton } from "../../../components/IconButton";
 import { Input } from "../../../components/Input";
 import { TextButton } from "../../../components/TextButton";
 import { LOGIN_FIELD_LIMIT, type LoginFieldInput } from "../vaultModel";
-
-function HiddenToggle(props: { hidden: boolean; disabled?: boolean; onChange: (hidden: boolean) => void }) {
-  return (
-    <Toggle
-      pressed={props.hidden}
-      disabled={props.disabled}
-      accessibilityLabel="Hidden"
-      onChange={({ pressed }) => props.onChange(pressed)}
-      class="size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent aria-pressed:bg-accent disabled:opacity-40"
-    >
-      <Icon name={props.hidden ? "lock" : "lock-open"} size={16} tone="muted-foreground" />
-    </Toggle>
-  );
-}
 
 /**
  * A login's fields: fields can be renamed, added and removed.
@@ -52,10 +37,13 @@ export function LoginFieldsInput(props: { fields: LoginFieldInput[]; disabled?: 
               value={entry().field.value}
               onChange={({ value }) => update(entry().index, { value })}
             />
-            <HiddenToggle
-              hidden={entry().field.hidden}
+            <IconToggle
+              icon={entry().field.hidden ? "lock" : "lock-open"}
+              label="Hidden"
+              pressed={entry().field.hidden}
               disabled={props.disabled}
               onChange={(hidden) => update(entry().index, { hidden })}
+              class="shrink-0"
             />
             <If when={props.fields.length > 1}>
               <IconButton

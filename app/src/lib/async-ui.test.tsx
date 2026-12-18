@@ -2,8 +2,10 @@ import { type App, expect, test } from "nsh/test";
 import answer from "../../testing/recordings/async-answer.recording.json";
 import createBot from "../../testing/recordings/async-create-bot.recording.json";
 import deleteBot from "../../testing/recordings/async-delete-bot.recording.json";
+import latePin from "../../testing/recordings/async-late-pin.recording.json";
 import logoutPin from "../../testing/recordings/async-logout-pin.recording.json";
 import pin from "../../testing/recordings/async-pin.recording.json";
+import refusedPin from "../../testing/recordings/async-pin-refused.recording.json";
 import rename from "../../testing/recordings/async-rename.recording.json";
 import sending from "../../testing/recordings/async-sending.recording.json";
 import type { Recording } from "../../testing/replay";
@@ -53,11 +55,61 @@ test("pinning a chat moves its row at once and saves only the chat's own state",
   await app.press("role:menuitem[Pin]");
   await showChatsTop(app);
   await app.waitUntil(() => pinned(app, mine));
-  await release(app, "PUT");
+  await release(app, "PATCH");
   expect(saves(app)).toBe(before);
   const fresh = await opened(pin);
   await fresh.waitFor(`role:button[${mine}]`);
   expect(pinned(fresh, mine)).toBe(true);
+});
+
+test("pinning a chat deleted elsewhere rolls back and explains the failed save", async () => {
+  const stale = await opened(refusedPin);
+  const other = await opened(refusedPin);
+  const name = "Crossed pin";
+  const row = `role:button[${name}]`;
+  await showChat(stale, name);
+  await showChat(other, name);
+  await hold(stale, "PATCH", "/state");
+  other.onDialog(() => "Delete");
+  await other.rightClick(row);
+  await other.press("role:menuitem[Delete…]");
+  await other.waitFor(row, { state: "gone" });
+
+  await stale.rightClick(row);
+  await stale.press("role:menuitem[Pin]");
+  await showChatsTop(stale);
+  await stale.waitUntil(() => pinned(stale, name));
+  await release(stale, "PATCH");
+  await showChat(stale, name);
+  await stale.waitFor("text:Couldn't save. Try again.");
+  await stale.rightClick(row);
+  await stale.waitFor("role:menuitem[Pin]");
+});
+
+test("a pin's late answer does not undo the unpin sent after it", async () => {
+  const app = await opened(latePin);
+  const name = "Late pin";
+  const row = `role:button[${name}]`;
+  const states = () => app.requests().filter(({ method, url }) => method === "PATCH" && url.endsWith("/state")).length;
+  await showChat(app, name);
+  await hold(app, "PATCH", "/state");
+  await hold(app, "PATCH", "/state");
+  await app.rightClick(row);
+  await app.press("role:menuitem[Pin]");
+  await showChatsTop(app);
+  await app.waitUntil(() => pinned(app, name));
+  await app.rightClick(row);
+  await app.press("role:menuitem[Unpin]");
+  await app.waitUntil(() => states() === 2);
+  await release(app, "PATCH", true);
+  await release(app, "PATCH");
+  await showChat(app, name);
+  await showChatsTop(app);
+  expect(pinned(app, name)).toBe(false);
+  const fresh = await opened(latePin);
+  await showChat(fresh, name);
+  await showChatsTop(fresh);
+  expect(pinned(fresh, name)).toBe(false);
 });
 
 test("Create bot keeps the dialog, dims Create and opens the chat only after the save", async () => {

@@ -7,7 +7,7 @@ type ToastContent = { title: string; action?: { label: string; onAction: () => v
 
 const DEFAULT_TIMEOUT_MS = 4000;
 const manager = new ToastManager();
-const contents = new Map<string, ToastContent>();
+const contents = signal<Readonly<Record<string, ToastContent>>>({});
 const shown = signal<ToastEntry[]>([]);
 const expanded = signal(false);
 let timer: number | undefined;
@@ -23,13 +23,16 @@ const sync = () => {
 // The manager runs no timer: advance it while any toast is mounted, paused while the stack is expanded.
 const advance = () => {
   const result = manager.advance(expanded());
-  for (const entry of result.removed) contents.delete(entry.id);
+  if (result.removed.length > 0) {
+    const gone = new Set(result.removed.map((entry) => entry.id));
+    contents.update((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.has(id))));
+  }
   if (result.changed) sync();
 };
 
 export function toast(title: string, options: { id?: string; action?: ToastContent["action"]; timeout?: number } = {}) {
   const id = options.id ?? newId();
-  contents.set(id, { title, ...(options.action ? { action: options.action } : {}) });
+  contents.update((all) => ({ ...all, [id]: { title, ...(options.action ? { action: options.action } : {}) } }));
   manager.push(id, null, { timeout: options.timeout ?? DEFAULT_TIMEOUT_MS });
   sync();
   timer ??= setInterval(advance, 50);
@@ -59,15 +62,15 @@ export function Toaster() {
             {(entry) => (
               <BaseToast
                 transitionStatus={entry().status}
-                accessibilityLabel={contents.get(entry().id)?.title ?? ""}
+                accessibilityLabel={contents()[entry().id]?.title ?? ""}
                 onDismissRequest={() => dismissToast(entry().id)}
                 class="rounded-xl border border-border bg-popover px-4 py-3 shadow-lg transition-all duration-200"
                 startingClass="opacity-0 translate-y-4"
                 endingClass="opacity-0 scale-95"
               >
                 <View class="flex-row items-center gap-3">
-                  <Text class="min-w-0 flex-1 text-sm text-popover-foreground">{contents.get(entry().id)?.title ?? ""}</Text>
-                  <If when={contents.get(entry().id)?.action}>
+                  <Text class="min-w-0 flex-1 text-sm text-popover-foreground">{contents()[entry().id]?.title ?? ""}</Text>
+                  <If when={contents()[entry().id]?.action}>
                     {(action) => (
                       <TextButton
                         variant="secondary"

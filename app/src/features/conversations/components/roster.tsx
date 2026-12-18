@@ -1,6 +1,6 @@
 // The chat list: a space's Pinned, sections and Chats as foldable groups of rows, or the 72pt rail of tiles. Bot rows drag and reorder.
-import { type Bounds, computed, List, PanResponder, platform, signal, Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { type Accessor, type Bounds, computed, keymap, List, PanResponder, platform, signal, Text, View } from "nsh";
+import { AlertDialog } from "../../../components/AlertDialog";
 import { Tooltip } from "../../../components/Tooltip";
 import { AppContextMenu } from "../../../components/AppContextMenu";
 import { AppMenu } from "../../../components/AppMenu";
@@ -46,43 +46,43 @@ import { activityMode, draggedId, dropKey, focusedRowId, isOpen, openSpaceChat, 
 
 type Row = { kind: "header"; id: string; group: SidebarGroup } | { kind: "chat"; id: string; chat: Chat; group: SidebarGroup };
 
-/** The rail has no search; otherwise the search text narrows chats. */
-const needle = computed(() => (sidebarRail() || activityMode() ? "" : query().trim().toLowerCase()));
-
-const groups = computed(() => sidebarGroups({ spaces: allSpaces(), chats: listedChats(), sections: allSections(), query: needle() }));
-
-const rows = computed<Row[]>(() => {
-  const rail = sidebarRail();
-  return groups().flatMap((group): Row[] => {
-    const chats = rail || isOpen(group.key) ? group.chats.map((chat) => ({ kind: "chat" as const, id: chat.id, chat, group })) : [];
-    return rail ? chats : [{ kind: "header", id: `h:${group.key}`, group }, ...chats];
+/** The rows a roster shows: its groups (search narrowed, folded ones without chats) and, on the rail, the tiles a line separates. */
+function rosterRows() {
+  // The rail has no search; otherwise the search text narrows chats.
+  const needle = computed(() => (sidebarRail() || activityMode() ? "" : query().trim().toLowerCase()));
+  const groups = computed(() => sidebarGroups({ spaces: allSpaces(), chats: listedChats(), sections: allSections(), query: needle() }));
+  const rows = computed<Row[]>(() => {
+    const rail = sidebarRail();
+    return groups().flatMap((group): Row[] => {
+      const chats = rail || isOpen(group.key) ? group.chats.map((chat) => ({ kind: "chat" as const, id: chat.id, chat, group })) : [];
+      return rail ? chats : [{ kind: "header", id: `h:${group.key}`, group }, ...chats];
+    });
   });
-});
-
-/** The list's items are row ids, so a change to a chat's data keeps its rows (and what the list measured of them); the same ids keep the same array. */
-const rowIds = computed(() => rows().map((r) => r.id), {
-  equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
-});
-const rowById = computed(() => new Map(rows().map((r) => [r.id, r])));
-
-/** The first tile of every group after the first: the rail separates groups with a line. */
-const separatedIds = computed(() => {
-  const ids = new Set<string>();
-  if (!sidebarRail()) return ids;
-  let seen = false;
-  for (const g of groups()) {
-    if (g.chats.length === 0) continue;
-    if (seen) ids.add(g.chats[0].id);
-    seen = true;
-  }
-  return ids;
-});
+  // The list's items are row ids, so a change to a chat's data keeps its rows (and what the list measured of them); the same ids keep the same array.
+  const rowIds = computed(() => rows().map((r) => r.id), {
+    equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  });
+  const rowById = computed(() => new Map(rows().map((r) => [r.id, r])));
+  // The first tile of every group after the first: the rail separates groups with a line.
+  const separatedIds = computed(() => {
+    const ids = new Set<string>();
+    if (!sidebarRail()) return ids;
+    let seen = false;
+    for (const g of groups()) {
+      if (g.chats.length === 0) continue;
+      if (seen) ids.add(g.chats[0].id);
+      seen = true;
+    }
+    return ids;
+  });
+  return { rows, rowIds, rowById, separatedIds };
+}
 
 const isBot = (chat: Chat) => chat.botIds.length === 1;
 
 /** Moves a bot row one place within its group, none past the ends. */
-export function moveRow(id: string, step: -1 | 1) {
-  const row = rows().find((r) => r.id === id);
+function moveRow(list: readonly Row[], id: string, step: -1 | 1) {
+  const row = list.find((r) => r.id === id);
   if (row?.kind !== "chat" || !isBot(row.chat)) return;
   const ids = row.group.chats.filter(isBot).map((c) => c.id);
   const target = ids[ids.indexOf(id) + step];
@@ -90,6 +90,7 @@ export function moveRow(id: string, step: -1 | 1) {
 }
 
 // Rows report their height so a drag can tell which row it ends over; unseen rows count as typical ones.
+// Read only while a drag runs, so the measurements need not be reactive.
 const heights = new Map<string, number>();
 const measure = (id: string) => (e: { bounds: Bounds }) => void heights.set(id, e.bounds.size.height);
 const heightOf = (row: Row) =>
@@ -107,8 +108,7 @@ function dropTarget(row: Row): DropTarget | null {
 }
 
 /** Where a bot row dragged `dy` points would land, and what dropping there does. */
-function dropAt(id: string, dy: number): { key: string; action: DropAction; source: DropSource } | null {
-  const list = rows();
+function dropAt(list: readonly Row[], id: string, dy: number): { key: string; action: DropAction; source: DropSource } | null {
   const from = list.findIndex((r) => r.id === id);
   const source = list[from];
   if (source?.kind !== "chat") return null;
@@ -125,8 +125,8 @@ function dropAt(id: string, dy: number): { key: string; action: DropAction; sour
   return action ? { key: over.id, action, source: dragged } : null;
 }
 
-function drop(id: string, dy: number) {
-  const hit = dropAt(id, dy);
+function drop(list: readonly Row[], id: string, dy: number) {
+  const hit = dropAt(list, id, dy);
   if (!hit) return;
   const { action, source } = hit;
   if (action.action === "reorder") reorderChat(id, action.targetId).catch(shownUnderRow);
@@ -267,34 +267,29 @@ function HeaderFailure(props: { failureKey: string }) {
   return <FailureNote message={headerFailures()[props.failureKey]} onDismiss={() => dismissHeaderFailure(props.failureKey)} class="px-3" />;
 }
 
-function RosterHeader(props: { groupKey: string }) {
-  const group = computed(() => groups().find((g) => g.key === props.groupKey));
-  const id = computed(() => `h:${props.groupKey}`);
+function RosterHeader(props: { group: SidebarGroup }) {
+  const id = () => `h:${props.group.key}`;
   return (
-    <If when={group()}>
-      {(g) => (
-        <View
-          onLayout={(e) => measure(id())(e)}
-          class={`rounded-(--radius) ${headerDeleting(g()) ? "opacity-60" : ""}`}
-          classList={{ "bg-sidebar-accent": dropKey() === id() }}
-        >
-          <View class="flex-row items-center">
-            <HeaderTitle group={g()} />
-            <If when={g().firstOfSpace}>
-              <SpaceActions spaceId={g().spaceId} name={g().spaceName} />
-            </If>
-          </View>
-          <If when={g().firstOfSpace}>
-            <HeaderFailure failureKey={`space:${g().spaceId}`} />
-          </If>
-          <If when={sectionOf(g())}>{(section) => <HeaderFailure failureKey={`section:${section()}`} />}</If>
-        </View>
-      )}
-    </If>
+    <View
+      onLayout={(e) => measure(id())(e)}
+      class={`rounded-(--radius) ${headerDeleting(props.group) ? "opacity-60" : ""}`}
+      classList={{ "bg-sidebar-accent": dropKey() === id() }}
+    >
+      <View class="flex-row items-center">
+        <HeaderTitle group={props.group} />
+        <If when={props.group.firstOfSpace}>
+          <SpaceActions spaceId={props.group.spaceId} name={props.group.spaceName} />
+        </If>
+      </View>
+      <If when={props.group.firstOfSpace}>
+        <HeaderFailure failureKey={`space:${props.group.spaceId}`} />
+      </If>
+      <If when={sectionOf(props.group)}>{(section) => <HeaderFailure failureKey={`section:${section()}`} />}</If>
+    </View>
   );
 }
 
-function ChatRow(props: { chatId: string }) {
+function ChatRow(props: { chatId: string; rows: Accessor<Row[]>; separated: boolean }) {
   const chat = computed(() => chatById(props.chatId));
   const status = computed(() => latestRun(props.chatId)?.status);
   const workLine = computed(() => {
@@ -309,7 +304,6 @@ function ChatRow(props: { chatId: string }) {
     const c = chat();
     return !!c && hasWoken(c);
   };
-  const separated = () => separatedIds().has(props.chatId);
   const rowClass = () =>
     `hover:bg-sidebar-accent/60 active:bg-sidebar-accent focus:bg-sidebar-accent/60 selected:bg-sidebar-accent ${
       sidebarRail()
@@ -326,9 +320,9 @@ function ChatRow(props: { chatId: string }) {
       return platform.desktop && c !== undefined && isBot(c) && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx);
     },
     onPanResponderGrant: () => draggedId.set(props.chatId),
-    onPanResponderMove: (_e, g) => dropKey.set(dropAt(props.chatId, g.dy)?.key ?? null),
+    onPanResponderMove: (_e, g) => dropKey.set(dropAt(props.rows(), props.chatId, g.dy)?.key ?? null),
     onPanResponderRelease: (_e, g) => {
-      drop(props.chatId, g.dy);
+      drop(props.rows(), props.chatId, g.dy);
       draggedId.set(null);
       dropKey.set(null);
     },
@@ -342,7 +336,7 @@ function ChatRow(props: { chatId: string }) {
   return (
     <View
       onLayout={(e) => measure(props.chatId)(e)}
-      class={`${separated() ? "mt-2 border-t border-sidebar-border pt-2" : ""} ${deleting() ? "opacity-60" : ""}`}
+      class={`${props.separated ? "mt-2 border-t border-sidebar-border pt-2" : ""} ${deleting() ? "opacity-60" : ""}`}
     >
       <AppContextMenu
         trigger={
@@ -439,6 +433,15 @@ function ChatRow(props: { chatId: string }) {
 }
 
 export function Roster() {
+  const { rows, rowIds, rowById, separatedIds } = rosterRows();
+  // Alt+Up and Alt+Down move the focused bot row (else the open chat's) within its group.
+  keymap.bind(
+    {
+      "alt+up": () => moveRow(rows(), focusedRowId() ?? openChatId() ?? "", -1),
+      "alt+down": () => moveRow(rows(), focusedRowId() ?? openChatId() ?? "", 1),
+    },
+    { when: "notEditing", repeat: true },
+  );
   return (
     <List
       testID="chat-list"
@@ -462,8 +465,8 @@ export function Roster() {
         };
         return (
           <>
-            <If when={header()}>{(h) => <RosterHeader groupKey={h().group.key} />}</If>
-            <If when={chatRow()}>{(c) => <ChatRow chatId={c().chat.id} />}</If>
+            <If when={header()}>{(h) => <RosterHeader group={h().group} />}</If>
+            <If when={chatRow()}>{(c) => <ChatRow chatId={c().chat.id} rows={rows} separated={separatedIds().has(c().chat.id)} />}</If>
           </>
         );
       }}

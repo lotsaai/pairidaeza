@@ -1,10 +1,11 @@
 import { Text, View } from "nsh";
-import { Button, MenuItem, MenuSeparator } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import type { Bot } from "../../bots";
 import { AppMenu } from "../../../components/AppMenu";
 import { BotFace } from "../../bots";
 import { Icon } from "../../../components/Icon";
-import { menuRowClass } from "../../../components/MenuRow";
+import { MenuDivider } from "../../../components/MenuDivider";
+import { MenuRow } from "../../../components/MenuRow";
 import type { AgentAccess } from "../vaultModel";
 
 const SHOWN_AVATARS = 4;
@@ -43,11 +44,7 @@ export function AgentAccessControl(props: {
         <AppMenu
           align="start"
           trigger={
-            <Button
-              accessibilityLabel={label()}
-              disabled={props.disabled}
-              class="min-h-8 flex-row items-center gap-1 rounded-full px-1.5 hover:bg-accent disabled:opacity-40"
-            >
+            <Pressable variant="tightPill" accessibilityLabel={label()} disabled={props.disabled} class="flex-row items-center gap-1">
               <If
                 when={!props.access.allBots && picked().length > 0}
                 else={<Text class="text-xs text-foreground">{props.access.allBots ? "All bots" : "No bots"}</Text>}
@@ -62,34 +59,26 @@ export function AgentAccessControl(props: {
                 </If>
               </If>
               <Icon name="chevron-down" size={14} tone="muted-foreground" />
-            </Button>
+            </Pressable>
           }
         >
           <>
-            <MenuItem
+            <MenuRow
+              label="All bots"
               checked={props.access.allBots}
               closeOnSelect={false}
               onSelect={() => props.onChange({ ...props.access, allBots: !props.access.allBots })}
-              class={menuRowClass}
-              indicator={<Icon name="check" size={16} tone="popover-foreground" />}
-              indicatorClass="size-4"
-            >
-              <Text class="flex-1 text-sm text-popover-foreground">All bots</Text>
-            </MenuItem>
-            <MenuSeparator class="my-1 h-px bg-border" />
+            />
+            <MenuDivider />
             <Each of={props.bots} key={(bot) => bot.id}>
               {(bot) => (
-                <MenuItem
+                <MenuRow
+                  leading={<BotFace bot={bot()} size={18} />}
+                  label={bot().name}
                   checked={chosen().includes(bot().id)}
                   closeOnSelect={false}
                   onSelect={() => toggle(bot().id)}
-                  class={menuRowClass}
-                  indicator={<Icon name="check" size={16} tone="popover-foreground" />}
-                  indicatorClass="size-4"
-                >
-                  <BotFace bot={bot()} size={18} />
-                  <Text class="flex-1 text-sm text-popover-foreground">{bot().name}</Text>
-                </MenuItem>
+                />
               )}
             </Each>
           </>

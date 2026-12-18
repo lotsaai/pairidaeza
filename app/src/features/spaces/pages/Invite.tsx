@@ -1,12 +1,12 @@
-import { platform, signal, Text, View } from "nsh";
+import { platform, resource, signal, Text, View } from "nsh";
 import { type SpaceInvitePreview, SpaceDecoder } from "pairidaeza/native";
 import { Icon } from "../../../components/Icon";
 import type { IconName } from "../../../components/icons";
 import { TextButton } from "../../../components/TextButton";
-import { send } from "../../../lib/auth";
+import { send, workspaceChanged } from "../../../lib/auth";
 import { switchOrganization } from "../../account";
 import { go, type RouteDefs } from "../../shell";
-import { refreshSpaces, setCurrentSpace } from "../state";
+import { setCurrentSpace } from "../state";
 
 declare module "../../shell/nav" {
   interface Routes {
@@ -16,11 +16,8 @@ declare module "../../shell/nav" {
 
 const failed = "Something went wrong. Try again.";
 const offline = "Could not reach the server";
-const loading = signal(true);
-const preview = signal<SpaceInvitePreview | null>(null);
-const problem = signal<{ refused: boolean; message: string | null } | null>(null);
-const joining = signal(false);
-const joinError = signal<string | null>(null);
+
+type Problem = { refused: boolean; message: string | null };
 
 async function refusal(response: Response): Promise<string | null | undefined> {
   if (response.status < 400 || response.status >= 500) return undefined;
@@ -32,49 +29,19 @@ const invitePath = (token: string) => `/api/v1/space-invites/${encodeURIComponen
 function openSpace(spaceId: string, organizationId?: string) {
   if (organizationId) switchOrganization(organizationId);
   setCurrentSpace(spaceId);
-  refreshSpaces();
   go([{ name: "home" }]);
 }
 
-async function read(token: string) {
-  loading.set(true);
-  problem.set(null);
-  preview.set(null);
+// A member is offered the space; anyone else sees the invite.
+async function readInvite(token: string): Promise<{ preview: SpaceInvitePreview } | { problem: Problem }> {
   try {
     const response = await send(invitePath(token), "GET");
     const refused = await refusal(response);
-    if (refused !== undefined) problem.set({ refused: true, message: refused });
-    else if (!response.ok) problem.set({ refused: false, message: failed });
-    else {
-      const shown = SpaceDecoder.invitePreview(await response.text());
-      if (shown.alreadyMember) openSpace(shown.spaceId);
-      else preview.set(shown);
-    }
+    if (refused !== undefined) return { problem: { refused: true, message: refused } };
+    if (!response.ok) return { problem: { refused: false, message: failed } };
+    return { preview: SpaceDecoder.invitePreview(await response.text()) };
   } catch {
-    problem.set({ refused: false, message: offline });
-  } finally {
-    loading.set(false);
-  }
-}
-
-async function join(token: string) {
-  joining.set(true);
-  joinError.set(null);
-  try {
-    const response = await send(`${invitePath(token)}/accept`, "POST");
-    const refused = await refusal(response);
-    if (refused !== undefined) {
-      problem.set({ refused: true, message: refused });
-      preview.set(null);
-    } else if (!response.ok) joinError.set(failed);
-    else {
-      const joined = SpaceDecoder.joined(await response.text());
-      openSpace(joined.spaceId, joined.organizationId);
-    }
-  } catch {
-    joinError.set(offline);
-  } finally {
-    joining.set(false);
+    return { problem: { refused: false, message: offline } };
   }
 }
 
@@ -85,8 +52,45 @@ const RULES: { icon: IconName; text: string }[] = [
 ];
 
 function InvitePage(props: { token: string }) {
-  joinError.set(null);
-  void read(props.token);
+  const invite = resource(() => props.token, readInvite);
+  // A join the server refused replaces the invite shown.
+  const refusedJoin = signal<Problem | null>(null);
+  const joining = signal(false);
+  const joinError = signal<string | null>(null);
+  const problem = () => {
+    const read = invite();
+    return refusedJoin() ?? (read && "problem" in read ? read.problem : null);
+  };
+  const preview = () => {
+    const read = invite();
+    return refusedJoin() || !read || !("preview" in read) ? null : read.preview;
+  };
+  const loading = () => invite.loading();
+  const read = () => {
+    refusedJoin.set(null);
+    invite.refetch();
+  };
+
+  async function join(token: string) {
+    joining.set(true);
+    joinError.set(null);
+    try {
+      const response = await send(`${invitePath(token)}/accept`, "POST");
+      const refused = await refusal(response);
+      if (refused !== undefined) refusedJoin.set({ refused: true, message: refused });
+      else if (!response.ok) joinError.set(failed);
+      else {
+        const joined = SpaceDecoder.joined(await response.text());
+        workspaceChanged();
+        openSpace(joined.spaceId, joined.organizationId);
+      }
+    } catch {
+      joinError.set(offline);
+    } finally {
+      joining.set(false);
+    }
+  }
+
   return (
     <View class="min-w-0 flex-1 items-center justify-center gap-6 bg-background px-4 py-6" testID="space-invite">
       <If when={!loading()} else={<Text class="text-muted-foreground">Loading…</Text>}>
@@ -100,34 +104,44 @@ function InvitePage(props: { token: string }) {
               <TextButton
                 variant="primary"
                 label={problem()?.refused ? "Open Pairidaeza" : "Retry"}
-                onPress={() => (problem()?.refused ? go([{ name: "home" }]) : void read(props.token))}
+                onPress={() => (problem()?.refused ? go([{ name: "home" }]) : read())}
               />
             </View>
           }
         >
           {(shown) => (
-            <View class="w-full max-w-sm items-center gap-6">
-              <Text role="header" class="text-center text-xl font-medium text-foreground">{`Join ${shown().spaceName}`}</Text>
-              <Text class="-mt-4 text-center text-muted-foreground">{`${shown().inviterName} invited you`}</Text>
-              <View class="w-full gap-3 rounded-xl border border-border px-4 py-3.5">
-                <Each of={RULES} key={(rule) => rule.icon}>
-                  {(rule) => (
-                    <View class="flex-row items-center gap-3">
-                      <Icon name={rule().icon} size={16} tone="foreground" />
-                      <Text class="min-w-0 flex-1 text-muted-foreground">{rule().text}</Text>
-                    </View>
+            <If
+              when={!shown().alreadyMember}
+              else={
+                <View class="w-full max-w-sm items-center gap-6">
+                  <Text role="header" class="text-center text-xl font-medium text-foreground">{`You're in ${shown().spaceName}`}</Text>
+                  <TextButton variant="primary" label="Open" onPress={() => openSpace(shown().spaceId)} />
+                </View>
+              }
+            >
+              <View class="w-full max-w-sm items-center gap-6">
+                <Text role="header" class="text-center text-xl font-medium text-foreground">{`Join ${shown().spaceName}`}</Text>
+                <Text class="-mt-4 text-center text-muted-foreground">{`${shown().inviterName} invited you`}</Text>
+                <View class="w-full gap-3 rounded-xl border border-border px-4 py-3.5">
+                  <Each of={RULES} key={(rule) => rule.icon}>
+                    {(rule) => (
+                      <View class="flex-row items-center gap-3">
+                        <Icon name={rule().icon} size={16} tone="foreground" />
+                        <Text class="min-w-0 flex-1 text-muted-foreground">{rule().text}</Text>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+                <If when={joinError()}>
+                  {(message) => (
+                    <Text role="alert" class="text-[13px] text-destructive">
+                      {message()}
+                    </Text>
                   )}
-                </Each>
+                </If>
+                <TextButton variant="primary" label="Join" disabled={joining()} onPress={() => void join(props.token)} />
               </View>
-              <If when={joinError()}>
-                {(message) => (
-                  <Text role="alert" class="text-[13px] text-destructive">
-                    {message()}
-                  </Text>
-                )}
-              </If>
-              <TextButton variant="primary" label="Join" disabled={joining()} onPress={() => void join(props.token)} />
-            </View>
+            </If>
           )}
         </If>
       </If>

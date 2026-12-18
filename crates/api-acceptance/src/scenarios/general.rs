@@ -30,6 +30,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(export(api)),
   },
+  Scenario {
+    name: "general-language-late",
+    seeded: true,
+    run: |api| Box::pin(language_late(api)),
+  },
 ];
 
 const CHOSEN_NAME: &str = "Settings Name Tester";
@@ -72,6 +77,16 @@ async fn preferences(api: &mut Api) -> Result<()> {
     json!({ "streamReplies": before.stream_replies }),
   ] {
     api.write(Method::PATCH, "/api/v1/me/preferences", Some(&patch)).await?;
+  }
+  Ok(())
+}
+
+async fn language_late(api: &mut Api) -> Result<()> {
+  open_general(api).await?;
+  for language in ["de", "fr", "en"] {
+    api
+      .write(Method::PATCH, "/api/v1/me/preferences", Some(&json!({ "language": language })))
+      .await?;
   }
   Ok(())
 }

@@ -1,12 +1,7 @@
 import { type JSX, View } from "nsh";
-import { NavPage, NavStack } from "nsh/base";
-import { type Bootstrap, Workspace } from "pairidaeza/native";
+import { NavPage, NavStack } from "../../components/nav";
+import { Workspace } from "pairidaeza/native";
 import { Toaster } from "../../components/Toast";
-import { useSidebar } from "../../lib/sidebar";
-import { useOrganizations } from "../account";
-import { useBots } from "../bots";
-import { useModelSetup } from "../models";
-import { useSpaces } from "../spaces";
 import {
   defOf,
   homeDef,
@@ -34,12 +29,7 @@ function Slot(props: { route: Route | null }) {
   );
 }
 
-export function Shell(props: { bootstrap: Bootstrap; layers: readonly (() => JSX.Element)[] }) {
-  useOrganizations(props.bootstrap);
-  useSpaces(props.bootstrap);
-  useModelSetup();
-  useSidebar(props.bootstrap);
-  useBots(props.bootstrap);
+export function Shell(props: { userId: string; layers: readonly (() => JSX.Element)[] }) {
   useLiveRoutes();
   return (
     <View class="flex-1 bg-background">
@@ -59,7 +49,7 @@ export function Shell(props: { bootstrap: Bootstrap; layers: readonly (() => JSX
       >
         <Workspace
           class="flex-1 pt-[env(safe-area-inset-top)]"
-          userId={props.bootstrap.user.id}
+          userId={props.userId}
           collapsed={sidebarCollapsed()}
           panelOpen={panel() !== null}
           onCollapsedChange={({ collapsed }) => setSidebarCollapsed(collapsed)}

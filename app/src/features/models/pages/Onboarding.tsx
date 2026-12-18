@@ -1,5 +1,5 @@
-import { effect, type JSX, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { batch, cleanup, computed, type JSX, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
+import { Pressable } from "../../../components/Pressable";
 import { Input } from "../../../components/Input";
 import { SelectField } from "../../../components/SelectField";
 import { TextButton } from "../../../components/TextButton";
@@ -26,6 +26,7 @@ import {
   loadModels,
   modelId,
   loadSetup,
+  setupLoading,
   modelsForProvider,
   needsModel,
   oauth,
@@ -46,8 +47,8 @@ import {
   submitOAuthCode,
   thinkingLevel,
   updateApiKey,
-  spaceHasOwnModels,
-  useSpaceModels,
+  leaveOnboardingSpace,
+  useSpaceModelsWhenOwn,
   connectKey,
 } from "../state";
 
@@ -66,14 +67,21 @@ const ENDPOINT_PRESET_OPTION = "endpoint-preset:";
 
 const optionValue = (id: string, auth?: ProviderAuth) => (auth ? `${id}:${auth}` : id);
 
-const shown = signal(false);
+// A request from the address: "model" opens onboarding, "decide" opens it once the setup read says a model is needed.
 const requested = signal<"model" | "decide" | null>(null);
 const providerAuth = signal<ProviderAuth | undefined>(undefined);
 const showMoreProviders = signal(false);
-let skipped = false;
+const skipped = signal(false);
+// Onboarding ended here (a model connected or skipped); only a new request opens it again.
+const finished = signal(false);
+const fresh = () => allBots().every((bot) => bot.isDefault) && chats().every((chat) => chat.botIds.length === 1 && !chat.preview);
+
 export function openOnboardingAt(path: string) {
   if (path === "/onboarding/model") requested.set("model");
-  else if (path === "/onboarding") requested.set("decide");
+  else if (path === "/onboarding") {
+    requested.set("decide");
+    loadSetup();
+  }
 }
 
 let addressRead = false;
@@ -126,10 +134,8 @@ const canSaveModel = () =>
 function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
   const { copied, copy } = useCopyText();
   const space = untracked(currentSpaceId);
-  const overrides = resource(({ signal: abort }) => spaceHasOwnModels(space, abort));
-  effect(() => {
-    if (overrides()) untracked(() => useSpaceModels(space));
-  });
+  const overrides = resource(({ signal: abort }) => useSpaceModelsWhenOwn(space, abort));
+  cleanup(leaveOnboardingSpace);
   const choose = (value: string) => {
     const [id = value, auth] = value.startsWith(ENDPOINT_PRESET_OPTION)
       ? [OPENAI_COMPATIBLE]
@@ -162,14 +168,15 @@ function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
           <View class="flex-row flex-wrap gap-2.5">
             <Each of={providerOptions().main} key={(option) => option.value}>
               {(option) => (
-                <Button
+                <Pressable
+                  variant="choiceCard"
                   selected={providerValue() === option().value}
                   onPress={() => choose(option().value)}
-                  class="group min-w-[45%] flex-1 flex-row items-center gap-2.5 rounded-xl border border-border px-3.5 py-3 hover:bg-muted/60 selected:border-foreground selected:bg-foreground"
+                  class="min-w-[45%] flex-1 flex-row items-center gap-2.5"
                 >
                   <ModelMarkIcon mark={modelMark({ provider: option().value.split(":")[0] })} size={16} />
                   <Text class="truncate text-base font-medium text-foreground group-selected:text-background">{option().label}</Text>
-                </Button>
+                </Pressable>
               )}
             </Each>
           </View>
@@ -178,9 +185,9 @@ function ModelStep(props: { onConnected: () => void; onSkip: () => void }) {
           <If
             when={moreOpen()}
             else={
-              <Button onPress={() => showMoreProviders.set(true)} class="group mt-4 self-start">
+              <Pressable variant="text" onPress={() => showMoreProviders.set(true)} class="mt-4 self-start">
                 <Text class="text-base font-medium text-muted-foreground group-hover:text-foreground">More providers</Text>
-              </Button>
+              </Pressable>
             }
           >
             <View class="mt-5 gap-2">
@@ -329,25 +336,18 @@ function Labeled(props: { label: string; children: JSX.Element }) {
 }
 
 export function Onboarding(props: { account: JSX.Element; onDone: (botId: string) => void }) {
-  effect(() => {
-    const fresh = allBots().every((bot) => bot.isDefault) && chats().every((chat) => chat.botIds.length === 1 && !chat.preview);
-    if (fresh && needsModel() && !skipped) untracked(() => shown.set(true));
-  });
-  effect(() => {
+  const shown = computed(() => {
+    if (!currentSpaceId()) return false;
     const asked = requested();
-    if (!asked || !currentSpaceId()) return;
-    untracked(() => {
-      requested.set(null);
-      if (asked === "model") shown.set(true);
-      else
-        void loadSetup().then(
-          () => needsModel() && shown.set(true),
-          () => {},
-        );
-    });
+    if (asked === "model") return true;
+    if (asked === "decide") return !setupLoading() && needsModel();
+    return !finished() && !skipped() && fresh() && needsModel();
   });
   const done = () => {
-    shown.set(false);
+    batch(() => {
+      requested.set(null);
+      finished.set(true);
+    });
     providerAuth.set(undefined);
     showMoreProviders.set(false);
     const first = allBots().find((bot) => bot.isDefault && bot.spaceId === currentSpaceId());
@@ -361,7 +361,7 @@ export function Onboarding(props: { account: JSX.Element; onDone: (botId: string
             <ModelStep
               onConnected={done}
               onSkip={() => {
-                skipped = true;
+                skipped.set(true);
                 done();
               }}
             />

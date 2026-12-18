@@ -1,67 +1,40 @@
-import { signal, Text, View } from "nsh";
-import { Button, Checkbox } from "nsh/base";
-import { OrganizationDecoder, type SharedLogin, type SharedLoginAgent, type SharedLoginSettings } from "pairidaeza/native";
+import { resource, signal, Text, View } from "nsh";
+import { Checkbox } from "../../../components/Checkbox";
+import { Pressable } from "../../../components/Pressable";
+import { OrganizationDecoder, type SharedLogin, type SharedLoginAgent } from "pairidaeza/native";
 import { Field } from "../../../components/Field";
-import { Icon } from "../../../components/Icon";
 import { Input } from "../../../components/Input";
 import { Notice } from "../../../components/Notice";
 import { SettingsGroup } from "../../../components/SettingsGroup";
 import { SettingsPageHeader } from "../../../components/SettingsPageHeader";
 import { Spinner } from "../../../components/Spinner";
 import { TextButton } from "../../../components/TextButton";
+import { RequestError } from "../../../lib/auth";
 import { answer, errorText } from "../../../lib/requests";
 
 const failed = "Something went wrong. Try again.";
 
-const settings = signal<SharedLoginSettings | null>(null);
-const settingsError = signal<string | null>(null);
-const adding = signal(false);
-const creating = signal(false);
-const createError = signal<string | null>(null);
-const selected = signal<string | null>(null);
-const newName = signal("");
-const newOrigin = signal("");
-let latestRead = 0;
-
 const loginsPath = (organizationId: string) => `/api/v1/orgs/${encodeURIComponent(organizationId)}/shared-logins`;
 
-async function load(organizationId: string) {
-  const read = ++latestRead;
-  try {
-    const page = OrganizationDecoder.sharedLogins(await answer(loginsPath(organizationId)));
-    if (read !== latestRead) return;
-    settings.set(page);
-    settingsError.set(null);
-  } catch (error) {
-    if (read === latestRead) settingsError.set(errorText(error, failed));
-  }
-}
+const readLogins = async (organizationId: string, abort: AbortSignal) =>
+  OrganizationDecoder.sharedLogins(await answer(loginsPath(organizationId), "GET", undefined, abort));
 
-async function createLogin(organizationId: string) {
-  creating.set(true);
-  createError.set(null);
-  try {
-    const login = OrganizationDecoder.sharedLogin(
-      await answer(loginsPath(organizationId), "POST", { name: newName(), origin: newOrigin(), botIds: [] }),
-    );
-    adding.set(false);
-    selected.set(login.id);
-    void load(organizationId);
-  } catch (error) {
-    createError.set(errorText(error, failed));
-  } finally {
-    creating.set(false);
-  }
-}
-
-function LoginActions(props: { organizationId: string; login: SharedLogin; agents: SharedLoginAgent[] }) {
+function LoginActions(props: { organizationId: string; login: SharedLogin; agents: SharedLoginAgent[]; onChanged: () => void }) {
   const editing = signal<"agents" | "revoke" | "remove" | null>(null);
+  // The access a save expects to replace: the login's, or what a refused save found another editor saved.
+  const conflicts = signal(0);
+  const saved = resource(
+    () => conflicts() || null,
+    async (_, { signal: abort }) =>
+      (await readLogins(props.organizationId, abort)).logins.find((login) => login.id === props.login.id)?.botIds ?? null,
+  );
+  const current = () => saved() ?? props.login.botIds;
   const picked = signal<string[]>(props.login.botIds);
   const pending = signal(false);
   const error = signal<string | null>(null);
   const edit = (action: "agents" | "revoke" | "remove" | null) => {
     error.set(null);
-    picked.set(props.login.botIds);
+    picked.set(current());
     editing.set(action);
   };
   const submit = async () => {
@@ -70,13 +43,14 @@ function LoginActions(props: { organizationId: string; login: SharedLogin; agent
     pending.set(true);
     error.set(null);
     try {
-      if (action === "agents") await answer(`${path}/agents`, "PUT", { botIds: picked(), expectedBotIds: props.login.botIds });
+      if (action === "agents") await answer(`${path}/agents`, "PUT", { botIds: picked(), expectedBotIds: current() });
       if (action === "revoke") await answer(`${path}/session`, "DELETE");
       if (action === "remove") await answer(path, "DELETE");
       editing.set(null);
-      void load(props.organizationId);
+      props.onChanged();
     } catch (cause) {
       error.set(errorText(cause, failed));
+      if (cause instanceof RequestError && cause.status === 409) conflicts.update((count) => count + 1);
     } finally {
       pending.set(false);
     }
@@ -105,19 +79,11 @@ function LoginActions(props: { organizationId: string; login: SharedLogin; agent
               <Each of={props.agents} key={(agent) => agent.id}>
                 {(agent) => (
                   <Checkbox
+                    label={agent().name}
                     checked={picked().includes(agent().id)}
                     disabled={pending()}
-                    onChange={({ checked }) =>
-                      picked.update((all) => (checked ? [...all, agent().id] : all.filter((id) => id !== agent().id)))
-                    }
-                    accessibilityLabel={agent().name}
+                    onChange={(checked) => picked.update((all) => (checked ? [...all, agent().id] : all.filter((id) => id !== agent().id)))}
                     class="flex-row items-center gap-3"
-                    indicatorClass="size-5 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
-                    indicator={
-                      <If when={picked().includes(agent().id)}>
-                        <Icon name="check" size={14} tone="primary-foreground" />
-                      </If>
-                    }
                   >
                     <Text class="text-foreground">{agent().name}</Text>
                   </Checkbox>
@@ -154,11 +120,38 @@ function LoginActions(props: { organizationId: string; login: SharedLogin; agent
 }
 
 export function OrganizationVaultSettings(props: { organizationId: string; onBack: () => void }) {
-  settings.set(null);
-  settingsError.set(null);
-  adding.set(false);
-  selected.set(null);
-  void load(props.organizationId);
+  const read = resource(
+    () => props.organizationId,
+    (id, { signal: abort }) => readLogins(id, abort),
+  );
+  const settings = () => read() ?? null;
+  const settingsError = () => {
+    const cause = read.error();
+    return cause === undefined ? null : errorText(cause, failed);
+  };
+  const adding = signal(false);
+  const creating = signal(false);
+  const createError = signal<string | null>(null);
+  const selected = signal<string | null>(null);
+  const newName = signal("");
+  const newOrigin = signal("");
+
+  async function createLogin(organizationId: string, reload: () => void) {
+    creating.set(true);
+    createError.set(null);
+    try {
+      const login = OrganizationDecoder.sharedLogin(
+        await answer(loginsPath(organizationId), "POST", { name: newName(), origin: newOrigin(), botIds: [] }),
+      );
+      adding.set(false);
+      selected.set(login.id);
+      reload();
+    } catch (error) {
+      createError.set(errorText(error, failed));
+    } finally {
+      creating.set(false);
+    }
+  }
   return (
     <View class="gap-4" testID="organization-vault">
       <SettingsPageHeader title="Shared logins" onBack={props.onBack} />
@@ -171,16 +164,22 @@ export function OrganizationVaultSettings(props: { organizationId: string; onBac
           <Each of={settings()?.logins ?? []} key={(login) => `${login.id}:${login.botIds.join()}`}>
             {(login, index) => (
               <View class={`px-4 py-3 ${index() === 0 ? "" : "border-t border-border"}`}>
-                <Button
+                <Pressable
+                  variant="plain"
                   selected={selected() === login().id}
                   onPress={() => selected.set(selected() === login().id ? null : login().id)}
                   class="w-full flex-row items-center justify-between gap-4"
                 >
                   <Text class="text-foreground">{login().name}</Text>
                   <Text class="text-[13px] text-muted-foreground">{login().hasSession ? "Session saved" : "No session"}</Text>
-                </Button>
+                </Pressable>
                 <If when={selected() === login().id}>
-                  <LoginActions organizationId={props.organizationId} login={login()} agents={settings()?.agents ?? []} />
+                  <LoginActions
+                    organizationId={props.organizationId}
+                    login={login()}
+                    agents={settings()?.agents ?? []}
+                    onChanged={() => read.refetch()}
+                  />
                 </If>
               </View>
             )}
@@ -233,7 +232,7 @@ export function OrganizationVaultSettings(props: { organizationId: string; onBac
               label="Add login"
               variant="primary"
               disabled={creating() || !newName().trim() || !newOrigin().trim()}
-              onPress={() => void createLogin(props.organizationId)}
+              onPress={() => void createLogin(props.organizationId, () => read.refetch())}
             />
           </View>
         </View>

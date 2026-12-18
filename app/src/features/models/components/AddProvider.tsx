@@ -1,5 +1,5 @@
 import { signal, Text } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { CommandMenu } from "../../../components/CommandMenu";
 import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
@@ -27,14 +27,10 @@ export function AddProvider(props: {
       flush
       popupClass="w-[360px] max-w-full"
       trigger={
-        <Button
-          accessibilityLabel="Add provider"
-          disabled={props.disabled}
-          class="group w-full flex-row items-center gap-2 px-3 py-3 disabled:opacity-40"
-        >
+        <Pressable variant="addRow" accessibilityLabel="Add provider" disabled={props.disabled} class="w-full flex-row items-center gap-2">
           <Icon name="plus" size={16} tone="muted-foreground" />
           <Text class="text-sm text-muted-foreground group-hover:text-foreground">Add provider</Text>
-        </Button>
+        </Pressable>
       }
     >
       <CommandMenu

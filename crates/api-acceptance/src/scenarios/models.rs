@@ -51,6 +51,16 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(onboarding(api)),
   },
+  Scenario {
+    name: "models-role-refused",
+    seeded: true,
+    run: |api| Box::pin(role_refused(api)),
+  },
+  Scenario {
+    name: "models-role-late",
+    seeded: true,
+    run: |api| Box::pin(role_late(api)),
+  },
 ];
 
 const NO_THINKING_MODEL: &str = "kimi-k2.6";
@@ -111,11 +121,9 @@ const PROBE: &str = "/api/v1/models/probe";
 
 const OLLAMA: &str = "https://ollama.com/v1";
 
-async fn ollama_cloud(api: &mut Api) -> Result<()> {
-  let session = settings_session(api).await?;
+async fn connect_ollama(api: &mut Api, session: &Session) -> Result<String> {
   api.write(Method::POST, PROBE, Some(&json!({ "baseUrl": OLLAMA }))).await?;
   let id = Uuid::now_v7().to_string();
-  let path = format!("/api/v1/me/credentials/{id}");
   let connection = json!({
     "provider": "openai-compatible",
     "label": "Ollama Cloud",
@@ -134,16 +142,66 @@ async fn ollama_cloud(api: &mut Api) -> Result<()> {
       "enabledModelIds": ["model-a"],
     },
   });
-  api.write(Method::PUT, &path, Some(&connection)).await?;
+  api
+    .write(Method::PUT, &format!("/api/v1/me/credentials/{id}"), Some(&connection))
+    .await?;
   session.refresh_account(api).await?;
+  Ok(id)
+}
+
+async fn disconnect_ollama(api: &mut Api, session: &Session, id: &str) -> Result<()> {
   api
     .write(Method::POST, PROBE, Some(&json!({ "baseUrl": OLLAMA, "credentialId": id })))
     .await?;
   api
     .get::<Value>(&format!("/api/v1/me/models/disconnect-preview?credentialId={id}"))
     .await?;
-  api.write::<Value>(Method::DELETE, &path, None).await?;
+  api
+    .write::<Value>(Method::DELETE, &format!("/api/v1/me/credentials/{id}"), None)
+    .await?;
   session.refresh_account(api).await.map(drop)
+}
+
+async fn ollama_cloud(api: &mut Api) -> Result<()> {
+  let session = settings_session(api).await?;
+  let id = connect_ollama(api, &session).await?;
+  disconnect_ollama(api, &session, &id).await
+}
+
+async fn role_refused(api: &mut Api) -> Result<()> {
+  let session = settings_session(api).await?;
+  let id = connect_ollama(api, &session).await?;
+  settings_session(api).await?;
+  disconnect_ollama(api, &session, &id).await?;
+  let fallback = json!({ "backups": [{ "provider": "openai-compatible", "modelId": "model-a", "credentialId": id }] });
+  api
+    .refused_write(Method::PUT, &format!("{MAIN}?spaceId={}", session.space), Some(&fallback), 400)
+    .await
+    .map(drop)
+}
+
+async fn role_late(api: &mut Api) -> Result<()> {
+  let session = settings_session(api).await?;
+  let id = connect_ollama(api, &session).await?;
+  settings_session(api).await?;
+  disconnect_ollama(api, &session, &id).await?;
+  let (_, _, main) = listed_models(api, &session).await?;
+  let fallback = json!({ "backups": [{ "provider": "openai-compatible", "modelId": "model-a", "credentialId": id }] });
+  api
+    .refused_write(Method::PUT, &format!("{MAIN}?spaceId={}", session.space), Some(&fallback), 400)
+    .await?;
+  let approval_path = format!("/api/v1/me/models/approval?spaceId={}", session.space);
+  api
+    .write(
+      Method::PUT,
+      &approval_path,
+      Some(&json!({ "primary": picked(&main)?, "backups": [] })),
+    )
+    .await?;
+  api
+    .write(Method::PUT, &approval_path, Some(&json!({ "primary": null, "backups": [] })))
+    .await?;
+  Ok(())
 }
 
 const THINKING_MODEL: &str = "minimax-m3";

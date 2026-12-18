@@ -20,6 +20,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(variable(api)),
   },
+  Scenario {
+    name: "vault-variable-taken",
+    seeded: true,
+    run: |api| Box::pin(variable_taken(api)),
+  },
 ];
 
 const ITEMS: &str = "/api/v1/me/vault/items";
@@ -73,4 +78,15 @@ async fn variable(api: &mut Api) -> Result<()> {
     return Err(no_such("revealed value", &saved.name));
   }
   remove(api, &saved.name).await
+}
+
+async fn variable_taken(api: &mut Api) -> Result<()> {
+  open_vault(api).await?;
+  let variable = json!({
+    "destination": { "name": "deploy_key", "origin": "", "auth": { "type": "command" } },
+    "value": { "value": "fresh-value" },
+  });
+  api.refused_write(Method::PUT, ITEMS, Some(&variable), 400).await?;
+  remove(api, "deploy-key").await?;
+  save(api, &variable).await.map(drop)
 }

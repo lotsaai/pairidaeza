@@ -1,5 +1,4 @@
-import { signal } from "nsh";
-import type { Bootstrap } from "pairidaeza/native";
+import { type InitializedResource, resource, untracked } from "nsh";
 import type {
   CatalogApp,
   CatalogPlugin,
@@ -11,9 +10,10 @@ import type {
   ToolSource,
 } from "pairidaeza/native";
 import { IntegrationsDecoder } from "pairidaeza/native";
+import { workspaceState } from "../../lib/auth";
 import { mockDocument } from "../../lib/fixtures";
 import { newId } from "../../lib/id";
-import { loadTemplates } from "./templates-data";
+import { stack, top } from "./route";
 
 export const PLUGIN_CATEGORIES = [
   "productivity",
@@ -43,25 +43,28 @@ const categoryLabels: Record<PluginCategory, string> = {
 export const categoryLabel = (name: string) => categoryLabels[name as PluginCategory] ?? name;
 
 const document = mockDocument<IntegrationsState>("integrations", (text) => IntegrationsDecoder.decode(text));
-const state = signal<IntegrationsState>({
-  apps: [],
-  plugins: [],
-  presets: [],
-  servers: [],
-  sources: [],
-  previewFixture: null,
-  mcpDirectory: [],
-  previews: [],
-  connectedIds: [],
-  accounts: {},
-  installs: {},
-  assigned: [],
-});
-
-export function loadIntegrations(bootstrap: Bootstrap): void {
-  if (document.load(bootstrap.user.id, bootstrap.documents.integrations)) state.set(bootstrap.documents.integrations.state);
-  loadTemplates(bootstrap);
-}
+// The sign-in's integrations, kept as they are here while a change of the document is in flight or newer.
+const state: InitializedResource<IntegrationsState> = resource(
+  () => workspaceState()?.bootstrap,
+  ({ user, documents }) => (document.load(user.id, documents.integrations) ? documents.integrations.state : untracked(state)),
+  {
+    initialValue: {
+      apps: [],
+      plugins: [],
+      presets: [],
+      servers: [],
+      sources: [],
+      previewFixture: null,
+      mcpDirectory: [],
+      previews: [],
+      connectedIds: [],
+      accounts: {},
+      installs: {},
+      assigned: [],
+    },
+  },
+);
+const changeState = (change: (current: IntegrationsState) => IntegrationsState) => state.mutate(change(state()));
 
 export const apps = () => state().apps;
 
@@ -141,7 +144,7 @@ export async function previewPlugin(url: string): Promise<string> {
   if (fixture && fixtureMatches && !pluginBySource(source)) {
     let next: IntegrationsState["previews"] = [];
     await document.patch(() => ({ previews: (next = [...previews(), fixture]) }));
-    state.update((s) => ({ ...s, previews: next }));
+    changeState((s) => ({ ...s, previews: next }));
   }
   return source;
 }
@@ -156,13 +159,20 @@ export async function connectApp(id: string): Promise<void> {
   if (!app || isConnected(id)) return;
   let changes: Pick<IntegrationsState, "connectedIds" | "accounts">;
   await document.patch(() => (changes = { connectedIds: [...connectedIds(), id], accounts: { ...accounts(), [id]: [app.name] } }));
-  state.update((s) => ({ ...s, ...changes }));
+  changeState((s) => ({ ...s, ...changes }));
 }
 
 export async function uninstallApp(id: string): Promise<void> {
   let changes: Pick<IntegrationsState, "connectedIds" | "accounts">;
   await document.patch(() => (changes = { connectedIds: connectedIds().filter((x) => x !== id), accounts: { ...accounts(), [id]: [] } }));
-  state.update((s) => ({ ...s, ...changes }));
+  changeState((s) => ({ ...s, ...changes }));
+  leaveConnector(id);
+}
+
+// An app's page shows only while it is connected; disconnecting it from there goes back.
+function leaveConnector(id: string): void {
+  const shown = top();
+  if (shown?.name === "connector" && shown.id === id && !isConnected(id)) stack.pop();
 }
 
 export async function addAccount(id: string): Promise<void> {
@@ -170,19 +180,18 @@ export async function addAccount(id: string): Promise<void> {
   if (!app) return;
   let next: IntegrationsState["accounts"];
   await document.patch(() => ({ accounts: (next = { ...accounts(), [id]: [...accountsOf(id), app.name] }) }));
-  state.update((s) => ({ ...s, accounts: next }));
+  changeState((s) => ({ ...s, accounts: next }));
 }
 
-let renameRevision = 0;
 export async function renameAccount(id: string, index: number, label: string): Promise<void> {
   const previous = accounts();
   const next = { ...previous, [id]: accountsOf(id).map((l, i) => (i === index ? label : l)) };
-  const revision = ++renameRevision;
-  state.update((s) => ({ ...s, accounts: next }));
+  changeState((s) => ({ ...s, accounts: next }));
   try {
     await document.patch(() => ({ accounts: accounts() }));
   } catch (error) {
-    if (revision === renameRevision) state.update((s) => ({ ...s, accounts: previous }));
+    // Only while no later rename replaced this one.
+    if (accounts() === next) changeState((s) => ({ ...s, accounts: previous }));
     throw error;
   }
 }
@@ -197,7 +206,8 @@ export async function removeAccount(id: string, index: number): Promise<void> {
         : { accounts: { ...accounts(), [id]: left } };
     return changes;
   });
-  state.update((s) => ({ ...s, ...changes }));
+  changeState((s) => ({ ...s, ...changes }));
+  leaveConnector(id);
 }
 
 const installs = () => state().installs;
@@ -212,7 +222,7 @@ export async function setPart(source: string, part: PluginPart, on: boolean): Pr
     next = parts.length === 0 ? rest : { ...installs(), [source]: { parts, signedIn: parts.includes("connector") ? now.signedIn : [] } };
     return { installs: next };
   });
-  state.update((s) => ({ ...s, installs: next }));
+  changeState((s) => ({ ...s, installs: next }));
 }
 
 export async function signInPlugin(source: string, servers: string[]): Promise<void> {
@@ -224,7 +234,7 @@ export async function signInPlugin(source: string, servers: string[]): Promise<v
     next = { ...installs(), [source]: { ...now, signedIn } };
     return { installs: next };
   });
-  state.update((s) => ({ ...s, installs: next }));
+  changeState((s) => ({ ...s, installs: next }));
 }
 
 const connectorInstalls = () =>
@@ -245,7 +255,7 @@ export async function assign(botId: string, source: string, server: string): Pro
   if (isAssigned(botId, source, server)) return;
   let next: IntegrationsState["assigned"];
   await document.patch(() => ({ assigned: (next = [...assigned(), `${botId}|${source}|${server}`]) }));
-  state.update((s) => ({ ...s, assigned: next }));
+  changeState((s) => ({ ...s, assigned: next }));
 }
 
 export const servers = () => state().servers;
@@ -256,20 +266,20 @@ export async function addServer(name: string, endpoint: string): Promise<void> {
   const server: McpServer = { id: newId(), name, endpoint };
   let next: IntegrationsState["servers"];
   await document.patch(() => ({ servers: (next = [...servers(), server]) }));
-  state.update((s) => ({ ...s, servers: next }));
+  changeState((s) => ({ ...s, servers: next }));
 }
 
 export async function addSource(name: string, kind: SourceKind, url: string): Promise<void> {
   const source: ToolSource = { id: newId(), name, kind, url };
   let next: IntegrationsState["sources"];
   await document.patch(() => ({ sources: (next = [...sources(), source]) }));
-  state.update((s) => ({ ...s, sources: next }));
+  changeState((s) => ({ ...s, sources: next }));
 }
 
 export async function removeSource(id: string): Promise<void> {
   let next: IntegrationsState["sources"];
   await document.patch(() => ({ sources: (next = sources().filter((x) => x.id !== id)) }));
-  state.update((s) => ({ ...s, sources: next }));
+  changeState((s) => ({ ...s, sources: next }));
 }
 
 export const appCount = () => connectedIds().length + servers().length + sources().length + connectorInstalls().length;

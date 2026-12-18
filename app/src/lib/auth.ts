@@ -1,5 +1,5 @@
-import { openUrl, platform, signal } from "nsh";
-import { NativeAuth, type Tokens, type User } from "pairidaeza/native";
+import { batch, computed, openUrl, platform, signal } from "nsh";
+import { type Bootstrap, Decode, NativeAuth, type Tokens, type User } from "pairidaeza/native";
 
 export type { User };
 
@@ -14,7 +14,18 @@ let attempt = 0;
 let refreshInFlight: Promise<boolean> | null = null;
 let storageWrites: Promise<void> = Promise.resolve();
 
-export const sessionUser = signal<User | null>(null);
+const signedIn = signal<Bootstrap | null>(null);
+// Changes of membership since the sign-in.
+const changes = signal(0);
+/**
+ * What the stores show: the sign-in's workspace, then, after each change of membership, their own reads of it.
+ * A store loads `bootstrap` while `changes` is 0 and reads its part from the API after.
+ */
+export const workspaceState = computed(() => {
+  const bootstrap = signedIn();
+  return bootstrap && { bootstrap, changes: changes() };
+});
+export const sessionUser = () => signedIn()?.user ?? null;
 export const signInState = signal<"idle" | "starting" | "waiting" | "finishing">("idle");
 export const signInError = signal("");
 
@@ -95,6 +106,24 @@ export const send: typeof authenticatedRequest = async (path, method = "GET", bo
     writes.update((n) => n - 1);
   }
 };
+
+/** The signed-in person's workspace, or `null` when the API no longer accepts the sign-in. */
+export async function readBootstrap(abort?: AbortSignal): Promise<Bootstrap | null> {
+  const response = await send("/api/v1/data/bootstrap", "GET", undefined, abort);
+  if (response.status === 401) return null;
+  if (!response.ok) throw new RequestError("http", response.status);
+  return Decode.bootstrap(await response.text());
+}
+
+export function openSession(bootstrap: Bootstrap | null): void {
+  batch(() => {
+    changes.set(0);
+    signedIn.set(bootstrap);
+  });
+}
+
+/** After a change of membership (joined, left or deleted, a bot deleted, data imported): each store reads its part again. */
+export const workspaceChanged = () => changes.update((count) => count + 1);
 
 export type RequestErrorCode = "network" | "http" | "conflict" | "unauthorized";
 
@@ -184,5 +213,5 @@ export async function signOutSession(): Promise<void> {
   }
   tokens = null;
   cancelSignIn();
-  sessionUser.set(null);
+  signedIn.set(null);
 }

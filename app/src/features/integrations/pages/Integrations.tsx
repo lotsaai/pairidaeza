@@ -1,7 +1,8 @@
 // Integrations take over the window like Settings: apps, plugins and MCP servers to add, and what is connected.
 // Wide windows: the view under a header. Phones: the views as pages of a stack, each with a way back.
-import { effect, type JSX, platform, Scroll, Text, untracked, View } from "nsh";
-import { Button, NavPage, NavStack } from "nsh/base";
+import { batch, type JSX, platform, Scroll, Text, View } from "nsh";
+import { NavPage, NavStack } from "../../../components/nav";
+import { Pressable } from "../../../components/Pressable";
 import { Modal } from "../../../components/Modal";
 import { AppMenu } from "../../../components/AppMenu";
 import { Icon } from "../../../components/Icon";
@@ -11,7 +12,7 @@ import { TextButton } from "../../../components/TextButton";
 import { MenuRow } from "../../../components/MenuRow";
 import { wide } from "../../shell";
 import { Browse, resetBrowse } from "./browse";
-import { appById, appCount, connectedCount, connectedMarks, isConnected } from "../catalog";
+import { appById, appCount, connectedCount, connectedMarks } from "../catalog";
 import { ConnectorDetail } from "./connector";
 import { beginSource, GithubImport, McpBrowse, openMcpBrowse, sourceChoices, SourceForm } from "../components/forms";
 import { Manage } from "./manage";
@@ -69,10 +70,11 @@ function AddMenu() {
 /** The connected apps' first letters, overlapping, then how many are connected. */
 function ConnectedButton() {
   return (
-    <Button
+    <Pressable
+      variant="pill"
       accessibilityLabel={`${connectedCount()} connected`}
       onPress={showManage}
-      class="min-h-9 flex-row items-center gap-2.5 rounded-full px-2.5 hover:bg-accent"
+      class="flex-row items-center gap-2.5"
     >
       <If when={wide()}>
         <View class="flex-row">
@@ -89,7 +91,7 @@ function ConnectedButton() {
       </If>
       <Text class="text-sm text-muted-foreground">{connectedCount()} connected</Text>
       <Icon name="chevron-right" size={14} tone="muted-foreground" />
-    </Button>
+    </Pressable>
   );
 }
 
@@ -154,24 +156,21 @@ function Content(props: { route: Route }) {
   );
 }
 
+/** Opens Integrations at Browse: each opening starts afresh. */
+export function openIntegrations(): void {
+  batch(() => {
+    stack.setRoutes([{ name: "browse" }]);
+    resetBrowse();
+    resetTemplates();
+    integrationsOverlay.open();
+  });
+}
+
 export function IntegrationsModal() {
-  effect(() => {
-    const route = top();
-    if (route?.name === "connector" && !isConnected(route.id)) untracked(() => stack.pop());
-  });
-  // Closed, it forgets where it was: the next opening starts at Browse.
-  effect(() => {
-    if (integrationsOverlay.shown()) return;
-    untracked(() => {
-      stack.setRoutes([{ name: "browse" }]);
-      resetBrowse();
-      resetTemplates();
-    });
-  });
   return (
     <Modal
       open={integrationsOverlay.shown()}
-      onOpenChange={({ open }) => (open ? integrationsOverlay.open() : close())}
+      onOpenChange={({ open }) => (open ? openIntegrations() : close())}
       closeOnEscape={wide()}
       onCancel={() => {
         if (wide()) return;

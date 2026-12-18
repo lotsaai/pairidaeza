@@ -1,6 +1,5 @@
 import { Text, View } from "nsh";
-import { Checkbox } from "nsh/base";
-import { Icon } from "../../../components/Icon";
+import { Checkbox } from "../../../components/Checkbox";
 import { NumberFieldRow } from "./NumberFieldRow";
 import { SelectField } from "../../../components/SelectField";
 
@@ -45,17 +44,12 @@ export function ModelSettingsFields(props: {
       />
       <If when={props.capabilities}>
         <Checkbox
+          label={props.imagesLabel}
+          size="sm"
           checked={props.images}
           disabled={props.disabled}
-          onChange={({ checked }) => props.onImagesChange(checked)}
-          accessibilityLabel={props.imagesLabel}
-          class="mt-1 flex-row items-center gap-2 disabled:opacity-40"
-          indicatorClass="size-4 items-center justify-center rounded-sm border border-input checked:border-primary checked:bg-primary"
-          indicator={
-            <If when={props.images}>
-              <Icon name="check" size={12} tone="primary-foreground" />
-            </If>
-          }
+          onChange={(checked) => props.onImagesChange(checked)}
+          class="mt-1 flex-row items-center gap-2"
         >
           <Text class="text-sm text-muted-foreground">{props.imagesLabel}</Text>
         </Checkbox>

@@ -3,8 +3,7 @@ import { AccountDecoder } from "pairidaeza/native";
 import { SettingsNodeRow } from "../../../components/SettingsNodeRow";
 import { TextButton } from "../../../components/TextButton";
 import { toast } from "../../../components/Toast";
-import { apiUrl } from "../../../lib/auth";
-import { refreshWorkspace } from "../organizations";
+import { apiUrl, workspaceChanged } from "../../../lib/auth";
 import { answer, errorText } from "../../../lib/requests";
 
 export function AccountDataSettings() {
@@ -32,7 +31,7 @@ export function AccountDataSettings() {
     const [picked] = await Picker.pickFiles({ filters: [{ name: "Zip", extensions: ["zip"] }] });
     if (!picked?.file) return false;
     AccountDecoder.importResult(await answer("/api/v1/me/import", "POST", picked.file));
-    refreshWorkspace();
+    workspaceChanged();
     return true;
   };
 

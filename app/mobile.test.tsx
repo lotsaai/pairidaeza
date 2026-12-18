@@ -10,7 +10,7 @@ import routineLimit from "./testing/recordings/mobile-routine-limit.recording.js
 import routines from "./testing/recordings/mobile-routines.recording.json";
 import search from "./testing/recordings/mobile-search.recording.json";
 import settings from "./testing/recordings/mobile-settings.recording.json";
-import { open, openChat, routineZone } from "./testing/test-app";
+import { hold, open, openChat, release, routineZone } from "./testing/test-app";
 
 async function hoverWhereMouse(app: App, selector: string) {
   try {
@@ -224,14 +224,34 @@ test("mobile routine is created, changed, paused and run, its run opens its mess
   await app.waitFor("text:No routines yet. A routine runs an instruction on a schedule.");
 }, 120_000);
 
-test("mobile routine turned on past its bot's limit shows the server's reason and stays off", async () => {
-  const app = await open("./App.tsx", { ...routineZone, recording: routineLimit });
+test("a routine rolls back at the active limit and turns on after freeing a slot", async () => {
+  const app = await open("./testing/gated-app.tsx", { ...routineZone, recording: routineLimit });
   await openChat(app, "Pocket crowd");
   await app.press("role:button[Pocket crowd details]");
   await app.press("role:tab[Routines]");
   await app.waitFor("text:Overflow digest");
   await app.press("text:Overflow digest");
-  await app.press("label:Active");
-  await app.waitFor("text:A bot may have at most 50 active routines");
-  expect(app.accessibility("label:Active")?.checked).toBe("false");
+  await app.waitFor("text:Run history", { state: "gone" });
+  const active = "label:Active";
+  expect(app.accessibility(active)?.checked).toBe("false");
+  await hold(app, "PUT");
+  await app.press(active);
+  expect(app.accessibility(active)?.checked).toBe("true");
+  expect(app.enabled(active)).toBe(false);
+  await release(app, "PUT");
+  const refusal = "text:A bot may have at most 50 active routines";
+  await app.waitFor(refusal);
+  expect(app.accessibility(active)?.checked).toBe("false");
+
+  await app.press("role:button[Routines]");
+  await app.press("text:Yearly note 01");
+  await app.press(active);
+  await app.waitUntil(() => app.enabled(active));
+  expect(app.accessibility(active)?.checked).toBe("false");
+  await app.press("role:button[Routines]");
+  await app.press("text:Overflow digest");
+  await app.press(active);
+  await app.waitUntil(() => app.enabled(active));
+  expect(app.shows(refusal)).toBe(false);
+  expect(app.accessibility(active)?.checked).toBe("true");
 });

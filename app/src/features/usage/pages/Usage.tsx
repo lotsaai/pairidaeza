@@ -1,5 +1,5 @@
 import { effect, signal, Text, View, type ViewRef } from "nsh";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "nsh/base";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/Table";
 import type { UsageBot, UsageRange } from "pairidaeza/native";
 import { Field } from "../../../components/Field";
 import { Notice } from "../../../components/Notice";
@@ -10,7 +10,7 @@ import { Spinner } from "../../../components/Spinner";
 import { Tooltip } from "../../../components/Tooltip";
 import { catalog, catalogStatus, media } from "../../models";
 import { allSpaces } from "../../spaces";
-import { useUsage } from "../state";
+import { type UsageSelection, useUsage } from "../state";
 
 const number = (value: number | null | undefined) => (value == null ? "—" : value.toLocaleString("en-US"));
 const usd = (value: number) => `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -93,8 +93,6 @@ const rangeOptions: { value: UsageRange; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
-const headCell = "px-2 py-2.5";
-const numCell = "flex-1 items-end px-2 py-2";
 const numText = "text-right text-sm tabular-nums text-foreground";
 const headText = "text-sm font-medium text-muted-foreground";
 
@@ -107,21 +105,27 @@ export function UsageSettings() {
   };
   const selectedBot = signal<UsageBot | null>(null);
   const selectedModel = signal<{ key: string; label: string } | null>(null);
-  const botId = () => selectedBot()?.id ?? "all";
-  const modelId = () => selectedModel()?.key ?? "all";
 
-  const usage = useUsage(() => {
-    const key = modelId();
-    const model = key === "all" ? null : (JSON.parse(key) as [string, string]);
+  const chosen = (): UsageSelection => {
+    const key = selectedModel()?.key;
+    const model = key ? (JSON.parse(key) as [string, string]) : null;
     return {
       range: range(),
       spaceId: spaceId(),
-      botId: botId() === "all" ? null : botId(),
+      botId: selectedBot()?.id ?? null,
       model: model ? { provider: model[0], model: model[1] } : null,
     };
-  });
+  };
+  const usage = useUsage(chosen);
+  // The filters the latest answer applied: one it no longer offers shows as all.
+  const applied = () => (usage.loading() ? undefined : usage()?.selection) ?? chosen();
+  const botId = () => applied().botId ?? "all";
+  const modelId = () => {
+    const { model } = applied();
+    return model ? modelKey(model) : "all";
+  };
   const isError = () => usage.error() !== undefined;
-  const data = () => (isError() ? undefined : usage());
+  const data = () => (isError() ? undefined : usage()?.breakdown);
   const isPlaceholderData = () => usage.loading() && data() !== undefined;
 
   const fallbackLabel = () =>
@@ -145,13 +149,6 @@ export function UsageSettings() {
     const chosen = selectedModel();
     return data() ? labels().options : chosen ? [chosen] : [];
   };
-
-  effect(() => {
-    const answer = data();
-    if (!answer || isPlaceholderData()) return;
-    if (botId() !== "all" && !answer.bots.some((bot) => bot.id === botId())) selectedBot.set(null);
-    if (modelId() !== "all" && !modelOptions().some((model) => model.key === modelId())) selectedModel.set(null);
-  });
 
   const every = () => overTime().length <= 8;
   const axisPoints = () => {
@@ -295,15 +292,15 @@ export function UsageSettings() {
         }
       >
         <View class="rounded-xl border border-border px-2">
-          <Table accessibilityLabel="Usage by model">
+          <Table label="Usage by model">
             <TableHeader>
-              <TableRow class="flex-row border-b border-border">
-                <TableHead class={`flex-[2] ${headCell}`}>
+              <TableRow>
+                <TableHead class="flex-[2]">
                   <Text class={headText}>Model</Text>
                 </TableHead>
                 <Each of={["Calls", "Input", "Cached", "Output", "Cost"]} key={(name) => name}>
                   {(name) => (
-                    <TableHead class={numCell}>
+                    <TableHead numeric class="flex-1">
                       <Text class={`text-right ${headText}`}>{name()}</Text>
                     </TableHead>
                   )}
@@ -317,24 +314,24 @@ export function UsageSettings() {
                   const names = () => labels().labelsFor(row());
                   const providerLabel = () => (display() ? display()?.providerLabel : names().providerLabel);
                   return (
-                    <TableRow class={`flex-row ${index() === models().length - 1 ? "" : "border-b border-border"}`}>
-                      <TableCell class={`flex-[2] ${headCell}`}>
+                    <TableRow last={index() === models().length - 1}>
+                      <TableCell class="flex-[2]">
                         <Text class="text-sm text-foreground">{display()?.label ?? names().modelLabel}</Text>
                         <If when={providerLabel()}>{(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}</If>
                       </TableCell>
-                      <TableCell class={numCell}>
+                      <TableCell numeric class="flex-1">
                         <Text class={numText}>{number(row().modelCalls)}</Text>
                       </TableCell>
-                      <TableCell class={numCell}>
+                      <TableCell numeric class="flex-1">
                         <Text class={numText}>{number(row().inputTokens)}</Text>
                       </TableCell>
-                      <TableCell class={numCell}>
+                      <TableCell numeric class="flex-1">
                         <Text class={numText}>{number(row().cachedTokens)}</Text>
                       </TableCell>
-                      <TableCell class={numCell}>
+                      <TableCell numeric class="flex-1">
                         <Text class={numText}>{number(row().outputTokens)}</Text>
                       </TableCell>
-                      <TableCell class={numCell}>
+                      <TableCell numeric class="flex-1">
                         <Text class={numText}>{cost(row().costUsd)}</Text>
                       </TableCell>
                     </TableRow>
@@ -348,15 +345,15 @@ export function UsageSettings() {
 
       <If when={routines().length > 0}>
         <View class="rounded-xl border border-border px-2">
-          <Table accessibilityLabel="Usage by routine">
+          <Table label="Usage by routine">
             <TableHeader>
-              <TableRow class="flex-row border-b border-border">
-                <TableHead class={`flex-[2] ${headCell}`}>
+              <TableRow>
+                <TableHead class="flex-[2]">
                   <Text class={headText}>Routine</Text>
                 </TableHead>
                 <Each of={["Runs", "Tokens", "Cost"]} key={(name) => name}>
                   {(name) => (
-                    <TableHead class={numCell}>
+                    <TableHead numeric class="flex-1">
                       <Text class={`text-right ${headText}`}>{name()}</Text>
                     </TableHead>
                   )}
@@ -366,18 +363,18 @@ export function UsageSettings() {
             <TableBody>
               <Each of={routines()} key={(row) => row.id ?? "none"}>
                 {(row, index) => (
-                  <TableRow class={`flex-row ${index() === routines().length - 1 ? "" : "border-b border-border"}`}>
-                    <TableCell class={`flex-[2] ${headCell}`}>
+                  <TableRow last={index() === routines().length - 1}>
+                    <TableCell class="flex-[2]">
                       <Text class="text-sm text-foreground">{row().id ? (row().name ?? "") : "Chats and other work"}</Text>
                       <If when={row().botName}>{(name) => <Text class="text-xs text-muted-foreground">{name()}</Text>}</If>
                     </TableCell>
-                    <TableCell class={numCell}>
+                    <TableCell numeric class="flex-1">
                       <Text class={numText}>{number(row().runs)}</Text>
                     </TableCell>
-                    <TableCell class={numCell}>
+                    <TableCell numeric class="flex-1">
                       <Text class={numText}>{number(row().totalTokens)}</Text>
                     </TableCell>
-                    <TableCell class={numCell}>
+                    <TableCell numeric class="flex-1">
                       <Text class={numText}>{cost(row().costUsd)}</Text>
                     </TableCell>
                   </TableRow>

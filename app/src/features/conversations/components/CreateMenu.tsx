@@ -1,7 +1,7 @@
 // The + menu: New bot, New group chat, New private space, then every bot of the space to open.
 import { platform, Scroll, signal, Text, View } from "nsh";
-import { Button, type CommandItem } from "nsh/base";
-import { CommandMenu } from "../../../components/CommandMenu";
+import { Pressable } from "../../../components/Pressable";
+import { CommandMenu, type CommandItem } from "../../../components/CommandMenu";
 import { Popover } from "../../../components/Popover";
 import { Tooltip } from "../../../components/Tooltip";
 import { Input } from "../../../components/Input";
@@ -107,13 +107,9 @@ function TouchPicker() {
       <Scroll keyboardShouldPersistTaps="handled" class="h-80" contentClass="p-1">
         <Each of={rows()} key={(row) => row.item.id}>
           {(row) => (
-            <Button
-              accessibilityLabel={row().item.label}
-              onPress={() => choose(row())}
-              class="group min-h-11 justify-center rounded-md px-2.5 py-1.5 text-sm text-popover-foreground active:bg-accent focus:bg-accent"
-            >
+            <Pressable variant="pickerRow" accessibilityLabel={row().item.label} onPress={() => choose(row())} class="justify-center">
               <PickerRow row={row()} />
-            </Button>
+            </Pressable>
           )}
         </Each>
       </Scroll>

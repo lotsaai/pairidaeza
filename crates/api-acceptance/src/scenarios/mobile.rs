@@ -104,7 +104,11 @@ async fn routine_limit(api: &mut Api) -> Result<()> {
   let routines = open_routines(api, &bot).await?;
   let overflow = routine(&routines, "Overflow digest")?;
   routine_history(api, &overflow.id).await?;
-  refused_routine_save(api, overflow, 422, |r| r.active = true).await
+  refused_routine_save(api, overflow, 422, |r| r.active = true).await?;
+  let active = routine(&routines, "Yearly note 01")?;
+  routine_history(api, &active.id).await?;
+  save_routine(api, active, |r| r.active = false).await?;
+  save_routine(api, overflow, |r| r.active = true).await.map(drop)
 }
 
 async fn relay(api: &mut Api) -> Result<()> {

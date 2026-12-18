@@ -1,6 +1,6 @@
-import { cleanup, effect, type JSX, signal, Text, untracked, View } from "nsh";
-import { Button, type CommandRef } from "nsh/base";
-import { CommandMenu } from "../../../components/CommandMenu";
+import { type JSX, linkedSignal, Text, View } from "nsh";
+import { Pressable } from "../../../components/Pressable";
+import { CommandMenu, type CommandRef } from "../../../components/CommandMenu";
 import { Icon } from "../../../components/Icon";
 import { Popover } from "../../../components/Popover";
 import type { ModelChoice as Choice } from "pairidaeza/native";
@@ -14,15 +14,16 @@ export function rolePickerTrigger(args: {
   leading?: JSX.Element;
 }) {
   return (
-    <Button
+    <Pressable
+      variant="inlineTrigger"
       accessibilityLabel={args.accessibilityLabel}
       disabled={args.disabled}
-      class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md py-1 disabled:opacity-40"
+      class="min-w-0 flex-1 flex-row items-center gap-2"
     >
       {args.leading}
       <Text class="shrink truncate text-base text-foreground">{args.label}</Text>
       <If when={args.sub}>{(sub) => <Text class="shrink truncate text-[13px] text-muted-foreground">{sub()}</Text>}</If>
-    </Button>
+    </Pressable>
   );
 }
 
@@ -45,9 +46,10 @@ export function RoleModelPicker(props: {
   reopen?: { query: string; key: number };
   onReopened?: () => void;
 }) {
-  const open = signal(false);
-  const query = signal("");
-  let fromReopen = false;
+  // A reopen request opens the picker searching for its query; each new request does so again.
+  const open = linkedSignal(() => props.reopen !== undefined);
+  const query = linkedSignal(() => props.reopen?.query ?? "");
+  const fromReopen = linkedSignal(() => props.reopen !== undefined);
   let command: CommandRef | undefined;
   const needle = () => query().trim().toLowerCase();
   const matches = (parts: string[]) => needle() === "" || parts.some((part) => part.toLowerCase().includes(needle()));
@@ -86,8 +88,8 @@ export function RoleModelPicker(props: {
   const shortcut = (id: string) => (id.startsWith("connect:") ? "Connect" : null);
   const close = () => {
     open.set(false);
-    if (!fromReopen) return;
-    fromReopen = false;
+    if (!fromReopen()) return;
+    fromReopen.set(false);
     props.onReopened?.();
   };
   const choose = (id: string) => {
@@ -102,17 +104,6 @@ export function RoleModelPicker(props: {
     if (option && id !== currentValue()) props.onPick(option);
     close();
   };
-  // Keyed on the request, so later renders of the same request do not reopen it.
-  effect(() => {
-    const request = props.reopen;
-    if (!request) return;
-    untracked(() => {
-      query.set(request.query);
-      open.set(true);
-      fromReopen = true;
-    });
-  });
-  cleanup(() => (fromReopen = false));
   return (
     <Popover
       open={open()}

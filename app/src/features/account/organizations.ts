@@ -1,29 +1,21 @@
-import { cleanup, type InitializedResource, resource, signal } from "nsh";
-import { type Bootstrap, Kept, type Organization, TenancyDecoder } from "pairidaeza/native";
-import { RequestError, send, sessionUser } from "../../lib/auth";
-import { refreshChats, refreshSections } from "../../lib/sidebar";
-import { refreshBots } from "../bots";
-import { refreshSpaces } from "../spaces";
+import { resource, signal } from "nsh";
+import { Kept, type Organization, TenancyDecoder } from "pairidaeza/native";
+import { RequestError, send, sessionUser, workspaceChanged, workspaceState } from "../../lib/auth";
 import { keep, readKept, userKey } from "../../lib/persisted";
 
 export type { Organization } from "pairidaeza/native";
 
-const organizationsRead = signal<InitializedResource<Organization[]> | null>(null);
-const organizations = (): Organization[] => organizationsRead()?.() ?? [];
-
-export function useOrganizations(bootstrap: Bootstrap): void {
-  organizationsRead.set(
-    resource(
-      async ({ signal: abort }) => {
-        const response = await send("/api/v1/orgs", "GET", undefined, abort);
-        if (!response.ok) throw new RequestError("http", response.status);
-        return TenancyDecoder.organizations(await response.text());
-      },
-      { initialValue: bootstrap.documents.workspace.state.organizations },
-    ),
-  );
-  cleanup(() => organizationsRead.set(null));
-}
+const organizationsRead = resource(
+  workspaceState,
+  async ({ bootstrap, changes }, { refetching, signal: abort }) => {
+    if (changes === 0 && !refetching) return bootstrap.documents.workspace.state.organizations;
+    const response = await send("/api/v1/orgs", "GET", undefined, abort);
+    if (!response.ok) throw new RequestError("http", response.status);
+    return TenancyDecoder.organizations(await response.text());
+  },
+  { initialValue: [] },
+);
+const organizations = (): Organization[] => organizationsRead();
 
 const CHOSEN_ORGANIZATION = "pairidaeza.activeOrganization";
 const chosenOrganization = signal("");
@@ -45,7 +37,7 @@ export function switchOrganization(id: string): void {
   if (user) keep(userKey(CHOSEN_ORGANIZATION, user.id), id);
 }
 
-const replace = (id: string, next: Organization) => organizationsRead()?.mutate(organizations().map((o) => (o.id === id ? next : o)));
+const replace = (id: string, next: Organization) => organizationsRead.mutate(organizations().map((o) => (o.id === id ? next : o)));
 
 export async function renameOrganization(id: string, name: string): Promise<void> {
   const before = organizations().find((o) => o.id === id);
@@ -66,20 +58,12 @@ export async function renameOrganization(id: string, name: string): Promise<void
   if (organizations().find((o) => o.id === id) === shown) replace(id, saved);
 }
 
-export const refreshOrganizations = () => organizationsRead()?.refetch();
-
-export function refreshWorkspace(): void {
-  organizationsRead()?.refetch();
-  refreshSpaces();
-  refreshBots();
-  refreshChats();
-  refreshSections();
-}
+export const refreshOrganizations = () => organizationsRead.refetch();
 
 export async function deleteOrganization(id: string): Promise<void> {
   const organization = organizations().find((o) => o.id === id);
   if (!organization || organization.isPersonal) return;
   const response = await send(organizationPath(id), "DELETE");
   if (!response.ok && response.status !== 404) throw new RequestError("http", response.status);
-  refreshWorkspace();
+  workspaceChanged();
 }

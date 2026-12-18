@@ -23,7 +23,7 @@ use crate::Result;
 
 /// The analyzer the stored search tokens were computed with: the versions of charabia, snowball_stemmers_rs and lindera. A row
 /// indexed under another version is indexed again, because a release of any of them can change the forms a word yields.
-pub const ANALYZER_VERSION: &str = "charabia-0.10.0;snowball_stemmers_rs-1.1.0;lindera-7.4.0";
+pub const ANALYZER_VERSION: &str = "charabia-0.10.0;snowball_stemmers_rs-1.1.0;lindera-7.4.2";
 
 static LANGUAGES: [Language; 71] = [
   Language::Zho,

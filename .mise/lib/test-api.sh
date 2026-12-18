@@ -33,7 +33,7 @@ test_session_sign_in() {
 }
 
 seed_test_api() {
-	local daemon token
+	local daemon token org login
 	daemon=$(mise daemons ls --json | jq --raw-output '.[] | select(.name == "postgres") | .id')
 	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-api.sql
@@ -42,6 +42,17 @@ seed_test_api() {
 	docker exec -i "$(docker ps --quiet --filter "label=dev.mise.daemon=$daemon")" \
 		psql --quiet --set ON_ERROR_STOP=1 "$test_api_database_url" <.mise/lib/seed-test-runs.sql
 	token=$(jq --raw-output .accessToken target/test-session/tokens.json)
+	org=$(curl --fail --silent --show-error --header "Authorization: Bearer $token" "$PAIRIDAEZA_API_URL/api/v1/orgs" |
+		jq --exit-status --raw-output '.[] | select(.isPersonal) | .id')
+	for login in '{"name":"Team glossary","origin":"https://glossary.example.com","botIds":[]}' \
+		'{"name":"Status board","origin":"https://status.example.com","botIds":[]}'; do
+		curl --fail --silent --show-error --output /dev/null --request POST --header "Authorization: Bearer $token" \
+			--header 'Content-Type: application/json' --data "$login" "$PAIRIDAEZA_API_URL/api/v1/orgs/$org/shared-logins"
+	done
+	curl --fail --silent --show-error --output /dev/null --request PUT --header "Authorization: Bearer $token" \
+		--header 'Content-Type: application/json' \
+		--data '{"destination":{"name":"deploy-key","origin":"","auth":{"type":"command"}},"value":{"value":"seeded-value"}}' \
+		"$PAIRIDAEZA_API_URL/api/v1/me/vault/items"
 	jq --null-input --arg provider "$PAIRIDAEZA_TEST_MODEL_PROVIDER" --arg base_url "$PAIRIDAEZA_TEST_MODEL_BASE_URL" \
 		--arg key "${!PAIRIDAEZA_TEST_MODEL_KEY_VAR:?$PAIRIDAEZA_TEST_MODEL_KEY_VAR is required}" \
 		'{provider: $provider, label: "Test model", baseUrl: $base_url, apiKey: $key}' |

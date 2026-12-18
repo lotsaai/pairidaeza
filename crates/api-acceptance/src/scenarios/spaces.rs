@@ -1,4 +1,6 @@
-use protocol::{ExportToken, SpaceApprovals, SpaceInviteLink, SpaceMembers, SpaceModelRoles, SpacePolicyView, SpaceVault, SpaceVoice};
+use protocol::{
+  ExportToken, Organization, Space, SpaceApprovals, SpaceInviteLink, SpaceMembers, SpaceModelRoles, SpacePolicyView, SpaceVault, SpaceVoice,
+};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -9,11 +11,21 @@ use crate::{
   recorder::Api,
 };
 
-pub(super) const SCENARIOS: &[Scenario] = &[Scenario {
-  name: "spaces-page",
-  seeded: true,
-  run: |api| Box::pin(space_page(api)),
-}];
+pub(super) const SCENARIOS: &[Scenario] = &[
+  Scenario {
+    name: "spaces-page",
+    seeded: true,
+    run: |api| Box::pin(space_page(api)),
+  },
+  Scenario {
+    name: "spaces-rename-conflict",
+    seeded: true,
+    run: |api| Box::pin(rename_conflict(api)),
+  },
+];
+
+/// The seeded space the rename conflict renames, its own.
+const STALE_NAME: &str = "019b0a00-0000-7000-8000-000000000303";
 
 async fn open_page(api: &mut Api, base: &str) -> Result<()> {
   api.get::<SpaceMembers>(&format!("{base}/members")).await?;
@@ -55,4 +67,43 @@ async fn space_page(api: &mut Api) -> Result<()> {
     return Err(no_such("export token", ""));
   }
   Ok(())
+}
+
+async fn rename_conflict(api: &mut Api) -> Result<()> {
+  settings_session(api).await?;
+  let orgs: Vec<Organization> = api.get("/api/v1/orgs").await?;
+  let space = orgs
+    .iter()
+    .flat_map(|org| &org.spaces)
+    .find(|space| space.id == STALE_NAME)
+    .ok_or_else(|| no_such("space", STALE_NAME))?;
+  open_page(api, &format!("/api/v1/spaces/{STALE_NAME}")).await?;
+  let path = format!("/api/v1/orgs/{}/spaces/{STALE_NAME}", space.organization_id);
+  let revision = space.revision;
+  api
+    .write(
+      Method::PUT,
+      &path,
+      Some(&json!({ "revision": revision, "name": "Named elsewhere" })),
+    )
+    .await?;
+  let current: Space = decode(
+    &path,
+    &api
+      .refused_write(
+        Method::PUT,
+        &path,
+        Some(&json!({ "revision": revision, "name": "Named here" })),
+        409,
+      )
+      .await?,
+  )?;
+  api
+    .write(
+      Method::PUT,
+      &path,
+      Some(&json!({ "revision": current.revision, "name": "Named here" })),
+    )
+    .await?;
+  api.get::<Value>("/api/v1/data/bootstrap").await.map(drop)
 }

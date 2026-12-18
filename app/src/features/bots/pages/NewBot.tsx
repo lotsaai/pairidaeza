@@ -1,5 +1,5 @@
 import { batch, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../../components/Pressable";
 import { Modal } from "../../../components/Modal";
 import { Input } from "../../../components/Input";
 import { BotFace } from "../components/BotFace";
@@ -57,15 +57,16 @@ function NewBotForm(props: { onCreated: (botId: string) => void }) {
       <View class="flex-row flex-wrap justify-center gap-2">
         <Each of={botColors} key={(c) => c}>
           {(c) => (
-            <Button
+            <Pressable
+              variant="swatch"
               accessibilityLabel={`Color ${c()}`}
               selected={color() === c()}
               disabled={creating()}
               onPress={() => color.set(c())}
-              class="size-8 items-center justify-center rounded-full border-2 border-transparent selected:border-foreground"
+              class="items-center justify-center"
             >
               <View class="size-6 rounded-full" style={{ backgroundColor: c() }} />
-            </Button>
+            </Pressable>
           )}
         </Each>
       </View>

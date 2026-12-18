@@ -94,10 +94,9 @@ export function VaultItemDetail(props: {
   const revealed = signal<VaultRevealed | null>(null);
   const revealing = signal(false);
   const confirmingRemove = signal(false);
+  // The latest reveal: an older one's answer, or one after this view went, is dropped.
   let attempt = 0;
-  cleanup(() => {
-    attempt += 1;
-  });
+  cleanup(() => (attempt += 1));
   effect(() => {
     // Revealing again restarts the hide timer: each reveal is a new value.
     if (!revealed()) return;

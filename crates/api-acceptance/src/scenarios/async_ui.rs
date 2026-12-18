@@ -1,4 +1,5 @@
 use protocol::MessageBlock;
+use reqwest::Method;
 use serde_json::json;
 
 use super::{Scenario, mobile::answer};
@@ -18,6 +19,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     name: "async-pin",
     seeded: true,
     run: |api| Box::pin(pin(api, "Pin here", true)),
+  },
+  Scenario {
+    name: "async-pin-refused",
+    seeded: true,
+    run: |api| Box::pin(pin_refused(api)),
   },
   Scenario {
     name: "async-create-bot",
@@ -44,6 +50,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     seeded: true,
     run: |api| Box::pin(pin(api, "Logout pin", false)),
   },
+  Scenario {
+    name: "async-late-pin",
+    seeded: true,
+    run: |api| Box::pin(late_pin(api)),
+  },
 ];
 
 async fn rename(api: &mut Api) -> Result<()> {
@@ -62,6 +73,25 @@ async fn pin(api: &mut Api, title: &str, fresh: bool) -> Result<()> {
     Session::open(api).await?;
   }
   Ok(())
+}
+
+async fn pin_refused(api: &mut Api) -> Result<()> {
+  let stale = Session::open(api).await?;
+  let mut other = Session::open(api).await?;
+  let id = &stale.chat("Crossed pin")?.id;
+  other.delete_bot(api, "Crossed pin").await?;
+  let path = format!("/api/v1/chats/{id}/state");
+  api
+    .refused_write(Method::PATCH, &path, Some(&json!({ "pinned": true })), 404)
+    .await
+    .map(drop)
+}
+
+async fn late_pin(api: &mut Api) -> Result<()> {
+  let mut session = Session::open(api).await?;
+  session.set_chat(api, "Late pin", json!({ "pinned": true })).await?;
+  session.set_chat(api, "Late pin", json!({ "pinned": false })).await?;
+  Session::open(api).await.map(drop)
 }
 
 async fn create_bot(api: &mut Api) -> Result<()> {

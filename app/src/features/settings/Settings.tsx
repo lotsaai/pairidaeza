@@ -1,11 +1,12 @@
 import { effect, type JSX, Scroll, type ScrollRef, signal, Text, View, type ViewRef, windowSize } from "nsh";
-import { Button } from "nsh/base";
+import { Pressable } from "../../components/Pressable";
 import { Modal } from "../../components/Modal";
 
 import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import type { IconName } from "../../components/icons";
 
+import { saving } from "../../lib/auth";
 import { createOverlay, wide } from "../shell";
 
 export interface SettingsSection {
@@ -26,14 +27,11 @@ export interface SettingsSection {
 export const settingsOverlay = createOverlay();
 
 const requested = signal("general");
-const busy = signal(false);
 
 export function openSettings(id = "general") {
   requested.set(id);
   settingsOverlay.open();
 }
-
-export const setSettingsBusy = (value: boolean) => busy.set(value);
 
 export const offeredSections = (sections: readonly SettingsSection[]) =>
   sections.filter((section) => section.available?.() ?? true).sort((a, b) => a.order - b.order);
@@ -41,11 +39,12 @@ export const offeredSections = (sections: readonly SettingsSection[]) =>
 export const sectionFor = (offered: readonly SettingsSection[], id: string) =>
   offered.find((section) => section.id === id) ?? offered.find((section) => section.id === "general");
 
+// While a change is saving, the dialog stays on its section.
 const show = (id: string) => {
-  if (!busy()) requested.set(id);
+  if (!saving()) requested.set(id);
 };
 const close = () => {
-  if (!busy()) settingsOverlay.close();
+  if (!saving()) settingsOverlay.close();
 };
 
 const dialogSize = () => {
@@ -86,14 +85,15 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
   const NavItems = (nav: { strip: boolean }) => (
     <Each of={offered()} key={(s) => s.id}>
       {(s) => (
-        <Button
+        <Pressable
+          variant="navItem"
           ref={(node: ViewRef) => buttons.set(s().id, node)}
           testID={`settings-nav-${s().id}`}
           accessibilityLabel={s().label}
           selected={shown()?.id === s().id}
-          disabled={busy()}
+          disabled={saving()}
           onPress={() => show(s().id)}
-          class="group shrink-0 flex-row items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-accent selected:bg-accent disabled:opacity-50"
+          class="shrink-0 flex-row items-center gap-2.5"
         >
           <Icon name={s().icon} size={16} tone={shown()?.id === s().id ? "accent-foreground" : "muted-foreground"} />
           <Text
@@ -101,7 +101,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
           >
             {s().label}
           </Text>
-        </Button>
+        </Pressable>
       )}
     </Each>
   );
@@ -113,7 +113,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
           icon="chevron-left"
           label="Previous settings sections"
           small
-          disabled={!previous() || busy()}
+          disabled={!previous() || saving()}
           onPress={() => scrollSections(-1)}
         />
       </View>
@@ -141,7 +141,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
           icon="chevron-right"
           label="Next settings sections"
           small
-          disabled={!next() || busy()}
+          disabled={!next() || saving()}
           onPress={() => scrollSections(1)}
         />
       </View>
@@ -164,7 +164,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
     <Modal
       open={settingsOverlay.shown()}
       onOpenChange={({ open }) => (open ? settingsOverlay.open() : close())}
-      closeOnEscape={!busy()}
+      closeOnEscape={!saving()}
       size="2xl"
       style={dialogSize()}
       flush
@@ -183,7 +183,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
               <If when={shown()?.subpage?.()}>
                 {(sub) => (
                   <View class="-ms-2 shrink-0">
-                    <IconButton icon="chevron-left" label="Back" small disabled={busy()} onPress={() => sub().back()} />
+                    <IconButton icon="chevron-left" label="Back" small disabled={saving()} onPress={() => sub().back()} />
                   </View>
                 )}
               </If>
@@ -198,7 +198,7 @@ export function SettingsModal(props: { sections: readonly SettingsSection[] }) {
             </View>
             <View class="shrink-0 flex-row items-center gap-1">
               {shown()?.headerAction?.()}
-              <IconButton icon="x" label={closeLabel()} small disabled={busy()} onPress={close} />
+              <IconButton icon="x" label={closeLabel()} small disabled={saving()} onPress={close} />
             </View>
           </View>
           <If when={shown()}>

@@ -1,8 +1,8 @@
-import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { batch, computed, resource, signal } from "nsh";
+import { AlertDialog } from "../../components/AlertDialog";
 import { failureText } from "../../components/FailureNote";
 import { toast } from "../../components/Toast";
-import { RequestError, send } from "../../lib/auth";
+import { RequestError, send, sessionUser } from "../../lib/auth";
 import { answer, errorText } from "../../lib/requests";
 import type { HeaderRow } from "./components/ModelHeadersEditor";
 import type {
@@ -24,129 +24,171 @@ import type {
   ModelRoleView as RoleView,
   ModelRoutingField as RoutingField,
   ModelSettings,
-  ModelSetup,
   ModelSignInSetup as SignInSetup,
   ModelThinkingLevel as ThinkingLevel,
 } from "pairidaeza/native";
 import { ModelsDecoder, SpaceDecoder } from "pairidaeza/native";
 import { allBots, updateBot } from "../bots";
-import { currentSpaceId, spaceById } from "../spaces";
+import { currentSpaceId, settingsSpaceId, spaceById } from "../spaces";
 import { newId } from "../../lib/id";
 
 export type ModelRole = keyof ModelRoles;
 export type { RoleModel };
 
 const emptyRole: RoleView = { primary: null, backups: [] };
-const catalogData = signal<ModelCatalog>({ providers: [], presets: [] });
-const account = signal<AccountModels>({ connections: [], roles: { main: emptyRole, approval: emptyRole, computer: emptyRole } });
-const listed = signal<ReadonlyMap<string, ModelCatalogModel[]>>(new Map());
-const probed = signal<string[]>([]);
+const emptyCatalog: ModelCatalog = { providers: [], presets: [] };
+const emptyAccount: AccountModels = { connections: [], roles: { main: emptyRole, approval: emptyRole, computer: emptyRole } };
+const emptyListed: ReadonlyMap<string, ModelCatalogModel[]> = new Map();
+const emptyRoleModels: { main: RoleModel[]; approval: RoleModel[] } = { main: [], approval: [] };
+const emptyMedia: Media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
 
-const setupData = signal<ModelSetup | null>(null);
-export const modelSetup = () => setupData();
-export const needsModel = () => setupData()?.needsModel === true;
-export async function loadSetup() {
-  const space = currentSpaceId();
-  if (!space) return;
-  setupData.set(ModelsDecoder.setup(await answer(`/api/v1/spaces/${encodeURIComponent(space)}/model-setup`)));
-}
-const setupSpace = computed(() => currentSpaceId());
-export function useModelSetup(): void {
-  effect(() => {
-    if (setupSpace()) void untracked(() => loadSetup()).catch(() => {});
+// A key typed for a provider, to list its models with; an endpoint to probe for its models.
+const typedKeyRequest = signal<{ provider: string; key: string } | null>(null);
+const probeRequest = signal<{ baseUrl: string; apiKey?: string; credentialId?: string } | null>(null);
+// The space whose own models onboarding edits, once its read found it has them.
+const onboardingSpace = signal<string | null>(null);
+// The space whose own models show: the one open in space settings, else onboarding's.
+const roleSpace = () => settingsSpaceId() ?? onboardingSpace();
+
+// The server's model data, read for the signed-in person.
+const catalogRead = resource(sessionUser, async (_, { signal: abort }) =>
+  ModelsDecoder.catalog(await answer("/api/v1/models/catalog", "GET", undefined, abort)),
+);
+const accountRead = resource(
+  () => sessionUser() && { space: roleSpace() },
+  ({ space }, { signal: abort }) => readAccount(space, abort),
+);
+const accountConnections = () => accountRead()?.connections;
+const setupRead = resource(
+  () => (sessionUser() && currentSpaceId()) || null,
+  async (space, { signal: abort }) =>
+    ModelsDecoder.setup(await answer(`/api/v1/spaces/${encodeURIComponent(space)}/model-setup`, "GET", undefined, abort)),
+);
+const roleModelsRead = resource(accountConnections, async (_, { signal: abort }) => {
+  const read = async (role: "main" | "approval") =>
+    ModelsDecoder.roleModels(await answer(`/api/v1/me/model-roles/${role}/models`, "GET", undefined, abort));
+  const [main, approval] = await Promise.all([read("main"), read("approval")]);
+  return { main, approval };
+});
+const listedRead = resource(accountConnections, (connections, { signal: abort }) => listConnections(connections, abort));
+const typedKeyRead = resource(typedKeyRequest, async ({ provider, key }, { signal: abort }) => {
+  // Waits for typing to pause; a key typed meanwhile aborts this load.
+  await new Promise<void>((done, fail) => {
+    const timer = setTimeout(done, 500);
+    abort.addEventListener("abort", () => {
+      clearTimeout(timer);
+      fail(abort.reason);
+    });
   });
+  const text = await answer("/api/v1/models/probe", "POST", { provider, apiKey: key }, abort);
+  return [provider, ModelsDecoder.listed(text, provider)] as const;
+});
+const probeRead = resource(probeRequest, async (request, { signal: abort }) =>
+  ModelsDecoder.probe(await answer("/api/v1/models/probe", "POST", request, abort)),
+);
+const mediaRead = resource(sessionUser, async (_, { signal: abort }) =>
+  ModelsDecoder.media(await answer("/api/v1/me/models/media", "GET", undefined, abort)),
+);
+const organizationRead = resource(
+  () => (sessionUser() && currentOrganizationId()) || null,
+  (id, { signal: abort }) => readOrganizationModels(id, abort),
+);
+
+const catalogData = () => catalogRead() ?? emptyCatalog;
+const account = () => accountRead() ?? emptyAccount;
+// Role saves the server has not confirmed yet, shown over the roles it last gave.
+const pendingRoles = signal<Partial<ModelRoles>>({});
+function updateAccount(change: (current: AccountModels) => AccountModels): void {
+  const current = accountRead();
+  if (current) accountRead.mutate(change(current));
+}
+function listed(): ReadonlyMap<string, ModelCatalogModel[]> {
+  const base = listedRead() ?? emptyListed;
+  const typed = typedKeyRead();
+  return typed ? new Map([...base, typed]) : base;
 }
 
-const roleModelsData = signal<{ main: RoleModel[]; approval: RoleModel[] }>({ main: [], approval: [] });
+export const modelSetup = () => setupRead() ?? null;
+export const needsModel = () => modelSetup()?.needsModel === true;
+export const setupLoading = () => setupRead.state() !== "ready" && setupRead.state() !== "errored";
+export const loadSetup = () => setupRead.refetch();
+
+/** Onboarding edits the current space's own models once its read found the space has them. */
+export async function useSpaceModelsWhenOwn(space: string, abort: AbortSignal): Promise<boolean> {
+  const own = await spaceHasOwnModels(space, abort);
+  if (own && !abort.aborted) onboardingSpace.set(space);
+  return own;
+}
+export const leaveOnboardingSpace = () => onboardingSpace.set(null);
+
+const roleModelsData = () => roleModelsRead() ?? emptyRoleModels;
 export const roleCatalog = (role: ModelRole): RoleModel[] =>
   role === "approval"
     ? roleModelsData().approval
     : role === "computer"
       ? roleModelsData().main.filter((entry) => entry.images !== false)
       : roleModelsData().main;
-export async function loadRoleModels() {
-  const read = async (role: "main" | "approval") => ModelsDecoder.roleModels(await answer(`/api/v1/me/model-roles/${role}/models`));
-  const [main, approval] = await Promise.all([read("main"), read("approval")]);
-  batch(() => {
-    roleModelsData.set({ main, approval });
-    roleModelsRead.set(true);
-  });
-}
-const roleModelsRead = signal(false);
-export const modelsReady = () => catalogRead() === "loaded" && setupData() !== null && roleModelsRead();
+export const modelsReady = () => catalogStatus() === "loaded" && setupRead() !== undefined && roleModelsRead() !== undefined;
 
-async function listConnections(connections: readonly Connection[]) {
+async function listConnections(connections: readonly Connection[], abort: AbortSignal): Promise<ReadonlyMap<string, ModelCatalogModel[]>> {
   const keyed = connections.filter((entry) => entry.hasKey && entry.provider !== OPENAI_COMPATIBLE);
   const answers = await Promise.all(
     [...new Map(keyed.map((entry) => [entry.provider, entry])).values()].map(async (entry) => {
       try {
-        const text = await answer(`/api/v1/me/models/${encodeURIComponent(entry.id)}/models`);
+        const text = await answer(`/api/v1/me/models/${encodeURIComponent(entry.id)}/models`, "GET", undefined, abort);
         return [entry.provider, ModelsDecoder.listed(text, entry.provider)] as const;
       } catch {
         return null;
       }
     }),
   );
-  listed.set(new Map(answers.filter((entry) => entry !== null)));
+  return new Map(answers.filter((entry) => entry !== null));
 }
 
-const roleSpace = signal<string | null>(null);
 const spaceModelsPath = (space: string) => `/api/v1/spaces/${encodeURIComponent(space)}/models`;
 
-export async function refreshAccount() {
-  const next = ModelsDecoder.account(await answer("/api/v1/me/models"));
-  const space = roleSpace();
-  if (space) {
-    const own = SpaceDecoder.models(await answer(spaceModelsPath(space)));
-    const { seesImages: _, ...rest } = next;
-    account.set({ ...rest, roles: own.roles, ...(own.seesImages === undefined ? {} : { seesImages: own.seesImages }) });
-  } else account.set(next);
-  await Promise.all([listConnections(next.connections), loadRoleModels(), loadSetup(), loadMedia().catch(() => {})]);
+async function readAccount(space: string | null, abort: AbortSignal): Promise<AccountModels> {
+  const next = ModelsDecoder.account(await answer("/api/v1/me/models", "GET", undefined, abort));
+  if (!space) return next;
+  const own = SpaceDecoder.models(await answer(spaceModelsPath(space), "GET", undefined, abort));
+  const { seesImages: _, ...rest } = next;
+  return { ...rest, roles: own.roles, ...(own.seesImages === undefined ? {} : { seesImages: own.seesImages }) };
 }
 
-export function useSpaceModels(space: string): void {
-  roleSpace.set(space);
-  void refreshAccount();
-  cleanup(() => {
-    roleSpace.set(null);
-    void refreshAccount();
+/** Reads the account's models again after the server changed them; its connections' models follow. */
+export function refreshAccount(): void {
+  batch(() => {
+    accountRead.refetch();
+    setupRead.refetch();
+    mediaRead.refetch();
   });
 }
+export const accountReloading = () => accountRead.loading();
+export const accountFailure = () => accountRead.error();
 
 export async function spaceHasOwnModels(space: string, abort?: AbortSignal): Promise<boolean> {
   return SpaceDecoder.models(await answer(spaceModelsPath(space), "GET", undefined, abort)).overridden;
 }
 
-let loads = 0;
-const catalogRead = signal<"loading" | "failed" | "loaded">("loading");
-export const catalogStatus = () => catalogRead();
+export function catalogStatus(): "loading" | "failed" | "loaded" {
+  if (catalogRead.state() === "errored" || accountRead.state() === "errored") return "failed";
+  return catalogRead() !== undefined && accountRead() !== undefined ? "loaded" : "loading";
+}
 export function loadModels(): void {
-  const load = ++loads;
-  void Promise.all([answer("/api/v1/models/catalog"), answer("/api/v1/me/models")]).then(
-    async ([catalogText, accountText]) => {
-      if (load !== loads) return;
-      const next = ModelsDecoder.account(accountText);
-      batch(() => {
-        catalogData.set(ModelsDecoder.catalog(catalogText));
-        account.set(next);
-        catalogRead.set("loaded");
-      });
-      await listConnections(next.connections);
-    },
-    () => {
-      if (load === loads) catalogRead.set("failed");
-    },
-  );
-  void loadRoleModels().catch(() => {});
-  void loadMedia().catch(() => {});
-  const organizationId = currentOrganizationId();
-  if (organizationId) void loadOrganizationModels(organizationId).catch(() => {});
+  batch(() => {
+    catalogRead.refetch();
+    accountRead.refetch();
+    mediaRead.refetch();
+    organizationRead.refetch();
+  });
 }
 export const providers = () => catalogData().providers;
 export const connections = () => account().connections;
 export const presets = () => catalogData().presets;
-export const roles = () => account().roles;
-export const probeModels = () => probed();
+export const roles = (): ModelRoles => ({ ...account().roles, ...pendingRoles() });
+/** The approval model as the server last confirmed it: whether a model can approve follows it. */
+export const savedApprovalModel = () => account().roles.approval.primary;
+export const probeModels = () => probeRead() ?? [];
 
 export const OPENAI_COMPATIBLE = "openai-compatible";
 export const MAX_MODEL_BACKUPS = 10;
@@ -487,7 +529,7 @@ export const oauth = signal<ModelOAuthBegin | null>(null);
 export const reopen = signal<{ role: string; slot: "primary" | number | "add"; query: string; key: number } | null>(null);
 
 type Intent = { makeDefault: boolean; onConnected: (choice: Choice) => void };
-let intent: Intent | null = null;
+const intent = signal<Intent | null>(null);
 
 export const credential = () => connections().find((entry) => entry.id === credentialId());
 export const modelsForProvider = () => catalog().filter((entry) => entry.provider === provider());
@@ -540,13 +582,11 @@ export const catalogThinkingLevels = () => {
 };
 const signingIn = signal(false);
 const pending = signal<"connect" | "settings" | "disconnect" | null>(null);
-const probePending = signal(false);
-const probeFailure = signal<string | null>(null);
 export const oauthPending = () => signingIn();
 export const pendingKind = () => pending();
 export const busy = () => pending() !== null || signingIn();
-export const probing = () => probePending();
-export const probeError = () => probeFailure();
+export const probing = () => probeRead.loading();
+export const probeError = () => (probeRead.error() === undefined ? null : "Could not reach this model server");
 export const savedHeaderEndpointMatches = () => savedEndpointMatches(baseUrl(), credential()?.baseUrl);
 export const compatibleRows = () => {
   const saved = credential();
@@ -614,18 +654,18 @@ export function chooseProvider(next: string, preset?: string, target: string | n
 export function openConnection(next: ConnectableProvider, wanted: Intent | null, target: string | null, at: string) {
   page.set(null);
   chooseProvider(next.id, next.baseUrl, target);
-  intent = {
+  intent.set({
     makeDefault: wanted?.makeDefault ?? false,
     onConnected: (choice) => {
       connectionAt.set(null);
-      intent = null;
+      intent.set(null);
       wanted?.onConnected(choice);
     },
-  };
+  });
   connectionAt.set(at);
 }
 export function closeConnection() {
-  intent = null;
+  intent.set(null);
   connectionAt.set(null);
 }
 export function openProvider(id: string) {
@@ -658,49 +698,23 @@ export function updateApiKey(next: string) {
   listWithTypedKey();
 }
 
-let keyListRevision = 0;
-let keyListTimer: number | undefined;
 function listWithTypedKey() {
-  clearTimeout(keyListTimer);
-  const revision = ++keyListRevision;
   const chosen = selected();
   const key = apiKey().trim();
-  if (!chosen || isOpenAiCompatible() || !acceptsKey() || key.length < 8) return;
-  keyListTimer = setTimeout(() => {
-    void answer("/api/v1/models/probe", "POST", { provider: chosen.provider, apiKey: key }).then(
-      (text) => {
-        if (revision === keyListRevision)
-          listed.set(new Map([...listed(), [chosen.provider, ModelsDecoder.listed(text, chosen.provider)]]));
-      },
-      () => {},
-    );
-  }, 500);
+  if (!chosen || isOpenAiCompatible() || !acceptsKey() || key.length < 8) return typedKeyRequest.set(null);
+  typedKeyRequest.set({ provider: chosen.provider, key });
 }
 export function updateApiProtocol(next: ApiProtocol) {
   apiProtocol.set(next);
-  if (baseUrl().trim()) void discoverModels();
+  if (baseUrl().trim()) discoverModels();
 }
 
-let probeRevision = 0;
-export async function discoverModels() {
-  const revision = ++probeRevision;
+export function discoverModels(): void {
   const url = normalizeBaseUrl(baseUrl());
   if (url === null) return;
-  probePending.set(true);
-  probeFailure.set(null);
   const key = apiKey().trim();
   const saved = credential();
-  try {
-    const text = await answer("/api/v1/models/probe", "POST", {
-      baseUrl: url,
-      ...(key ? { apiKey: key } : saved?.hasKey ? { credentialId: saved.id } : {}),
-    });
-    if (revision === probeRevision) probed.set(ModelsDecoder.probe(text));
-  } catch {
-    if (revision === probeRevision) probeFailure.set("Could not reach this model server");
-  } finally {
-    if (revision === probeRevision) probePending.set(false);
-  }
+  probeRequest.set({ baseUrl: url, ...(key ? { apiKey: key } : saved?.hasKey ? { credentialId: saved.id } : {}) });
 }
 
 function savedConnection(id: string, existing: Connection | undefined, settingsOnly: boolean): Connection {
@@ -763,7 +777,7 @@ const storeRole = async (role: ModelRole, patch: RolePatch) => {
 export async function connectKey({ settingsOnly = false }: { settingsOnly?: boolean } = {}) {
   const chosen = selected();
   if (!chosen) return;
-  const wanted = intent;
+  const wanted = intent();
   const existing = credential();
   const id = existing?.id ?? newId();
   const next = savedConnection(id, existing, settingsOnly);
@@ -775,8 +789,16 @@ export async function connectKey({ settingsOnly = false }: { settingsOnly?: bool
   try {
     const key = apiKey().trim();
     await storeConnection(next, key === "" ? undefined : key);
-    if (wanted?.makeDefault && !settingsOnly) await storeRole("main", { primary: choice });
-    await refreshAccount();
+    const makeDefault = Boolean(wanted?.makeDefault && !settingsOnly);
+    if (makeDefault) await storeRole("main", { primary: choice });
+    updateAccount((current) => ({
+      ...current,
+      connections: current.connections.some((item) => item.id === id)
+        ? current.connections.map((item) => (item.id === id ? next : item))
+        : [...current.connections, next],
+      ...(makeDefault ? { roles: { ...current.roles, main: { ...current.roles.main, primary: choice } } } : {}),
+    }));
+    refreshAccount();
   } catch (cause) {
     error.set(errorText(cause, "Could not connect this provider"));
     return;
@@ -823,7 +845,7 @@ export async function confirmDisconnect() {
   if (result.action !== "yes") return;
   connectionAt.set(null);
   page.set(null);
-  intent = null;
+  intent.set(null);
   pending.set("disconnect");
   error.set(null);
   try {
@@ -831,7 +853,8 @@ export async function confirmDisconnect() {
     credentialId.set(null);
     apiKey.set("");
     thinkingLevel.set(null);
-    await refreshAccount();
+    updateAccount((current) => ({ ...current, connections: current.connections.filter((item) => item.id !== target.id) }));
+    refreshAccount();
     toast(`Disconnected ${name}`);
   } catch (cause) {
     error.set(errorText(cause, "Could not disconnect this provider"));
@@ -844,33 +867,30 @@ export async function renameConnection(id: string, label: string) {
   const existing = connections().find((item) => item.id === id);
   if (!existing) return;
   await storeConnection({ ...existing, label });
-  account.update((current) => ({
+  updateAccount((current) => ({
     ...current,
     connections: current.connections.map((item) => (item.id === id ? { ...item, label } : item)),
   }));
 }
 
 export async function saveRole(role: ModelRole, update: (current: RoleView) => RolePatch) {
-  const before = roles();
-  const patch = update(before[role]);
-  const next = { ...before, [role]: { ...before[role], ...patch } };
-  account.update((current) => ({ ...current, roles: next }));
+  const before = roles()[role];
+  const patch = update(before);
+  const next: RoleView = { ...before, ...patch };
+  pendingRoles.update((all) => ({ ...all, [role]: next }));
   try {
     await storeRole(role, patch);
-  } catch (cause) {
-    account.update((current) => (current.roles === next ? { ...current, roles: before } : current));
-    throw cause;
+    // A later save still pending confirms its own value.
+    if (pendingRoles()[role] === next) updateAccount((current) => ({ ...current, roles: { ...current.roles, [role]: next } }));
+  } finally {
+    pendingRoles.update((all) => (all[role] === next ? Object.fromEntries(Object.entries(all).filter(([key]) => key !== role)) : all));
   }
 }
 
-const mediaData = signal<Media>({ image: { options: [], selected: null }, video: { options: [], selected: null } });
-export const media = () => mediaData();
-export async function loadMedia() {
-  mediaData.set(ModelsDecoder.media(await answer("/api/v1/me/models/media")));
-}
+export const media = () => mediaRead() ?? emptyMedia;
 export async function saveMedia(role: "image" | "video", option: MediaOption) {
   const text = await answer(`/api/v1/me/models/media/${role}`, "PUT", { credentialId: option.credentialId, modelId: option.modelId });
-  mediaData.set(ModelsDecoder.media(text));
+  mediaRead.mutate(ModelsDecoder.media(text));
 }
 
 export async function saveModelSettings(credentialId: string, model: string, settings: ModelSettings) {
@@ -878,22 +898,20 @@ export async function saveModelSettings(credentialId: string, model: string, set
   if (!existing) return;
   const next = { ...existing, modelSettings: { ...existing.modelSettings, [model]: settings } };
   await storeConnection(next);
-  account.update((current) => ({
+  updateAccount((current) => ({
     ...current,
     connections: current.connections.map((item) => (item.id === credentialId ? next : item)),
   }));
 }
 
-const organizationViews = signal<ReadonlyMap<string, Organization>>(new Map());
-const noOrganization: Organization = { connections: [], selectedId: null, canManage: false };
-export const organizationModels = (organizationId: string) => organizationViews().get(organizationId) ?? noOrganization;
+export const noOrganization: Organization = { connections: [], selectedId: null, canManage: false };
 export const currentOrganizationId = () => spaceById(currentSpaceId())?.organizationId ?? "";
-export const organization = () => organizationModels(currentOrganizationId());
+export const organization = () => organizationRead() ?? noOrganization;
 const organizationPath = (id: string) => `/api/v1/organizations/${encodeURIComponent(id)}/models`;
-export async function loadOrganizationModels(organizationId: string) {
-  const view = ModelsDecoder.organization(await answer(organizationPath(organizationId)));
-  organizationViews.update((all) => new Map([...all, [organizationId, view]]));
+export async function readOrganizationModels(organizationId: string, abort?: AbortSignal): Promise<Organization> {
+  return ModelsDecoder.organization(await answer(organizationPath(organizationId), "GET", undefined, abort));
 }
+export const reloadOrganization = () => organizationRead.refetch();
 
 export async function saveOrganization(
   organizationId: string,
@@ -909,21 +927,30 @@ export async function saveOrganization(
     const { kind: _, ...body } = change;
     await answer(path, "POST", body);
   }
-  await loadOrganizationModels(organizationId);
+  if (organizationId === currentOrganizationId()) reloadOrganization();
 }
 
 export const deploymentPrimary = () => account().deploymentPrimary ?? null;
 const DEPLOYMENT_PATH = "/api/v1/admin/deployment-model";
-const deploymentView = signal<DeploymentModel | null>(null);
-export const deployment = () => deploymentView();
-export async function loadDeployment() {
-  deploymentView.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH)));
+// The deployment's model as an admin page last read or saved it.
+const deploymentData = signal<DeploymentModel | null>(null);
+export const deployment = () => deploymentData();
+/** Reads the deployment's model while the calling admin page shows; `refused` hears the server's refusal of a read. */
+export function useDeployment(refused: (cause: RequestError) => void) {
+  return resource(async ({ signal: abort }) => {
+    try {
+      deploymentData.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH, "GET", undefined, abort)));
+    } catch (cause) {
+      if (cause instanceof RequestError) refused(cause);
+      throw cause;
+    }
+  });
 }
 export async function saveDeployment(draft: { provider: string; modelId: string; apiKey: string }) {
   const apiKey = draft.apiKey.trim();
   const body = draft.provider ? { provider: draft.provider, modelId: draft.modelId, ...(apiKey ? { apiKey } : {}) } : { provider: null };
-  deploymentView.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH, "PUT", body)));
-  await refreshAccount();
+  deploymentData.set(ModelsDecoder.deployment(await answer(DEPLOYMENT_PATH, "PUT", body)));
+  refreshAccount();
 }
 
 export const botsWithOwnModel = () => allBots().filter((bot) => bot.spaceId === currentSpaceId() && bot.model !== null);
@@ -933,39 +960,40 @@ export async function useMainModelForBots(): Promise<string[]> {
   return bots.filter((_, index) => results[index]?.status === "rejected").map((bot) => bot.name);
 }
 
-let signInId: string | null = null;
-let pendingSignIn: { wanted: Intent | null; saved: string } | null = null;
+const signInId = signal<string | null>(null);
+const pendingSignIn = signal<{ wanted: Intent | null; saved: string } | null>(null);
 
 async function signedIn(wanted: Intent | null, saved: string) {
-  signInId = null;
-  oauth.set(null);
-  pasteCode.set("");
-  await refreshAccount();
-  credentialId.set(saved);
+  batch(() => {
+    signInId.set(null);
+    oauth.set(null);
+    pasteCode.set("");
+    credentialId.set(saved);
+  });
   const chosen = selected();
-  if (!chosen) return;
-  const choice: Choice = { provider: chosen.provider, modelId: chosen.id, credentialId: saved };
-  if (wanted?.makeDefault) await saveRole("main", () => ({ primary: choice }));
-  wanted?.onConnected(choice);
+  const choice: Choice | null = chosen ? { provider: chosen.provider, modelId: chosen.id, credentialId: saved } : null;
+  if (choice && wanted?.makeDefault) await saveRole("main", () => ({ primary: choice }));
+  refreshAccount();
+  if (choice) wanted?.onConnected(choice);
 }
 
 function pollSignIn(id: string, wanted: Intent | null, saved: string) {
   setTimeout(() => {
-    if (signInId !== id) return;
+    if (signInId() !== id) return;
     void answer(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}`).then(
       async (text) => {
-        if (signInId !== id) return;
+        if (signInId() !== id) return;
         const state = ModelsDecoder.signInState(text);
         if (state.status === "ready") await signedIn(wanted, saved);
         else if (state.status === "error") {
-          signInId = null;
+          signInId.set(null);
           oauth.set(null);
           error.set(state.error ?? "Sign-in failed. Try again.");
         } else pollSignIn(id, wanted, saved);
       },
       (cause: Error) => {
-        if (signInId !== id) return;
-        signInId = null;
+        if (signInId() !== id) return;
+        signInId.set(null);
         oauth.set(null);
         error.set(failureText(cause));
       },
@@ -976,7 +1004,7 @@ function pollSignIn(id: string, wanted: Intent | null, saved: string) {
 export async function beginSelectedSubscriptionSignIn() {
   const chosen = selected();
   if (!chosen?.signIn) return;
-  const wanted = intent;
+  const wanted = intent();
   const saved = credential()?.id ?? newId();
   error.set(null);
   signingIn.set(true);
@@ -987,10 +1015,10 @@ export async function beginSelectedSubscriptionSignIn() {
       label: credential()?.label ?? selectedProviderName(),
     });
     const begin = ModelsDecoder.signIn(text);
-    signInId = begin.loginId;
+    signInId.set(begin.loginId);
     oauth.set(begin);
     if (begin.mode === "device-code") pollSignIn(begin.loginId, wanted, saved);
-    pendingSignIn = { wanted, saved };
+    pendingSignIn.set({ wanted, saved });
   } catch (cause) {
     error.set(failureText(cause));
   } finally {
@@ -998,22 +1026,22 @@ export async function beginSelectedSubscriptionSignIn() {
   }
 }
 export function cancelOAuthAttempt() {
-  const id = signInId;
-  signInId = null;
-  pendingSignIn = null;
+  const id = signInId();
+  signInId.set(null);
+  pendingSignIn.set(null);
   oauth.set(null);
   pasteCode.set("");
   if (id) void send(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}`, "DELETE");
 }
 export async function submitOAuthCode() {
-  const id = signInId;
-  const started = pendingSignIn;
+  const id = signInId();
+  const started = pendingSignIn();
   if (!id || !started) return;
   error.set(null);
   signingIn.set(true);
   try {
     await answer(`/api/v1/me/model-sign-ins/${encodeURIComponent(id)}/finish`, "POST", { pasted: pasteCode().trim() });
-    pendingSignIn = null;
+    pendingSignIn.set(null);
     await signedIn(started.wanted, started.saved);
   } catch (cause) {
     error.set(

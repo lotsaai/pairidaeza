@@ -1,5 +1,5 @@
 import { type Accessor, computed, effect, type JSX, LayoutAnimation, reduceMotion, signal, untracked, windowSize } from "nsh";
-import { createNavStack } from "nsh/base";
+import { createNavStack } from "../../components/nav";
 import { Kept } from "pairidaeza/native";
 import { sessionUser } from "../../lib/auth";
 import { keep, readKept, userKey } from "../../lib/persisted";
@@ -24,13 +24,15 @@ export interface HomeDef extends RouteDef<Routes["home"]> {
 
 export type RouteDefs = { home?: HomeDef } & { [K in Exclude<keyof Routes, "home">]?: RouteDef<Routes[K]> };
 
-const routeDefs = signal<RouteDefs>({});
+// The app's routes, which its entry defines once before it mounts.
+let routeDefs: RouteDefs = {};
 
-export const useRouteDefs = (defs: RouteDefs) => routeDefs.set(defs);
+export function defineRoutes(defs: RouteDefs): void {
+  routeDefs = defs;
+}
 
-export const defOf = (route: Route): RouteDef<Route> | undefined =>
-  (routeDefs() as Record<string, RouteDef<Route> | undefined>)[route.name];
-export const homeDef = () => routeDefs().home;
+export const defOf = (route: Route): RouteDef<Route> | undefined => (routeDefs as Record<string, RouteDef<Route> | undefined>)[route.name];
+export const homeDef = () => routeDefs.home;
 
 export const nav = createNavStack<Route>([{ name: "home" }]);
 
